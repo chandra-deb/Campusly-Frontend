@@ -29,6 +29,14 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Validate staging API base URL
+        env:
+          VITE_API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
+        run: |
+          if [ -z "$VITE_API_BASE_URL" ]; then
+            echo "STAGING_API_BASE_URL secret is missing or empty"
+            exit 1
+          fi
       - name: Build H5 app
         env:
           VITE_API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
