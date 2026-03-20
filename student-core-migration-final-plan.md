@@ -21,11 +21,53 @@ Port the student-side core of the Flutter camps app to Vue 3 + uni-app using uVi
    - Feature modules (student-first)
 2. Keep module-first domain boundaries based on Flutter structure.
 3. Use mapping:
-   - GetX Controller -> composables + Pinia
+   - GetX Controller -> composables + store abstraction (reactive now, Pinia optional later)
    - Binding -> app bootstrap wiring
    - Middleware -> navigation/auth guards
    - Widgets -> Vue components (uView Plus first)
 4. Keep API contract parity with backend and Flutter models.
+
+## Current Progress (2026-03-20)
+
+### Completed
+
+1. Phase 1 core skeleton created under app/core, app/data, app/routes, app/store, and modules.
+2. Central HTTP client implemented with:
+   - automatic Bearer token injection
+   - 401 handling
+   - refresh-token request and single retry
+3. Token/session lifecycle implemented:
+   - token persistence in storage
+   - in-memory cache
+   - logout on refresh failure
+4. Auth middleware/guard foundation implemented via uni navigation interceptors.
+5. App launch auth bootstrap implemented:
+   - restore tokens from storage
+   - call /auth/me for server-side session validation
+   - clear session when validation fails
+6. Basic login and protected-page flow wired for parity scaffolding.
+
+### In Progress
+
+1. Phase 0 parity artifacts (formal matrix/checklist) are still pending documentation.
+2. Error normalization strategy is partially implemented and needs feature-level standardization.
+
+### Next Up
+
+1. Start Phase 2 student activities slice (list/detail/participants/registration states).
+2. Add repository/composable boundaries for activities APIs.
+3. Define and track slice-level parity checklist for loading/empty/error/retry/success states.
+
+## Phase Tracker
+
+| Phase | Status | Evidence |
+|---|---|---|
+| Phase 0: Contract and parity baseline | In progress | Plan exists in this file; parity matrix/checklist still pending |
+| Phase 1: Core foundation | Completed (initial) | `src/app/core`, `src/app/data`, `src/app/routes`, `src/app/store`, auth bootstrap + middleware + refresh flow |
+| Phase 2: Student activities slice | Not started | Next implementation target |
+| Phase 3: Attendance slice | Not started | Pending Phase 2 completion |
+| Phase 4: Participation and progress slice | Not started | Pending Phase 3 completion |
+| Phase 5: Hardening and release | Not started | Regression and release checks pending |
 
 ## Scope
 
@@ -105,7 +147,7 @@ Deliverable: Student-core release candidate.
 
 ## State and Data Ownership Rules
 
-1. Pinia stores are only for cross-page, long-lived state:
+1. Global store abstraction is only for cross-page, long-lived state:
    - auth/session
    - active organization/camp context
    - app-level global state
