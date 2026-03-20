@@ -39,7 +39,6 @@ export interface RegisterStudentRequest {
     student_id: string;
     department: string;
     year: number;
-    phone: string;
 }
 
 export interface VerifyEmailRequest {

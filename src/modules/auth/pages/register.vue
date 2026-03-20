@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { reactive, ref, watch } from 'vue';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
 
@@ -11,16 +11,51 @@ const formRef = ref<any>(null);
 const toastRef = ref<any>(null);
 const submitting = ref(false);
 
+const departmentOptions = [
+  { text: 'Computer Science & Technology', value: 'CST' },
+  { text: 'Internation Economics and Trade', value: 'IET' },
+  { text: 'Artificial Intelligence', value: 'AI' },
+  { text: 'Electronic Information Engineering', value: 'EIE' },
+  { text: 'Others', value: 'OTHERS' },
+] as const;
+
+const departmentColumns = [departmentOptions];
+const departmentPickerValue = ref<string[]>([]);
+
+const yearOptions = [
+  { text: '1', value: '1' },
+  { text: '2', value: '2' },
+  { text: '3', value: '3' },
+  { text: '4', value: '4' },
+] as const;
+
+const yearColumns = [yearOptions];
+const yearPickerValue = ref<string[]>(['1']);
+
 const formData = reactive({
   email: '',
   name: '',
-  studentId: '',
   department: '',
   year: '1',
-  phone: '',
   password: '',
   confirmPassword: '',
 });
+
+watch(
+  departmentPickerValue,
+  (value) => {
+    formData.department = value?.[0] ?? '';
+  },
+  { deep: true }
+);
+
+watch(
+  yearPickerValue,
+  (value) => {
+    formData.year = value?.[0] ?? '';
+  },
+  { deep: true }
+);
 
 const rules = {
   email: [
@@ -48,57 +83,27 @@ const rules = {
       trigger: ['blur', 'change'],
     },
   ],
-  studentId: [
-    {
-      required: true,
-      message: 'Please enter your student ID',
-      trigger: ['blur', 'change'],
-    },
-    {
-      min: 5,
-      max: 50,
-      message: 'Student ID length must be 5-50 characters',
-      trigger: ['blur', 'change'],
-    },
-  ],
   department: [
     {
       required: true,
-      message: 'Please enter your department',
+      message: 'Please select your department',
       trigger: ['blur', 'change'],
     },
     {
-      min: 2,
-      max: 255,
-      message: 'Department length must be 2-255 characters',
+      validator: (_rule: unknown, value: string) => departmentOptions.some((option) => option.value === value),
+      message: 'Please select a valid department',
       trigger: ['blur', 'change'],
     },
   ],
   year: [
     {
       required: true,
-      message: 'Please enter current year',
+      message: 'Please select current year',
       trigger: ['blur', 'change'],
     },
     {
-      validator: (_rule: unknown, value: string) => {
-        const year = Number(value);
-        return Number.isInteger(year) && year >= 1 && year <= 10;
-      },
-      message: 'Year must be an integer between 1 and 10',
-      trigger: ['blur', 'change'],
-    },
-  ],
-  phone: [
-    {
-      required: true,
-      message: 'Please enter your phone number',
-      trigger: ['blur', 'change'],
-    },
-    {
-      min: 3,
-      max: 20,
-      message: 'Phone length must be 3-20 characters',
+      validator: (_rule: unknown, value: string) => yearOptions.some((option) => option.value === value),
+      message: 'Please select a valid year (1-4)',
       trigger: ['blur', 'change'],
     },
   ],
@@ -152,34 +157,26 @@ async function submitRegister() {
   }
 
   const email = formData.email.trim();
-  if (!/^\d+@nuist\.edu\.cn$/i.test(email)) {
+  const studentIdMatch = /^(\d+)@nuist\.edu\.cn$/i.exec(email);
+  if (!studentIdMatch) {
     showToast('Email must be numbers@nuist.edu.cn', 'error');
     return;
   }
+  const inferredStudentId = studentIdMatch[1];
 
   if (!formData.name.trim()) {
     showToast('Please enter your full name', 'error');
     return;
   }
 
-  if (!formData.studentId.trim()) {
-    showToast('Please enter your student ID', 'error');
-    return;
-  }
-
-  if (!formData.department.trim()) {
-    showToast('Please enter your department', 'error');
+  if (!formData.department) {
+    showToast('Please select your department', 'error');
     return;
   }
 
   const year = Number(formData.year);
-  if (!Number.isInteger(year) || year < 1 || year > 10) {
-    showToast('Year must be an integer between 1 and 10', 'error');
-    return;
-  }
-
-  if (!formData.phone.trim()) {
-    showToast('Please enter your phone number', 'error');
+  if (!Number.isInteger(year) || year < 1 || year > 4) {
+    showToast('Please select a valid year (1-4)', 'error');
     return;
   }
 
@@ -200,10 +197,9 @@ async function submitRegister() {
       email,
       password: formData.password,
       name: formData.name.trim(),
-      student_id: formData.studentId.trim(),
-      department: formData.department.trim(),
+      student_id: inferredStudentId,
+      department: formData.department,
       year,
-      phone: formData.phone.trim(),
     });
 
     showToast('Account created. Enter the email verification code to continue.', 'success');
@@ -256,43 +252,29 @@ function goToLogin() {
           />
         </up-form-item>
 
-        <up-form-item label="Student ID" prop="studentId" required>
-          <up-input
-            v-model="formData.studentId"
-            type="text"
-            clearable
-            placeholder="Your student ID"
-            border="surround"
-          />
-        </up-form-item>
-
         <up-form-item label="Department" prop="department" required>
-          <up-input
-            v-model="formData.department"
-            type="text"
-            clearable
-            placeholder="Your department"
-            border="surround"
+          <up-picker
+            v-model="departmentPickerValue"
+            hasInput
+            :columns="departmentColumns"
+            keyName="text"
+            valueName="value"
+            title="Select Department"
+            placeholder="Select your department"
+            :inputProps="{ readonly: true, border: 'surround' }"
           />
         </up-form-item>
 
-        <up-form-item label="Academic Year (1-10)" prop="year" required>
-          <up-input
-            v-model="formData.year"
-            type="number"
-            clearable
-            placeholder="e.g. 1"
-            border="surround"
-          />
-        </up-form-item>
-
-        <up-form-item label="Phone" prop="phone" required>
-          <up-input
-            v-model="formData.phone"
-            type="text"
-            clearable
-            placeholder="Your phone number"
-            border="surround"
+        <up-form-item label="Academic Year (1-4)" prop="year" required>
+          <up-picker
+            v-model="yearPickerValue"
+            hasInput
+            :columns="yearColumns"
+            keyName="text"
+            valueName="value"
+            title="Select Academic Year"
+            placeholder="Select your year"
+            :inputProps="{ readonly: true, border: 'surround' }"
           />
         </up-form-item>
 
