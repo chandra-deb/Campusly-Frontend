@@ -1,0 +1,294 @@
+export type ActivityType = 'GENERAL' | 'WORKSHOP' | 'COMPETITION';
+export type ActivityStatus = 'DRAFT' | 'PUBLISHED' | 'COMPLETED' | 'CANCELLED';
+
+export type UserRegistrationState =
+    | 'NOT_REGISTERED'
+    | 'REGISTERED'
+    | 'WAITLISTED'
+    | 'PREVIOUSLY_WITHDRAWN'
+    | 'PREVIOUSLY_LEFT_WAITLIST';
+
+export type ActivityRegistrationState =
+    | 'REGISTRATION_OPEN'
+    | 'CAPACITY_FULL'
+    | 'WAITLIST_FULL'
+    | 'REGISTRATION_CLOSED'
+    | 'ACTIVITY_ENDED'
+    | 'NOT_AVAILABLE';
+
+export interface ActivitySummary {
+    id: number;
+    org_id: number;
+    title: string;
+    description?: string | null;
+    location?: string | null;
+    category?: string | null;
+    type: ActivityType;
+    status: ActivityStatus;
+    max_participants?: number | null;
+    current_participants: number;
+    has_waitlist: boolean;
+    waitlist_max?: number | null;
+    registration_open?: string | null;
+    registration_close?: string | null;
+    priority_departments?: string[];
+    is_priority_activity?: boolean;
+    start_date?: string | null;
+    end_date?: string | null;
+}
+
+export interface ActivitySession {
+    id: number;
+    start_time: string;
+    end_time: string;
+    location?: string | null;
+    status: 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+}
+
+export interface StampRule {
+    id: number;
+    name: string;
+    description?: string | null;
+}
+
+export interface RegistrationStatusActions {
+    can_register: boolean;
+    can_withdraw: boolean;
+    can_join_waitlist: boolean;
+    can_leave_waitlist: boolean;
+}
+
+export interface RegistrationStatusDeadlines {
+    withdrawal_deadline?: string | null;
+}
+
+export interface StudentRegistrationStatus {
+    user_state: UserRegistrationState;
+    activity_state: ActivityRegistrationState;
+    waitlist_position?: number | null;
+    actions: RegistrationStatusActions;
+    deadlines: RegistrationStatusDeadlines;
+    is_pending?: boolean;
+    is_priority_activity?: boolean;
+    is_student_priority?: boolean;
+    final_position_at?: string | null;
+    used_member_invite?: boolean;
+}
+
+export interface ActivityDetailWithStatus extends ActivitySummary {
+    created_at: string;
+    updated_at: string;
+    sessions: ActivitySession[];
+    stamp_rules: StampRule[];
+    registration_status: StudentRegistrationStatus;
+}
+
+export interface ActivityListParams {
+    skip?: number;
+    limit?: number;
+    status?: ActivityStatus;
+    org_id?: number;
+}
+
+type UnknownRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): UnknownRecord {
+    if (typeof value === 'object' && value !== null) {
+        return value as UnknownRecord;
+    }
+
+    return {};
+}
+
+function asArray(value: unknown): unknown[] {
+    return Array.isArray(value) ? value : [];
+}
+
+function readString(value: unknown, fallback = ''): string {
+    return typeof value === 'string' ? value : fallback;
+}
+
+function readNullableString(value: unknown): string | null {
+    return typeof value === 'string' ? value : null;
+}
+
+function readNumber(value: unknown, fallback = 0): number {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+        return value;
+    }
+
+    if (typeof value === 'string') {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed)) {
+            return parsed;
+        }
+    }
+
+    return fallback;
+}
+
+function readNullableNumber(value: unknown): number | null {
+    if (value === null || value === undefined) {
+        return null;
+    }
+
+    return readNumber(value);
+}
+
+function readBoolean(value: unknown, fallback = false): boolean {
+    return typeof value === 'boolean' ? value : fallback;
+}
+
+function readStringArray(value: unknown): string[] {
+    return asArray(value).filter((item): item is string => typeof item === 'string');
+}
+
+function readEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+    if (typeof value === 'string' && (allowed as readonly string[]).includes(value)) {
+        return value as T;
+    }
+
+    return fallback;
+}
+
+const ACTIVITY_TYPES = ['GENERAL', 'WORKSHOP', 'COMPETITION'] as const;
+const ACTIVITY_STATUSES = ['DRAFT', 'PUBLISHED', 'COMPLETED', 'CANCELLED'] as const;
+const USER_REGISTRATION_STATES = [
+    'NOT_REGISTERED',
+    'REGISTERED',
+    'WAITLISTED',
+    'PREVIOUSLY_WITHDRAWN',
+    'PREVIOUSLY_LEFT_WAITLIST',
+] as const;
+const ACTIVITY_REGISTRATION_STATES = [
+    'REGISTRATION_OPEN',
+    'CAPACITY_FULL',
+    'WAITLIST_FULL',
+    'REGISTRATION_CLOSED',
+    'ACTIVITY_ENDED',
+    'NOT_AVAILABLE',
+] as const;
+const SESSION_STATUSES = ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] as const;
+
+function mapRegistrationStatusActions(raw: unknown): RegistrationStatusActions {
+    const source = asRecord(raw);
+
+    return {
+        can_register: readBoolean(source.can_register, false),
+        can_withdraw: readBoolean(source.can_withdraw, false),
+        can_join_waitlist: readBoolean(source.can_join_waitlist, false),
+        can_leave_waitlist: readBoolean(source.can_leave_waitlist, false),
+    };
+}
+
+function mapRegistrationStatusDeadlines(raw: unknown): RegistrationStatusDeadlines {
+    const source = asRecord(raw);
+
+    return {
+        withdrawal_deadline: readNullableString(source.withdrawal_deadline),
+    };
+}
+
+export function mapStudentRegistrationStatus(raw: unknown): StudentRegistrationStatus {
+    const source = asRecord(raw);
+
+    return {
+        user_state: readEnum(source.user_state, USER_REGISTRATION_STATES, 'NOT_REGISTERED'),
+        activity_state: readEnum(source.activity_state, ACTIVITY_REGISTRATION_STATES, 'NOT_AVAILABLE'),
+        waitlist_position: readNullableNumber(source.waitlist_position),
+        actions: mapRegistrationStatusActions(source.actions),
+        deadlines: mapRegistrationStatusDeadlines(source.deadlines),
+        is_pending: readBoolean(source.is_pending, false),
+        is_priority_activity: readBoolean(source.is_priority_activity, false),
+        is_student_priority: readBoolean(source.is_student_priority, false),
+        final_position_at: readNullableString(source.final_position_at),
+        used_member_invite: readBoolean(source.used_member_invite, false),
+    };
+}
+
+function mapActivitySession(raw: unknown): ActivitySession {
+    const source = asRecord(raw);
+
+    return {
+        id: readNumber(source.id),
+        start_time: readString(source.start_time),
+        end_time: readString(source.end_time),
+        location: readNullableString(source.location),
+        status: readEnum(source.status, SESSION_STATUSES, 'SCHEDULED'),
+    };
+}
+
+function mapStampRule(raw: unknown): StampRule {
+    const source = asRecord(raw);
+
+    return {
+        id: readNumber(source.id),
+        name: readString(source.name, 'Stamp Rule'),
+        description: readNullableString(source.description),
+    };
+}
+
+export function mapActivitySummary(raw: unknown): ActivitySummary {
+    const source = asRecord(raw);
+
+    return {
+        id: readNumber(source.id),
+        org_id: readNumber(source.org_id),
+        title: readString(source.title, 'Untitled Activity'),
+        description: readNullableString(source.description),
+        location: readNullableString(source.location),
+        category: readNullableString(source.category),
+        type: readEnum(source.type, ACTIVITY_TYPES, 'GENERAL'),
+        status: readEnum(source.status, ACTIVITY_STATUSES, 'DRAFT'),
+        max_participants: readNullableNumber(source.max_participants),
+        current_participants: readNumber(source.current_participants),
+        has_waitlist: readBoolean(source.has_waitlist, false),
+        waitlist_max: readNullableNumber(source.waitlist_max),
+        registration_open: readNullableString(source.registration_open),
+        registration_close: readNullableString(source.registration_close),
+        priority_departments: readStringArray(source.priority_departments),
+        is_priority_activity: readBoolean(source.is_priority_activity, false),
+        start_date: readNullableString(source.start_date),
+        end_date: readNullableString(source.end_date),
+    };
+}
+
+export function mapActivityDetailWithStatus(raw: unknown): ActivityDetailWithStatus {
+    const source = asRecord(raw);
+    const summary = mapActivitySummary(source);
+
+    return {
+        ...summary,
+        created_at: readString(source.created_at),
+        updated_at: readString(source.updated_at),
+        sessions: asArray(source.sessions).map(mapActivitySession),
+        stamp_rules: asArray(source.stamp_rules).map(mapStampRule),
+        registration_status: mapStudentRegistrationStatus(source.registration_status),
+    };
+}
+
+export function unwrapApiPayload<T>(raw: unknown): T {
+    if (Array.isArray(raw)) {
+        return raw as T;
+    }
+
+    const source = asRecord(raw);
+
+    if ('data' in source) {
+        return source.data as T;
+    }
+
+    if ('result' in source) {
+        return source.result as T;
+    }
+
+    if ('results' in source) {
+        return source.results as T;
+    }
+
+    if ('item' in source) {
+        return source.item as T;
+    }
+
+    return raw as T;
+}

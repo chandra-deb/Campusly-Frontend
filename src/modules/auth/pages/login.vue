@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { onLoad } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/app/store/auth.store';
-import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { APP_ROUTES, isValidInternalRoute, toPageUrl } from '@/app/routes/app-routes';
 
 const authStore = useAuthStore();
 
@@ -9,6 +10,14 @@ const email = ref('');
 const password = ref('');
 const loading = ref(false);
 const errorMessage = ref('');
+const returnUrl = ref('');
+
+onLoad((query) => {
+  if (typeof query?.returnUrl === 'string') {
+    const decoded = decodeURIComponent(query.returnUrl);
+    returnUrl.value = isValidInternalRoute(decoded) ? decoded : '';
+  }
+});
 
 function goToRegister() {
   uni.navigateTo({
@@ -27,7 +36,7 @@ async function submitLogin() {
   try {
     await authStore.login(email.value.trim(), password.value);
     uni.redirectTo({
-      url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
+      url: returnUrl.value || toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
     });
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : 'Login failed';

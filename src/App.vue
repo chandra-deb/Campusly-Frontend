@@ -1,9 +1,32 @@
 <script setup lang="ts">
 import { onLaunch, onShow, onHide } from "@dcloudio/uni-app";
 import { bootstrapAuthCore } from '@/app/core/bootstrap/auth.bootstrap';
+import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+
+function handleH5SharedActivityLink() {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  const match = window.location.pathname.match(/^\/activities\/(\d+)\/register$/);
+  if (!match) {
+    return;
+  }
+
+  const activityId = match[1];
+  const invite = new URLSearchParams(window.location.search).get('invite');
+  const target = `${toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_DETAIL)}?id=${activityId}${
+    invite ? `&invite=${encodeURIComponent(invite)}` : ''
+  }`;
+
+  uni.reLaunch({
+    url: target,
+  });
+}
 
 onLaunch(() => {
   bootstrapAuthCore();
+  handleH5SharedActivityLink();
   console.log("App Launch");
 });
 onShow(() => {

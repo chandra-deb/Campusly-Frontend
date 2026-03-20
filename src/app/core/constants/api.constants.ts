@@ -12,3 +12,14 @@ export const AUTH_ENDPOINTS = {
     VERIFY_EMAIL: '/auth/verify-email',
     RESEND_VERIFICATION: '/auth/resend-verification',
 } as const;
+
+export const ACTIVITY_ENDPOINTS = {
+    LIST: '/activities',
+    LIST_FOR_STUDENT: '/activities/for-student',
+    DETAIL: (activityId: number | string) => `/activities/${activityId}`,
+    DETAIL_FOR_STUDENT: (activityId: number | string) =>
+        `/activities/${activityId}/for-student`,
+    PARTICIPANTS: (activityId: number | string) => `/activities/${activityId}/participants`,
+    ATTENDANCE_PROGRESS: (activityId: number | string) =>
+        `/activities/${activityId}/attendance/progress`,
+} as const;

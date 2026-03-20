@@ -1,37 +1,68 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
+import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
+import {
+  getRegisteredActivityProgressList,
+  type RegisteredActivityProgressSummary,
+} from '@/app/data/repositories/student-activities.repository';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 
-interface RegisteredActivity {
-  id: string;
-  title: string;
-  type: string;
-  completedSteps: number;
-  totalSteps: number;
+const registeredActivities = ref<RegisteredActivityProgressSummary[]>([]);
+const isLoading = ref(false);
+const errorMessage = ref('');
+const hasError = computed(() => Boolean(errorMessage.value));
+
+async function loadProgressList(stopRefresh = false) {
+  if (isLoading.value) {
+    if (stopRefresh) {
+      uni.stopPullDownRefresh();
+    }
+
+    return;
+  }
+
+  isLoading.value = true;
+  errorMessage.value = '';
+
+  try {
+    registeredActivities.value = await getRegisteredActivityProgressList();
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : 'Failed to load progress list';
+  } finally {
+    isLoading.value = false;
+
+    if (stopRefresh) {
+      uni.stopPullDownRefresh();
+    }
+  }
 }
 
-const registeredActivities = ref<RegisteredActivity[]>([
-  {
-    id: 'r1',
-    title: 'Team Building Warmup',
-    type: 'Workshop',
-    completedSteps: 2,
-    totalSteps: 5,
-  },
-  {
-    id: 'r2',
-    title: 'Communication Basics',
-    type: 'Session',
-    completedSteps: 4,
-    totalSteps: 6,
-  },
-]);
-
-function openProgressDetail(activity: RegisteredActivity) {
+function openProgressDetail(activity: RegisteredActivityProgressSummary) {
   uni.navigateTo({
-    url: `${toPageUrl(APP_ROUTES.STUDENT_PROGRESS_DETAIL)}?activityId=${activity.id}&title=${encodeURIComponent(activity.title)}`,
+    url: `${toPageUrl(APP_ROUTES.STUDENT_PROGRESS_DETAIL)}?activityId=${activity.activityId}&title=${encodeURIComponent(activity.title)}`,
   });
 }
+
+function formatType(type: string): string {
+  switch (type) {
+    case 'GENERAL':
+      return 'General';
+    case 'WORKSHOP':
+      return 'Workshop';
+    case 'COMPETITION':
+      return 'Competition';
+    default:
+      return type;
+  }
+}
+
+onShow(() => {
+  void loadProgressList();
+});
+
+onPullDownRefresh(() => {
+  void loadProgressList(true);
+});
 
 function handleTabChange(tabIndex: number | string) {
   if (tabIndex === 0 || tabIndex === '0') {
@@ -54,13 +85,21 @@ function handleTabChange(tabIndex: number | string) {
     <text class="page-title">My Progress</text>
     <text class="page-subtitle">Only registered activities are shown here.</text>
 
-    <view v-if="registeredActivities.length" class="list-wrap">
-      <view v-for="activity in registeredActivities" :key="activity.id" class="progress-card" @click="openProgressDetail(activity)">
+    <up-skeleton v-if="isLoading && !registeredActivities.length" rows="5" title :loading="true" />
+
+    <view v-else-if="hasError && !registeredActivities.length" class="state-card">
+      <text class="state-title">Could not load progress</text>
+      <text class="state-message">{{ errorMessage }}</text>
+      <up-button type="primary" size="small" @click="loadProgressList">Retry</up-button>
+    </view>
+
+    <view v-else-if="registeredActivities.length" class="list-wrap">
+      <view v-for="activity in registeredActivities" :key="activity.activityId" class="progress-card" @click="openProgressDetail(activity)">
         <view class="progress-head">
           <text class="activity-title">{{ activity.title }}</text>
-          <up-tag :text="activity.type" type="success" size="mini" plain />
+          <up-tag :text="formatType(activity.type)" type="success" size="mini" plain />
         </view>
-        <text class="progress-meta">Progress: {{ activity.completedSteps }}/{{ activity.totalSteps }}</text>
+        <text class="progress-meta">Progress: {{ activity.completedSteps }}/{{ activity.totalSteps }} ({{ activity.percentage }}%)</text>
         <up-button size="mini" type="primary">Open Progress</up-button>
       </view>
     </view>
@@ -135,5 +174,26 @@ function handleTabChange(tabIndex: number | string) {
 .progress-meta {
   font-size: 24rpx;
   color: #475569;
+}
+
+.state-card {
+  background: #fff;
+  border-radius: 18rpx;
+  padding: 24rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.07);
+}
+
+.state-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.state-message {
+  font-size: 24rpx;
+  color: #64748b;
 }
 </style>

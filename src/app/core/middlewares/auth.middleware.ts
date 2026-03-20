@@ -19,9 +19,10 @@ function shouldAllowNavigation(targetPath: string): boolean {
     return authStore.isAuthenticated.value;
 }
 
-function redirectToLogin(): void {
+function redirectToLogin(returnUrl?: string): void {
+    const encoded = returnUrl ? `?returnUrl=${encodeURIComponent(returnUrl)}` : '';
     uni.navigateTo({
-        url: toPageUrl(APP_ROUTES.AUTH_LOGIN),
+        url: `${toPageUrl(APP_ROUTES.AUTH_LOGIN)}${encoded}`,
     });
 }
 
@@ -32,7 +33,7 @@ function createGuardInterceptor() {
             const allow = shouldAllowNavigation(targetPath);
 
             if (!allow) {
-                redirectToLogin();
+                redirectToLogin(targetPath);
             }
 
             return allow;

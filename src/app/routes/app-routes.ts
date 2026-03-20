@@ -5,15 +5,21 @@ export const APP_ROUTES = {
     AUTH_VERIFY_EMAIL: 'modules/auth/pages/verify-email',
     STUDENT_HOME: 'modules/student/pages/home',
     STUDENT_ACTIVITY_LIST: 'modules/student/pages/activity-list',
+    STUDENT_ACTIVITY_DETAIL: 'modules/student/pages/activity-detail',
     STUDENT_PROGRESS_LIST: 'modules/student/pages/progress-list',
     STUDENT_PROGRESS_DETAIL: 'modules/student/pages/progress-detail',
+    STUDENT_ATTENDANCE_ENTRY: 'modules/student/pages/attendance-entry',
+    STUDENT_ATTENDANCE_CONFIRMATION: 'modules/student/pages/attendance-confirmation',
 } as const;
 
 const PROTECTED_ROUTES = new Set<string>([
     APP_ROUTES.STUDENT_HOME,
     APP_ROUTES.STUDENT_ACTIVITY_LIST,
+    APP_ROUTES.STUDENT_ACTIVITY_DETAIL,
     APP_ROUTES.STUDENT_PROGRESS_LIST,
     APP_ROUTES.STUDENT_PROGRESS_DETAIL,
+    APP_ROUTES.STUDENT_ATTENDANCE_ENTRY,
+    APP_ROUTES.STUDENT_ATTENDANCE_CONFIRMATION,
 ]);
 
 export function normalizeRoutePath(urlOrPath: string): string {
@@ -28,4 +34,8 @@ export function isProtectedRoute(urlOrPath: string): boolean {
 
 export function toPageUrl(path: string): string {
     return path.startsWith('/') ? path : `/${path}`;
+}
+
+export function isValidInternalRoute(urlOrPath: string): boolean {
+    return urlOrPath.startsWith('/') && !urlOrPath.startsWith('//') && !urlOrPath.includes('://');
 }

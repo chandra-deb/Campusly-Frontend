@@ -44,6 +44,12 @@
 			}
 		},
 		{
+			"path": "modules/student/pages/activity-detail",
+			"style": {
+				"navigationBarTitleText": "Activity Detail"
+			}
+		},
+		{
 			"path": "modules/student/pages/progress-list",
 			"style": {
 				"navigationBarTitleText": "My Progress"
@@ -53,6 +59,18 @@
 			"path": "modules/student/pages/progress-detail",
 			"style": {
 				"navigationBarTitleText": "Progress Detail"
+			}
+		},
+		{
+			"path": "modules/student/pages/attendance-entry",
+			"style": {
+				"navigationBarTitleText": "Attendance Entry"
+			}
+		},
+		{
+			"path": "modules/student/pages/attendance-confirmation",
+			"style": {
+				"navigationBarTitleText": "Attendance Confirmed"
 			}
 		}
 	],
