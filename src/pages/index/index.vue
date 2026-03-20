@@ -1,10 +1,31 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { onLoad, onShow } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/app/store/auth.store';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 
 const authStore = useAuthStore();
 const isAuthenticated = computed(() => authStore.isAuthenticated.value);
+
+function redirectAuthenticatedUser() {
+  authStore.hydrateSession();
+
+  if (!authStore.isAuthenticated.value) {
+    return;
+  }
+
+  uni.redirectTo({
+    url: toPageUrl(APP_ROUTES.STUDENT_HOME),
+  });
+}
+
+onLoad(() => {
+  redirectAuthenticatedUser();
+});
+
+onShow(() => {
+  redirectAuthenticatedUser();
+});
 
 function goToLogin() {
   uni.navigateTo({
