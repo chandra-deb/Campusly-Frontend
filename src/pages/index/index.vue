@@ -1,34 +1,53 @@
-
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed } from 'vue';
+import { useAuthStore } from '@/app/store/auth.store';
+import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 
-const title = ref('标题')
-const list = ref([
-  {
-    name: '选项一',
-    subname: '选项一描述',
-    color: '#ffaa7f',
-    fontSize: '20'
-  },
-  {
-    name: '选项二禁用',
-    disabled: true
-  },
-  {
-    name: '开启load加载',
-    loading: true
-  }
-])
-const show = ref(false)
+const authStore = useAuthStore();
+const isAuthenticated = computed(() => authStore.isAuthenticated.value);
+
+function goToLogin() {
+  uni.navigateTo({
+    url: toPageUrl(APP_ROUTES.AUTH_LOGIN),
+  });
+}
+
+function goToProtectedHome() {
+  uni.navigateTo({
+    url: toPageUrl(APP_ROUTES.STUDENT_HOME),
+  });
+}
 </script>
 
 <template>
-  <view style="padding: 20px">
-    <up-button type="primary">Hello uView</up-button>
-  </view>
+  <view class="index-page">
+    <text class="title">Student Core Auth Foundation</text>
+    <text class="status">
+      Authenticated: {{ isAuthenticated ? 'yes' : 'no' }}
+    </text>
 
-  <view>
-    <up-action-sheet :actions="list" :title="title" :show="show"></up-action-sheet>
-    <up-button @click="show = true">打开ActionSheet</up-button>
+    <up-button type="primary" @click="goToProtectedHome">Open protected student page</up-button>
+    <up-button plain @click="goToLogin">Open login page</up-button>
   </view>
 </template>
+
+<style scoped>
+.index-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 24rpx;
+  padding: 32rpx;
+}
+
+.title {
+  font-size: 40rpx;
+  font-weight: 700;
+}
+
+.status {
+  font-size: 28rpx;
+  color: #475569;
+}
+</style>

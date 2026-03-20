@@ -10,7 +10,19 @@
 		{
 			"path": "pages/index/index",
 			"style": {
-				"navigationBarTitleText": "uni-app"
+				"navigationBarTitleText": "Student Core"
+			}
+		},
+		{
+			"path": "modules/auth/pages/login",
+			"style": {
+				"navigationBarTitleText": "Login"
+			}
+		},
+		{
+			"path": "modules/student/pages/home",
+			"style": {
+				"navigationBarTitleText": "Student Home"
 			}
 		}
 	],
