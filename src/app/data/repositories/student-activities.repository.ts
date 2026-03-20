@@ -2,11 +2,18 @@ import {
     getActivities,
     getActivityAttendanceProgress,
     getActivityDetailForStudent,
+    joinWaitlist,
+    leaveWaitlist,
+    registerForActivity,
+    withdrawFromActivity,
 } from '@/app/data/api/activities.api';
 import type {
     ActivityDetailWithStatus,
+    LeaveWaitlistResponse,
+    RegistrationResultResponse,
     ActivitySummary,
     ActivityType,
+    WithdrawResponse,
 } from '@/app/data/models/activity.models';
 
 export interface RegisteredActivityProgressSummary {
@@ -160,4 +167,26 @@ export async function getRegisteredActivityProgressList(): Promise<RegisteredAct
             const bTime = b.startDate ? Date.parse(b.startDate) : 0;
             return bTime - aTime;
         });
+}
+
+export async function registerForStudentActivity(
+    activityId: number,
+    inviteToken?: string,
+): Promise<RegistrationResultResponse> {
+    return registerForActivity(activityId, inviteToken);
+}
+
+export async function joinStudentActivityWaitlist(
+    activityId: number,
+    inviteToken?: string,
+): Promise<RegistrationResultResponse> {
+    return joinWaitlist(activityId, inviteToken);
+}
+
+export async function withdrawStudentActivity(activityId: number): Promise<WithdrawResponse> {
+    return withdrawFromActivity(activityId);
+}
+
+export async function leaveStudentActivityWaitlist(activityId: number): Promise<LeaveWaitlistResponse> {
+    return leaveWaitlist(activityId);
 }

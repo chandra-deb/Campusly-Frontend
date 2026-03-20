@@ -2,12 +2,18 @@ import { ACTIVITY_ENDPOINTS } from '@/app/core/constants/api.constants';
 import { request } from '@/app/data/api/http.client';
 import type {
     ActivityDetailWithStatus,
+    LeaveWaitlistResponse,
     ActivityListParams,
+    RegistrationResultResponse,
     ActivitySummary,
+    WithdrawResponse,
 } from '@/app/data/models/activity.models';
 import {
     mapActivityDetailWithStatus,
     mapActivitySummary,
+    mapLeaveWaitlistResponse,
+    mapRegistrationResultResponse,
+    mapWithdrawResponse,
     unwrapApiPayload,
 } from '@/app/data/models/activity.models';
 
@@ -65,4 +71,45 @@ export async function getActivityAttendanceProgress(activityId: number): Promise
         url: ACTIVITY_ENDPOINTS.ATTENDANCE_PROGRESS(activityId),
         method: 'GET',
     });
+}
+
+export async function registerForActivity(
+    activityId: number,
+    inviteToken?: string,
+): Promise<RegistrationResultResponse> {
+    const endpoint = ACTIVITY_ENDPOINTS.REGISTER(activityId);
+    const response = await request<unknown>({
+        url: inviteToken ? `${endpoint}?invite=${encodeURIComponent(inviteToken)}` : endpoint,
+        method: 'POST',
+    });
+
+    const payload = unwrapApiPayload<unknown>(response);
+    return mapRegistrationResultResponse(payload);
+}
+
+export async function withdrawFromActivity(activityId: number): Promise<WithdrawResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.WITHDRAW(activityId),
+        method: 'POST',
+    });
+
+    const payload = unwrapApiPayload<unknown>(response);
+    return mapWithdrawResponse(payload);
+}
+
+export async function leaveWaitlist(activityId: number): Promise<LeaveWaitlistResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.WAITLIST_LEAVE(activityId),
+        method: 'POST',
+    });
+
+    const payload = unwrapApiPayload<unknown>(response);
+    return mapLeaveWaitlistResponse(payload);
+}
+
+export async function joinWaitlist(
+    activityId: number,
+    inviteToken?: string,
+): Promise<RegistrationResultResponse> {
+    return registerForActivity(activityId, inviteToken);
 }

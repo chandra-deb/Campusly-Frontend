@@ -75,6 +75,36 @@ export interface StudentRegistrationStatus {
     used_member_invite?: boolean;
 }
 
+export interface RegisterForActivityRequest {
+    invite?: string;
+}
+
+export interface RegistrationResultResponse {
+    status: 'REGISTERED' | 'WAITLIST' | 'PENDING_PRIORITY' | string;
+    ticket_number: number;
+    waitlist_position?: number | null;
+    registered_at: string;
+    activity_id: number;
+    student_id: number;
+    message: string;
+    is_priority_activity: boolean;
+    is_student_priority: boolean;
+    final_position_at?: string | null;
+    used_member_invite: boolean;
+}
+
+export interface WithdrawResponse {
+    success: boolean;
+    message: string;
+    registration_id: number;
+}
+
+export interface LeaveWaitlistResponse {
+    success: boolean;
+    message: string;
+    waitlist_entry_id: number;
+}
+
 export interface ActivityDetailWithStatus extends ActivitySummary {
     created_at: string;
     updated_at: string;
@@ -186,6 +216,44 @@ function mapRegistrationStatusDeadlines(raw: unknown): RegistrationStatusDeadlin
 
     return {
         withdrawal_deadline: readNullableString(source.withdrawal_deadline),
+    };
+}
+
+export function mapRegistrationResultResponse(raw: unknown): RegistrationResultResponse {
+    const source = asRecord(raw);
+
+    return {
+        status: readString(source.status, 'WAITLIST'),
+        ticket_number: readNumber(source.ticket_number),
+        waitlist_position: readNullableNumber(source.waitlist_position),
+        registered_at: readString(source.registered_at),
+        activity_id: readNumber(source.activity_id),
+        student_id: readNumber(source.student_id),
+        message: readString(source.message, 'Registration updated'),
+        is_priority_activity: readBoolean(source.is_priority_activity, false),
+        is_student_priority: readBoolean(source.is_student_priority, false),
+        final_position_at: readNullableString(source.final_position_at),
+        used_member_invite: readBoolean(source.used_member_invite, false),
+    };
+}
+
+export function mapWithdrawResponse(raw: unknown): WithdrawResponse {
+    const source = asRecord(raw);
+
+    return {
+        success: readBoolean(source.success, false),
+        message: readString(source.message, 'Withdrawal completed'),
+        registration_id: readNumber(source.registration_id),
+    };
+}
+
+export function mapLeaveWaitlistResponse(raw: unknown): LeaveWaitlistResponse {
+    const source = asRecord(raw);
+
+    return {
+        success: readBoolean(source.success, false),
+        message: readString(source.message, 'Waitlist updated'),
+        waitlist_entry_id: readNumber(source.waitlist_entry_id),
     };
 }
 

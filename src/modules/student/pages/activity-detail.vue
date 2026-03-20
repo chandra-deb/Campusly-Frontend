@@ -1,11 +1,20 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
-import { getActivityDetailForStudent } from '@/app/data/api/activities.api';
+import {
+  getActivityDetailForStudent,
+  leaveWaitlist,
+  registerForActivity,
+  withdrawFromActivity,
+} from '@/app/data/api/activities.api';
+import { ApiError } from '@/app/data/api/http.client';
 import type {
   ActivityDetailWithStatus,
   ActivitySession,
   ActivityRegistrationState,
+  RegistrationResultResponse,
+  StudentRegistrationStatus,
+  RegistrationStatusActions,
   UserRegistrationState,
 } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
@@ -17,6 +26,7 @@ const ACTIVITY_DETAIL_PATH = '/modules/student/pages/activity-detail';
 const activityId = ref<number | null>(null);
 const inviteToken = ref('');
 const isLoading = ref(true);
+const isActionLoading = ref(false);
 const errorMessage = ref('');
 const detail = ref<ActivityDetailWithStatus | null>(null);
 
@@ -29,6 +39,51 @@ const isRegistrationOpen = computed(() =>
 );
 
 const isRegistered = computed(() => registrationStatus.value?.user_state === 'REGISTERED');
+
+const isWaitlisted = computed(() => registrationStatus.value?.user_state === 'WAITLISTED');
+
+const isPending = computed(() => Boolean(registrationStatus.value?.is_pending));
+
+const canRegister = computed(() => Boolean(registrationStatus.value?.actions.can_register));
+
+const canWithdraw = computed(() => Boolean(registrationStatus.value?.actions.can_withdraw));
+
+const canJoinWaitlist = computed(() => Boolean(registrationStatus.value?.actions.can_join_waitlist));
+
+const canLeaveWaitlist = computed(() => Boolean(registrationStatus.value?.actions.can_leave_waitlist));
+
+const waitlistPosition = computed(() => registrationStatus.value?.waitlist_position ?? null);
+
+const withdrawalDeadline = computed(() => registrationStatus.value?.deadlines.withdrawal_deadline ?? null);
+
+const isBeforeRegistrationOpen = computed(() => {
+  const openAt = detail.value?.registration_open;
+
+  if (!openAt) {
+    return false;
+  }
+
+  const opensAt = Date.parse(openAt);
+  if (Number.isNaN(opensAt)) {
+    return false;
+  }
+
+  return Date.now() < opensAt;
+});
+
+const activityHasEnded = computed(() => {
+  const endAt = detail.value?.end_date;
+  if (!endAt) {
+    return false;
+  }
+
+  const endTime = Date.parse(endAt);
+  if (Number.isNaN(endTime)) {
+    return false;
+  }
+
+  return Date.now() > endTime;
+});
 
 const isCompleted = computed(() =>
   registrationStatus.value?.user_state === 'REGISTERED' &&
@@ -46,10 +101,259 @@ const nextSession = computed(() => {
   return future[0] ?? null;
 });
 
+const hasOngoingSession = computed(() => {
+  const sessions = detail.value?.sessions ?? [];
+  const now = Date.now();
+
+  return sessions.some((session) => {
+    const start = Date.parse(session.start_time);
+    const end = Date.parse(session.end_time);
+
+    if (Number.isNaN(start) || Number.isNaN(end)) {
+      return false;
+    }
+
+    return now >= start && now <= end;
+  });
+});
+
+const nextUpcomingSession = computed(() => {
+  const sessions = detail.value?.sessions ?? [];
+  const now = Date.now();
+
+  const future = sessions
+    .filter((session) => Date.parse(session.start_time) > now)
+    .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
+
+  return future[0] ?? null;
+});
+
 const sortedSessions = computed(() => {
   const sessions = detail.value?.sessions ?? [];
   return [...sessions].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
 });
+
+type CtaActionKind = 'none' | 'register' | 'withdraw' | 'join_waitlist' | 'leave_waitlist';
+
+type CtaTone = 'green' | 'grey' | 'blueGrey' | 'red' | 'orange' | 'amber' | 'blue' | 'primary';
+
+interface CtaInfo {
+  tone: 'blue' | 'red' | 'orange';
+  icon: string;
+  line1: string;
+  line2?: string;
+}
+
+interface CtaConfig {
+  text: string;
+  icon: string;
+  tone: CtaTone;
+  action: CtaActionKind;
+  disabled: boolean;
+  info: CtaInfo | null;
+}
+
+const ctaConfig = computed<CtaConfig>(() => {
+  const status = registrationStatus.value;
+
+  if (!status) {
+    return {
+      text: 'Unavailable',
+      icon: 'info-circle',
+      tone: 'grey',
+      action: 'none',
+      disabled: true,
+      info: null,
+    };
+  }
+
+  if (isCompleted.value) {
+    return {
+      text: 'Completed',
+      icon: 'checkmark',
+      tone: 'green',
+      action: 'none',
+      disabled: true,
+      info: null,
+    };
+  }
+
+  if (activityHasEnded.value) {
+    return {
+      text: 'Activity Ended',
+      icon: 'calendar',
+      tone: 'grey',
+      action: 'none',
+      disabled: true,
+      info: null,
+    };
+  }
+
+  if (isBeforeRegistrationOpen.value) {
+    return {
+      text: 'Registration Opens Soon',
+      icon: 'clock',
+      tone: 'blueGrey',
+      action: 'none',
+      disabled: true,
+      info: buildOpeningInfo(),
+    };
+  }
+
+  if (canWithdraw.value) {
+    return {
+      text: 'Withdraw',
+      icon: 'minus-circle',
+      tone: 'red',
+      action: 'withdraw',
+      disabled: false,
+      info: buildWithdrawalInfo(),
+    };
+  }
+
+  if (isRegistered.value && isPending.value) {
+    return {
+      text: 'Withdraw',
+      icon: 'minus-circle',
+      tone: 'red',
+      action: 'none',
+      disabled: true,
+      info: buildWithdrawalInfo(),
+    };
+  }
+
+  if (isRegistered.value && !canWithdraw.value) {
+    if (hasOngoingSession.value) {
+      return {
+        text: 'Happening Now',
+        icon: 'play-right-fill',
+        tone: 'green',
+        action: 'none',
+        disabled: true,
+        info: null,
+      };
+    }
+
+    if (nextUpcomingSession.value) {
+      return {
+        text: 'Upcoming Session',
+        icon: 'clock',
+        tone: 'blue',
+        action: 'none',
+        disabled: true,
+        info: buildUpcomingSessionInfo(nextUpcomingSession.value),
+      };
+    }
+
+    return {
+      text: 'Withdrawal Closed',
+      icon: 'lock',
+      tone: 'grey',
+      action: 'none',
+      disabled: true,
+      info: null,
+    };
+  }
+
+  if (canLeaveWaitlist.value) {
+    return {
+      text: 'Leave Waitlist',
+      icon: 'minus-circle',
+      tone: 'orange',
+      action: 'leave_waitlist',
+      disabled: false,
+      info: buildWaitlistInfo(),
+    };
+  }
+
+  if (isWaitlisted.value && isPending.value) {
+    return {
+      text: 'Leave Waitlist',
+      icon: 'minus-circle',
+      tone: 'orange',
+      action: 'none',
+      disabled: true,
+      info: buildWaitlistInfo(),
+    };
+  }
+
+  if (isWaitlisted.value && !canLeaveWaitlist.value) {
+    if (hasOngoingSession.value) {
+      return {
+        text: 'Happening Now',
+        icon: 'play-right-fill',
+        tone: 'green',
+        action: 'none',
+        disabled: true,
+        info: buildWaitlistInfo(),
+      };
+    }
+
+    if (nextUpcomingSession.value) {
+      return {
+        text: 'Upcoming Session',
+        icon: 'clock',
+        tone: 'blue',
+        action: 'none',
+        disabled: true,
+        info: buildSessionAndWaitlistInfo(nextUpcomingSession.value),
+      };
+    }
+
+    return {
+      text: 'Waitlist Locked',
+      icon: 'lock',
+      tone: 'grey',
+      action: 'none',
+      disabled: true,
+      info: buildWaitlistInfo(),
+    };
+  }
+
+  if (canJoinWaitlist.value) {
+    return {
+      text: hasInviteToken.value ? 'Join Waitlist with Priority' : 'Join Waitlist',
+      icon: hasInviteToken.value ? 'star-fill' : 'plus-circle',
+      tone: hasInviteToken.value ? 'amber' : 'orange',
+      action: 'join_waitlist',
+      disabled: false,
+      info: null,
+    };
+  }
+
+  if (canRegister.value) {
+    return {
+      text: hasInviteToken.value ? 'Register with Priority' : 'Register Now',
+      icon: hasInviteToken.value ? 'star-fill' : 'checkmark',
+      tone: hasInviteToken.value ? 'amber' : 'primary',
+      action: 'register',
+      disabled: false,
+      info: null,
+    };
+  }
+
+  return {
+    text: getDisabledButtonLabel(status),
+    icon: getDisabledIcon(getDisabledButtonLabel(status)),
+    tone: 'grey',
+    action: 'none',
+    disabled: true,
+    info: null,
+  };
+});
+
+const isCtaDisabled = computed(() => ctaConfig.value.disabled || isActionLoading.value);
+
+const ctaButtonStyle = computed(() => ({
+  height: '96rpx',
+  borderRadius: '24rpx',
+  border: '0',
+  fontSize: '30rpx',
+  fontWeight: '700',
+  color: '#ffffff',
+  background: ctaToneColor(ctaConfig.value.tone),
+  opacity: isCtaDisabled.value ? '0.68' : '1',
+}));
 
 const statusCard = computed(() => {
   const status = registrationStatus.value;
@@ -166,17 +470,25 @@ function parseActivityId(query: Record<string, unknown>): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-async function loadActivityDetail(targetId: number) {
-  isLoading.value = true;
-  errorMessage.value = '';
+async function loadActivityDetail(targetId: number, options?: { silent?: boolean }) {
+  const silent = Boolean(options?.silent);
+
+  if (!silent) {
+    isLoading.value = true;
+    errorMessage.value = '';
+  }
 
   try {
     detail.value = await getActivityDetailForStudent(targetId);
   } catch (error) {
-    detail.value = null;
-    errorMessage.value = error instanceof Error ? error.message : 'Failed to load activity detail';
+    if (!silent) {
+      detail.value = null;
+      errorMessage.value = error instanceof Error ? error.message : 'Failed to load activity detail';
+    }
   } finally {
-    isLoading.value = false;
+    if (!silent) {
+      isLoading.value = false;
+    }
   }
 }
 
@@ -222,6 +534,445 @@ function copyShareLink() {
         icon: 'none',
       });
     },
+  });
+}
+
+async function handleCtaPress() {
+  const activity = detail.value;
+
+  if (!activity || isCtaDisabled.value) {
+    return;
+  }
+
+  switch (ctaConfig.value.action) {
+    case 'register':
+      await registerAction(activity.id);
+      break;
+    case 'join_waitlist':
+      await registerAction(activity.id);
+      break;
+    case 'withdraw':
+      await withdrawAction(activity.id);
+      break;
+    case 'leave_waitlist':
+      await leaveWaitlistAction(activity.id);
+      break;
+    default:
+      break;
+  }
+}
+
+async function registerAction(targetId: number) {
+  if (isActionLoading.value || isPending.value) {
+    return;
+  }
+
+  try {
+    isActionLoading.value = true;
+    const result = await registerForActivity(targetId, inviteToken.value || undefined);
+
+    const nextState = resolveUserStateFromRegistration(result);
+    updateRegistrationStatus(nextState, {
+      waitlistPosition: result.waitlist_position,
+      isPriorityActivity: result.is_priority_activity,
+      isStudentPriority: result.is_student_priority,
+      finalPositionAt: result.final_position_at,
+      usedMemberInvite: result.used_member_invite,
+      isPending: false,
+    });
+
+    if (result.used_member_invite) {
+      uni.showToast({
+        title: 'Member priority applied',
+        icon: 'none',
+      });
+      inviteToken.value = '';
+    }
+  } catch (error) {
+    const message = parseInviteError(getApiErrorMessage(error)) ?? getApiErrorMessage(error);
+    uni.showToast({
+      title: message,
+      icon: 'none',
+      duration: 3000,
+    });
+  } finally {
+    isActionLoading.value = false;
+  }
+}
+
+async function withdrawAction(targetId: number) {
+  if (isActionLoading.value) {
+    return;
+  }
+
+  const confirmed = await confirmAction({
+    title: 'Confirm Withdrawal',
+    content: 'You will lose your spot and may not be able to re-register if the activity is full or closed.',
+    confirmText: 'Yes, Withdraw',
+    confirmColor: '#dc2626',
+  });
+
+  if (!confirmed) {
+    return;
+  }
+
+  try {
+    isActionLoading.value = true;
+    await withdrawFromActivity(targetId);
+
+    updateRegistrationStatus('PREVIOUSLY_WITHDRAWN');
+    await loadActivityDetail(targetId, { silent: true });
+
+    uni.showToast({
+      title: 'Withdrawn',
+      icon: 'none',
+    });
+  } catch (error) {
+    uni.showToast({
+      title: getApiErrorMessage(error),
+      icon: 'none',
+      duration: 3000,
+    });
+  } finally {
+    isActionLoading.value = false;
+  }
+}
+
+async function leaveWaitlistAction(targetId: number) {
+  if (isActionLoading.value) {
+    return;
+  }
+
+  const confirmed = await confirmAction({
+    title: 'Leave Waitlist',
+    content: `You will lose your position #${waitlistPosition.value ?? '?'} on the waitlist.`,
+    confirmText: 'Yes, Leave',
+    confirmColor: '#ea580c',
+  });
+
+  if (!confirmed) {
+    return;
+  }
+
+  try {
+    isActionLoading.value = true;
+    await leaveWaitlist(targetId);
+
+    updateRegistrationStatus('NOT_REGISTERED');
+    await loadActivityDetail(targetId, { silent: true });
+
+    uni.showToast({
+      title: 'Left waitlist',
+      icon: 'none',
+    });
+  } catch (error) {
+    uni.showToast({
+      title: getApiErrorMessage(error),
+      icon: 'none',
+      duration: 3000,
+    });
+  } finally {
+    isActionLoading.value = false;
+  }
+}
+
+function resolveUserStateFromRegistration(result: RegistrationResultResponse): UserRegistrationState {
+  if (result.status === 'REGISTERED' || result.status === 'PENDING_PRIORITY') {
+    return 'REGISTERED';
+  }
+
+  if (result.status === 'WAITLIST') {
+    return 'WAITLISTED';
+  }
+
+  return 'NOT_REGISTERED';
+}
+
+function updateRegistrationStatus(
+  nextUserState: UserRegistrationState,
+  options?: {
+    waitlistPosition?: number | null;
+    isPending?: boolean;
+    isPriorityActivity?: boolean;
+    isStudentPriority?: boolean;
+    finalPositionAt?: string | null;
+    usedMemberInvite?: boolean;
+  },
+) {
+  const currentDetail = detail.value;
+  const currentStatus = currentDetail?.registration_status;
+
+  if (!currentDetail || !currentStatus) {
+    return;
+  }
+
+  const updatedStatus: StudentRegistrationStatus = {
+    ...currentStatus,
+    user_state: nextUserState,
+    waitlist_position: options?.waitlistPosition ?? null,
+    actions: disableAllActions(currentStatus.actions),
+    is_pending: options?.isPending ?? false,
+    is_priority_activity: options?.isPriorityActivity ?? currentStatus.is_priority_activity,
+    is_student_priority: options?.isStudentPriority ?? currentStatus.is_student_priority,
+    final_position_at: options?.finalPositionAt ?? currentStatus.final_position_at,
+    used_member_invite: options?.usedMemberInvite ?? currentStatus.used_member_invite,
+  };
+
+  detail.value = {
+    ...currentDetail,
+    registration_status: updatedStatus,
+  };
+}
+
+function disableAllActions(actions: RegistrationStatusActions): RegistrationStatusActions {
+  return {
+    ...actions,
+    can_register: false,
+    can_withdraw: false,
+    can_join_waitlist: false,
+    can_leave_waitlist: false,
+  };
+}
+
+function getDisabledButtonLabel(status: StudentRegistrationStatus): string {
+  if (status.is_pending) {
+    return 'Processing...';
+  }
+
+  if (status.user_state === 'REGISTERED' && status.activity_state === 'ACTIVITY_ENDED') {
+    return 'Completed';
+  }
+
+  if (status.user_state === 'REGISTERED') {
+    return 'Withdrawal Closed';
+  }
+
+  if (status.user_state === 'WAITLISTED') {
+    return 'Waitlist Locked';
+  }
+
+  if (status.user_state === 'PREVIOUSLY_WITHDRAWN') {
+    if (status.activity_state === 'REGISTRATION_CLOSED') {
+      return 'Registration Closed';
+    }
+    if (status.activity_state === 'ACTIVITY_ENDED') {
+      return 'Activity Ended';
+    }
+    return 'Previously Withdrawn';
+  }
+
+  if (status.user_state === 'PREVIOUSLY_LEFT_WAITLIST') {
+    if (status.activity_state === 'REGISTRATION_CLOSED') {
+      return 'Registration Closed';
+    }
+    if (status.activity_state === 'ACTIVITY_ENDED') {
+      return 'Activity Ended';
+    }
+    return 'Previously Left Waitlist';
+  }
+
+  switch (status.activity_state) {
+    case 'WAITLIST_FULL':
+      return 'Full';
+    case 'REGISTRATION_CLOSED':
+      return 'Registration Closed';
+    case 'ACTIVITY_ENDED':
+      return 'Activity Ended';
+    case 'NOT_AVAILABLE':
+      return 'Not Available';
+    default:
+      return 'Unavailable';
+  }
+}
+
+function getDisabledIcon(label: string): string {
+  if (label.includes('Completed')) return 'checkmark';
+  if (label.includes('Closed')) return 'lock';
+  if (label.includes('Locked')) return 'lock';
+  if (label.includes('Ended')) return 'calendar';
+  if (label.includes('Full')) return 'account';
+  if (label.includes('Withdrawn')) return 'close';
+  return 'info-circle';
+}
+
+function ctaToneColor(tone: CtaTone): string {
+  switch (tone) {
+    case 'green':
+      return '#16a34a';
+    case 'grey':
+      return '#64748b';
+    case 'blueGrey':
+      return '#64748b';
+    case 'red':
+      return '#dc2626';
+    case 'orange':
+      return '#ea580c';
+    case 'amber':
+      return '#d97706';
+    case 'blue':
+      return '#2563eb';
+    default:
+      return '#1d4ed8';
+  }
+}
+
+function buildOpeningInfo(): CtaInfo | null {
+  if (!detail.value?.registration_open) {
+    return null;
+  }
+
+  return {
+    tone: 'blue',
+    icon: 'calendar',
+    line1: `Opens: ${formatDateTimeLong(detail.value.registration_open)}`,
+  };
+}
+
+function buildWaitlistInfo(): CtaInfo | null {
+  if (!waitlistPosition.value) {
+    return null;
+  }
+
+  return {
+    tone: 'orange',
+    icon: 'list-dot',
+    line1: `You are #${waitlistPosition.value} on the waitlist`,
+  };
+}
+
+function buildWithdrawalInfo(): CtaInfo | null {
+  if (!withdrawalDeadline.value) {
+    return null;
+  }
+
+  return {
+    tone: 'red',
+    icon: 'clock',
+    line1: `Withdraw by ${formatDateTimeMedium(withdrawalDeadline.value)}`,
+  };
+}
+
+function buildUpcomingSessionInfo(session: ActivitySession | null): CtaInfo | null {
+  if (!session) {
+    return null;
+  }
+
+  return {
+    tone: 'blue',
+    icon: 'calendar',
+    line1: formatSessionRange(session),
+  };
+}
+
+function buildSessionAndWaitlistInfo(session: ActivitySession | null): CtaInfo | null {
+  if (!session) {
+    return buildWaitlistInfo();
+  }
+
+  return {
+    tone: 'blue',
+    icon: 'calendar',
+    line1: formatSessionRange(session),
+    line2: waitlistPosition.value ? `Waitlist position #${waitlistPosition.value}` : undefined,
+  };
+}
+
+function formatSessionRange(session: ActivitySession): string {
+  const start = new Date(session.start_time);
+  const end = new Date(session.end_time);
+
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return 'Upcoming session';
+  }
+
+  return `${start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} @ ${start.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} - ${end.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+}
+
+function formatDateTimeLong(value: string): string {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return 'TBD';
+  }
+
+  return date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function formatDateTimeMedium(value: string): string {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return 'TBD';
+  }
+
+  return date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function getApiErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.message || 'Request failed';
+  }
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return 'Request failed';
+}
+
+function parseInviteError(message: string): string | null {
+  const lower = message.toLowerCase();
+
+  if (lower.includes('invalid invite') || lower.includes('invite not found')) {
+    return 'This invite link is invalid or has been revoked.';
+  }
+
+  if (lower.includes('expired')) {
+    return 'This invite link has expired.';
+  }
+
+  if (lower.includes('not a member') || lower.includes('not member')) {
+    return 'Only organization members can use this invite link.';
+  }
+
+  if (lower.includes('deactivated') || lower.includes('revoked')) {
+    return 'This invite link has been deactivated by the organizer.';
+  }
+
+  return null;
+}
+
+function confirmAction(options: {
+  title: string;
+  content: string;
+  confirmText: string;
+  confirmColor: string;
+}): Promise<boolean> {
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: options.title,
+      content: options.content,
+      confirmText: options.confirmText,
+      confirmColor: options.confirmColor,
+      cancelText: 'Cancel',
+      success: (result) => {
+        resolve(Boolean(result.confirm));
+      },
+      fail: () => {
+        resolve(false);
+      },
+    });
   });
 }
 
@@ -332,11 +1083,11 @@ function statusColor(tone: string): string {
 
 onLoad((query = {}) => {
   authStore.hydrateSession();
-    const safeQuery = (query ?? {}) as Record<string, unknown>;
+  const safeQuery = (query ?? {}) as Record<string, unknown>;
 
   if (!authStore.isAuthenticated.value) {
     const currentRoute = `${ACTIVITY_DETAIL_PATH}?${new URLSearchParams(
-        safeQuery as Record<string, string>,
+      safeQuery as Record<string, string>,
     ).toString()}`;
 
     uni.redirectTo({
@@ -345,8 +1096,8 @@ onLoad((query = {}) => {
     return;
   }
 
-    const parsedId = parseActivityId(safeQuery);
-    const parsedInvite = typeof safeQuery.invite === 'string' ? safeQuery.invite : '';
+  const parsedId = parseActivityId(safeQuery);
+  const parsedInvite = typeof safeQuery.invite === 'string' ? safeQuery.invite : '';
 
   inviteToken.value = parsedInvite;
   activityId.value = parsedId;
@@ -533,8 +1284,30 @@ onLoad((query = {}) => {
         </view>
       </view>
 
-      <view class="cta-placeholder">
-        <text>Registration action area is intentionally skipped for now.</text>
+    </view>
+
+    <view v-if="!isLoading && detail" class="cta-sticky-wrap">
+      <view class="cta-panel">
+        <view v-if="ctaConfig.info" class="cta-info" :class="`cta-info-${ctaConfig.info.tone}`">
+          <up-icon :name="ctaConfig.info.icon" size="18" color="#ffffff" />
+          <view class="cta-info-copy">
+            <text class="cta-info-line">{{ ctaConfig.info.line1 }}</text>
+            <text v-if="ctaConfig.info.line2" class="cta-info-line cta-info-line-sub">{{ ctaConfig.info.line2 }}</text>
+          </view>
+        </view>
+
+        <up-button
+          :disabled="isCtaDisabled"
+          :loading="isActionLoading"
+          :loading-text="ctaConfig.text"
+          :custom-style="ctaButtonStyle"
+          @click="handleCtaPress"
+        >
+          <view class="cta-btn-inner">
+            <up-icon v-if="!isActionLoading" :name="ctaConfig.icon" size="18" color="#ffffff" />
+            <text>{{ ctaConfig.text }}</text>
+          </view>
+        </up-button>
       </view>
     </view>
 
@@ -552,7 +1325,7 @@ onLoad((query = {}) => {
 }
 
 .content-wrap {
-  padding: 24rpx 22rpx 40rpx;
+  padding: 24rpx 22rpx 220rpx;
   display: flex;
   flex-direction: column;
   gap: 18rpx;
@@ -955,11 +1728,67 @@ onLoad((query = {}) => {
   color: #64748b;
 }
 
-.cta-placeholder {
-  text-align: center;
-  padding: 30rpx 0 60rpx;
-  color: #64748b;
+.cta-sticky-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  padding: 14rpx 20rpx calc(14rpx + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, rgba(237, 241, 247, 0) 0%, rgba(237, 241, 247, 0.95) 28%, #edf1f7 100%);
+}
+
+.cta-panel {
+  background: #ffffff;
+  border-radius: 24rpx;
+  padding: 16rpx;
+  box-shadow: 0 -6rpx 24rpx rgba(15, 23, 42, 0.12);
+}
+
+.cta-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10rpx;
+  border-radius: 14rpx;
+  padding: 10rpx 12rpx;
+  margin-bottom: 12rpx;
+}
+
+.cta-info-blue {
+  background: #2563eb;
+}
+
+.cta-info-red {
+  background: #dc2626;
+}
+
+.cta-info-orange {
+  background: #ea580c;
+}
+
+.cta-info-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cta-info-line {
   font-size: 22rpx;
+  color: #ffffff;
+  line-height: 1.4;
+}
+
+.cta-info-line-sub {
+  margin-top: 2rpx;
+  opacity: 0.9;
+}
+
+.cta-btn-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
 }
 
 .state-wrap {

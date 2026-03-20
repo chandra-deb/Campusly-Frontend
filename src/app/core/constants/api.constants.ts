@@ -19,6 +19,9 @@ export const ACTIVITY_ENDPOINTS = {
     DETAIL: (activityId: number | string) => `/activities/${activityId}`,
     DETAIL_FOR_STUDENT: (activityId: number | string) =>
         `/activities/${activityId}/for-student`,
+    REGISTER: (activityId: number | string) => `/activities/${activityId}/register`,
+    WITHDRAW: (activityId: number | string) => `/activities/${activityId}/withdraw`,
+    WAITLIST_LEAVE: (activityId: number | string) => `/activities/${activityId}/waitlist/leave`,
     PARTICIPANTS: (activityId: number | string) => `/activities/${activityId}/participants`,
     ATTENDANCE_PROGRESS: (activityId: number | string) =>
         `/activities/${activityId}/attendance/progress`,
