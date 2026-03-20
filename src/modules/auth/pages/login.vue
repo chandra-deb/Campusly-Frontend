@@ -27,7 +27,7 @@ async function submitLogin() {
   try {
     await authStore.login(email.value.trim(), password.value);
     uni.redirectTo({
-      url: toPageUrl(APP_ROUTES.STUDENT_HOME),
+      url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
     });
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : 'Login failed';

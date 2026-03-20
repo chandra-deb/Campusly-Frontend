@@ -15,7 +15,7 @@ function redirectAuthenticatedUser() {
   }
 
   uni.redirectTo({
-    url: toPageUrl(APP_ROUTES.STUDENT_HOME),
+    url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
   });
 }
 
@@ -41,7 +41,7 @@ function goToRegister() {
 
 function goToProtectedHome() {
   uni.navigateTo({
-    url: toPageUrl(APP_ROUTES.STUDENT_HOME),
+    url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
   });
 }
 </script>

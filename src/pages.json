@@ -36,6 +36,24 @@
 			"style": {
 				"navigationBarTitleText": "Student Home"
 			}
+		},
+		{
+			"path": "modules/student/pages/activity-list",
+			"style": {
+				"navigationBarTitleText": "Activities"
+			}
+		},
+		{
+			"path": "modules/student/pages/progress-list",
+			"style": {
+				"navigationBarTitleText": "My Progress"
+			}
+		},
+		{
+			"path": "modules/student/pages/progress-detail",
+			"style": {
+				"navigationBarTitleText": "Progress Detail"
+			}
 		}
 	],
 	"globalStyle": {
