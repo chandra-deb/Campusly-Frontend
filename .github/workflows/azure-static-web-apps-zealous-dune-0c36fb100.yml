@@ -29,9 +29,9 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Validate staging API base URL
+      - name: Validate API base URL
         env:
-          VITE_API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
+          VITE_API_BASE_URL: ${{ secrets.API_BASE_URL }}
         run: |
           if [ -z "$VITE_API_BASE_URL" ]; then
             echo "STAGING_API_BASE_URL secret is missing or empty"
@@ -39,7 +39,7 @@ jobs:
           fi
       - name: Build H5 app
         env:
-          VITE_API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
+          VITE_API_BASE_URL: ${{ secrets.API_BASE_URL }}
         run: npm run build:h5
       - name: Install OIDC Client from Core Package
         run: npm install @actions/core@1.6.0 @actions/http-client
