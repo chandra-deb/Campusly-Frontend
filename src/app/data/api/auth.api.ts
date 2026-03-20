@@ -1,10 +1,14 @@
-import { API_CONFIG } from '@/app/core/constants/api.constants';
+import { API_CONFIG, AUTH_ENDPOINTS } from '@/app/core/constants/api.constants';
 import { request } from '@/app/data/api/http.client';
 import type {
+    ApiMessageResponse,
     AuthMeResponse,
     LoginResponse,
+    RegisterStudentRequest,
     RefreshTokenRequest,
     RefreshTokenResponse,
+    ResendVerificationRequest,
+    VerifyEmailRequest,
 } from '@/app/data/models/auth.models';
 
 export async function refreshTokenRequest(payload: RefreshTokenRequest): Promise<RefreshTokenResponse> {
@@ -22,7 +26,7 @@ export async function loginRequest(payload: {
     password: string;
 }): Promise<LoginResponse> {
     return request<LoginResponse>({
-        url: '/auth/login',
+        url: AUTH_ENDPOINTS.LOGIN,
         method: 'POST',
         data: payload,
         skipAuth: true,
@@ -32,7 +36,37 @@ export async function loginRequest(payload: {
 
 export async function meRequest(): Promise<AuthMeResponse> {
     return request<AuthMeResponse>({
-        url: '/auth/me',
+        url: AUTH_ENDPOINTS.ME,
         method: 'GET',
+    });
+}
+
+export async function registerStudentRequest(payload: RegisterStudentRequest): Promise<ApiMessageResponse> {
+    return request<ApiMessageResponse>({
+        url: AUTH_ENDPOINTS.REGISTER_STUDENT,
+        method: 'POST',
+        data: payload,
+        skipAuth: true,
+        retryOnUnauthorized: false,
+    });
+}
+
+export async function verifyEmailRequest(payload: VerifyEmailRequest): Promise<ApiMessageResponse> {
+    return request<ApiMessageResponse>({
+        url: AUTH_ENDPOINTS.VERIFY_EMAIL,
+        method: 'POST',
+        data: payload,
+        skipAuth: true,
+        retryOnUnauthorized: false,
+    });
+}
+
+export async function resendVerificationRequest(payload: ResendVerificationRequest): Promise<ApiMessageResponse> {
+    return request<ApiMessageResponse>({
+        url: AUTH_ENDPOINTS.RESEND_VERIFICATION,
+        method: 'POST',
+        data: payload,
+        skipAuth: true,
+        retryOnUnauthorized: false,
     });
 }

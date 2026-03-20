@@ -1,7 +1,12 @@
 import { computed, ref } from 'vue';
 import { clearTokens, getTokens, hydrateTokensFromStorage, saveTokens } from '@/app/core/services/token.service';
-import { loginRequest, meRequest } from '@/app/data/api/auth.api';
-import type { AuthMeResponse, AuthTokens } from '@/app/data/models/auth.models';
+import { loginRequest, meRequest, registerStudentRequest, resendVerificationRequest, verifyEmailRequest } from '@/app/data/api/auth.api';
+import type {
+    ApiMessageResponse,
+    AuthMeResponse,
+    AuthTokens,
+    RegisterStudentRequest,
+} from '@/app/data/models/auth.models';
 
 const tokens = ref<AuthTokens | null>(getTokens());
 const user = ref<AuthMeResponse | null>(null);
@@ -23,6 +28,18 @@ async function login(email: string, password: string): Promise<void> {
     saveTokens(session);
     tokens.value = session;
     user.value = null;
+}
+
+async function registerStudent(payload: RegisterStudentRequest): Promise<ApiMessageResponse> {
+    return registerStudentRequest(payload);
+}
+
+async function resendVerification(email: string): Promise<ApiMessageResponse> {
+    return resendVerificationRequest({ email });
+}
+
+async function verifyEmail(email: string, code: string): Promise<ApiMessageResponse> {
+    return verifyEmailRequest({ email, code });
 }
 
 async function hydrateSessionFromServer(): Promise<boolean> {
@@ -58,6 +75,9 @@ export function useAuthStore() {
         hydrateSession,
         hydrateSessionFromServer,
         login,
+        registerStudent,
+        resendVerification,
+        verifyEmail,
         logout,
     };
 }

@@ -1,0 +1,216 @@
+<script setup lang="ts">
+import { computed, onUnmounted, reactive, ref } from 'vue';
+import { onLoad } from '@dcloudio/uni-app';
+import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { useAuthStore } from '@/app/store/auth.store';
+
+type ToastType = 'default' | 'error' | 'success' | 'loading';
+
+const authStore = useAuthStore();
+
+const toastRef = ref<any>(null);
+const email = ref('');
+const submitting = ref(false);
+const sendingCode = ref(false);
+const countdown = ref(0);
+
+const formData = reactive({
+  verifyCode: '',
+});
+
+const maskedEmail = computed(() => {
+  const value = email.value.trim();
+  if (!value.includes('@')) {
+    return value;
+  }
+
+  const [local, domain] = value.split('@');
+  if (!local || !domain) {
+    return value;
+  }
+
+  if (local.length <= 2) {
+    return `${local[0] ?? ''}*@${domain}`;
+  }
+
+  const prefix = local.slice(0, 2);
+  const hidden = '*'.repeat(Math.max(local.length - 2, 2));
+  return `${prefix}${hidden}@${domain}`;
+});
+
+let countdownTimer: ReturnType<typeof setInterval> | null = null;
+
+function showToast(message: string, type: ToastType = 'default') {
+  toastRef.value?.show({
+    type,
+    message,
+  });
+}
+
+function startCountdown(seconds: number) {
+  countdown.value = seconds;
+
+  if (countdownTimer) {
+    clearInterval(countdownTimer);
+  }
+
+  countdownTimer = setInterval(() => {
+    if (countdown.value <= 1) {
+      countdown.value = 0;
+      if (countdownTimer) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+      }
+      return;
+    }
+
+    countdown.value -= 1;
+  }, 1000);
+}
+
+function canResendCode(): boolean {
+  return Boolean(email.value.trim()) && !sendingCode.value && countdown.value === 0;
+}
+
+async function resendCode() {
+  if (!canResendCode()) {
+    return;
+  }
+
+  sendingCode.value = true;
+
+  try {
+    const response = await authStore.resendVerification(email.value.trim());
+    showToast(response.message || 'Verification code sent', 'success');
+    startCountdown(60);
+    formData.verifyCode = '';
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to send code, please retry';
+    showToast(message, 'error');
+  } finally {
+    sendingCode.value = false;
+  }
+}
+
+async function verifyAndFinish() {
+  if (submitting.value) {
+    return;
+  }
+
+  if (!email.value.trim()) {
+    showToast('Missing email. Please register again.', 'error');
+    return;
+  }
+
+  const code = formData.verifyCode.trim();
+  if (!/^\d{6}$/.test(code)) {
+    showToast('Please enter a valid 6-digit verification code', 'error');
+    return;
+  }
+
+  submitting.value = true;
+
+  try {
+    const response = await authStore.verifyEmail(email.value.trim(), code);
+    showToast(response.message || 'Verification successful. Please sign in.', 'success');
+    setTimeout(() => {
+      uni.redirectTo({
+        url: toPageUrl(APP_ROUTES.AUTH_LOGIN),
+      });
+    }, 600);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Verification failed, please try again';
+    showToast(message, 'error');
+  } finally {
+    submitting.value = false;
+  }
+}
+
+function goToLogin() {
+  uni.redirectTo({
+    url: toPageUrl(APP_ROUTES.AUTH_LOGIN),
+  });
+}
+
+onLoad((options) => {
+  const rawEmail = typeof options?.email === 'string' ? options.email : '';
+  email.value = decodeURIComponent(rawEmail || '').trim();
+
+  const initialCooldownRaw = typeof options?.cooldown === 'string' ? options.cooldown : '0';
+  const initialCooldown = Number(initialCooldownRaw);
+  if (Number.isInteger(initialCooldown) && initialCooldown > 0) {
+    startCountdown(initialCooldown);
+  }
+});
+
+onUnmounted(() => {
+  if (countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = null;
+  }
+});
+</script>
+
+<template>
+  <view class="verify-page">
+    <up-toast ref="toastRef" />
+
+    <view class="verify-card">
+      <text class="verify-title">Verify your email</text>
+      <text class="verify-subtitle">Enter the 6-digit code sent to {{ maskedEmail }}</text>
+
+      <up-form :model="formData" labelPosition="top">
+        <up-form-item label="Verification Code" required>
+          <up-input
+            v-model="formData.verifyCode"
+            type="number"
+            clearable
+            maxlength="6"
+            placeholder="Enter 6-digit code"
+            border="surround"
+          />
+        </up-form-item>
+      </up-form>
+
+      <up-button type="primary" :loading="submitting" @click="verifyAndFinish">Verify email</up-button>
+      <up-button plain :disabled="!canResendCode()" :loading="sendingCode" @click="resendCode">
+        {{ countdown > 0 ? `Resend code in ${countdown}s` : 'Resend code' }}
+      </up-button>
+      <up-button plain @click="goToLogin">Back to login</up-button>
+    </view>
+  </view>
+</template>
+
+<style scoped>
+.verify-page {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 32rpx;
+  background: linear-gradient(180deg, #eef6ff 0%, #f8fbff 60%, #ffffff 100%);
+}
+
+.verify-card {
+  width: 100%;
+  max-width: 700rpx;
+  background: #ffffff;
+  border-radius: 28rpx;
+  padding: 36rpx;
+  box-shadow: 0 14rpx 40rpx rgba(15, 23, 42, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+}
+
+.verify-title {
+  font-size: 38rpx;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.verify-subtitle {
+  font-size: 24rpx;
+  color: #475569;
+}
+</style>

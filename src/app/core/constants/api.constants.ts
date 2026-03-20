@@ -3,3 +3,12 @@ export const API_CONFIG = {
     REQUEST_TIMEOUT_MS: 30000,
     REFRESH_ENDPOINT: '/auth/refresh',
 } as const;
+
+export const AUTH_ENDPOINTS = {
+    LOGIN: '/auth/login',
+    ME: '/auth/me',
+    REFRESH: '/auth/refresh',
+    REGISTER_STUDENT: '/auth/register',
+    VERIFY_EMAIL: '/auth/verify-email',
+    RESEND_VERIFICATION: '/auth/resend-verification',
+} as const;

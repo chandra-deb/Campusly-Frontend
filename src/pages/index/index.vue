@@ -12,6 +12,12 @@ function goToLogin() {
   });
 }
 
+function goToRegister() {
+  uni.navigateTo({
+    url: toPageUrl(APP_ROUTES.AUTH_REGISTER),
+  });
+}
+
 function goToProtectedHome() {
   uni.navigateTo({
     url: toPageUrl(APP_ROUTES.STUDENT_HOME),
@@ -28,6 +34,7 @@ function goToProtectedHome() {
 
     <up-button type="primary" @click="goToProtectedHome">Open protected student page</up-button>
     <up-button plain @click="goToLogin">Open login page</up-button>
+    <up-button plain @click="goToRegister">Open registration page</up-button>
   </view>
 </template>
 

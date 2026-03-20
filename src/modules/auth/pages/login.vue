@@ -10,6 +10,12 @@ const password = ref('');
 const loading = ref(false);
 const errorMessage = ref('');
 
+function goToRegister() {
+  uni.navigateTo({
+    url: toPageUrl(APP_ROUTES.AUTH_REGISTER),
+  });
+}
+
 async function submitLogin() {
   if (loading.value) {
     return;
@@ -39,6 +45,7 @@ async function submitLogin() {
       <up-input v-model="password" placeholder="Password" type="password" clearable />
       <text v-if="errorMessage" class="error-text">{{ errorMessage }}</text>
       <up-button type="primary" :loading="loading" @click="submitLogin">Sign in</up-button>
+      <up-button plain @click="goToRegister">Create student account</up-button>
     </view>
   </view>
 </template>

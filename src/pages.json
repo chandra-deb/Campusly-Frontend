@@ -20,6 +20,18 @@
 			}
 		},
 		{
+			"path": "modules/auth/pages/register",
+			"style": {
+				"navigationBarTitleText": "Register"
+			}
+		},
+		{
+			"path": "modules/auth/pages/verify-email",
+			"style": {
+				"navigationBarTitleText": "Verify Email"
+			}
+		},
+		{
 			"path": "modules/student/pages/home",
 			"style": {
 				"navigationBarTitleText": "Student Home"

@@ -4,6 +4,10 @@ export interface AuthTokens {
     tokenType: string;
 }
 
+export interface ApiMessageResponse {
+    message: string;
+}
+
 export interface LoginResponse {
     access_token: string;
     refresh_token: string;
@@ -26,4 +30,23 @@ export interface AuthMeResponse {
     student_id?: string;
     department?: string;
     [key: string]: unknown;
+}
+
+export interface RegisterStudentRequest {
+    email: string;
+    password: string;
+    name: string;
+    student_id: string;
+    department: string;
+    year: number;
+    phone: string;
+}
+
+export interface VerifyEmailRequest {
+    email: string;
+    code: string;
+}
+
+export interface ResendVerificationRequest {
+    email: string;
 }
