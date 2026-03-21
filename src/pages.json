@@ -50,6 +50,12 @@
 			}
 		},
 		{
+			"path": "modules/student/pages/activity-participants",
+			"style": {
+				"navigationBarTitleText": "Participants"
+			}
+		},
+		{
 			"path": "modules/student/pages/progress-list",
 			"style": {
 				"navigationBarTitleText": "My Progress"
