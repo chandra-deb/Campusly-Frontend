@@ -3,6 +3,14 @@ import { onLaunch, onShow, onHide } from "@dcloudio/uni-app";
 import { bootstrapAuthCore } from '@/app/core/bootstrap/auth.bootstrap';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 
+function isPublicSharedActivityPath(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+
+  return /^\/activities\/\d+\/register$/.test(window.location.pathname);
+}
+
 function handleH5SharedActivityLink() {
   if (typeof window === 'undefined') {
     return;
@@ -25,7 +33,10 @@ function handleH5SharedActivityLink() {
 }
 
 onLaunch(() => {
-  bootstrapAuthCore();
+  bootstrapAuthCore({
+    skipServerHydration: isPublicSharedActivityPath(),
+  });
+
   handleH5SharedActivityLink();
   console.log("App Launch");
 });

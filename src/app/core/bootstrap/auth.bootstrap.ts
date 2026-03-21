@@ -3,14 +3,22 @@ import { registerAuthNavigationGuards } from '@/app/core/middlewares/auth.middle
 
 let bootstrapped = false;
 
-export function bootstrapAuthCore(): void {
+interface BootstrapAuthCoreOptions {
+    skipServerHydration?: boolean;
+}
+
+export function bootstrapAuthCore(options?: BootstrapAuthCoreOptions): void {
     if (bootstrapped) {
         return;
     }
 
     const authStore = useAuthStore();
     authStore.hydrateSession();
-    void authStore.hydrateSessionFromServer();
+
+    if (!options?.skipServerHydration) {
+        void authStore.hydrateSessionFromServer();
+    }
+
     registerAuthNavigationGuards();
 
     bootstrapped = true;
