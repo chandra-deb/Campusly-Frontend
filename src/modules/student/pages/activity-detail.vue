@@ -56,6 +56,54 @@ const waitlistPosition = computed(() => registrationStatus.value?.waitlist_posit
 
 const withdrawalDeadline = computed(() => registrationStatus.value?.deadlines.withdrawal_deadline ?? null);
 
+const isPriorityFinalizationPassed = computed(() => {
+  const finalPositionAt = registrationStatus.value?.final_position_at;
+  if (!finalPositionAt) {
+    return false;
+  }
+
+  const finalizationTime = Date.parse(finalPositionAt);
+  if (Number.isNaN(finalizationTime)) {
+    return false;
+  }
+
+  return Date.now() >= finalizationTime;
+});
+
+const shouldShowPendingPriority = computed(() => {
+  const status = registrationStatus.value;
+  if (!status) {
+    return false;
+  }
+
+  if (status.user_state !== 'REGISTERED') {
+    return false;
+  }
+
+  if (!status.is_priority_activity || !status.final_position_at) {
+    return false;
+  }
+
+  if (status.activity_state === 'ACTIVITY_ENDED' || status.activity_state === 'REGISTRATION_CLOSED') {
+    return false;
+  }
+
+  return !isPriorityFinalizationPassed.value;
+});
+
+const priorityFinalizationText = computed(() => {
+  const finalPositionAt = detail.value?.registration_status.final_position_at;
+  if (!finalPositionAt) {
+    return '';
+  }
+
+  if (isPriorityFinalizationPassed.value) {
+    return 'Positions finalized';
+  }
+
+  return `Final position at ${formatDateTime(finalPositionAt)}`;
+});
+
 const isBeforeRegistrationOpen = computed(() => {
   const openAt = detail.value?.registration_open;
 
@@ -378,7 +426,7 @@ const statusCard = computed(() => {
   }
 
   if (userState === 'REGISTERED') {
-    if (status.is_priority_activity && status.final_position_at && activityState !== 'ACTIVITY_ENDED') {
+    if (shouldShowPendingPriority.value) {
       return {
         title: 'Registered • Pending',
         message: `Final position at ${formatDateTime(status.final_position_at)}`,
@@ -458,6 +506,8 @@ const statusCard = computed(() => {
       };
   }
 });
+
+const showStatusCard = computed(() => statusCard.value.title !== 'Not Available');
 
 function parseActivityId(query: Record<string, unknown>): number | null {
   const raw = typeof query.id === 'string'
@@ -1199,13 +1249,13 @@ onLoad((query = {}) => {
           <text class="muted-text">
             {{ detail.registration_status.is_student_priority ? 'You are in a priority department.' : 'You are not in a priority department.' }}
           </text>
-          <text v-if="detail.registration_status.final_position_at" class="muted-text">
-            Final position at {{ formatDateTime(detail.registration_status.final_position_at) }}
+          <text v-if="priorityFinalizationText" class="muted-text">
+            {{ priorityFinalizationText }}
           </text>
         </view>
       </view>
 
-      <view class="section-card">
+      <view v-if="showStatusCard" class="section-card">
         <view class="section-head">
           <text class="section-title">Registration Status</text>
         </view>
