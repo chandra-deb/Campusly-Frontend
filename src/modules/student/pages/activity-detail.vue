@@ -561,9 +561,12 @@ function openProgress() {
 }
 
 function openParticipants() {
-  uni.showToast({
-    title: 'Participants page next',
-    icon: 'none',
+  if (!detail.value) {
+    return;
+  }
+
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_PARTICIPANTS)}?activityId=${detail.value.id}`,
   });
 }
 
