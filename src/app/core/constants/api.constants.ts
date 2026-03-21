@@ -27,5 +27,5 @@ export const ACTIVITY_ENDPOINTS = {
     WAITLIST_LEAVE: (activityId: number | string) => `/activities/${activityId}/waitlist/leave`,
     PARTICIPANTS: (activityId: number | string) => `/activities/${activityId}/participants`,
     ATTENDANCE_PROGRESS: (activityId: number | string) =>
-        `/activities/${activityId}/attendance/progress`,
+        `/activities/${activityId}/progress`,
 } as const;

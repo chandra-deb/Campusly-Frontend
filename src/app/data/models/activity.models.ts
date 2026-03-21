@@ -139,6 +139,36 @@ export interface ParticipationHistoryResponse {
     activities: ParticipationHistoryActivitySummary[];
 }
 
+export interface AttendanceWindowDetail {
+    window_id: number;
+    window_number: number;
+    attended: boolean;
+    scanned_at?: string | null;
+}
+
+export interface AttendanceSessionProgress {
+    session_id: number;
+    session_number: number;
+    session_date?: string | null;
+    start_time?: string | null;
+    end_time?: string | null;
+    total_windows: number;
+    attended_windows: number;
+    is_complete: boolean;
+    windows: AttendanceWindowDetail[];
+}
+
+export interface AttendanceProgressResponse {
+    activity_id: number;
+    activity_title: string;
+    total_sessions: number;
+    completed_sessions: number;
+    total_windows: number;
+    attended_windows: number;
+    sessions: AttendanceSessionProgress[];
+    stamp_status?: unknown;
+}
+
 type UnknownRecord = Record<string, unknown>;
 
 function asRecord(value: unknown): UnknownRecord {
@@ -315,6 +345,33 @@ function mapStampRule(raw: unknown): StampRule {
     };
 }
 
+function mapAttendanceWindowDetail(raw: unknown): AttendanceWindowDetail {
+    const source = asRecord(raw);
+
+    return {
+        window_id: readNumber(source.window_id),
+        window_number: readNumber(source.window_number),
+        attended: readBoolean(source.attended, false),
+        scanned_at: readNullableString(source.scanned_at),
+    };
+}
+
+function mapAttendanceSessionProgress(raw: unknown): AttendanceSessionProgress {
+    const source = asRecord(raw);
+
+    return {
+        session_id: readNumber(source.session_id),
+        session_number: readNumber(source.session_number),
+        session_date: readNullableString(source.session_date),
+        start_time: readNullableString(source.start_time),
+        end_time: readNullableString(source.end_time),
+        total_windows: readNumber(source.total_windows),
+        attended_windows: readNumber(source.attended_windows),
+        is_complete: readBoolean(source.is_complete, false),
+        windows: asArray(source.windows).map(mapAttendanceWindowDetail),
+    };
+}
+
 export function mapParticipationHistoryActivitySummary(raw: unknown): ParticipationHistoryActivitySummary {
     const source = asRecord(raw);
 
@@ -339,6 +396,22 @@ export function mapParticipationHistoryResponse(raw: unknown): ParticipationHist
     return {
         total_activities: readNumber(source.total_activities),
         activities: asArray(source.activities).map(mapParticipationHistoryActivitySummary),
+    };
+}
+
+export function mapAttendanceProgressResponse(raw: unknown): AttendanceProgressResponse {
+    const source = asRecord(raw);
+    const summary = asRecord(source.summary);
+
+    return {
+        activity_id: readNumber(source.activity_id),
+        activity_title: readString(source.activity_title, 'Activity Progress'),
+        total_sessions: readNumber(summary.total_sessions, readNumber(source.total_sessions)),
+        completed_sessions: readNumber(summary.completed_sessions, readNumber(source.completed_sessions)),
+        total_windows: readNumber(summary.total_windows, readNumber(source.total_windows)),
+        attended_windows: readNumber(summary.attended_windows, readNumber(source.attended_windows)),
+        sessions: asArray(source.sessions).map(mapAttendanceSessionProgress),
+        stamp_status: source.stamp_status,
     };
 }
 

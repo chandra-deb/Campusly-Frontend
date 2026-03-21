@@ -2,6 +2,7 @@ import { ACTIVITY_ENDPOINTS } from '@/app/core/constants/api.constants';
 import { request } from '@/app/data/api/http.client';
 import type {
     ActivityDetailWithStatus,
+    AttendanceProgressResponse,
     LeaveWaitlistResponse,
     ActivityListParams,
     ParticipationHistoryResponse,
@@ -11,6 +12,7 @@ import type {
 } from '@/app/data/models/activity.models';
 import {
     mapActivityDetailWithStatus,
+    mapAttendanceProgressResponse,
     mapParticipationHistoryResponse,
     mapActivitySummary,
     mapLeaveWaitlistResponse,
@@ -78,11 +80,14 @@ export async function getActivityDetailForStudent(
     return mapActivityDetailWithStatus(payload);
 }
 
-export async function getActivityAttendanceProgress(activityId: number): Promise<unknown> {
-    return request<unknown>({
+export async function getActivityAttendanceProgress(activityId: number): Promise<AttendanceProgressResponse> {
+    const response = await request<unknown>({
         url: ACTIVITY_ENDPOINTS.ATTENDANCE_PROGRESS(activityId),
         method: 'GET',
     });
+
+    const payload = unwrapApiPayload<unknown>(response);
+    return mapAttendanceProgressResponse(payload);
 }
 
 export async function registerForActivity(
