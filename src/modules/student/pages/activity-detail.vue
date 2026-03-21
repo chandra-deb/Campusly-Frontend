@@ -567,17 +567,27 @@ function openParticipants() {
   });
 }
 
+function buildShareLink(activityIdToShare: number): string {
+  const inviteQuery = inviteToken.value ? `?invite=${encodeURIComponent(inviteToken.value)}` : '';
+
+  if (typeof window !== 'undefined' && window.location.origin) {
+    return `${window.location.origin}/activities/${activityIdToShare}/register${inviteQuery}`;
+  }
+
+  return `${ACTIVITY_DETAIL_PATH}?id=${activityIdToShare}${
+    inviteToken.value ? `&invite=${encodeURIComponent(inviteToken.value)}` : ''
+  }`;
+}
+
 function copyShareLink() {
   if (!detail.value) {
     return;
   }
 
-  const route = `${ACTIVITY_DETAIL_PATH}?id=${detail.value.id}${
-    inviteToken.value ? `&invite=${encodeURIComponent(inviteToken.value)}` : ''
-  }`;
+  const shareLink = buildShareLink(detail.value.id);
 
   uni.setClipboardData({
-    data: route,
+    data: shareLink,
     success: () => {
       uni.showToast({
         title: 'Link copied',
