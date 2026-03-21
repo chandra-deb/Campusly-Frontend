@@ -8,76 +8,41 @@
 	},
 	"pages": [
 		{
-			"path": "pages/index/index",
-			"style": {
-				"navigationBarTitleText": "Student Core"
-			}
+			"path": "pages/index/index"
 		},
 		{
-			"path": "modules/auth/pages/login",
-			"style": {
-				"navigationBarTitleText": "Login"
-			}
+			"path": "modules/auth/pages/login"
 		},
 		{
-			"path": "modules/auth/pages/register",
-			"style": {
-				"navigationBarTitleText": "Register"
-			}
+			"path": "modules/auth/pages/register"
 		},
 		{
-			"path": "modules/auth/pages/verify-email",
-			"style": {
-				"navigationBarTitleText": "Verify Email"
-			}
+			"path": "modules/auth/pages/verify-email"
 		},
 		{
-			"path": "modules/student/pages/home",
-			"style": {
-				"navigationBarTitleText": "Student Home"
-			}
+			"path": "modules/student/pages/home"
 		},
 		{
-			"path": "modules/student/pages/activity-list",
-			"style": {
-				"navigationBarTitleText": "Activities"
-			}
+			"path": "modules/student/pages/activity-list"
 		},
 		{
-			"path": "modules/student/pages/activity-detail",
-			"style": {
-				"navigationBarTitleText": "Activity Detail"
-			}
+			"path": "modules/student/pages/activity-detail"
 		},
 		{
-			"path": "modules/student/pages/progress-list",
-			"style": {
-				"navigationBarTitleText": "My Progress"
-			}
+			"path": "modules/student/pages/progress-list"
 		},
 		{
-			"path": "modules/student/pages/progress-detail",
-			"style": {
-				"navigationBarTitleText": "Progress Detail"
-			}
+			"path": "modules/student/pages/progress-detail"
 		},
 		{
-			"path": "modules/student/pages/attendance-entry",
-			"style": {
-				"navigationBarTitleText": "Attendance Entry"
-			}
+			"path": "modules/student/pages/attendance-entry"
 		},
 		{
-			"path": "modules/student/pages/attendance-confirmation",
-			"style": {
-				"navigationBarTitleText": "Attendance Confirmed"
-			}
+			"path": "modules/student/pages/attendance-confirmation"
 		}
 	],
 	"globalStyle": {
-		"navigationBarTextStyle": "black",
-		"navigationBarTitleText": "uni-app",
-		"navigationBarBackgroundColor": "#F8F8F8",
+		"navigationStyle": "custom",
 		"backgroundColor": "#F8F8F8"
 	}
 }
