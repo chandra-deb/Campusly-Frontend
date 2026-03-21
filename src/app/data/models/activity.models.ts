@@ -105,6 +105,32 @@ export interface LeaveWaitlistResponse {
     waitlist_entry_id: number;
 }
 
+export interface PublicParticipant {
+    student_name: string;
+    student_department?: string | null;
+    registered_at: string;
+}
+
+export interface PublicWaitlistEntry {
+    position: number;
+    student_name: string;
+    student_department?: string | null;
+    joined_at: string;
+}
+
+export interface ActivityParticipantsResponse {
+    activity_id: number;
+    activity_title: string;
+    max_participants?: number | null;
+    participants: PublicParticipant[];
+    participant_count: number;
+    waitlist_enabled: boolean;
+    waitlist: PublicWaitlistEntry[];
+    waitlist_count: number;
+    available_spots?: number | null;
+    is_full: boolean;
+}
+
 export interface ActivityDetailWithStatus extends ActivitySummary {
     created_at: string;
     updated_at: string;
@@ -345,6 +371,27 @@ function mapStampRule(raw: unknown): StampRule {
     };
 }
 
+function mapPublicParticipant(raw: unknown): PublicParticipant {
+    const source = asRecord(raw);
+
+    return {
+        student_name: readString(source.student_name, 'Unknown Student'),
+        student_department: readNullableString(source.student_department),
+        registered_at: readString(source.registered_at),
+    };
+}
+
+function mapPublicWaitlistEntry(raw: unknown): PublicWaitlistEntry {
+    const source = asRecord(raw);
+
+    return {
+        position: readNumber(source.position),
+        student_name: readString(source.student_name, 'Unknown Student'),
+        student_department: readNullableString(source.student_department),
+        joined_at: readString(source.joined_at),
+    };
+}
+
 function mapAttendanceWindowDetail(raw: unknown): AttendanceWindowDetail {
     const source = asRecord(raw);
 
@@ -451,6 +498,23 @@ export function mapActivityDetailWithStatus(raw: unknown): ActivityDetailWithSta
         sessions: asArray(source.sessions).map(mapActivitySession),
         stamp_rules: asArray(source.stamp_rules).map(mapStampRule),
         registration_status: mapStudentRegistrationStatus(source.registration_status),
+    };
+}
+
+export function mapActivityParticipantsResponse(raw: unknown): ActivityParticipantsResponse {
+    const source = asRecord(raw);
+
+    return {
+        activity_id: readNumber(source.activity_id),
+        activity_title: readString(source.activity_title, 'Participants'),
+        max_participants: readNullableNumber(source.max_participants),
+        participants: asArray(source.participants).map(mapPublicParticipant),
+        participant_count: readNumber(source.participant_count),
+        waitlist_enabled: readBoolean(source.waitlist_enabled, false),
+        waitlist: asArray(source.waitlist).map(mapPublicWaitlistEntry),
+        waitlist_count: readNumber(source.waitlist_count),
+        available_spots: readNullableNumber(source.available_spots),
+        is_full: readBoolean(source.is_full, false),
     };
 }
 

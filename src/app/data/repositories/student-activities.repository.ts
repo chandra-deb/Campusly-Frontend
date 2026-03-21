@@ -1,5 +1,6 @@
 import {
     getActivities,
+    getActivityParticipants,
     getParticipationHistory,
     joinWaitlist,
     leaveWaitlist,
@@ -7,6 +8,7 @@ import {
     withdrawFromActivity,
 } from '@/app/data/api/activities.api';
 import type {
+    ActivityParticipantsResponse,
     LeaveWaitlistResponse,
     RegistrationResultResponse,
     ActivitySummary,
@@ -93,4 +95,8 @@ export async function withdrawStudentActivity(activityId: number): Promise<Withd
 
 export async function leaveStudentActivityWaitlist(activityId: number): Promise<LeaveWaitlistResponse> {
     return leaveWaitlist(activityId);
+}
+
+export async function getStudentActivityParticipants(activityId: number): Promise<ActivityParticipantsResponse> {
+    return getActivityParticipants(activityId);
 }
