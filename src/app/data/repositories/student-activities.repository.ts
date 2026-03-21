@@ -1,18 +1,17 @@
 import {
     getActivities,
-    getActivityAttendanceProgress,
-    getActivityDetailForStudent,
+    getParticipationHistory,
     joinWaitlist,
     leaveWaitlist,
     registerForActivity,
     withdrawFromActivity,
 } from '@/app/data/api/activities.api';
 import type {
-    ActivityDetailWithStatus,
     LeaveWaitlistResponse,
     RegistrationResultResponse,
     ActivitySummary,
     ActivityType,
+    ParticipationHistoryActivitySummary,
     WithdrawResponse,
 } from '@/app/data/models/activity.models';
 
@@ -27,88 +26,26 @@ export interface RegisteredActivityProgressSummary {
     percentage: number;
 }
 
-interface NormalizedProgress {
-    completedSteps: number;
-    totalSteps: number;
-    percentage: number;
+function toSafePercentage(value: number): number {
+    if (!Number.isFinite(value)) {
+        return 0;
+    }
+
+    return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-function readNumber(value: unknown): number | null {
-    if (typeof value === 'number' && Number.isFinite(value)) {
-        return value;
-    }
-
-    if (typeof value === 'string') {
-        const parsed = Number(value);
-        return Number.isFinite(parsed) ? parsed : null;
-    }
-
-    return null;
-}
-
-function normalizeProgressFromResponse(progressResponse: unknown): NormalizedProgress | null {
-    if (!progressResponse || typeof progressResponse !== 'object') {
-        return null;
-    }
-
-    const source = progressResponse as Record<string, unknown>;
-
-    const completedCandidates = [
-        source.completed_steps,
-        source.completedSteps,
-        source.completed,
-        source.attended_sessions,
-        source.present_count,
-    ];
-
-    const totalCandidates = [
-        source.total_steps,
-        source.totalSteps,
-        source.total,
-        source.total_sessions,
-        source.session_count,
-    ];
-
-    const percentageCandidates = [
-        source.percentage,
-        source.progress_percentage,
-        source.progressPercent,
-        source.rate,
-    ];
-
-    const completed = completedCandidates.map(readNumber).find((value) => value !== null) ?? null;
-    const total = totalCandidates.map(readNumber).find((value) => value !== null) ?? null;
-    const percentage = percentageCandidates.map(readNumber).find((value) => value !== null) ?? null;
-
-    if (completed === null || total === null) {
-        return null;
-    }
-
-    const boundedTotal = Math.max(0, total);
-    const boundedCompleted = Math.min(Math.max(0, completed), boundedTotal || completed);
-
-    const computedPercentage =
-        typeof percentage === 'number'
-            ? Math.max(0, Math.min(100, percentage))
-            : boundedTotal > 0
-                ? Math.round((boundedCompleted / boundedTotal) * 100)
-                : 0;
-
+function mapHistoryItemToProgressSummary(
+    activity: ParticipationHistoryActivitySummary,
+): RegisteredActivityProgressSummary {
     return {
-        completedSteps: boundedCompleted,
-        totalSteps: boundedTotal,
-        percentage: computedPercentage,
-    };
-}
-
-function fallbackProgressFromDetail(detail: ActivityDetailWithStatus): NormalizedProgress {
-    const totalSteps = detail.sessions.length;
-    const completedSteps = detail.sessions.filter((session) => session.status === 'COMPLETED').length;
-
-    return {
-        completedSteps,
-        totalSteps,
-        percentage: totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0,
+        activityId: activity.activity_id,
+        title: activity.activity_title,
+        type: activity.type ?? 'GENERAL',
+        location: activity.location,
+        startDate: activity.start_date,
+        completedSteps: Math.max(0, activity.attended_sessions),
+        totalSteps: Math.max(0, activity.total_sessions),
+        percentage: toSafePercentage(activity.completion_percentage),
     };
 }
 
@@ -121,47 +58,14 @@ export async function getPublishedActivities(): Promise<ActivitySummary[]> {
 }
 
 export async function getRegisteredActivityProgressList(): Promise<RegisteredActivityProgressSummary[]> {
-    const publishedActivities = await getPublishedActivities();
+    const participationHistory = await getParticipationHistory();
 
-    if (!publishedActivities.length) {
+    if (!participationHistory.activities.length) {
         return [];
     }
 
-    const detailResults = await Promise.allSettled(
-        publishedActivities.map((activity) => getActivityDetailForStudent(activity.id)),
-    );
-
-    const registeredDetails = detailResults
-        .filter((result): result is PromiseFulfilledResult<ActivityDetailWithStatus> => result.status === 'fulfilled')
-        .map((result) => result.value)
-        .filter((detail) => detail.registration_status.user_state === 'REGISTERED');
-
-    const progressResults = await Promise.allSettled(
-        registeredDetails.map((detail) => getActivityAttendanceProgress(detail.id)),
-    );
-
-    return registeredDetails
-        .map((detail, index) => {
-            const progressResult = progressResults[index];
-
-            const normalizedFromApi =
-                progressResult && progressResult.status === 'fulfilled'
-                    ? normalizeProgressFromResponse(progressResult.value)
-                    : null;
-
-            const normalized = normalizedFromApi ?? fallbackProgressFromDetail(detail);
-
-            return {
-                activityId: detail.id,
-                title: detail.title,
-                type: detail.type,
-                location: detail.location,
-                startDate: detail.start_date,
-                completedSteps: normalized.completedSteps,
-                totalSteps: normalized.totalSteps,
-                percentage: normalized.percentage,
-            };
-        })
+    return participationHistory.activities
+        .map(mapHistoryItemToProgressSummary)
         .sort((a, b) => {
             const aTime = a.startDate ? Date.parse(a.startDate) : 0;
             const bTime = b.startDate ? Date.parse(b.startDate) : 0;
