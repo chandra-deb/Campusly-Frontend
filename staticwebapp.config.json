@@ -1,4 +1,99 @@
 {
+    "globalHeaders": {
+        "X-Content-Type-Options": "nosniff"
+    },
+    "routes": [
+        {
+            "route": "/*.html",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        },
+        {
+            "route": "/",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        },
+        {
+            "route": "/assets/*",
+            "headers": {
+                "Cache-Control": "public, max-age=31536000, immutable"
+            }
+        },
+        {
+            "route": "/*.js",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        },
+        {
+            "route": "/*.css",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        },
+        {
+            "route": "/*.ico",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        },
+        {
+            "route": "/*.png",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        },
+        {
+            "route": "/*.jpg",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        },
+        {
+            "route": "/*.jpeg",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        },
+        {
+            "route": "/*.svg",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        },
+        {
+            "route": "/*.webp",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        },
+        {
+            "route": "/*.gif",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        },
+        {
+            "route": "/*.json",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        },
+        {
+            "route": "/icons/*",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        },
+        {
+            "route": "/*",
+            "headers": {
+                "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"
+            }
+        }
+    ],
     "navigationFallback": {
         "rewrite": "/index.html",
         "exclude": [
