@@ -75,7 +75,7 @@
 		}
 	],
 	"globalStyle": {
-		"navigationBarTextStyle": "custom",
+		"navigationStyle": "custom",
 		"backgroundColor": "#F8F8F8"
 	}
 }
