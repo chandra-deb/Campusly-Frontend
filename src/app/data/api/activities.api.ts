@@ -4,12 +4,14 @@ import type {
     ActivityDetailWithStatus,
     LeaveWaitlistResponse,
     ActivityListParams,
+    ParticipationHistoryResponse,
     RegistrationResultResponse,
     ActivitySummary,
     WithdrawResponse,
 } from '@/app/data/models/activity.models';
 import {
     mapActivityDetailWithStatus,
+    mapParticipationHistoryResponse,
     mapActivitySummary,
     mapLeaveWaitlistResponse,
     mapRegistrationResultResponse,
@@ -52,6 +54,16 @@ export async function getActivities(params?: ActivityListParams): Promise<Activi
 
     const rawItems = unwrapApiPayload<unknown[]>(response);
     return (Array.isArray(rawItems) ? rawItems : []).map(mapActivitySummary);
+}
+
+export async function getParticipationHistory(): Promise<ParticipationHistoryResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.PARTICIPATION_HISTORY,
+        method: 'GET',
+    });
+
+    const payload = unwrapApiPayload<unknown>(response);
+    return mapParticipationHistoryResponse(payload);
 }
 
 export async function getActivityDetailForStudent(

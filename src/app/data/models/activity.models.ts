@@ -120,6 +120,25 @@ export interface ActivityListParams {
     org_id?: number;
 }
 
+export interface ParticipationHistoryActivitySummary {
+    activity_id: number;
+    activity_title: string;
+    activity_status: ActivityStatus;
+    registration_status: UserRegistrationState | string;
+    start_date: string;
+    end_date: string;
+    total_sessions: number;
+    attended_sessions: number;
+    completion_percentage: number;
+    type?: ActivityType;
+    location?: string | null;
+}
+
+export interface ParticipationHistoryResponse {
+    total_activities: number;
+    activities: ParticipationHistoryActivitySummary[];
+}
+
 type UnknownRecord = Record<string, unknown>;
 
 function asRecord(value: unknown): UnknownRecord {
@@ -293,6 +312,33 @@ function mapStampRule(raw: unknown): StampRule {
         id: readNumber(source.id),
         name: readString(source.name, 'Stamp Rule'),
         description: readNullableString(source.description),
+    };
+}
+
+export function mapParticipationHistoryActivitySummary(raw: unknown): ParticipationHistoryActivitySummary {
+    const source = asRecord(raw);
+
+    return {
+        activity_id: readNumber(source.activity_id),
+        activity_title: readString(source.activity_title, 'Untitled Activity'),
+        activity_status: readEnum(source.activity_status, ACTIVITY_STATUSES, 'PUBLISHED'),
+        registration_status: readString(source.registration_status, 'REGISTERED'),
+        start_date: readString(source.start_date),
+        end_date: readString(source.end_date),
+        total_sessions: readNumber(source.total_sessions),
+        attended_sessions: readNumber(source.attended_sessions),
+        completion_percentage: readNumber(source.completion_percentage),
+        type: readEnum(source.type, ACTIVITY_TYPES, 'GENERAL'),
+        location: readNullableString(source.location),
+    };
+}
+
+export function mapParticipationHistoryResponse(raw: unknown): ParticipationHistoryResponse {
+    const source = asRecord(raw);
+
+    return {
+        total_activities: readNumber(source.total_activities),
+        activities: asArray(source.activities).map(mapParticipationHistoryActivitySummary),
     };
 }
 
