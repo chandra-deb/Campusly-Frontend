@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { onLoad, onPullDownRefresh, onUnload } from '@dcloudio/uni-app';
 import { getActivityAttendanceProgress } from '@/app/data/api/activities.api';
+import { useAuthStore } from '@/app/store/auth.store';
 import type {
   AttendanceProgressResponse,
   AttendanceSessionProgress,
@@ -13,6 +14,7 @@ const pageTitle = ref('Activity Progress');
 const isLoading = ref(false);
 const errorMessage = ref('');
 const progress = ref<AttendanceProgressResponse | null>(null);
+const authStore = useAuthStore();
 
 const hasError = computed(() => Boolean(errorMessage.value));
 const hasData = computed(() => Boolean(progress.value));
@@ -38,23 +40,6 @@ const windowCompletionPercentage = computed(() => {
   return Math.round((attendedWindows.value / totalWindows.value) * 100);
 });
 
-const remainingWindows = computed(() => Math.max(0, totalWindows.value - attendedWindows.value));
-const missionText = computed(() => {
-  if (!progress.value) {
-    return 'Load your quest data to begin.';
-  }
-
-  if (remainingWindows.value === 0) {
-    return 'Legendary run complete. Every attendance window is cleared.';
-  }
-
-  if (remainingWindows.value === 1) {
-    return 'One more window to complete this activity run.';
-  }
-
-  return `${remainingWindows.value} windows left to finish your attendance run.`;
-});
-
 const activeLiveSession = computed(
   () => sessions.value.find((session) => hasLiveWindows(session)) ?? null,
 );
@@ -74,6 +59,31 @@ const liveClockLabel = computed(() => {
   const ss = String(now.getSeconds()).padStart(2, '0');
   return `${yy}-${mm}-${dd} ${hh}:${mi}:${ss}`;
 });
+const studentDisplayName = computed(() => authStore.user.value?.name ?? 'Unknown Student');
+const studentDisplayId = computed(() => {
+  const nestedId = authStore.user.value?.student_profile?.student_id;
+  return authStore.user.value?.student_id ?? nestedId ?? 'Unknown ID';
+});
+const studentDepartment = computed(() => {
+  const nestedDepartment = authStore.user.value?.student_profile?.department;
+  return authStore.user.value?.department ?? nestedDepartment ?? 'Unknown Department';
+});
+
+async function hydrateStudentIdentity(): Promise<void> {
+  if (!authStore.isAuthenticated.value) {
+    return;
+  }
+
+  if (authStore.user.value || authStore.isHydratingSession.value) {
+    return;
+  }
+
+  try {
+    await authStore.hydrateSessionFromServer();
+  } catch {
+    // Keep fallback identity labels when profile hydration fails.
+  }
+}
 
 function parseActivityId(value: unknown): number | null {
   if (typeof value !== 'string' && typeof value !== 'number') {
@@ -291,6 +301,7 @@ async function loadProgress(stopRefresh = false) {
 
 onLoad((query) => {
   startLiveClock();
+  void hydrateStudentIdentity();
 
   const parsedActivityId = parseActivityId(query?.activityId);
   activityId.value = parsedActivityId;
@@ -342,18 +353,28 @@ onUnload(() => {
       </view>
     </view>
 
-    <view class="mission-banner">
-      <text class="mission-banner-title">Current Mission</text>
-      <text class="mission-banner-text">{{ missionText }}</text>
-    </view>
-
     <view class="verification-clock" v-if="hasData">
       <view class="verification-clock-head">
         <text class="verification-clock-title">Live Verification Clock</text>
         <up-tag text="Live" type="error" size="mini" />
       </view>
+
+      <view class="identity-row">
+        <view class="identity-item">
+          <text class="identity-label">Student Name</text>
+          <text class="identity-value">{{ studentDisplayName }}</text>
+        </view>
+        <view class="identity-item">
+          <text class="identity-label">Student ID</text>
+          <text class="identity-value">{{ studentDisplayId }}</text>
+        </view>
+        <view class="identity-item identity-item--full">
+          <text class="identity-label">Department</text>
+          <text class="identity-value">{{ studentDepartment }}</text>
+        </view>
+      </view>
+
       <text class="verification-clock-time">{{ liveClockLabel }}</text>
-      <text class="verification-clock-note">Ask student to keep this clock moving before stamping attendance.</text>
     </view>
 
     <up-skeleton v-if="isLoading && !hasData" rows="6" title :loading="true" />
@@ -519,38 +540,17 @@ onUnload(() => {
   gap: 16rpx;
 }
 
-.mission-banner {
-  background: linear-gradient(135deg, #ecfeff 0%, #dbeafe 100%);
-  border-radius: 16rpx;
-  padding: 14rpx 16rpx;
-  border: 1rpx solid #bae6fd;
-  display: flex;
-  flex-direction: column;
-  gap: 6rpx;
-}
-
-.mission-banner-title {
-  font-size: 20rpx;
-  font-weight: 700;
-  color: #0369a1;
-  text-transform: uppercase;
-  letter-spacing: 1rpx;
-}
-
-.mission-banner-text {
-  font-size: 23rpx;
-  color: #0f172a;
-  line-height: 1.4;
-}
-
 .verification-clock {
   border-radius: 16rpx;
-  padding: 14rpx 16rpx;
-  border: 1rpx solid #fecaca;
-  background: linear-gradient(180deg, #fff1f2 0%, #ffffff 100%);
+  padding: 18rpx 18rpx;
+  border: 2rpx solid #ef4444;
+  background: linear-gradient(180deg, #ffe4e6 0%, #fff1f2 45%, #ffffff 100%);
+  box-shadow:
+    0 0 0 3rpx rgba(239, 68, 68, 0.14),
+    0 12rpx 28rpx rgba(127, 29, 29, 0.18);
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 10rpx;
 }
 
 .verification-clock-head {
@@ -569,16 +569,48 @@ onUnload(() => {
 }
 
 .verification-clock-time {
-  font-size: 30rpx;
+  font-size: 44rpx;
   font-weight: 800;
-  color: #111827;
+  color: #7f1d1d;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 1rpx;
+  text-align: center;
+  padding: 10rpx 12rpx;
+  border-radius: 12rpx;
+  border: 1rpx solid #fecaca;
+  background: rgba(255, 255, 255, 0.82);
 }
 
-.verification-clock-note {
-  font-size: 21rpx;
-  color: #7f1d1d;
-  line-height: 1.4;
+.identity-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8rpx;
+}
+
+.identity-item {
+  border-radius: 12rpx;
+  border: 1rpx solid #fecdd3;
+  background: rgba(255, 255, 255, 0.8);
+  padding: 8rpx 10rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.identity-label {
+  font-size: 18rpx;
+  color: #9f1239;
+  text-transform: uppercase;
+}
+
+.identity-value {
+  font-size: 22rpx;
+  color: #111827;
+  font-weight: 700;
+}
+
+.identity-item--full {
+  grid-column: 1 / -1;
 }
 
 .section-title {
@@ -777,6 +809,10 @@ onUnload(() => {
   .live-box {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .identity-row {
+    grid-template-columns: repeat(1, minmax(0, 1fr));
   }
 }
 </style>

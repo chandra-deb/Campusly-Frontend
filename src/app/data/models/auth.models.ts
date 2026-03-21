@@ -29,6 +29,11 @@ export interface AuthMeResponse {
     role?: string;
     student_id?: string;
     department?: string;
+    student_profile?: {
+        student_id?: string;
+        department?: string;
+        year?: number;
+    };
     [key: string]: unknown;
 }
 
