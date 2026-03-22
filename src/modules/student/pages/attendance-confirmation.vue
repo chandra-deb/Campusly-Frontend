@@ -30,6 +30,7 @@ const windowNumber = ref<number | null>(null);
 const successMessage = ref('Attendance recorded successfully.');
 const infoMessage = ref('Confirm to record your attendance.');
 const errorMessage = ref('');
+const alreadyMarkedNotice = ref(false);
 
 function getStringParam(query: Record<string, unknown>, key: string): string {
   const value = query[key];
@@ -90,7 +91,39 @@ function mapStatusToMessage(status: AttendanceEligibilityStatus, fallback?: stri
 
 function setError(message: string) {
   pageState.value = 'error';
+  alreadyMarkedNotice.value = false;
   errorMessage.value = message;
+}
+
+function readApiPayloadText(error: ApiError): string {
+  if (typeof error.data === 'object' && error.data !== null) {
+    const maybeMessage = (error.data as { message?: unknown }).message;
+    const maybeDetail = (error.data as { detail?: unknown }).detail;
+
+    if (typeof maybeMessage === 'string' && maybeMessage.trim()) {
+      return maybeMessage;
+    }
+
+    if (typeof maybeDetail === 'string' && maybeDetail.trim()) {
+      return maybeDetail;
+    }
+  }
+
+  return '';
+}
+
+function isAlreadyMarkedAttendanceError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) {
+    return false;
+  }
+
+  if (![400, 409, 422].includes(error.statusCode)) {
+    return false;
+  }
+
+  const payloadText = readApiPayloadText(error);
+  const fullText = `${error.message} ${payloadText}`.toLowerCase();
+  return /already\s+(marked|recorded)|attendance\s+for\s+this\s+window/.test(fullText);
 }
 
 function readApiError(error: unknown): string {
@@ -214,6 +247,7 @@ async function onConfirmAttendance() {
       }
 
       const result = await confirmStudentAttendanceByVolunteer(volunteerPayload.value);
+      alreadyMarkedNotice.value = false;
       successMessage.value = result.message;
       verifiedBy.value = result.verified_by ?? null;
       sessionNumber.value = result.session_number ?? null;
@@ -224,6 +258,7 @@ async function onConfirmAttendance() {
     }
 
     const result = await confirmStudentAttendanceByToken(token.value);
+    alreadyMarkedNotice.value = false;
     successMessage.value = result.message;
     verifiedBy.value = result.verified_by ?? null;
     sessionNumber.value = result.session_number ?? null;
@@ -231,6 +266,14 @@ async function onConfirmAttendance() {
     markedAt.value = result.marked_at ?? new Date().toISOString();
     pageState.value = 'completed';
   } catch (error) {
+    if (isAlreadyMarkedAttendanceError(error)) {
+      alreadyMarkedNotice.value = true;
+      successMessage.value = 'Attendance was already marked for this window.';
+      markedAt.value = markedAt.value ?? new Date().toISOString();
+      pageState.value = 'completed';
+      return;
+    }
+
     setError(readApiError(error));
   }
 }
@@ -275,6 +318,10 @@ const isCompleted = computed(() => pageState.value === 'completed');
 const isError = computed(() => pageState.value === 'error');
 const pageTitle = computed(() => {
   if (isCompleted.value) {
+    if (alreadyMarkedNotice.value) {
+      return 'Attendance Already Marked';
+    }
+
     return 'Attendance Confirmed';
   }
 
