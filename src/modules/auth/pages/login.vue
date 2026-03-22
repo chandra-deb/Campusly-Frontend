@@ -8,13 +8,22 @@ import { getPendingPasswordResetStatus } from '@/app/core/services/pending-passw
 
 const authStore = useAuthStore();
 
-const email = ref('');
+const studentId = ref('');
 const password = ref('');
 const loading = ref(false);
 const errorMessage = ref('');
 const returnUrl = ref('');
-const pendingEmail = ref('');
-const pendingPasswordResetEmail = ref('');
+const pendingStudentId = ref('');
+const pendingPasswordResetStudentId = ref('');
+
+function extractStudentIdFromEmail(email: string): string {
+  const match = /^(\d+)@nuist\.edu\.cn$/i.exec(email.trim());
+  return match?.[1] ?? '';
+}
+
+function toStudentEmail(id: string): string {
+  return `${id.trim()}@nuist.edu.cn`;
+}
 
 onLoad((query) => {
   if (typeof query?.returnUrl === 'string') {
@@ -22,8 +31,10 @@ onLoad((query) => {
     returnUrl.value = isValidInternalRoute(decoded) ? decoded : '';
   }
 
-  pendingEmail.value = getPendingVerificationStatus().state?.email ?? '';
-  pendingPasswordResetEmail.value = getPendingPasswordResetStatus().state?.email ?? '';
+  const verificationEmail = getPendingVerificationStatus().state?.email ?? '';
+  const resetEmail = getPendingPasswordResetStatus().state?.email ?? '';
+  pendingStudentId.value = extractStudentIdFromEmail(verificationEmail);
+  pendingPasswordResetStudentId.value = extractStudentIdFromEmail(resetEmail);
 });
 
 function goToRegister() {
@@ -39,7 +50,7 @@ function goToVerifyEmail() {
 }
 
 function goToForgotPassword() {
-  const query = email.value ? `?email=${encodeURIComponent(email.value.trim())}` : '';
+  const query = studentId.value.trim() ? `?studentId=${encodeURIComponent(studentId.value.trim())}` : '';
   uni.navigateTo({
     url: `${toPageUrl(APP_ROUTES.AUTH_FORGOT_PASSWORD)}${query}`,
   });
@@ -60,7 +71,13 @@ async function submitLogin() {
   loading.value = true;
 
   try {
-    await authStore.login(email.value.trim(), password.value);
+    const id = studentId.value.trim();
+    if (!/^\d+$/.test(id)) {
+      errorMessage.value = 'Please enter a valid student ID';
+      return;
+    }
+
+    await authStore.login(toStudentEmail(id), password.value);
     uni.redirectTo({
       url: returnUrl.value || toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
     });
@@ -76,15 +93,21 @@ async function submitLogin() {
   <view class="login-page">
     <view class="login-card">
       <text class="login-title">Student Login</text>
-      <view v-if="pendingPasswordResetEmail" class="password-reset-reminder">
-        <text class="password-reset-reminder-text">Password reset is pending for {{ pendingPasswordResetEmail }}. Continue resetting your password.</text>
+      <view v-if="pendingPasswordResetStudentId" class="password-reset-reminder">
+        <text class="password-reset-reminder-text">Password reset is pending for student ID {{ pendingPasswordResetStudentId }}. Continue resetting your password.</text>
         <up-button size="small" plain @click="continuePasswordReset">Continue password reset</up-button>
       </view>
-      <view v-if="pendingEmail" class="verify-reminder">
-        <text class="verify-reminder-text">Verification is pending for {{ pendingEmail }}. Continue on the verify page.</text>
+      <view v-if="pendingStudentId" class="verify-reminder">
+        <text class="verify-reminder-text">Verification is pending for student ID {{ pendingStudentId }}. Continue on the verify page.</text>
         <up-button size="small" plain @click="goToVerifyEmail">Continue verification</up-button>
       </view>
-      <up-input v-model="email" placeholder="Email" type="text" clearable />
+      <up-input
+        v-model="studentId"
+        placeholder="Enter student ID"
+        type="text"
+        inputType="number"
+        clearable
+      />
       <up-input v-model="password" placeholder="Password" type="password" clearable />
       <view class="forgot-password-link">
         <text @click="goToForgotPassword" class="link-text">Forgot your password?</text>
