@@ -29,35 +29,31 @@ const formData = reactive({
   confirmPassword: '',
 });
 
+function extractStudentIdFromEmail(value: string): string {
+  const match = /^(\d+)@nuist\.edu\.cn$/i.exec(value.trim());
+  return match?.[1] ?? value;
+}
+
 const isReadyState = computed(() => accessState.value === 'ready');
 const isCheckingState = computed(() => accessState.value === 'checking');
 const hasBlockedState = computed(() => accessState.value === 'tampered' || accessState.value === 'missing');
 const blockMessage = computed(() => {
   if (accessState.value === 'tampered') {
-    return `This reset link email does not match the pending password reset (${maskedEmail.value}). Please restart the process.`;
+    return `This reset link student ID does not match the pending password reset (${maskedStudentId.value}). Please restart the process.`;
   }
 
   return 'Password reset session is missing. Please request a new reset code.';
 });
 
-const maskedEmail = computed(() => {
-  const value = email.value.trim();
-  if (!value.includes('@')) {
-    return value;
+const maskedStudentId = computed(() => {
+  const studentId = extractStudentIdFromEmail(email.value.trim());
+  if (studentId.length <= 2) {
+    return `${studentId[0] ?? ''}*`;
   }
 
-  const [local, domain] = value.split('@');
-  if (!local || !domain) {
-    return value;
-  }
-
-  if (local.length <= 2) {
-    return `${local[0] ?? ''}*@${domain}`;
-  }
-
-  const prefix = local.slice(0, 2);
-  const hidden = '*'.repeat(Math.max(local.length - 2, 2));
-  return `${prefix}${hidden}@${domain}`;
+  const prefix = studentId.slice(0, 2);
+  const hidden = '*'.repeat(Math.max(studentId.length - 2, 2));
+  return `${prefix}${hidden}`;
 });
 
 const isPasswordValid = computed(() => {
@@ -158,7 +154,7 @@ async function resetPassword() {
   }
 
   if (!email.value.trim()) {
-    showToast('Missing email. Please restart.', 'error');
+    showToast('Missing student account. Please restart.', 'error');
     return;
   }
 
@@ -214,25 +210,18 @@ function goToLogin() {
 
 function restartPasswordReset() {
   const currentEmail = email.value.trim();
+  const currentStudentId = extractStudentIdFromEmail(currentEmail);
   clearPendingPasswordReset();
   formData.resetCode = '';
   formData.password = '';
   formData.confirmPassword = '';
-  const query = currentEmail ? `?email=${encodeURIComponent(currentEmail)}` : '';
+  const query = currentStudentId ? `?studentId=${encodeURIComponent(currentStudentId)}` : '';
   uni.redirectTo({
     url: `${toPageUrl(APP_ROUTES.AUTH_FORGOT_PASSWORD)}${query}`,
   });
 }
 
-function safeDecode(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
-onLoad((options) => {
+onLoad(() => {
   accessState.value = 'checking';
 
   const pending = getPendingPasswordResetStatus();
@@ -263,7 +252,7 @@ onUnmounted(() => {
 
     <view v-if="!isCheckingState" class="reset-card">
       <text class="reset-title">Reset your password</text>
-      <text class="reset-subtitle">Enter the 6-digit code sent to {{ maskedEmail }}</text>
+      <text class="reset-subtitle">Enter the 6-digit code sent to student ID {{ maskedStudentId }}@nuist.edu.cn</text>
       <text v-if="hasBlockedState" class="reset-blocked">{{ blockMessage }}</text>
       <text v-if="!hasBlockedState && resetCountdown > 0" class="reset-countdown">Code expires in {{ resetCountdown }}s</text>
       <text v-else-if="!hasBlockedState" class="reset-expired">Code expired. Request a new code to continue.</text>
