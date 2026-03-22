@@ -13,10 +13,10 @@ const authStore = useAuthStore();
 const formRef = ref<any | null>(null);
 const toastRef = ref<any | null>(null);
 const submitting = ref(false);
-const pendingEmail = ref('');
-const pendingPasswordResetEmail = ref('');
+const pendingVerificationStudentId = ref('');
+const pendingPasswordResetStudentId = ref('');
 
-const hasPendingVerification = computed(() => Boolean(pendingEmail.value));
+const hasPendingVerification = computed(() => Boolean(pendingVerificationStudentId.value));
 
 const departmentOptions = [
   { text: 'Computer Science & Technology', value: 'CST' },
@@ -40,7 +40,7 @@ const yearColumns = [yearOptions];
 const yearPickerValue = ref<string[]>(['1']);
 
 const formData = reactive({
-  email: '',
+  studentId: '',
   name: '',
   department: '',
   year: '1',
@@ -65,15 +65,15 @@ watch(
 );
 
 const rules = {
-  email: [
+  studentId: [
     {
       required: true,
-      message: 'Please enter your student email',
+      message: 'Please enter your student ID',
       trigger: ['blur', 'change'],
     },
     {
-      validator: (_rule: unknown, value: string) => /^\d+@nuist\.edu\.cn$/i.test((value ?? '').trim()),
-      message: 'Use NUIST email format: numbers@nuist.edu.cn',
+      validator: (_rule: unknown, value: string) => /^\d+$/.test((value ?? '').trim()),
+      message: 'Student ID must contain numbers only',
       trigger: ['blur', 'change'],
     },
   ],
@@ -152,17 +152,26 @@ function showToast(message: string, type: ToastType = 'default') {
   });
 }
 
-function buildVerifyEmailUrl(email: string): string {
+function extractStudentIdFromEmail(email: string): string {
+  const match = /^(\d+)@nuist\.edu\.cn$/i.exec(email.trim());
+  return match?.[1] ?? '';
+}
+
+function toStudentEmail(id: string): string {
+  return `${id.trim()}@nuist.edu.cn`;
+}
+
+function buildVerifyEmailUrl(studentId: string): string {
   const route = toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL);
-  const params = `email=${encodeURIComponent(email)}`;
+  const params = `studentId=${encodeURIComponent(studentId)}`;
   return `${route}?${params}`;
 }
 
 function hydratePendingHint() {
   const pending = getPendingVerificationStatus();
-  pendingEmail.value = pending.state?.email ?? '';
+  pendingVerificationStudentId.value = extractStudentIdFromEmail(pending.state?.email ?? '');
   const passwordResetPending = getPendingPasswordResetStatus();
-  pendingPasswordResetEmail.value = passwordResetPending.state?.email ?? '';
+  pendingPasswordResetStudentId.value = extractStudentIdFromEmail(passwordResetPending.state?.email ?? '');
 }
 
 async function submitRegister() {
@@ -176,13 +185,12 @@ async function submitRegister() {
     return; // Form component will show toast errors
   }
 
-  const email = formData.email.trim();
-  const studentIdMatch = /^(\d+)@nuist\.edu\.cn$/i.exec(email);
-  if (!studentIdMatch) {
-    showToast('Email format is invalid', 'error');
+  const studentId = formData.studentId.trim();
+  if (!/^\d+$/.test(studentId)) {
+    showToast('Student ID must contain numbers only', 'error');
     return;
   }
-  const inferredStudentId = studentIdMatch[1];
+  const email = toStudentEmail(studentId);
 
   submitting.value = true;
 
@@ -191,18 +199,18 @@ async function submitRegister() {
       email,
       password: formData.password,
       name: formData.name.trim(),
-      student_id: inferredStudentId,
+      student_id: studentId,
       department: formData.department,
       year: Number(formData.year),
     });
 
     startPendingVerification(email);
-    pendingEmail.value = email;
+    pendingVerificationStudentId.value = studentId;
 
-    showToast('Account created. Enter the email verification code to continue.', 'success');
+    showToast('Account created. Enter the verification code sent to your student email.', 'success');
     setTimeout(() => {
       uni.redirectTo({
-        url: buildVerifyEmailUrl(email),
+        url: buildVerifyEmailUrl(studentId),
       });
     }, 500);
   } catch (error) {
@@ -232,10 +240,17 @@ function continuePasswordReset() {
 }
 
 onLoad((options) => {
-  const rawEmail = typeof options?.email === 'string' ? options.email : '';
-  const queryEmail = decodeURIComponent(rawEmail || '').trim();
-  if (queryEmail) {
-    formData.email = queryEmail;
+  const rawStudentId = typeof options?.studentId === 'string' ? options.studentId : '';
+  const queryStudentId = decodeURIComponent(rawStudentId || '').trim();
+  if (queryStudentId) {
+    formData.studentId = queryStudentId;
+  } else {
+    const legacyRawEmail = typeof options?.email === 'string' ? options.email : '';
+    const legacyEmail = decodeURIComponent(legacyRawEmail || '').trim();
+    const legacyMatch = /^(\d+)@nuist\.edu\.cn$/i.exec(legacyEmail);
+    if (legacyMatch?.[1]) {
+      formData.studentId = legacyMatch[1];
+    }
   }
 
   hydratePendingHint();
@@ -248,25 +263,25 @@ onLoad((options) => {
 
     <view class="register-card">
       <text class="register-title">Student Registration</text>
-      <text class="register-subtitle">Create your account first. We will send a verification code to your email.</text>
+      <text class="register-subtitle">Create your account first. We will send a verification code to your student email.</text>
 
-      <view v-if="pendingPasswordResetEmail" class="password-reset-reminder">
-        <text class="password-reset-reminder-text">Password reset is pending for {{ pendingPasswordResetEmail }}. Continue resetting your password.</text>
+      <view v-if="pendingPasswordResetStudentId" class="password-reset-reminder">
+        <text class="password-reset-reminder-text">Password reset is pending for student ID {{ pendingPasswordResetStudentId }}. Continue resetting your password.</text>
         <up-button size="small" plain @click="continuePasswordReset">Continue password reset</up-button>
       </view>
 
       <view v-if="hasPendingVerification" class="verify-reminder">
-        <text class="verify-reminder-text">Verification is still pending for {{ pendingEmail }}. You can continue from the verify page.</text>
+        <text class="verify-reminder-text">Verification is still pending for student ID {{ pendingVerificationStudentId }}. You can continue from the verify page.</text>
         <up-button size="small" plain @click="goToVerifyEmail">Go to verify page</up-button>
       </view>
 
       <up-form ref="formRef" :model="formData" :rules="rules" errorType="toast" labelPosition="top">
-        <up-form-item label="Student Email" prop="email" required>
+        <up-form-item label="Student ID" prop="studentId" required>
           <up-input
-            v-model="formData.email"
-            type="text"
+            v-model="formData.studentId"
+            type="number"
             clearable
-            placeholder="e.g. 2023123456@nuist.edu.cn"
+            placeholder="e.g. 2023123456"
             border="surround"
           />
         </up-form-item>
