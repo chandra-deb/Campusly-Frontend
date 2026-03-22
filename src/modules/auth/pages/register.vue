@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
+import { onLoad } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
+import { getPendingVerificationStatus, startPendingVerification } from '@/app/core/services/pending-verification.service';
 
 type ToastType = 'default' | 'error' | 'success' | 'loading';
 
@@ -10,6 +12,9 @@ const authStore = useAuthStore();
 const formRef = ref<any>(null);
 const toastRef = ref<any>(null);
 const submitting = ref(false);
+const pendingEmail = ref('');
+
+const hasPendingVerification = computed(() => Boolean(pendingEmail.value));
 
 const departmentOptions = [
   { text: 'Computer Science & Technology', value: 'CST' },
@@ -151,6 +156,11 @@ function buildVerifyEmailUrl(email: string): string {
   return `${route}?${params}`;
 }
 
+function hydratePendingHint() {
+  const pending = getPendingVerificationStatus();
+  pendingEmail.value = pending.state?.email ?? '';
+}
+
 async function submitRegister() {
   if (submitting.value) {
     return;
@@ -202,6 +212,9 @@ async function submitRegister() {
       year,
     });
 
+    startPendingVerification(email);
+    pendingEmail.value = email;
+
     showToast('Account created. Enter the email verification code to continue.', 'success');
     setTimeout(() => {
       uni.redirectTo({
@@ -221,6 +234,22 @@ function goToLogin() {
     url: toPageUrl(APP_ROUTES.AUTH_LOGIN),
   });
 }
+
+function goToVerifyEmail() {
+  uni.redirectTo({
+    url: toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL),
+  });
+}
+
+onLoad((options) => {
+  const rawEmail = typeof options?.email === 'string' ? options.email : '';
+  const queryEmail = decodeURIComponent(rawEmail || '').trim();
+  if (queryEmail) {
+    formData.email = queryEmail;
+  }
+
+  hydratePendingHint();
+});
 </script>
 
 <template>
@@ -230,6 +259,11 @@ function goToLogin() {
     <view class="register-card">
       <text class="register-title">Student Registration</text>
       <text class="register-subtitle">Create your account first. We will send a verification code to your email.</text>
+
+      <view v-if="hasPendingVerification" class="verify-reminder">
+        <text class="verify-reminder-text">Verification is still pending for {{ pendingEmail }}. You can continue from the verify page.</text>
+        <up-button size="small" plain @click="goToVerifyEmail">Go to verify page</up-button>
+      </view>
 
       <up-form ref="formRef" :model="formData" :rules="rules" errorType="toast" labelPosition="top">
         <up-form-item label="Student Email" prop="email" required>
@@ -336,5 +370,21 @@ function goToLogin() {
 .register-subtitle {
   font-size: 24rpx;
   color: #475569;
+}
+
+.verify-reminder {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding: 20rpx;
+  border-radius: 20rpx;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+
+.verify-reminder-text {
+  color: #1e3a8a;
+  font-size: 24rpx;
+  line-height: 1.4;
 }
 </style>

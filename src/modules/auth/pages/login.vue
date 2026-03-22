@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/app/store/auth.store';
 import { APP_ROUTES, isValidInternalRoute, toPageUrl } from '@/app/routes/app-routes';
+import { getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
 
 const authStore = useAuthStore();
 
@@ -11,17 +12,26 @@ const password = ref('');
 const loading = ref(false);
 const errorMessage = ref('');
 const returnUrl = ref('');
+const pendingEmail = ref('');
 
 onLoad((query) => {
   if (typeof query?.returnUrl === 'string') {
     const decoded = decodeURIComponent(query.returnUrl);
     returnUrl.value = isValidInternalRoute(decoded) ? decoded : '';
   }
+
+  pendingEmail.value = getPendingVerificationStatus().state?.email ?? '';
 });
 
 function goToRegister() {
   uni.navigateTo({
     url: toPageUrl(APP_ROUTES.AUTH_REGISTER),
+  });
+}
+
+function goToVerifyEmail() {
+  uni.navigateTo({
+    url: toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL),
   });
 }
 
@@ -50,6 +60,10 @@ async function submitLogin() {
   <view class="login-page">
     <view class="login-card">
       <text class="login-title">Student Login</text>
+      <view v-if="pendingEmail" class="verify-reminder">
+        <text class="verify-reminder-text">Verification is pending for {{ pendingEmail }}. Continue on the verify page.</text>
+        <up-button size="small" plain @click="goToVerifyEmail">Continue verification</up-button>
+      </view>
       <up-input v-model="email" placeholder="Email" type="text" clearable />
       <up-input v-model="password" placeholder="Password" type="password" clearable />
       <text v-if="errorMessage" class="error-text">{{ errorMessage }}</text>
@@ -89,5 +103,21 @@ async function submitLogin() {
 .error-text {
   color: #dc2626;
   font-size: 24rpx;
+}
+
+.verify-reminder {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding: 20rpx;
+  border-radius: 20rpx;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+
+.verify-reminder-text {
+  color: #1e3a8a;
+  font-size: 24rpx;
+  line-height: 1.4;
 }
 </style>
