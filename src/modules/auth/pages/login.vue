@@ -103,12 +103,19 @@ async function submitLogin() {
       </view>
       <up-input
         v-model="studentId"
-        placeholder="Enter student ID"
+        placeholder="Enter your student ID"
         type="text"
         inputType="number"
         clearable
+        border="surround"
       />
-      <up-input v-model="password" placeholder="Password" type="password" clearable />
+      <up-input
+        v-model="password"
+        placeholder="Enter your password"
+        type="password"
+        clearable
+        border="surround"
+      />
       <view class="forgot-password-link">
         <text @click="goToForgotPassword" class="link-text">Forgot your password?</text>
       </view>
