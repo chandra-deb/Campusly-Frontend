@@ -11,11 +11,15 @@ const authStore = useAuthStore();
 
 const toastRef = ref<any>(null);
 const submitting = ref(false);
-const email = ref('');
+const studentId = ref('');
+
+function toStudentEmail(id: string): string {
+  return `${id.trim()}@nuist.edu.cn`;
+}
 
 const isFormValid = computed(() => {
-  const value = email.value.trim();
-  return value.length > 0 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  const value = studentId.value.trim();
+  return /^\d+$/.test(value);
 });
 
 function showToast(message: string, type: ToastType = 'default') {
@@ -30,23 +34,25 @@ async function requestResetCode() {
     return;
   }
 
-  const trimmedEmail = email.value.trim();
-  if (!trimmedEmail) {
-    showToast('Please enter your email address', 'error');
+  const id = studentId.value.trim();
+  if (!id) {
+    showToast('Please enter your student ID', 'error');
     return;
   }
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-    showToast('Please enter a valid email address', 'error');
+  if (!/^\d+$/.test(id)) {
+    showToast('Student ID must contain numbers only', 'error');
     return;
   }
+
+  const email = toStudentEmail(id);
 
   submitting.value = true;
 
   try {
-    await authStore.forgotPassword(trimmedEmail);
-    startPendingPasswordReset(trimmedEmail);
-    showToast('If this email is registered, a reset code has been sent', 'success');
+    await authStore.forgotPassword(email);
+    startPendingPasswordReset(email);
+    showToast('If this student account is registered, a reset code has been sent', 'success');
     setTimeout(() => {
       uni.redirectTo({
         url: toPageUrl(APP_ROUTES.AUTH_RESET_PASSWORD),
@@ -68,12 +74,22 @@ function goToLogin() {
 
 onLoad((options) => {
   clearPendingPasswordReset();
-  const rawEmail = typeof options?.email === 'string' ? options.email : '';
-  if (rawEmail) {
+  const rawStudentId = typeof options?.studentId === 'string' ? options.studentId : '';
+  if (rawStudentId) {
     try {
-      email.value = decodeURIComponent(rawEmail);
+      studentId.value = decodeURIComponent(rawStudentId);
     } catch {
-      email.value = rawEmail;
+      studentId.value = rawStudentId;
+    }
+    return;
+  }
+
+  const legacyRawEmail = typeof options?.email === 'string' ? options.email : '';
+  if (legacyRawEmail) {
+    const decoded = decodeURIComponent(legacyRawEmail);
+    const match = /^(\d+)@nuist\.edu\.cn$/i.exec(decoded.trim());
+    if (match?.[1]) {
+      studentId.value = match[1];
     }
   }
 });
@@ -89,17 +105,16 @@ onUnmounted(() => {
 
     <view class="forgot-card">
       <text class="forgot-title">Forgot Your Password?</text>
-      <text class="forgot-subtitle">Enter your email address and we'll send you a code to reset your password</text>
+      <text class="forgot-subtitle">Enter your student ID and we'll send you a code to reset your password</text>
 
       <up-form labelPosition="top">
-        <up-form-item label="Email Address" required>
+        <up-form-item label="Student ID" required>
           <up-input
-            v-model="email"
-            type="text"
+            v-model="studentId"
+            type="number"
             clearable
-            placeholder="Enter your email"
+            placeholder="Enter your student ID"
             border="surround"
-            inputType="email"
           />
         </up-form-item>
       </up-form>
