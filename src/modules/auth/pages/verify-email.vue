@@ -7,7 +7,6 @@ import {
   clearPendingVerification,
   getPendingVerificationStatus,
   setPendingVerificationResendCooldown,
-  startPendingVerification,
 } from '@/app/core/services/pending-verification.service';
 
 type ToastType = 'default' | 'error' | 'success' | 'loading';
@@ -20,9 +19,19 @@ const submitting = ref(false);
 const sendingCode = ref(false);
 const countdown = ref(0);
 const verificationCountdown = ref(0);
+const accessState = ref<'ready' | 'tampered' | 'missing'>('ready');
 
 const formData = reactive({
   verifyCode: '',
+});
+
+const hasBlockedState = computed(() => accessState.value !== 'ready');
+const blockMessage = computed(() => {
+  if (accessState.value === 'tampered') {
+    return `This verification link email does not match the pending account (${maskedEmail.value}). Please restart registration.`;
+  }
+
+  return 'Verification session is missing. Please register again.';
 });
 
 const maskedEmail = computed(() => {
@@ -77,11 +86,20 @@ function startStateSyncTimer() {
 }
 
 function canResendCode(): boolean {
+  if (hasBlockedState.value) {
+    return false;
+  }
+
   const pending = getPendingVerificationStatus();
   return Boolean(email.value.trim()) && !sendingCode.value && pending.resendRemainingSeconds === 0;
 }
 
 async function resendCode() {
+  if (hasBlockedState.value) {
+    showToast('Verification session is blocked. Please restart registration.', 'error');
+    return;
+  }
+
   if (!canResendCode()) {
     return;
   }
@@ -91,7 +109,7 @@ async function resendCode() {
   try {
     const response = await authStore.resendVerification(email.value.trim());
     showToast(response.message || 'Verification code sent', 'success');
-    startPendingVerification(email.value.trim());
+    setPendingVerificationResendCooldown();
     syncPendingState();
     formData.verifyCode = '';
   } catch (error) {
@@ -103,6 +121,11 @@ async function resendCode() {
 }
 
 async function verifyAndFinish() {
+  if (hasBlockedState.value) {
+    showToast('Verification session is blocked. Please restart registration.', 'error');
+    return;
+  }
+
   if (submitting.value) {
     return;
   }
@@ -158,25 +181,40 @@ function restartRegistration() {
   });
 }
 
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 onLoad((options) => {
   const rawEmail = typeof options?.email === 'string' ? options.email : '';
-  const queryEmail = decodeURIComponent(rawEmail || '').trim();
+  const queryEmail = safeDecode(rawEmail || '').trim();
+  const pending = getPendingVerificationStatus();
 
-  if (queryEmail) {
+  if (!pending.state?.email) {
+    accessState.value = 'missing';
     email.value = queryEmail;
-    startPendingVerification(queryEmail);
+    showToast('Verification session missing. Please register again.', 'error');
+    setTimeout(() => {
+      uni.redirectTo({
+        url: toPageUrl(APP_ROUTES.AUTH_REGISTER),
+      });
+    }, 400);
+    return;
   }
 
-  if (!email.value) {
-    email.value = getPendingVerificationStatus().state?.email ?? '';
+  email.value = pending.state.email;
+  if (queryEmail && queryEmail.toLowerCase() !== pending.state.email.toLowerCase()) {
+    accessState.value = 'tampered';
+    showToast('Email in link does not match your pending account.', 'error');
+    syncPendingState();
+    return;
   }
 
-  const initialCooldownRaw = typeof options?.cooldown === 'string' ? options.cooldown : '0';
-  const initialCooldown = Number(initialCooldownRaw);
-  if (Number.isInteger(initialCooldown) && initialCooldown > 0) {
-    setPendingVerificationResendCooldown(Date.now() - (60 - initialCooldown) * 1000);
-  }
-
+  accessState.value = 'ready';
   startStateSyncTimer();
 });
 
@@ -195,8 +233,9 @@ onUnmounted(() => {
     <view class="verify-card">
       <text class="verify-title">Verify your email</text>
       <text class="verify-subtitle">Enter the 6-digit code sent to {{ maskedEmail }}</text>
-      <text v-if="verificationCountdown > 0" class="verify-countdown">Code expires in {{ verificationCountdown }}s</text>
-      <text v-else class="verify-expired">Code expired. Request a new code to continue.</text>
+      <text v-if="hasBlockedState" class="verify-blocked">{{ blockMessage }}</text>
+      <text v-if="!hasBlockedState && verificationCountdown > 0" class="verify-countdown">Code expires in {{ verificationCountdown }}s</text>
+      <text v-else-if="!hasBlockedState" class="verify-expired">Code expired. Request a new code to continue.</text>
 
       <up-form :model="formData" labelPosition="top">
         <up-form-item label="Verification Code" required>
@@ -211,11 +250,11 @@ onUnmounted(() => {
         </up-form-item>
       </up-form>
 
-      <up-button type="primary" :loading="submitting" :disabled="verificationCountdown <= 0" @click="verifyAndFinish">Verify email</up-button>
+      <up-button type="primary" :loading="submitting" :disabled="verificationCountdown <= 0 || hasBlockedState" @click="verifyAndFinish">Verify email</up-button>
       <up-button plain :disabled="!canResendCode()" :loading="sendingCode" @click="resendCode">
         {{ countdown > 0 ? `Resend code in ${countdown}s` : 'Resend code' }}
       </up-button>
-      <up-button v-if="verificationCountdown <= 0" plain type="warning" @click="restartRegistration">
+      <up-button v-if="verificationCountdown <= 0 || hasBlockedState" plain type="warning" @click="restartRegistration">
         Start over registration
       </up-button>
       <up-button plain @click="goToLogin">Back to login</up-button>
@@ -264,5 +303,10 @@ onUnmounted(() => {
 .verify-expired {
   font-size: 24rpx;
   color: #b91c1c;
+}
+
+.verify-blocked {
+  font-size: 24rpx;
+  color: #9a3412;
 }
 </style>
