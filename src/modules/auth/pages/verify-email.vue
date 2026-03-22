@@ -25,35 +25,31 @@ const formData = reactive({
   verifyCode: '',
 });
 
+function extractStudentIdFromEmail(value: string): string {
+  const match = /^(\d+)@nuist\.edu\.cn$/i.exec(value.trim());
+  return match?.[1] ?? value;
+}
+
 const isReadyState = computed(() => accessState.value === 'ready');
 const isCheckingState = computed(() => accessState.value === 'checking');
 const hasBlockedState = computed(() => accessState.value === 'tampered' || accessState.value === 'missing');
 const blockMessage = computed(() => {
   if (accessState.value === 'tampered') {
-    return `This verification link email does not match the pending account (${maskedEmail.value}). Please restart registration.`;
+    return `This verification link student ID does not match the pending account (${maskedStudentId.value}). Please restart registration.`;
   }
 
   return 'Verification session is missing. Please register again.';
 });
 
-const maskedEmail = computed(() => {
-  const value = email.value.trim();
-  if (!value.includes('@')) {
-    return value;
+const maskedStudentId = computed(() => {
+  const studentId = extractStudentIdFromEmail(email.value.trim());
+  if (studentId.length <= 2) {
+    return `${studentId[0] ?? ''}*`;
   }
 
-  const [local, domain] = value.split('@');
-  if (!local || !domain) {
-    return value;
-  }
-
-  if (local.length <= 2) {
-    return `${local[0] ?? ''}*@${domain}`;
-  }
-
-  const prefix = local.slice(0, 2);
-  const hidden = '*'.repeat(Math.max(local.length - 2, 2));
-  return `${prefix}${hidden}@${domain}`;
+  const prefix = studentId.slice(0, 2);
+  const hidden = '*'.repeat(Math.max(studentId.length - 2, 2));
+  return `${prefix}${hidden}`;
 });
 
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
@@ -133,7 +129,7 @@ async function verifyAndFinish() {
   }
 
   if (!email.value.trim()) {
-    showToast('Missing email. Please register again.', 'error');
+    showToast('Missing student account. Please register again.', 'error');
     return;
   }
 
@@ -175,9 +171,10 @@ function goToLogin() {
 
 function restartRegistration() {
   const currentEmail = email.value.trim();
+  const currentStudentId = extractStudentIdFromEmail(currentEmail);
   clearPendingVerification();
   formData.verifyCode = '';
-  const query = currentEmail ? `?email=${encodeURIComponent(currentEmail)}` : '';
+  const query = currentStudentId ? `?studentId=${encodeURIComponent(currentStudentId)}` : '';
   uni.redirectTo({
     url: `${toPageUrl(APP_ROUTES.AUTH_REGISTER)}${query}`,
   });
@@ -194,8 +191,12 @@ function safeDecode(value: string): string {
 onLoad((options) => {
   accessState.value = 'checking';
 
-  const rawEmail = typeof options?.email === 'string' ? options.email : '';
-  const queryEmail = safeDecode(rawEmail || '').trim();
+  const rawStudentId = typeof options?.studentId === 'string' ? options.studentId : '';
+  const queryStudentIdFromParam = safeDecode(rawStudentId || '').trim();
+  const legacyRawEmail = typeof options?.email === 'string' ? options.email : '';
+  const legacyQueryEmail = safeDecode(legacyRawEmail || '').trim();
+  const queryStudentIdFromLegacyEmail = extractStudentIdFromEmail(legacyQueryEmail);
+  const queryStudentId = queryStudentIdFromParam || queryStudentIdFromLegacyEmail;
   const pending = getPendingVerificationStatus();
 
   if (!pending.state?.email) {
@@ -207,9 +208,10 @@ onLoad((options) => {
   }
 
   email.value = pending.state.email;
-  if (queryEmail && queryEmail.toLowerCase() !== pending.state.email.toLowerCase()) {
+  const pendingStudentId = extractStudentIdFromEmail(pending.state.email);
+  if (queryStudentId && queryStudentId !== pendingStudentId) {
     accessState.value = 'tampered';
-    showToast('Email in link does not match your pending account.', 'error');
+    showToast('Student ID in link does not match your pending account.', 'error');
     syncPendingState();
     return;
   }
@@ -231,8 +233,8 @@ onUnmounted(() => {
     <up-toast ref="toastRef" />
 
     <view v-if="!isCheckingState" class="verify-card">
-      <text class="verify-title">Verify your email</text>
-      <text class="verify-subtitle">Enter the 6-digit code sent to {{ maskedEmail }}</text>
+      <text class="verify-title">Verify your account</text>
+      <text class="verify-subtitle">Enter the 6-digit code sent to student ID {{ maskedStudentId }}@nuist.edu.cn</text>
       <text v-if="hasBlockedState" class="verify-blocked">{{ blockMessage }}</text>
       <text v-if="!hasBlockedState && verificationCountdown > 0" class="verify-countdown">Code expires in {{ verificationCountdown }}s</text>
       <text v-else-if="!hasBlockedState" class="verify-expired">Code expired. Request a new code to continue.</text>
@@ -250,7 +252,7 @@ onUnmounted(() => {
         </up-form-item>
       </up-form>
 
-      <up-button type="primary" :loading="submitting" :disabled="verificationCountdown <= 0 || hasBlockedState" @click="verifyAndFinish">Verify email</up-button>
+      <up-button type="primary" :loading="submitting" :disabled="verificationCountdown <= 0 || hasBlockedState" @click="verifyAndFinish">Verify account</up-button>
       <up-button plain :disabled="!canResendCode()" :loading="sendingCode" @click="resendCode">
         {{ countdown > 0 ? `Resend code in ${countdown}s` : 'Resend code' }}
       </up-button>
