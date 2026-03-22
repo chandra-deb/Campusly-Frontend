@@ -116,6 +116,8 @@ export function setPendingVerificationResendCooldown(now = Date.now()): PendingV
 
     const updated: PendingVerificationState = {
         ...current,
+        issuedAt: now,
+        expiresAt: now + VERIFICATION_TTL_MS,
         resendAvailableAt: now + RESEND_COOLDOWN_MS,
     };
 
