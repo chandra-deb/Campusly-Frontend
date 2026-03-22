@@ -19,13 +19,15 @@ const submitting = ref(false);
 const sendingCode = ref(false);
 const countdown = ref(0);
 const verificationCountdown = ref(0);
-const accessState = ref<'ready' | 'tampered' | 'missing'>('ready');
+const accessState = ref<'checking' | 'ready' | 'tampered' | 'missing'>('checking');
 
 const formData = reactive({
   verifyCode: '',
 });
 
-const hasBlockedState = computed(() => accessState.value !== 'ready');
+const isReadyState = computed(() => accessState.value === 'ready');
+const isCheckingState = computed(() => accessState.value === 'checking');
+const hasBlockedState = computed(() => accessState.value === 'tampered' || accessState.value === 'missing');
 const blockMessage = computed(() => {
   if (accessState.value === 'tampered') {
     return `This verification link email does not match the pending account (${maskedEmail.value}). Please restart registration.`;
@@ -86,7 +88,7 @@ function startStateSyncTimer() {
 }
 
 function canResendCode(): boolean {
-  if (hasBlockedState.value) {
+  if (!isReadyState.value) {
     return false;
   }
 
@@ -95,7 +97,7 @@ function canResendCode(): boolean {
 }
 
 async function resendCode() {
-  if (hasBlockedState.value) {
+  if (!isReadyState.value) {
     showToast('Verification session is blocked. Please restart registration.', 'error');
     return;
   }
@@ -121,7 +123,7 @@ async function resendCode() {
 }
 
 async function verifyAndFinish() {
-  if (hasBlockedState.value) {
+  if (!isReadyState.value) {
     showToast('Verification session is blocked. Please restart registration.', 'error');
     return;
   }
@@ -190,19 +192,17 @@ function safeDecode(value: string): string {
 }
 
 onLoad((options) => {
+  accessState.value = 'checking';
+
   const rawEmail = typeof options?.email === 'string' ? options.email : '';
   const queryEmail = safeDecode(rawEmail || '').trim();
   const pending = getPendingVerificationStatus();
 
   if (!pending.state?.email) {
-    accessState.value = 'missing';
     email.value = queryEmail;
-    showToast('Verification session missing. Please register again.', 'error');
-    setTimeout(() => {
-      uni.redirectTo({
-        url: toPageUrl(APP_ROUTES.AUTH_REGISTER),
-      });
-    }, 400);
+    uni.redirectTo({
+      url: toPageUrl(APP_ROUTES.AUTH_REGISTER),
+    });
     return;
   }
 
@@ -230,7 +230,7 @@ onUnmounted(() => {
   <view class="verify-page">
     <up-toast ref="toastRef" />
 
-    <view class="verify-card">
+    <view v-if="!isCheckingState" class="verify-card">
       <text class="verify-title">Verify your email</text>
       <text class="verify-subtitle">Enter the 6-digit code sent to {{ maskedEmail }}</text>
       <text v-if="hasBlockedState" class="verify-blocked">{{ blockMessage }}</text>
