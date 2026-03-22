@@ -24,6 +24,26 @@ function shouldHandleSharedActivityLink(): boolean {
   return isPublicSharedActivityPath() && !hasInternalHashRoute();
 }
 
+function isPublicAttendancePath(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+
+  return window.location.pathname === '/attendance';
+}
+
+function isPublicVolunteerAttendancePath(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+
+  return window.location.pathname === '/a';
+}
+
+function shouldHandlePublicAttendanceLink(): boolean {
+  return (isPublicAttendancePath() || isPublicVolunteerAttendancePath()) && !hasInternalHashRoute();
+}
+
 function handleH5SharedActivityLink() {
   if (typeof window === 'undefined' || !shouldHandleSharedActivityLink()) {
     return;
@@ -45,11 +65,53 @@ function handleH5SharedActivityLink() {
   });
 }
 
+function handleH5PublicAttendanceLink() {
+  if (typeof window === 'undefined' || !shouldHandlePublicAttendanceLink()) {
+    return;
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const targetParams = new URLSearchParams();
+
+  if (isPublicVolunteerAttendancePath()) {
+    const t = params.get('t') ?? 'v';
+    const w = params.get('w') ?? '';
+    const v = params.get('v') ?? '';
+    const k = params.get('k') ?? '';
+
+    if (t) targetParams.set('t', t);
+    if (w) targetParams.set('w', w);
+    if (v) targetParams.set('v', v);
+    if (k) targetParams.set('k', k);
+  } else {
+    const token = params.get('token') ?? '';
+    const t = params.get('t') ?? '';
+    const k = params.get('k') ?? '';
+
+    if (token) {
+      targetParams.set('token', token);
+    } else {
+      if (t) targetParams.set('t', t);
+      if (k) targetParams.set('k', k);
+    }
+  }
+
+  const query = targetParams.toString();
+  const target = query
+    ? `${toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE)}?${query}`
+    : toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE);
+
+  uni.reLaunch({
+    url: target,
+  });
+}
+
 onLaunch(() => {
   bootstrapAuthCore({
     skipServerHydration: true,
   });
 
+  handleH5PublicAttendanceLink();
   handleH5SharedActivityLink();
   console.log("App Launch");
 });
