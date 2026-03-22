@@ -40,13 +40,6 @@ const windowCompletionPercentage = computed(() => {
   return Math.round((attendedWindows.value / totalWindows.value) * 100);
 });
 
-const activeLiveSession = computed(
-  () => sessions.value.find((session) => hasLiveWindows(session)) ?? null,
-);
-const activeLiveWindows = computed(
-  () => activeLiveSession.value?.windows.filter((window) => !window.attended) ?? [],
-);
-
 const liveClockMs = ref(Date.now());
 let liveClockTimer: ReturnType<typeof setInterval> | null = null;
 const liveClockLabel = computed(() => {
@@ -197,55 +190,28 @@ function sessionPhase(session: AttendanceSessionProgress): 'live' | 'upcoming' |
   return 'closed';
 }
 
-function windowStatus(session: AttendanceSessionProgress, window: AttendanceWindowDetail): 'success' | 'warning' | 'primary' | 'error' {
-  if (window.attended) {
-    return 'success';
-  }
-
-  const phase = sessionPhase(session);
-  if (phase === 'live') {
-    return 'warning';
-  }
-
-  if (phase === 'upcoming') {
-    return 'primary';
-  }
-
-  return 'error';
+function windowStatusIcon(window: AttendanceWindowDetail): string {
+  return window.attended ? 'checkmark' : 'close';
 }
 
-function windowStatusText(session: AttendanceSessionProgress, window: AttendanceWindowDetail): string {
-  if (window.attended) {
-    return 'Cleared';
-  }
-
-  const phase = sessionPhase(session);
-  if (phase === 'live') {
-    return 'Open Now';
-  }
-
-  if (phase === 'upcoming') {
-    return 'Locked';
-  }
-
-  return 'Missed';
+function windowStatusColor(window: AttendanceWindowDetail): string {
+  return window.attended ? '#16a34a' : '#ef4444';
 }
 
-function hasLiveWindows(session: AttendanceSessionProgress): boolean {
-  return sessionPhase(session) === 'live' && session.windows.some((window) => !window.attended);
-}
-
-function liveCountdownMs(session: AttendanceSessionProgress): number {
-  if (!session.end_time) {
-    return 0;
+function windowClearedAtText(window: AttendanceWindowDetail): string {
+  if (!window.attended || !window.scanned_at) {
+    return '';
   }
 
-  const end = Date.parse(session.end_time);
-  if (Number.isNaN(end)) {
-    return 0;
+  const timestamp = Date.parse(window.scanned_at);
+  if (Number.isNaN(timestamp)) {
+    return '';
   }
 
-  return Math.max(0, end - Date.now());
+  const date = new Date(timestamp);
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mi = String(date.getMinutes()).padStart(2, '0');
+  return `${hh}:${mi}`;
 }
 
 function formatSessionName(session: AttendanceSessionProgress): string {
@@ -385,29 +351,7 @@ onUnload(() => {
       <up-button type="primary" size="small" @click="loadProgress">Retry</up-button>
     </view>
 
-    <view v-else-if="hasData" class="content-wrap">
-      <view v-if="activeLiveSession" class="active-target-card">
-        <view class="active-target-head">
-          <text class="active-target-title">Active Target</text>
-          <up-tag text="Live" type="warning" size="mini" />
-        </view>
-        <text class="active-target-session">{{ formatSessionName(activeLiveSession) }}</text>
-        <view class="live-box">
-          <text class="live-label">Window closes in</text>
-          <up-count-down :time="liveCountdownMs(activeLiveSession)" format="HH:mm:ss" />
-        </view>
-        <view class="active-window-list">
-          <view
-            v-for="window in activeLiveWindows"
-            :key="`active-${activeLiveSession.session_id}-${window.window_id}`"
-            class="active-window-item"
-          >
-            <text class="active-window-label">{{ formatWindowLabel(window) }}</text>
-            <up-tag text="Open Now" type="warning" size="mini" />
-          </view>
-        </view>
-      </view>
-
+      <view v-else-if="hasData" class="content-wrap">
       <view class="journey-wrap">
         <text class="section-title">Session Journey</text>
         <view class="journey-list">
@@ -425,19 +369,22 @@ onUnload(() => {
               <up-tag :text="sessionStateLabel(session)" :type="sessionStateTagType(session)" size="mini" plain />
             </view>
 
-            <view v-if="hasLiveWindows(session)" class="live-box">
-              <text class="live-label">Live attendance window ends in</text>
-              <up-count-down :time="liveCountdownMs(session)" format="HH:mm:ss" />
-            </view>
-
             <view class="window-chip-list">
               <view
                 v-for="window in session.windows"
                 :key="`${session.session_id}-${window.window_id}`"
                 class="window-chip"
               >
-                <text class="window-label">{{ formatWindowLabel(window) }}</text>
-                <up-tag :text="windowStatusText(session, window)" :type="windowStatus(session, window)" size="mini" />
+                <view class="window-chip-head">
+                  <text class="window-label">{{ formatWindowLabel(window) }}</text>
+                  <view class="window-status-indicator">
+                    <up-icon :name="windowStatusIcon(window)" size="16" :color="windowStatusColor(window)" />
+                  </view>
+                </view>
+                <view v-if="windowClearedAtText(window)" class="window-cleared-time">
+                  <up-icon name="clock" size="14" color="#64748b" />
+                  <text>{{ windowClearedAtText(window) }}</text>
+                </view>
               </view>
             </view>
           </view>
@@ -766,13 +713,43 @@ onUnload(() => {
   background: #ffffff;
   border: 1rpx solid #e2e8f0;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
   gap: 8rpx;
+}
+
+.window-chip-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8rpx;
+}
+
+.window-status-indicator {
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 999rpx;
+  background: #f8fafc;
+  border: 1rpx solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .window-label {
   font-size: 22rpx;
   color: #1e293b;
+}
+
+.window-cleared-time {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  font-size: 18rpx;
+  color: #64748b;
 }
 
 .state-card {
