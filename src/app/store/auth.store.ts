@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue';
 import { clearTokens, getTokens, hydrateTokensFromStorage, saveTokens } from '@/app/core/services/token.service';
 import { clearPendingVerification, getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
-import { loginRequest, meRequest, registerStudentRequest, resendVerificationRequest, verifyEmailRequest } from '@/app/data/api/auth.api';
+import { loginRequest, meRequest, registerStudentRequest, resendVerificationRequest, verifyEmailRequest, forgotPasswordRequest, resetPasswordRequest } from '@/app/data/api/auth.api';
 import type {
     ApiMessageResponse,
     AuthMeResponse,
@@ -45,6 +45,16 @@ async function verifyEmail(email: string, code: string): Promise<ApiMessageRespo
     return verifyEmailRequest({ email, code });
 }
 
+async function forgotPassword(email: string): Promise<ApiMessageResponse> {
+    return forgotPasswordRequest({ email });
+}
+
+async function resetPassword(email: string, code: string, password: string): Promise<ApiMessageResponse> {
+    return resetPasswordRequest({ email, code, new_password: password });
+}
+
+
+
 async function hydrateSessionFromServer(): Promise<boolean> {
     if (!tokens.value?.accessToken || isHydratingSession.value) {
         return Boolean(tokens.value?.accessToken);
@@ -83,6 +93,8 @@ export function useAuthStore() {
         registerStudent,
         resendVerification,
         verifyEmail,
+        forgotPassword,
+        resetPassword,
         logout,
     };
 }
