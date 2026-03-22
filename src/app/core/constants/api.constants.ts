@@ -28,4 +28,6 @@ export const ACTIVITY_ENDPOINTS = {
     PARTICIPANTS: (activityId: number | string) => `/activities/${activityId}/participants`,
     ATTENDANCE_PROGRESS: (activityId: number | string) =>
         `/activities/${activityId}/progress`,
+    ATTENDANCE_CHECK: (token: string) => `/attendance/check?token=${encodeURIComponent(token)}`,
+    ATTENDANCE_MARK: '/attendance/mark',
 } as const;

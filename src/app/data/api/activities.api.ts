@@ -3,6 +3,9 @@ import { request } from '@/app/data/api/http.client';
 import type {
     ActivityDetailWithStatus,
     ActivityParticipantsResponse,
+    AttendanceCheckResponse,
+    AttendanceMarkRequest,
+    AttendanceMarkResponse,
     AttendanceProgressResponse,
     LeaveWaitlistResponse,
     ActivityListParams,
@@ -14,6 +17,8 @@ import type {
 import {
     mapActivityDetailWithStatus,
     mapActivityParticipantsResponse,
+    mapAttendanceCheckResponse,
+    mapAttendanceMarkResponse,
     mapAttendanceProgressResponse,
     mapParticipationHistoryResponse,
     mapActivitySummary,
@@ -100,6 +105,31 @@ export async function getActivityAttendanceProgress(activityId: number): Promise
 
     const payload = unwrapApiPayload<unknown>(response);
     return mapAttendanceProgressResponse(payload);
+}
+
+export async function checkAttendanceEligibility(
+    token: string,
+): Promise<AttendanceCheckResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.ATTENDANCE_CHECK(token),
+        method: 'GET',
+    });
+
+    const payload = unwrapApiPayload<unknown>(response);
+    return mapAttendanceCheckResponse(payload);
+}
+
+export async function markAttendance(
+    payload: AttendanceMarkRequest,
+): Promise<AttendanceMarkResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.ATTENDANCE_MARK,
+        method: 'POST',
+        data: payload,
+    });
+
+    const responsePayload = unwrapApiPayload<unknown>(response);
+    return mapAttendanceMarkResponse(responsePayload);
 }
 
 export async function registerForActivity(
