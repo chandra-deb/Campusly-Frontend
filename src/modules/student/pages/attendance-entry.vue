@@ -6,15 +6,34 @@ import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 const isResolving = ref(true);
 const errorMessage = ref('');
 
-function getStringParam(query: Record<string, unknown>, key: string): string {
-  const value = query[key];
-  return typeof value === 'string' ? value : '';
+function normalizeParamValue(value: unknown): string {
+  if (typeof value === 'string') {
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    const first = value[0];
+    return typeof first === 'string' ? first : '';
+  }
+
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+
+  return '';
 }
 
-function parseActivityId(query: Record<string, unknown>): number | null {
-  const idValue = getStringParam(query, 'activityId') || getStringParam(query, 'id');
-  const parsed = Number.parseInt(idValue, 10);
-  return Number.isFinite(parsed) ? parsed : null;
+function buildQueryString(query: Record<string, unknown>): string {
+  const params = new URLSearchParams();
+
+  Object.entries(query).forEach(([key, value]) => {
+    const normalized = normalizeParamValue(value);
+    if (normalized) {
+      params.set(key, normalized);
+    }
+  });
+
+  return params.toString();
 }
 
 function goToActivities() {
@@ -25,25 +44,16 @@ function goToActivities() {
 
 onLoad((query = {}) => {
   const safeQuery = query as Record<string, unknown>;
-  const activityId = parseActivityId(safeQuery);
+  const queryString = buildQueryString(safeQuery);
 
-  if (!activityId) {
+  if (!queryString) {
     isResolving.value = false;
-    errorMessage.value = 'Invalid QR link. Missing activity id.';
+    errorMessage.value = 'Invalid QR link. Missing attendance parameters.';
     return;
   }
 
-  const token = getStringParam(safeQuery, 'token');
-  const source = getStringParam(safeQuery, 'source') || 'wechat-qr';
-
-  const queryString = new URLSearchParams({
-    activityId: String(activityId),
-    source,
-    ...(token ? { token } : {}),
-  }).toString();
-
   uni.redirectTo({
-    url: `${toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE_CONFIRMATION)}?${queryString}`,
+    url: `${toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE)}?${queryString}`,
   });
 });
 </script>
