@@ -74,25 +74,42 @@ export async function request<T>(options: RequestOptions): Promise<T> {
         !options.skipAuth &&
         (options.retryOnUnauthorized ?? true)
     ) {
+        let newAccessToken: string;
+
         try {
-            const newAccessToken = await refreshAccessToken();
-            const retryResponse = await requestRaw<T>(
-                {
-                    ...options,
-                    retryOnUnauthorized: false,
-                },
-                newAccessToken,
-            );
-
-            if (retryResponse.statusCode >= 200 && retryResponse.statusCode < 300) {
-                return retryResponse.data;
-            }
-
-            throw new ApiError('Unauthorized', retryResponse.statusCode, retryResponse.data);
+            newAccessToken = await refreshAccessToken();
         } catch (error) {
             clearTokens();
             throw error;
         }
+
+        const retryResponse = await requestRaw<T>(
+            {
+                ...options,
+                retryOnUnauthorized: false,
+            },
+            newAccessToken,
+        );
+
+        if (retryResponse.statusCode >= 200 && retryResponse.statusCode < 300) {
+            return retryResponse.data;
+        }
+
+        // Refresh succeeded, so preserve session for business errors.
+        // Only clear tokens when retry still reports unauthorized.
+        if (retryResponse.statusCode === 401) {
+            clearTokens();
+            throw new ApiError('Unauthorized', retryResponse.statusCode, retryResponse.data);
+        }
+
+        const retryMessage =
+            typeof retryResponse.data === 'object' &&
+                retryResponse.data !== null &&
+                'message' in retryResponse.data
+                ? String((retryResponse.data as { message?: string }).message ?? 'Request failed')
+                : 'Request failed';
+
+        throw new ApiError(retryMessage, retryResponse.statusCode, retryResponse.data);
     }
 
     const message =
