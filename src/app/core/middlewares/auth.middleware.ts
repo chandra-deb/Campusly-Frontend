@@ -1,5 +1,6 @@
 import { useAuthStore } from '@/app/store/auth.store';
 import { APP_ROUTES, isProtectedRoute, toPageUrl } from '@/app/routes/app-routes';
+import { shouldRedirectProtectedRouteToVerify } from '@/app/routes/auth-flow.resolver';
 
 type NavigationArg = {
     url?: string;
@@ -16,13 +17,23 @@ function shouldAllowNavigation(targetPath: string): boolean {
     }
 
     const authStore = useAuthStore();
-    return authStore.isAuthenticated.value;
+    if (!authStore.isAuthenticated.value) {
+        return false;
+    }
+
+    return !shouldRedirectProtectedRouteToVerify(authStore.isAuthenticated.value);
 }
 
 function redirectToLogin(returnUrl?: string): void {
     const encoded = returnUrl ? `?returnUrl=${encodeURIComponent(returnUrl)}` : '';
     uni.navigateTo({
         url: `${toPageUrl(APP_ROUTES.AUTH_LOGIN)}${encoded}`,
+    });
+}
+
+function redirectToVerifyEmail(): void {
+    uni.navigateTo({
+        url: toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL),
     });
 }
 
@@ -33,7 +44,12 @@ function createGuardInterceptor() {
             const allow = shouldAllowNavigation(targetPath);
 
             if (!allow) {
-                redirectToLogin(targetPath);
+                const authStore = useAuthStore();
+                if (isProtectedRoute(targetPath) && authStore.isAuthenticated.value) {
+                    redirectToVerifyEmail();
+                } else {
+                    redirectToLogin(targetPath);
+                }
             }
 
             return allow;
