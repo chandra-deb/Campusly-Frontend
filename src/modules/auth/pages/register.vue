@@ -4,15 +4,17 @@ import { onLoad } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
 import { getPendingVerificationStatus, startPendingVerification } from '@/app/core/services/pending-verification.service';
+import { getPendingPasswordResetStatus } from '@/app/core/services/pending-password-reset.service';
 
 type ToastType = 'default' | 'error' | 'success' | 'loading';
 
 const authStore = useAuthStore();
 
-const formRef = ref<any>(null);
-const toastRef = ref<any>(null);
+const formRef = ref<any | null>(null);
+const toastRef = ref<any | null>(null);
 const submitting = ref(false);
 const pendingEmail = ref('');
+const pendingPasswordResetEmail = ref('');
 
 const hasPendingVerification = computed(() => Boolean(pendingEmail.value));
 
@@ -144,7 +146,7 @@ const rules = {
 };
 
 function showToast(message: string, type: ToastType = 'default') {
-  toastRef.value?.show({
+  toastRef.value?.show?.({
     type,
     message,
   });
@@ -159,6 +161,8 @@ function buildVerifyEmailUrl(email: string): string {
 function hydratePendingHint() {
   const pending = getPendingVerificationStatus();
   pendingEmail.value = pending.state?.email ?? '';
+  const passwordResetPending = getPendingPasswordResetStatus();
+  pendingPasswordResetEmail.value = passwordResetPending.state?.email ?? '';
 }
 
 async function submitRegister() {
@@ -166,39 +170,19 @@ async function submitRegister() {
     return;
   }
 
+  // Form validation (if form validation disabled, fallback to basic checks)
+  const isValid = await formRef.value?.validate?.();
+  if (!isValid) {
+    return; // Form component will show toast errors
+  }
+
   const email = formData.email.trim();
   const studentIdMatch = /^(\d+)@nuist\.edu\.cn$/i.exec(email);
   if (!studentIdMatch) {
-    showToast('Email must be numbers@nuist.edu.cn', 'error');
+    showToast('Email format is invalid', 'error');
     return;
   }
   const inferredStudentId = studentIdMatch[1];
-
-  if (!formData.name.trim()) {
-    showToast('Please enter your full name', 'error');
-    return;
-  }
-
-  if (!formData.department) {
-    showToast('Please select your department', 'error');
-    return;
-  }
-
-  const year = Number(formData.year);
-  if (!Number.isInteger(year) || year < 1 || year > 4) {
-    showToast('Please select a valid year (1-4)', 'error');
-    return;
-  }
-
-  if (formData.password.length < 8 || !/[A-Za-z]/.test(formData.password) || !/\d/.test(formData.password)) {
-    showToast('Password must be 8+ chars with letters and numbers', 'error');
-    return;
-  }
-
-  if (formData.confirmPassword !== formData.password) {
-    showToast('Passwords do not match', 'error');
-    return;
-  }
 
   submitting.value = true;
 
@@ -209,7 +193,7 @@ async function submitRegister() {
       name: formData.name.trim(),
       student_id: inferredStudentId,
       department: formData.department,
-      year,
+      year: Number(formData.year),
     });
 
     startPendingVerification(email);
@@ -241,6 +225,12 @@ function goToVerifyEmail() {
   });
 }
 
+function continuePasswordReset() {
+  uni.navigateTo({
+    url: toPageUrl(APP_ROUTES.AUTH_RESET_PASSWORD),
+  });
+}
+
 onLoad((options) => {
   const rawEmail = typeof options?.email === 'string' ? options.email : '';
   const queryEmail = decodeURIComponent(rawEmail || '').trim();
@@ -259,6 +249,11 @@ onLoad((options) => {
     <view class="register-card">
       <text class="register-title">Student Registration</text>
       <text class="register-subtitle">Create your account first. We will send a verification code to your email.</text>
+
+      <view v-if="pendingPasswordResetEmail" class="password-reset-reminder">
+        <text class="password-reset-reminder-text">Password reset is pending for {{ pendingPasswordResetEmail }}. Continue resetting your password.</text>
+        <up-button size="small" plain @click="continuePasswordReset">Continue password reset</up-button>
+      </view>
 
       <view v-if="hasPendingVerification" class="verify-reminder">
         <text class="verify-reminder-text">Verification is still pending for {{ pendingEmail }}. You can continue from the verify page.</text>
@@ -334,7 +329,7 @@ onLoad((options) => {
       </up-form>
 
       <up-button type="primary" :loading="submitting" @click="submitRegister">Create account and continue</up-button>
-      <up-button plain @click="goToLogin">Back to login</up-button>
+      <up-button plain :disabled="submitting" @click="goToLogin">Back to login</up-button>
     </view>
   </view>
 </template>
@@ -384,6 +379,22 @@ onLoad((options) => {
 
 .verify-reminder-text {
   color: #1e3a8a;
+  font-size: 24rpx;
+  line-height: 1.4;
+}
+
+.password-reset-reminder {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding: 20rpx;
+  border-radius: 20rpx;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+}
+
+.password-reset-reminder-text {
+  color: #92400e;
   font-size: 24rpx;
   line-height: 1.4;
 }
