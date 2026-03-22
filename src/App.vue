@@ -17,7 +17,8 @@ function isPublicSharedActivityPath(): boolean {
     return false;
   }
 
-  return /^\/activities\/\d+\/register$/.test(window.location.pathname);
+  const path = window.location.pathname;
+  return /^\/activities\/\d+(?:\/register)?$/.test(path) || path === '/activity';
 }
 
 function shouldHandleSharedActivityLink(): boolean {
@@ -49,13 +50,23 @@ function handleH5SharedActivityLink() {
     return;
   }
 
-  const match = window.location.pathname.match(/^\/activities\/(\d+)\/register$/);
-  if (!match) {
+  const path = window.location.pathname;
+  const params = new URLSearchParams(window.location.search);
+
+  let activityId = '';
+
+  if (path === '/activity') {
+    activityId = params.get('id') ?? '';
+  } else {
+    const match = path.match(/^\/activities\/(\d+)(?:\/register)?$/);
+    activityId = match?.[1] ?? '';
+  }
+
+  if (!activityId) {
     return;
   }
 
-  const activityId = match[1];
-  const invite = new URLSearchParams(window.location.search).get('invite');
+  const invite = params.get('invite');
   const target = `${toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_DETAIL)}?id=${activityId}${
     invite ? `&invite=${encodeURIComponent(invite)}` : ''
   }`;

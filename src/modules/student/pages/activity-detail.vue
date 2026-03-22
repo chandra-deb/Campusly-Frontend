@@ -574,7 +574,12 @@ function buildShareLink(activityIdToShare: number): string {
   const inviteQuery = inviteToken.value ? `?invite=${encodeURIComponent(inviteToken.value)}` : '';
 
   if (typeof window !== 'undefined' && window.location.origin) {
-    return `${window.location.origin}/activities/${activityIdToShare}/register${inviteQuery}`;
+    const baseQuery = new URLSearchParams({ id: String(activityIdToShare) });
+    if (inviteToken.value) {
+      baseQuery.set('invite', inviteToken.value);
+    }
+
+    return `${window.location.origin}/activity?${baseQuery.toString()}`;
   }
 
   return `${ACTIVITY_DETAIL_PATH}?id=${activityIdToShare}${
