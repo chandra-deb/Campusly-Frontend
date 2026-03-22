@@ -195,6 +195,44 @@ export interface AttendanceProgressResponse {
     stamp_status?: unknown;
 }
 
+export type AttendanceEligibilityStatus =
+    | 'ready'
+    | 'completed'
+    | 'window_closed'
+    | 'window_not_open'
+    | 'not_enrolled'
+    | 'invalid_token'
+    | 'unknown';
+
+export interface AttendanceCheckResponse {
+    status: AttendanceEligibilityStatus;
+    marked_at?: string | null;
+    message?: string | null;
+}
+
+export interface StandardAttendanceMarkRequest {
+    token: string;
+}
+
+export interface VolunteerAttendanceMarkRequest {
+    type: 'volunteer';
+    window_id: number;
+    volunteer_id: number;
+    token: string;
+}
+
+export type AttendanceMarkRequest = StandardAttendanceMarkRequest | VolunteerAttendanceMarkRequest;
+
+export interface AttendanceMarkResponse {
+    success: boolean;
+    marked_at?: string | null;
+    message: string;
+    attendance_check_id?: number | null;
+    verified_by?: string | null;
+    session_number?: number | null;
+    window_number?: number | null;
+}
+
 type UnknownRecord = Record<string, unknown>;
 
 function asRecord(value: unknown): UnknownRecord {
@@ -274,6 +312,15 @@ const ACTIVITY_REGISTRATION_STATES = [
     'NOT_AVAILABLE',
 ] as const;
 const SESSION_STATUSES = ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] as const;
+const ATTENDANCE_ELIGIBILITY_STATUSES = [
+    'ready',
+    'completed',
+    'window_closed',
+    'window_not_open',
+    'not_enrolled',
+    'invalid_token',
+    'unknown',
+] as const;
 
 function mapRegistrationStatusActions(raw: unknown): RegistrationStatusActions {
     const source = asRecord(raw);
@@ -459,6 +506,33 @@ export function mapAttendanceProgressResponse(raw: unknown): AttendanceProgressR
         attended_windows: readNumber(summary.attended_windows, readNumber(source.attended_windows)),
         sessions: asArray(source.sessions).map(mapAttendanceSessionProgress),
         stamp_status: source.stamp_status,
+    };
+}
+
+export function mapAttendanceCheckResponse(raw: unknown): AttendanceCheckResponse {
+    const source = asRecord(raw);
+
+    return {
+        status: readEnum(source.status, ATTENDANCE_ELIGIBILITY_STATUSES, 'unknown'),
+        marked_at: readNullableString(source.marked_at),
+        message: readNullableString(source.message) ?? readNullableString(source.detail),
+    };
+}
+
+export function mapAttendanceMarkResponse(raw: unknown): AttendanceMarkResponse {
+    const source = asRecord(raw);
+
+    return {
+        success: readBoolean(source.success, true),
+        marked_at: readNullableString(source.marked_at),
+        message:
+            readNullableString(source.message) ??
+            readNullableString(source.detail) ??
+            'Attendance marked successfully',
+        attendance_check_id: readNullableNumber(source.attendance_check_id),
+        verified_by: readNullableString(source.verified_by),
+        session_number: readNullableNumber(source.session_number),
+        window_number: readNullableNumber(source.window_number),
     };
 }
 

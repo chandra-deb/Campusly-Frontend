@@ -9,6 +9,7 @@ export const APP_ROUTES = {
     STUDENT_ACTIVITY_PARTICIPANTS: 'modules/student/pages/activity-participants',
     STUDENT_PROGRESS_LIST: 'modules/student/pages/progress-list',
     STUDENT_PROGRESS_DETAIL: 'modules/student/pages/progress-detail',
+    STUDENT_ATTENDANCE: 'modules/student/pages/attendance-confirmation',
     STUDENT_ATTENDANCE_ENTRY: 'modules/student/pages/attendance-entry',
     STUDENT_ATTENDANCE_CONFIRMATION: 'modules/student/pages/attendance-confirmation',
 } as const;
@@ -20,6 +21,7 @@ const PROTECTED_ROUTES = new Set<string>([
     APP_ROUTES.STUDENT_ACTIVITY_PARTICIPANTS,
     APP_ROUTES.STUDENT_PROGRESS_LIST,
     APP_ROUTES.STUDENT_PROGRESS_DETAIL,
+    APP_ROUTES.STUDENT_ATTENDANCE,
     APP_ROUTES.STUDENT_ATTENDANCE_ENTRY,
     APP_ROUTES.STUDENT_ATTENDANCE_CONFIRMATION,
 ]);

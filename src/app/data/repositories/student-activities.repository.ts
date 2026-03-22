@@ -1,14 +1,19 @@
 import {
+    checkAttendanceEligibility,
     getActivities,
     getActivityParticipants,
     getParticipationHistory,
     joinWaitlist,
     leaveWaitlist,
+    markAttendance,
     registerForActivity,
     withdrawFromActivity,
 } from '@/app/data/api/activities.api';
 import type {
     ActivityParticipantsResponse,
+    AttendanceCheckResponse,
+    AttendanceMarkResponse,
+    VolunteerAttendanceMarkRequest,
     LeaveWaitlistResponse,
     RegistrationResultResponse,
     ActivitySummary,
@@ -99,4 +104,22 @@ export async function leaveStudentActivityWaitlist(activityId: number): Promise<
 
 export async function getStudentActivityParticipants(activityId: number): Promise<ActivityParticipantsResponse> {
     return getActivityParticipants(activityId);
+}
+
+export async function checkStudentAttendanceEligibility(
+    token: string,
+): Promise<AttendanceCheckResponse> {
+    return checkAttendanceEligibility(token);
+}
+
+export async function confirmStudentAttendanceByToken(
+    token: string,
+): Promise<AttendanceMarkResponse> {
+    return markAttendance({ token });
+}
+
+export async function confirmStudentAttendanceByVolunteer(
+    payload: VolunteerAttendanceMarkRequest,
+): Promise<AttendanceMarkResponse> {
+    return markAttendance(payload);
 }
