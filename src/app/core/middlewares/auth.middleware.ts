@@ -1,5 +1,6 @@
 import { useAuthStore } from '@/app/store/auth.store';
-import { APP_ROUTES, isProtectedRoute, toPageUrl } from '@/app/routes/app-routes';
+import { APP_ROUTES, isProtectedRoute, normalizeRoutePath, toPageUrl } from '@/app/routes/app-routes';
+import { getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
 import { shouldRedirectProtectedRouteToVerify } from '@/app/routes/auth-flow.resolver';
 
 type NavigationArg = {
@@ -9,6 +10,14 @@ type NavigationArg = {
 
 function getNavigationPath(args: NavigationArg): string {
     return args.url ?? args.path ?? '';
+}
+
+function isVerifyEmailRoute(targetPath: string): boolean {
+    return normalizeRoutePath(targetPath) === APP_ROUTES.AUTH_VERIFY_EMAIL;
+}
+
+function hasPendingVerificationSession(): boolean {
+    return getPendingVerificationStatus().hasRecord;
 }
 
 function shouldAllowNavigation(targetPath: string): boolean {
@@ -37,10 +46,22 @@ function redirectToVerifyEmail(): void {
     });
 }
 
+function redirectToRegister(): void {
+    uni.navigateTo({
+        url: toPageUrl(APP_ROUTES.AUTH_REGISTER),
+    });
+}
+
 function createGuardInterceptor() {
     return {
         invoke(args: NavigationArg) {
             const targetPath = getNavigationPath(args);
+
+            if (isVerifyEmailRoute(targetPath) && !hasPendingVerificationSession()) {
+                redirectToRegister();
+                return false;
+            }
+
             const allow = shouldAllowNavigation(targetPath);
 
             if (!allow) {
