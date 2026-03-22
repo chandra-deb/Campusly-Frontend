@@ -32,6 +32,18 @@
 			}
 		},
 		{
+			"path": "modules/auth/pages/forgot-password",
+			"style": {
+				"navigationBarTitleText": "Forgot Password"
+			}
+		},
+		{
+			"path": "modules/auth/pages/reset-password",
+			"style": {
+				"navigationBarTitleText": "Reset Password"
+			}
+		},
+		{
 			"path": "modules/student/pages/home",
 			"style": {
 				"navigationBarTitleText": "Student Home"
