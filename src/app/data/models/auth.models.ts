@@ -54,3 +54,15 @@ export interface VerifyEmailRequest {
 export interface ResendVerificationRequest {
     email: string;
 }
+
+export interface ForgotPasswordRequest {
+    email: string;
+}
+
+export interface ResetPasswordRequest {
+    email: string;
+    code: string;
+    new_password: string;
+}
+
+
