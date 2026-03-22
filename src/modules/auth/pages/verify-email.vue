@@ -3,6 +3,12 @@ import { computed, onUnmounted, reactive, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
+import {
+  clearPendingVerification,
+  getPendingVerificationStatus,
+  setPendingVerificationResendCooldown,
+  startPendingVerification,
+} from '@/app/core/services/pending-verification.service';
 
 type ToastType = 'default' | 'error' | 'success' | 'loading';
 
@@ -13,6 +19,7 @@ const email = ref('');
 const submitting = ref(false);
 const sendingCode = ref(false);
 const countdown = ref(0);
+const verificationCountdown = ref(0);
 
 const formData = reactive({
   verifyCode: '',
@@ -47,29 +54,31 @@ function showToast(message: string, type: ToastType = 'default') {
   });
 }
 
-function startCountdown(seconds: number) {
-  countdown.value = seconds;
+function syncPendingState() {
+  const pending = getPendingVerificationStatus();
+  if (!email.value && pending.state?.email) {
+    email.value = pending.state.email;
+  }
+
+  countdown.value = pending.resendRemainingSeconds;
+  verificationCountdown.value = pending.remainingSeconds;
+}
+
+function startStateSyncTimer() {
+  syncPendingState();
 
   if (countdownTimer) {
     clearInterval(countdownTimer);
   }
 
   countdownTimer = setInterval(() => {
-    if (countdown.value <= 1) {
-      countdown.value = 0;
-      if (countdownTimer) {
-        clearInterval(countdownTimer);
-        countdownTimer = null;
-      }
-      return;
-    }
-
-    countdown.value -= 1;
+    syncPendingState();
   }, 1000);
 }
 
 function canResendCode(): boolean {
-  return Boolean(email.value.trim()) && !sendingCode.value && countdown.value === 0;
+  const pending = getPendingVerificationStatus();
+  return Boolean(email.value.trim()) && !sendingCode.value && pending.resendRemainingSeconds === 0;
 }
 
 async function resendCode() {
@@ -82,7 +91,8 @@ async function resendCode() {
   try {
     const response = await authStore.resendVerification(email.value.trim());
     showToast(response.message || 'Verification code sent', 'success');
-    startCountdown(60);
+    startPendingVerification(email.value.trim());
+    syncPendingState();
     formData.verifyCode = '';
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to send code, please retry';
@@ -102,6 +112,11 @@ async function verifyAndFinish() {
     return;
   }
 
+  if (verificationCountdown.value <= 0) {
+    showToast('This verification code has expired. Please resend and try again.', 'error');
+    return;
+  }
+
   const code = formData.verifyCode.trim();
   if (!/^\d{6}$/.test(code)) {
     showToast('Please enter a valid 6-digit verification code', 'error');
@@ -112,6 +127,7 @@ async function verifyAndFinish() {
 
   try {
     const response = await authStore.verifyEmail(email.value.trim(), code);
+    clearPendingVerification();
     showToast(response.message || 'Verification successful. Please sign in.', 'success');
     setTimeout(() => {
       uni.redirectTo({
@@ -132,15 +148,36 @@ function goToLogin() {
   });
 }
 
+function restartRegistration() {
+  const currentEmail = email.value.trim();
+  clearPendingVerification();
+  formData.verifyCode = '';
+  const query = currentEmail ? `?email=${encodeURIComponent(currentEmail)}` : '';
+  uni.redirectTo({
+    url: `${toPageUrl(APP_ROUTES.AUTH_REGISTER)}${query}`,
+  });
+}
+
 onLoad((options) => {
   const rawEmail = typeof options?.email === 'string' ? options.email : '';
-  email.value = decodeURIComponent(rawEmail || '').trim();
+  const queryEmail = decodeURIComponent(rawEmail || '').trim();
+
+  if (queryEmail) {
+    email.value = queryEmail;
+    startPendingVerification(queryEmail);
+  }
+
+  if (!email.value) {
+    email.value = getPendingVerificationStatus().state?.email ?? '';
+  }
 
   const initialCooldownRaw = typeof options?.cooldown === 'string' ? options.cooldown : '0';
   const initialCooldown = Number(initialCooldownRaw);
   if (Number.isInteger(initialCooldown) && initialCooldown > 0) {
-    startCountdown(initialCooldown);
+    setPendingVerificationResendCooldown(Date.now() - (60 - initialCooldown) * 1000);
   }
+
+  startStateSyncTimer();
 });
 
 onUnmounted(() => {
@@ -158,6 +195,8 @@ onUnmounted(() => {
     <view class="verify-card">
       <text class="verify-title">Verify your email</text>
       <text class="verify-subtitle">Enter the 6-digit code sent to {{ maskedEmail }}</text>
+      <text v-if="verificationCountdown > 0" class="verify-countdown">Code expires in {{ verificationCountdown }}s</text>
+      <text v-else class="verify-expired">Code expired. Request a new code to continue.</text>
 
       <up-form :model="formData" labelPosition="top">
         <up-form-item label="Verification Code" required>
@@ -172,9 +211,12 @@ onUnmounted(() => {
         </up-form-item>
       </up-form>
 
-      <up-button type="primary" :loading="submitting" @click="verifyAndFinish">Verify email</up-button>
+      <up-button type="primary" :loading="submitting" :disabled="verificationCountdown <= 0" @click="verifyAndFinish">Verify email</up-button>
       <up-button plain :disabled="!canResendCode()" :loading="sendingCode" @click="resendCode">
         {{ countdown > 0 ? `Resend code in ${countdown}s` : 'Resend code' }}
+      </up-button>
+      <up-button v-if="verificationCountdown <= 0" plain type="warning" @click="restartRegistration">
+        Start over registration
       </up-button>
       <up-button plain @click="goToLogin">Back to login</up-button>
     </view>
@@ -212,5 +254,15 @@ onUnmounted(() => {
 .verify-subtitle {
   font-size: 24rpx;
   color: #475569;
+}
+
+.verify-countdown {
+  font-size: 24rpx;
+  color: #1d4ed8;
+}
+
+.verify-expired {
+  font-size: 24rpx;
+  color: #b91c1c;
 }
 </style>
