@@ -152,7 +152,7 @@ function showToast(message: string, type: ToastType = 'default') {
 
 function buildVerifyEmailUrl(email: string): string {
   const route = toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL);
-  const params = `email=${encodeURIComponent(email)}&cooldown=60`;
+  const params = `email=${encodeURIComponent(email)}`;
   return `${route}?${params}`;
 }
 
