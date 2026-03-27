@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/app/store/auth.store';
-import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { toPageUrl } from '@/app/routes/app-routes';
+import { resolveIndexRoute } from '@/app/routes/auth-flow.resolver';
 
 const authStore = useAuthStore();
 
 function redirectFromIndex() {
   authStore.hydrateSession();
 
-  const targetRoute = authStore.isAuthenticated.value
-    ? APP_ROUTES.STUDENT_ACTIVITY_LIST
-    : APP_ROUTES.AUTH_LOGIN;
+  const targetRoute = resolveIndexRoute(authStore.isAuthenticated.value);
 
   uni.redirectTo({
     url: toPageUrl(targetRoute),

@@ -1,5 +1,7 @@
 import { useAuthStore } from '@/app/store/auth.store';
-import { APP_ROUTES, isProtectedRoute, toPageUrl } from '@/app/routes/app-routes';
+import { APP_ROUTES, isProtectedRoute, normalizeRoutePath, toPageUrl } from '@/app/routes/app-routes';
+import { getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
+import { shouldRedirectProtectedRouteToVerify } from '@/app/routes/auth-flow.resolver';
 
 type NavigationArg = {
     url?: string;
@@ -10,13 +12,25 @@ function getNavigationPath(args: NavigationArg): string {
     return args.url ?? args.path ?? '';
 }
 
+function isVerifyEmailRoute(targetPath: string): boolean {
+    return normalizeRoutePath(targetPath) === APP_ROUTES.AUTH_VERIFY_EMAIL;
+}
+
+function hasPendingVerificationSession(): boolean {
+    return getPendingVerificationStatus().hasRecord;
+}
+
 function shouldAllowNavigation(targetPath: string): boolean {
     if (!isProtectedRoute(targetPath)) {
         return true;
     }
 
     const authStore = useAuthStore();
-    return authStore.isAuthenticated.value;
+    if (!authStore.isAuthenticated.value) {
+        return false;
+    }
+
+    return !shouldRedirectProtectedRouteToVerify(authStore.isAuthenticated.value);
 }
 
 function redirectToLogin(returnUrl?: string): void {
@@ -26,14 +40,37 @@ function redirectToLogin(returnUrl?: string): void {
     });
 }
 
+function redirectToVerifyEmail(): void {
+    uni.navigateTo({
+        url: toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL),
+    });
+}
+
+function redirectToRegister(): void {
+    uni.navigateTo({
+        url: toPageUrl(APP_ROUTES.AUTH_REGISTER),
+    });
+}
+
 function createGuardInterceptor() {
     return {
         invoke(args: NavigationArg) {
             const targetPath = getNavigationPath(args);
+
+            if (isVerifyEmailRoute(targetPath) && !hasPendingVerificationSession()) {
+                redirectToRegister();
+                return false;
+            }
+
             const allow = shouldAllowNavigation(targetPath);
 
             if (!allow) {
-                redirectToLogin(targetPath);
+                const authStore = useAuthStore();
+                if (isProtectedRoute(targetPath) && authStore.isAuthenticated.value) {
+                    redirectToVerifyEmail();
+                } else {
+                    redirectToLogin(targetPath);
+                }
             }
 
             return allow;

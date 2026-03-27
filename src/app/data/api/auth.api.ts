@@ -9,6 +9,8 @@ import type {
     RefreshTokenResponse,
     ResendVerificationRequest,
     VerifyEmailRequest,
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
 } from '@/app/data/models/auth.models';
 
 export async function refreshTokenRequest(payload: RefreshTokenRequest): Promise<RefreshTokenResponse> {
@@ -70,3 +72,25 @@ export async function resendVerificationRequest(payload: ResendVerificationReque
         retryOnUnauthorized: false,
     });
 }
+
+export async function forgotPasswordRequest(payload: ForgotPasswordRequest): Promise<ApiMessageResponse> {
+    return request<ApiMessageResponse>({
+        url: AUTH_ENDPOINTS.FORGOT_PASSWORD,
+        method: 'POST',
+        data: payload,
+        skipAuth: true,
+        retryOnUnauthorized: false,
+    });
+}
+
+export async function resetPasswordRequest(payload: ResetPasswordRequest): Promise<ApiMessageResponse> {
+    return request<ApiMessageResponse>({
+        url: AUTH_ENDPOINTS.RESET_PASSWORD,
+        method: 'POST',
+        data: payload,
+        skipAuth: true,
+        retryOnUnauthorized: false,
+    });
+}
+
+

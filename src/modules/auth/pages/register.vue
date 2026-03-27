@@ -1,15 +1,22 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
+import { onLoad } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
+import { getPendingVerificationStatus, startPendingVerification } from '@/app/core/services/pending-verification.service';
+import { getPendingPasswordResetStatus } from '@/app/core/services/pending-password-reset.service';
 
 type ToastType = 'default' | 'error' | 'success' | 'loading';
 
 const authStore = useAuthStore();
 
-const formRef = ref<any>(null);
-const toastRef = ref<any>(null);
+const formRef = ref<any | null>(null);
+const toastRef = ref<any | null>(null);
 const submitting = ref(false);
+const pendingVerificationStudentId = ref('');
+const pendingPasswordResetStudentId = ref('');
+
+const hasPendingVerification = computed(() => Boolean(pendingVerificationStudentId.value));
 
 const departmentOptions = [
   { text: 'Computer Science & Technology', value: 'CST' },
@@ -33,7 +40,7 @@ const yearColumns = [yearOptions];
 const yearPickerValue = ref<string[]>(['1']);
 
 const formData = reactive({
-  email: '',
+  studentId: '',
   name: '',
   department: '',
   year: '1',
@@ -58,15 +65,15 @@ watch(
 );
 
 const rules = {
-  email: [
+  studentId: [
     {
       required: true,
-      message: 'Please enter your student email',
+      message: 'Please enter your student ID',
       trigger: ['blur', 'change'],
     },
     {
-      validator: (_rule: unknown, value: string) => /^\d+@nuist\.edu\.cn$/i.test((value ?? '').trim()),
-      message: 'Use NUIST email format: numbers@nuist.edu.cn',
+      validator: (_rule: unknown, value: string) => /^\d+$/.test((value ?? '').trim()),
+      message: 'Student ID must contain numbers only',
       trigger: ['blur', 'change'],
     },
   ],
@@ -139,16 +146,32 @@ const rules = {
 };
 
 function showToast(message: string, type: ToastType = 'default') {
-  toastRef.value?.show({
+  toastRef.value?.show?.({
     type,
     message,
   });
 }
 
-function buildVerifyEmailUrl(email: string): string {
+function extractStudentIdFromEmail(email: string): string {
+  const match = /^(\d+)@nuist\.edu\.cn$/i.exec(email.trim());
+  return match?.[1] ?? '';
+}
+
+function toStudentEmail(id: string): string {
+  return `${id.trim()}@nuist.edu.cn`;
+}
+
+function buildVerifyEmailUrl(studentId: string): string {
   const route = toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL);
-  const params = `email=${encodeURIComponent(email)}&cooldown=60`;
+  const params = `studentId=${encodeURIComponent(studentId)}`;
   return `${route}?${params}`;
+}
+
+function hydratePendingHint() {
+  const pending = getPendingVerificationStatus();
+  pendingVerificationStudentId.value = extractStudentIdFromEmail(pending.state?.email ?? '');
+  const passwordResetPending = getPendingPasswordResetStatus();
+  pendingPasswordResetStudentId.value = extractStudentIdFromEmail(passwordResetPending.state?.email ?? '');
 }
 
 async function submitRegister() {
@@ -156,39 +179,18 @@ async function submitRegister() {
     return;
   }
 
-  const email = formData.email.trim();
-  const studentIdMatch = /^(\d+)@nuist\.edu\.cn$/i.exec(email);
-  if (!studentIdMatch) {
-    showToast('Email must be numbers@nuist.edu.cn', 'error');
-    return;
-  }
-  const inferredStudentId = studentIdMatch[1];
-
-  if (!formData.name.trim()) {
-    showToast('Please enter your full name', 'error');
-    return;
+  // Form validation (if form validation disabled, fallback to basic checks)
+  const isValid = await formRef.value?.validate?.();
+  if (!isValid) {
+    return; // Form component will show toast errors
   }
 
-  if (!formData.department) {
-    showToast('Please select your department', 'error');
+  const studentId = formData.studentId.trim();
+  if (!/^\d+$/.test(studentId)) {
+    showToast('Student ID must contain numbers only', 'error');
     return;
   }
-
-  const year = Number(formData.year);
-  if (!Number.isInteger(year) || year < 1 || year > 4) {
-    showToast('Please select a valid year (1-4)', 'error');
-    return;
-  }
-
-  if (formData.password.length < 8 || !/[A-Za-z]/.test(formData.password) || !/\d/.test(formData.password)) {
-    showToast('Password must be 8+ chars with letters and numbers', 'error');
-    return;
-  }
-
-  if (formData.confirmPassword !== formData.password) {
-    showToast('Passwords do not match', 'error');
-    return;
-  }
+  const email = toStudentEmail(studentId);
 
   submitting.value = true;
 
@@ -197,15 +199,18 @@ async function submitRegister() {
       email,
       password: formData.password,
       name: formData.name.trim(),
-      student_id: inferredStudentId,
+      student_id: studentId,
       department: formData.department,
-      year,
+      year: Number(formData.year),
     });
 
-    showToast('Account created. Enter the email verification code to continue.', 'success');
+    startPendingVerification(email);
+    pendingVerificationStudentId.value = studentId;
+
+    showToast('Account created. Enter the verification code sent to your student email.', 'success');
     setTimeout(() => {
       uni.redirectTo({
-        url: buildVerifyEmailUrl(email),
+        url: buildVerifyEmailUrl(studentId),
       });
     }, 500);
   } catch (error) {
@@ -221,6 +226,35 @@ function goToLogin() {
     url: toPageUrl(APP_ROUTES.AUTH_LOGIN),
   });
 }
+
+function goToVerifyEmail() {
+  uni.redirectTo({
+    url: toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL),
+  });
+}
+
+function continuePasswordReset() {
+  uni.navigateTo({
+    url: toPageUrl(APP_ROUTES.AUTH_RESET_PASSWORD),
+  });
+}
+
+onLoad((options) => {
+  const rawStudentId = typeof options?.studentId === 'string' ? options.studentId : '';
+  const queryStudentId = decodeURIComponent(rawStudentId || '').trim();
+  if (queryStudentId) {
+    formData.studentId = queryStudentId;
+  } else {
+    const legacyRawEmail = typeof options?.email === 'string' ? options.email : '';
+    const legacyEmail = decodeURIComponent(legacyRawEmail || '').trim();
+    const legacyMatch = /^(\d+)@nuist\.edu\.cn$/i.exec(legacyEmail);
+    if (legacyMatch?.[1]) {
+      formData.studentId = legacyMatch[1];
+    }
+  }
+
+  hydratePendingHint();
+});
 </script>
 
 <template>
@@ -229,15 +263,25 @@ function goToLogin() {
 
     <view class="register-card">
       <text class="register-title">Student Registration</text>
-      <text class="register-subtitle">Create your account first. We will send a verification code to your email.</text>
+      <text class="register-subtitle">Create your account first. We will send a verification code to your student email.</text>
+
+      <view v-if="pendingPasswordResetStudentId" class="password-reset-reminder">
+        <text class="password-reset-reminder-text">Password reset is pending for student ID {{ pendingPasswordResetStudentId }}. Continue resetting your password.</text>
+        <up-button size="small" plain @click="continuePasswordReset">Continue password reset</up-button>
+      </view>
+
+      <view v-if="hasPendingVerification" class="verify-reminder">
+        <text class="verify-reminder-text">Verification is still pending for student ID {{ pendingVerificationStudentId }}. You can continue from the verify page.</text>
+        <up-button size="small" plain @click="goToVerifyEmail">Go to verify page</up-button>
+      </view>
 
       <up-form ref="formRef" :model="formData" :rules="rules" errorType="toast" labelPosition="top">
-        <up-form-item label="Student Email" prop="email" required>
+        <up-form-item label="Student ID" prop="studentId" required>
           <up-input
-            v-model="formData.email"
-            type="text"
+            v-model="formData.studentId"
+            type="number"
             clearable
-            placeholder="e.g. 2023123456@nuist.edu.cn"
+            placeholder="e.g. 2023123456"
             border="surround"
           />
         </up-form-item>
@@ -300,7 +344,7 @@ function goToLogin() {
       </up-form>
 
       <up-button type="primary" :loading="submitting" @click="submitRegister">Create account and continue</up-button>
-      <up-button plain @click="goToLogin">Back to login</up-button>
+      <up-button plain :disabled="submitting" @click="goToLogin">Back to login</up-button>
     </view>
   </view>
 </template>
@@ -336,5 +380,37 @@ function goToLogin() {
 .register-subtitle {
   font-size: 24rpx;
   color: #475569;
+}
+
+.verify-reminder {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding: 20rpx;
+  border-radius: 20rpx;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+
+.verify-reminder-text {
+  color: #1e3a8a;
+  font-size: 24rpx;
+  line-height: 1.4;
+}
+
+.password-reset-reminder {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding: 20rpx;
+  border-radius: 20rpx;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+}
+
+.password-reset-reminder-text {
+  color: #92400e;
+  font-size: 24rpx;
+  line-height: 1.4;
 }
 </style>

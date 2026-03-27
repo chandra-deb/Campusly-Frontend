@@ -3,6 +3,8 @@ export const APP_ROUTES = {
     AUTH_LOGIN: 'modules/auth/pages/login',
     AUTH_REGISTER: 'modules/auth/pages/register',
     AUTH_VERIFY_EMAIL: 'modules/auth/pages/verify-email',
+    AUTH_FORGOT_PASSWORD: 'modules/auth/pages/forgot-password',
+    AUTH_RESET_PASSWORD: 'modules/auth/pages/reset-password',
     STUDENT_HOME: 'modules/student/pages/home',
     STUDENT_ACTIVITY_LIST: 'modules/student/pages/activity-list',
     STUDENT_ACTIVITY_DETAIL: 'modules/student/pages/activity-detail',

@@ -13,6 +13,8 @@ export const AUTH_ENDPOINTS = {
     REGISTER_STUDENT: '/auth/register',
     VERIFY_EMAIL: '/auth/verify-email',
     RESEND_VERIFICATION: '/auth/resend-verification',
+    FORGOT_PASSWORD: '/auth/forgot-password',
+    RESET_PASSWORD: '/auth/reset-password',
 } as const;
 
 export const ACTIVITY_ENDPOINTS = {

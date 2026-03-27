@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue';
 import { clearTokens, getTokens, hydrateTokensFromStorage, saveTokens } from '@/app/core/services/token.service';
-import { loginRequest, meRequest, registerStudentRequest, resendVerificationRequest, verifyEmailRequest } from '@/app/data/api/auth.api';
+import { clearPendingVerification, getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
+import { loginRequest, meRequest, registerStudentRequest, resendVerificationRequest, verifyEmailRequest, forgotPasswordRequest, resetPasswordRequest } from '@/app/data/api/auth.api';
 import type {
     ApiMessageResponse,
     AuthMeResponse,
@@ -12,6 +13,7 @@ const tokens = ref<AuthTokens | null>(getTokens());
 const user = ref<AuthMeResponse | null>(null);
 const isHydratingSession = ref(false);
 const isAuthenticated = computed(() => Boolean(tokens.value?.accessToken));
+const hasPendingVerification = computed(() => getPendingVerificationStatus().hasRecord);
 
 function hydrateSession(): void {
     tokens.value = hydrateTokensFromStorage();
@@ -26,6 +28,7 @@ async function login(email: string, password: string): Promise<void> {
     };
 
     saveTokens(session);
+    clearPendingVerification();
     tokens.value = session;
     user.value = null;
 }
@@ -41,6 +44,16 @@ async function resendVerification(email: string): Promise<ApiMessageResponse> {
 async function verifyEmail(email: string, code: string): Promise<ApiMessageResponse> {
     return verifyEmailRequest({ email, code });
 }
+
+async function forgotPassword(email: string): Promise<ApiMessageResponse> {
+    return forgotPasswordRequest({ email });
+}
+
+async function resetPassword(email: string, code: string, password: string): Promise<ApiMessageResponse> {
+    return resetPasswordRequest({ email, code, new_password: password });
+}
+
+
 
 async function hydrateSessionFromServer(): Promise<boolean> {
     if (!tokens.value?.accessToken || isHydratingSession.value) {
@@ -61,6 +74,7 @@ async function hydrateSessionFromServer(): Promise<boolean> {
 }
 
 function logout(): void {
+    clearPendingVerification();
     clearTokens();
     tokens.value = null;
     user.value = null;
@@ -72,12 +86,15 @@ export function useAuthStore() {
         user,
         isHydratingSession,
         isAuthenticated,
+        hasPendingVerification,
         hydrateSession,
         hydrateSessionFromServer,
         login,
         registerStudent,
         resendVerification,
         verifyEmail,
+        forgotPassword,
+        resetPassword,
         logout,
     };
 }
