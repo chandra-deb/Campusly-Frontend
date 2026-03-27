@@ -1265,7 +1265,7 @@ onLoad((query = {}) => {
             />
           </view>
           <text class="muted-text">
-            {{ detail.registration_status.is_student_priority ? 'You are in a priority department.' : 'You are not in a priority department.' }}
+            {{ detail.registration_status.is_student_priority ? 'You are in a priority department.' : '..' }}
           </text>
           <text v-if="priorityFinalizationText" class="muted-text">
             {{ priorityFinalizationText }}
