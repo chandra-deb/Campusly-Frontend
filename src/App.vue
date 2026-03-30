@@ -2,7 +2,9 @@
 import { onLaunch, onShow, onHide } from "@dcloudio/uni-app";
 import { bootstrapAuthCore } from '@/app/core/bootstrap/auth.bootstrap';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { appendQueryToPath, parseQueryString } from '@/app/core/utils/query-string';
 
+// #ifdef H5
 function hasInternalHashRoute(): boolean {
   if (typeof window === 'undefined') {
     return false;
@@ -51,12 +53,12 @@ function handleH5SharedActivityLink() {
   }
 
   const path = window.location.pathname;
-  const params = new URLSearchParams(window.location.search);
+  const params = parseQueryString(window.location.search);
 
   let activityId = '';
 
   if (path === '/activity') {
-    activityId = params.get('id') ?? '';
+    activityId = params.id ?? '';
   } else {
     const match = path.match(/^\/activities\/(\d+)(?:\/register)?$/);
     activityId = match?.[1] ?? '';
@@ -66,10 +68,11 @@ function handleH5SharedActivityLink() {
     return;
   }
 
-  const invite = params.get('invite');
-  const target = `${toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_DETAIL)}?id=${activityId}${
-    invite ? `&invite=${encodeURIComponent(invite)}` : ''
-  }`;
+  const invite = params.invite ?? '';
+  const target = appendQueryToPath(toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_DETAIL), {
+    id: activityId,
+    invite,
+  });
 
   uni.reLaunch({
     url: target,
@@ -81,49 +84,49 @@ function handleH5PublicAttendanceLink() {
     return;
   }
 
-  const params = new URLSearchParams(window.location.search);
-  const targetParams = new URLSearchParams();
+  const params = parseQueryString(window.location.search);
+  const targetParams: Record<string, string> = {};
 
   if (isPublicVolunteerAttendancePath()) {
-    const t = params.get('t') ?? 'v';
-    const w = params.get('w') ?? '';
-    const v = params.get('v') ?? '';
-    const k = params.get('k') ?? '';
+    const t = params.t || 'v';
+    const w = params.w || '';
+    const v = params.v || '';
+    const k = params.k || '';
 
-    if (t) targetParams.set('t', t);
-    if (w) targetParams.set('w', w);
-    if (v) targetParams.set('v', v);
-    if (k) targetParams.set('k', k);
+    if (t) targetParams.t = t;
+    if (w) targetParams.w = w;
+    if (v) targetParams.v = v;
+    if (k) targetParams.k = k;
   } else {
-    const token = params.get('token') ?? '';
-    const t = params.get('t') ?? '';
-    const k = params.get('k') ?? '';
+    const token = params.token || '';
+    const t = params.t || '';
+    const k = params.k || '';
 
     if (token) {
-      targetParams.set('token', token);
+      targetParams.token = token;
     } else {
-      if (t) targetParams.set('t', t);
-      if (k) targetParams.set('k', k);
+      if (t) targetParams.t = t;
+      if (k) targetParams.k = k;
     }
   }
 
-  const query = targetParams.toString();
-  const target = query
-    ? `${toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE)}?${query}`
-    : toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE);
+  const target = appendQueryToPath(toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE), targetParams);
 
   uni.reLaunch({
     url: target,
   });
 }
+// #endif
 
 onLaunch(() => {
   bootstrapAuthCore({
     skipServerHydration: true,
   });
 
+  // #ifdef H5
   handleH5PublicAttendanceLink();
   handleH5SharedActivityLink();
+  // #endif
   console.log("App Launch");
 });
 onShow(() => {

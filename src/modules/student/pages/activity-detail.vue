@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onLoad } from '@dcloudio/uni-app';
+import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app';
 import {
   getActivityDetailForStudent,
   leaveWaitlist,
@@ -19,6 +19,7 @@ import type {
 } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
+import { appendQueryToPath, buildQueryString, expandSceneQuery } from '@/app/core/utils/query-string';
 
 const authStore = useAuthStore();
 const ACTIVITY_DETAIL_PATH = '/modules/student/pages/activity-detail';
@@ -570,29 +571,41 @@ function openParticipants() {
   });
 }
 
+function buildActivityDetailUrl(activityIdToShare: number): string {
+  return appendQueryToPath(ACTIVITY_DETAIL_PATH, {
+    id: activityIdToShare,
+    invite: inviteToken.value || undefined,
+  });
+}
+
 function buildShareLink(activityIdToShare: number): string {
-  const inviteQuery = inviteToken.value ? `?invite=${encodeURIComponent(inviteToken.value)}` : '';
-
+  // #ifdef H5
   if (typeof window !== 'undefined' && window.location.origin) {
-    const baseQuery = new URLSearchParams({ id: String(activityIdToShare) });
-    if (inviteToken.value) {
-      baseQuery.set('invite', inviteToken.value);
-    }
-
-    return `${window.location.origin}/activity?${baseQuery.toString()}`;
+    return appendQueryToPath(`${window.location.origin}/activity`, {
+      id: activityIdToShare,
+      invite: inviteToken.value || undefined,
+    });
   }
+  // #endif
 
-  return `${ACTIVITY_DETAIL_PATH}?id=${activityIdToShare}${
-    inviteToken.value ? `&invite=${encodeURIComponent(inviteToken.value)}` : ''
-  }`;
+  return buildActivityDetailUrl(activityIdToShare);
 }
 
 function copyShareLink() {
-  if (!detail.value) {
+  const activityIdToShare = detail.value?.id;
+  if (typeof activityIdToShare !== 'number') {
     return;
   }
 
-  const shareLink = buildShareLink(detail.value.id);
+  // #ifdef MP-WEIXIN
+  uni.showToast({
+    title: 'Use the share button to send this activity in WeChat.',
+    icon: 'none',
+  });
+  return;
+  // #endif
+
+  const shareLink = buildShareLink(activityIdToShare as number);
 
   uni.setClipboardData({
     data: shareLink,
@@ -604,6 +617,48 @@ function copyShareLink() {
     },
   });
 }
+
+function buildSharePayload() {
+  const activity = detail.value;
+  const fallbackPath = toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST);
+
+  if (!activity) {
+    return {
+      title: 'Activities',
+      path: fallbackPath,
+      query: '',
+    };
+  }
+
+  const query = buildQueryString({
+    id: activity.id,
+    invite: inviteToken.value || undefined,
+  });
+
+  return {
+    title: activity.title || 'Activity detail',
+    path: buildActivityDetailUrl(activity.id),
+    query,
+  };
+}
+
+onShareAppMessage(() => {
+  const sharePayload = buildSharePayload();
+
+  return {
+    title: sharePayload.title,
+    path: sharePayload.path,
+  };
+});
+
+onShareTimeline(() => {
+  const sharePayload = buildSharePayload();
+
+  return {
+    title: sharePayload.title,
+    query: sharePayload.query,
+  };
+});
 
 async function handleCtaPress() {
   const activity = detail.value;
@@ -1151,12 +1206,10 @@ function statusColor(tone: string): string {
 
 onLoad((query = {}) => {
   authStore.hydrateSession();
-  const safeQuery = (query ?? {}) as Record<string, unknown>;
+  const safeQuery = expandSceneQuery((query ?? {}) as Record<string, unknown>);
 
   if (!authStore.isAuthenticated.value) {
-    const currentRoute = `${ACTIVITY_DETAIL_PATH}?${new URLSearchParams(
-      safeQuery as Record<string, string>,
-    ).toString()}`;
+    const currentRoute = appendQueryToPath(ACTIVITY_DETAIL_PATH, safeQuery);
 
     uni.redirectTo({
       url: `${toPageUrl(APP_ROUTES.AUTH_LOGIN)}?returnUrl=${encodeURIComponent(currentRoute)}`,
@@ -1187,16 +1240,24 @@ onLoad((query = {}) => {
     <view v-if="!isLoading && detail" class="content-wrap">
       <view class="hero-card">
         <view class="hero-watermark">EVENT</view>
-        <view class="hero-row">
-          <view class="hero-badges">
-            <view class="hero-badge">{{ formatTypeLabel(detail.type) }}</view>
-            <view v-if="detail.status !== 'PUBLISHED'" class="hero-badge hero-badge-status">{{ formatStatusLabel(detail.status) }}</view>
-          </view>
-          <view class="share-btn" @click="copyShareLink">
-            <up-icon name="share" color="#ffffff" size="18"></up-icon>
-            <text>Share</text>
-          </view>
+      <view class="hero-row">
+        <view class="hero-badges">
+          <view class="hero-badge">{{ formatTypeLabel(detail.type) }}</view>
+          <view v-if="detail.status !== 'PUBLISHED'" class="hero-badge hero-badge-status">{{ formatStatusLabel(detail.status) }}</view>
         </view>
+        <!-- #ifdef MP-WEIXIN -->
+        <button class="share-btn share-btn-native" open-type="share">
+          <up-icon name="share" color="#ffffff" size="18"></up-icon>
+          <text>Share</text>
+        </button>
+        <!-- #endif -->
+        <!-- #ifndef MP-WEIXIN -->
+        <view class="share-btn" @click="copyShareLink">
+          <up-icon name="share" color="#ffffff" size="18"></up-icon>
+          <text>Copy Link</text>
+        </view>
+        <!-- #endif -->
+      </view>
         <text class="hero-title">{{ detail.title }}</text>
       </view>
 
@@ -1454,6 +1515,7 @@ onLoad((query = {}) => {
 .share-btn {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8rpx;
   background: rgba(255, 255, 255, 0.15);
   border: 1px solid rgba(255, 255, 255, 0.3);
@@ -1461,6 +1523,16 @@ onLoad((query = {}) => {
   border-radius: 30rpx;
   font-size: 22rpx;
   font-weight: 600;
+}
+
+.share-btn-native {
+  margin: 0;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.share-btn-native::after {
+  border: none;
 }
 
 .hero-title {

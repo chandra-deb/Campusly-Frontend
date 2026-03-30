@@ -1,5 +1,6 @@
 import { ACTIVITY_ENDPOINTS } from '@/app/core/constants/api.constants';
 import { request } from '@/app/data/api/http.client';
+import { appendQueryToPath, buildQueryString } from '@/app/core/utils/query-string';
 import type {
     ActivityDetailWithStatus,
     ActivityParticipantsResponse,
@@ -33,25 +34,13 @@ function toQuery(params?: ActivityListParams): string {
         return '';
     }
 
-    const query = new URLSearchParams();
+    const queryString = buildQueryString({
+        skip: typeof params.skip === 'number' ? params.skip : undefined,
+        limit: typeof params.limit === 'number' ? params.limit : undefined,
+        status: params.status,
+        org_id: typeof params.org_id === 'number' ? params.org_id : undefined,
+    });
 
-    if (typeof params.skip === 'number') {
-        query.set('skip', String(params.skip));
-    }
-
-    if (typeof params.limit === 'number') {
-        query.set('limit', String(params.limit));
-    }
-
-    if (params.status) {
-        query.set('status', params.status);
-    }
-
-    if (typeof params.org_id === 'number') {
-        query.set('org_id', String(params.org_id));
-    }
-
-    const queryString = query.toString();
     return queryString ? `?${queryString}` : '';
 }
 
@@ -138,7 +127,9 @@ export async function registerForActivity(
 ): Promise<RegistrationResultResponse> {
     const endpoint = ACTIVITY_ENDPOINTS.REGISTER(activityId);
     const response = await request<unknown>({
-        url: inviteToken ? `${endpoint}?invite=${encodeURIComponent(inviteToken)}` : endpoint,
+        url: appendQueryToPath(endpoint, {
+            invite: inviteToken || undefined,
+        }),
         method: 'POST',
     });
 

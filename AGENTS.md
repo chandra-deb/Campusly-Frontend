@@ -1,0 +1,190 @@
+# AGENTS.md
+
+This file gives Codex CLI project-specific guidance for `/home/kabil/Work/webdev/cams-h5`.
+
+## Project summary
+
+- Stack: `uni-app` + Vue 3 + TypeScript + Vite
+- UI library: `uview-plus`
+- Targets: H5 and WeChat Mini Program (`mp-weixin`)
+- Main app domain: student auth, activities, attendance, progress
+
+This is not a plain browser-only Vue app. Treat it as a cross-platform `uni-app` project first, with WeChat Mini Program compatibility as a core constraint.
+
+## Primary goals when editing
+
+- Preserve compatibility for both H5 and WeChat Mini Program unless the task explicitly says otherwise.
+- Prefer `uni.*` APIs over browser APIs.
+- Keep page routing and share flows compatible with Mini Program behavior.
+- Make small, targeted changes that fit the existing app structure.
+
+## Commands
+
+Install:
+
+```bash
+npm install
+```
+
+Run H5 locally:
+
+```bash
+npm run dev
+```
+
+Run WeChat Mini Program build/watch:
+
+```bash
+npm run dev:mp-weixin
+```
+
+Build WeChat Mini Program:
+
+```bash
+npm run build:mp-weixin
+```
+
+Type-check:
+
+```bash
+npm run type-check
+```
+
+When a change touches routing, query params, platform conditionals, API configuration, or page lifecycle behavior, run both:
+
+```bash
+npm run type-check
+npm run build:mp-weixin
+```
+
+## Environment and WeChat setup
+
+- H5 local development may use localhost.
+- WeChat Mini Program must use a public `HTTPS` backend.
+- For WeChat, `VITE_API_BASE_URL` should be provided via `.env.mp-weixin.local`.
+- The WeChat request domain must also be whitelisted in the Mini Program admin console.
+- `src/manifest.json` contains the `mp-weixin.appid` value and must be updated for real Mini Program deployment.
+
+Useful env examples already exist:
+
+- `.env.example`
+- `.env.mp-weixin.example`
+
+## Architecture map
+
+- `src/App.vue`
+  App bootstrap and platform-specific app-entry handling.
+
+- `src/pages.json`
+  Page registration and global page styling. Add new pages here.
+
+- `src/manifest.json`
+  Platform manifest, including `mp-weixin` settings.
+
+- `src/app/routes/app-routes.ts`
+  Central route constants and route helpers. Reuse these instead of hardcoding page paths in multiple places.
+
+- `src/app/core/bootstrap`
+  App bootstrap logic.
+
+- `src/app/core/constants`
+  API base URL and endpoint constants.
+
+- `src/app/core/services`
+  Token storage, refresh flow, pending verification/reset state, other shared services.
+
+- `src/app/core/middlewares`
+  Navigation/auth guards.
+
+- `src/app/core/utils`
+  Shared helpers. Prefer adding reusable cross-page logic here instead of duplicating it in pages.
+
+- `src/app/data/api`
+  Network request functions. Keep direct request calls here.
+
+- `src/app/data/models`
+  API response/request types and mapping logic.
+
+- `src/app/store`
+  Reactive store-style modules such as auth state.
+
+- `src/modules/auth/pages`
+  Auth-related pages.
+
+- `src/modules/student/pages`
+  Student-facing activity, attendance, and progress pages.
+
+## Repo conventions
+
+### Navigation
+
+- There is no `vue-router`.
+- Use `uni.navigateTo`, `uni.redirectTo`, `uni.reLaunch`, and route helpers from `src/app/routes/app-routes.ts`.
+- When passing return URLs or internal destinations, validate them with existing helpers instead of trusting raw strings.
+
+### Networking
+
+- Use the shared `request()` wrapper in `src/app/data/api/http.client.ts`.
+- Do not introduce `fetch`, `axios`, or browser-only request helpers unless the task explicitly requires a larger refactor.
+- Keep auth token behavior and refresh logic inside the existing API/service layer.
+
+### Query strings and entry params
+
+- Reuse helpers in `src/app/core/utils/query-string.ts`.
+- Do not hand-roll `URLSearchParams` logic in multiple pages when shared helpers already cover the need.
+- Remember that WeChat entry may arrive via normal query params or `scene`.
+
+### Platform handling
+
+- H5-only logic should be wrapped in conditional compilation blocks such as `#ifdef H5`.
+- WeChat-specific logic should use Mini Program-friendly APIs and patterns.
+- Avoid leaking browser-only globals into shared code paths.
+
+### Components and markup
+
+- Prefer `view`, `text`, `image`, `button`, and other `uni-app`/Mini Program-safe components.
+- `uview-plus` components are already wired through `easycom` in `src/pages.json`.
+- Preserve the current visual language unless the task explicitly asks for a redesign.
+
+### State and storage
+
+- Use existing auth and pending-state services instead of bypassing them.
+- Use `uni` storage wrappers already present in the repo.
+
+## Important do/don't rules
+
+Do:
+
+- Keep new pages registered in `src/pages.json`.
+- Reuse route constants from `APP_ROUTES`.
+- Prefer shared utilities over repeated page-local helpers.
+- Check both type-check and `mp-weixin` build when changing cross-platform behavior.
+
+Do not:
+
+- Introduce `window`, `document`, `localStorage`, `history`, `navigator`, or direct DOM assumptions in shared code.
+- Add `vue-router`.
+- Build sharing flows around browser URLs only.
+- Assume localhost APIs will work in WeChat Mini Program runtime.
+
+## Known project-specific gotchas
+
+- `npm run build:mp-weixin` currently completes with a circular chunk warning involving auth/api refresh code. Treat it as a known warning unless the task is specifically to clean up bundling.
+- `src/App.vue` handles H5 public link entry separately from WeChat Mini Program entry behavior.
+- Activity sharing and attendance entry already have WeChat-aware behavior; preserve that when editing related pages.
+
+## Preferred workflow for Codex
+
+1. Read the smallest set of files needed to understand the feature area.
+2. Follow existing module boundaries instead of inventing a new architecture.
+3. If a change affects navigation, sharing, auth, or request configuration, consider H5 and WeChat behavior explicitly.
+4. After edits, run verification commands relevant to the touched area.
+5. In the final summary, call out any remaining manual WeChat steps such as `AppID`, domain whitelist, or env setup.
+
+## When adding a new page or flow
+
+- Add the page to `src/pages.json`.
+- Add a route constant to `src/app/routes/app-routes.ts` if it should be navigated to by name.
+- Use `toPageUrl()` for navigation.
+- Think through auth guard behavior if the page is protected.
+- Consider whether the flow should support H5 links, Mini Program sharing, QR entry, or `scene`.

@@ -2,39 +2,10 @@
 import { ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { appendQueryToPath, buildQueryString, expandSceneQuery } from '@/app/core/utils/query-string';
 
 const isResolving = ref(true);
 const errorMessage = ref('');
-
-function normalizeParamValue(value: unknown): string {
-  if (typeof value === 'string') {
-    return value;
-  }
-
-  if (Array.isArray(value)) {
-    const first = value[0];
-    return typeof first === 'string' ? first : '';
-  }
-
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-
-  return '';
-}
-
-function buildQueryString(query: Record<string, unknown>): string {
-  const params = new URLSearchParams();
-
-  Object.entries(query).forEach(([key, value]) => {
-    const normalized = normalizeParamValue(value);
-    if (normalized) {
-      params.set(key, normalized);
-    }
-  });
-
-  return params.toString();
-}
 
 function goToActivities() {
   uni.redirectTo({
@@ -43,7 +14,7 @@ function goToActivities() {
 }
 
 onLoad((query = {}) => {
-  const safeQuery = query as Record<string, unknown>;
+  const safeQuery = expandSceneQuery(query as Record<string, unknown>);
   const queryString = buildQueryString(safeQuery);
 
   if (!queryString) {
@@ -53,7 +24,7 @@ onLoad((query = {}) => {
   }
 
   uni.redirectTo({
-    url: `${toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE)}?${queryString}`,
+    url: appendQueryToPath(toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE), safeQuery),
   });
 });
 </script>

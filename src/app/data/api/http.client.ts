@@ -1,4 +1,4 @@
-import { API_CONFIG } from '@/app/core/constants/api.constants';
+import { API_CONFIG, getRequestUrlConfigError } from '@/app/core/constants/api.constants';
 import { clearTokens, getAccessToken } from '@/app/core/services/token.service';
 import { refreshAccessToken } from '@/app/core/services/token-refresh.service';
 
@@ -38,8 +38,16 @@ function toAbsoluteUrl(url: string): string {
 
 function requestRaw<T>(options: RequestOptions, token?: string): Promise<HttpResponse<T>> {
     return new Promise((resolve, reject) => {
+        const requestUrl = toAbsoluteUrl(options.url);
+        const configError = getRequestUrlConfigError(requestUrl);
+
+        if (configError) {
+            reject(new ApiError(configError, 0, { url: requestUrl }));
+            return;
+        }
+
         uni.request({
-            url: toAbsoluteUrl(options.url),
+            url: requestUrl,
             method: options.method ?? 'GET',
             data: options.data,
             timeout: API_CONFIG.REQUEST_TIMEOUT_MS,

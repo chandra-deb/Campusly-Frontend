@@ -3,6 +3,7 @@ import { computed, onUnmounted, reactive, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
+import { appendQueryToPath } from '@/app/core/utils/query-string';
 import {
   clearPendingVerification,
   getPendingVerificationStatus,
@@ -200,9 +201,10 @@ onLoad((options) => {
   const pending = getPendingVerificationStatus();
 
   if (!pending.state?.email) {
-    email.value = queryEmail;
     uni.redirectTo({
-      url: toPageUrl(APP_ROUTES.AUTH_REGISTER),
+      url: appendQueryToPath(toPageUrl(APP_ROUTES.AUTH_REGISTER), {
+        studentId: queryStudentId || undefined,
+      }),
     });
     return;
   }
