@@ -1,100 +1,122 @@
 <script setup lang="ts">
-import { useAuthStore } from '@/app/store/auth.store';
+import { computed, ref } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
+import { getMyRegistrations, getParticipationHistory, getVolunteerHomeWindow } from '@/app/data/api/activities.api';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { useAuthStore } from '@/app/store/auth.store';
+import { formatPercentage } from '@/app/core/utils/formatters';
 
 const authStore = useAuthStore();
 
-function handleTabChange(tabIndex: number | string) {
-  if (tabIndex === 0 || tabIndex === '0') {
-    uni.redirectTo({
-      url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
-    });
+const isLoading = ref(false);
+const errorMessage = ref('');
+const registeredCount = ref(0);
+const waitlistCount = ref(0);
+const historyCount = ref(0);
+const completionRate = ref(0);
+const volunteerMessage = ref('');
+
+const studentLabel = computed(() => authStore.user.value?.student_profile?.student_id ?? authStore.user.value?.email ?? 'Student');
+const orgRoleNames = computed(() => authStore.user.value?.organization_roles.map((role) => role.org_name) ?? []);
+
+async function loadDashboard() {
+  if (isLoading.value) {
     return;
   }
 
-  if (tabIndex === 1 || tabIndex === '1') {
-    uni.redirectTo({
-      url: toPageUrl(APP_ROUTES.STUDENT_PROGRESS_LIST),
-    });
+  isLoading.value = true;
+  errorMessage.value = '';
+
+  try {
+    if (!authStore.user.value && authStore.isAuthenticated.value) {
+      await authStore.hydrateSessionFromServer();
+    }
+
+    const [registrations, history, volunteerWindow] = await Promise.all([
+      getMyRegistrations(false),
+      getParticipationHistory(),
+      getVolunteerHomeWindow(),
+    ]);
+
+    registeredCount.value = registrations.total_registered;
+    waitlistCount.value = registrations.total_waitlisted;
+    historyCount.value = history.total_activities;
+    const rates = history.activities.map((item) => item.completion_percentage);
+    completionRate.value = rates.length
+      ? rates.reduce((sum, value) => sum + value, 0) / rates.length
+      : 0;
+    volunteerMessage.value = volunteerWindow.message ?? 'No active volunteer assignment right now.';
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : 'Failed to load dashboard.';
+  } finally {
+    isLoading.value = false;
   }
+}
+
+function openActivities() {
+  uni.redirectTo({ url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST) });
+}
+
+function openMyHub() {
+  uni.redirectTo({ url: toPageUrl(APP_ROUTES.STUDENT_PROGRESS_LIST) });
+}
+
+function openVolunteer() {
+  uni.navigateTo({ url: toPageUrl(APP_ROUTES.VOLUNTEER_HOME) });
+}
+
+function switchToPresident() {
+  authStore.setRoleMode('PRESIDENT');
+  uni.redirectTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_HOME) });
 }
 
 function logout() {
   authStore.logout();
-  uni.reLaunch({
-    url: toPageUrl(APP_ROUTES.AUTH_LOGIN),
-  });
+  uni.reLaunch({ url: toPageUrl(APP_ROUTES.AUTH_LOGIN) });
 }
+
+onShow(() => {
+  void loadDashboard();
+});
 </script>
 
 <template>
-  <view class="student-home">
-    <view class="profile-card">
-      <view class="profile-header">
-        <up-avatar icon="account-fill" size="44" randomBgColor />
-        <view class="profile-meta">
-          <text class="profile-title">Profile</text>
-          <text class="profile-subtitle">Manage your account session</text>
-        </view>
-      </view>
-      <up-button type="error" :plain="true" @click="logout">Logout</up-button>
+  <role-shell
+    title="Student Home"
+    :subtitle="`Signed in as ${studentLabel}`"
+    roleLabel="Student"
+    :contextLabel="orgRoleNames.length ? `Organization roles: ${orgRoleNames.join(', ')}` : 'You are currently in student mode.'"
+  >
+    <template #actions>
+      <app-button v-if="authStore.isPresident.value" variant="secondary" size="sm" @click="switchToPresident">
+        President view
+      </app-button>
+      <app-button variant="ghost" size="sm" @click="logout">Logout</app-button>
+    </template>
+
+    <state-banner
+      v-if="errorMessage"
+      tone="danger"
+      title="Dashboard unavailable"
+      :message="errorMessage"
+    />
+
+    <view class="ds-grid ds-grid--two">
+      <stat-card label="Registered" :value="registeredCount" hint="Active registrations" />
+      <stat-card label="Waitlist" :value="waitlistCount" hint="Pending positions" />
+      <stat-card label="History" :value="historyCount" hint="Activities joined" />
+      <stat-card label="Completion" :value="formatPercentage(completionRate)" hint="Average attendance" accent />
     </view>
 
-    <up-tabbar
-      :value="2"
-      :fixed="true"
-      :placeholder="true"
-      :safeAreaInsetBottom="true"
-      activeColor="#1d4ed8"
-      @change="handleTabChange"
-    >
-      <up-tabbar-item text="Activity" icon="list-dot" :name="0" />
-      <up-tabbar-item text="Progress" icon="clock" :name="1" />
-      <up-tabbar-item text="Profile" icon="account" :name="2" />
-    </up-tabbar>
-  </view>
+    <app-card variant="elevated" padding="md">
+      <view class="ds-page-stack">
+        <text class="ds-kv__value">Your next actions</text>
+        <app-button variant="primary" size="lg" :block="true" @click="openActivities">Browse activities</app-button>
+        <app-button variant="secondary" size="lg" :block="true" @click="openMyHub">Open My Activities</app-button>
+        <app-button variant="ghost" size="lg" :block="true" @click="openVolunteer">Volunteer quick access</app-button>
+      </view>
+    </app-card>
+
+    <state-banner tone="info" title="Volunteer quick access" :message="volunteerMessage" />
+  </role-shell>
 </template>
-
-<style scoped>
-.student-home {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  gap: 24rpx;
-  padding: 32rpx;
-  background: linear-gradient(180deg, #f6fbff 0%, #eef3f8 100%);
-}
-
-.profile-card {
-  display: flex;
-  flex-direction: column;
-  gap: 28rpx;
-  background: #ffffff;
-  border-radius: 20rpx;
-  padding: 24rpx;
-  box-shadow: 0 10rpx 30rpx rgba(15, 23, 42, 0.08);
-}
-
-.profile-header {
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-}
-
-.profile-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 8rpx;
-}
-
-.profile-title {
-  font-size: 30rpx;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.profile-subtitle {
-  font-size: 24rpx;
-  color: #64748b;
-}
-</style>

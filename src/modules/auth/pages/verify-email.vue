@@ -22,9 +22,7 @@ const countdown = ref(0);
 const verificationCountdown = ref(0);
 const accessState = ref<'checking' | 'ready' | 'tampered' | 'missing'>('checking');
 
-const formData = reactive({
-  verifyCode: '',
-});
+const codeDigits = ref(['', '', '', '', '', '']);
 
 function extractStudentIdFromEmail(value: string): string {
   const match = /^(\d+)@nuist\.edu\.cn$/i.exec(value.trim());
@@ -36,30 +34,27 @@ const isCheckingState = computed(() => accessState.value === 'checking');
 const hasBlockedState = computed(() => accessState.value === 'tampered' || accessState.value === 'missing');
 const blockMessage = computed(() => {
   if (accessState.value === 'tampered') {
-    return `This verification link student ID does not match the pending account (${maskedStudentId.value}). Please restart registration.`;
+    return `Student ID mismatch. Please restart registration.`;
   }
-
-  return 'Verification session is missing. Please register again.';
+  return 'Session expired. Please register again.';
 });
 
 const maskedStudentId = computed(() => {
   const studentId = extractStudentIdFromEmail(email.value.trim());
-  if (studentId.length <= 2) {
-    return `${studentId[0] ?? ''}*`;
-  }
-
+  if (studentId.length <= 2) return `${studentId[0] ?? ''}*`;
   const prefix = studentId.slice(0, 2);
   const hidden = '*'.repeat(Math.max(studentId.length - 2, 2));
   return `${prefix}${hidden}`;
 });
 
+const fullCode = computed(() => codeDigits.value.join(''));
+const codeValid = computed(() => /^\d{6}$/.test(fullCode.value));
+const canVerify = computed(() => isReadyState.value && codeValid.value && verificationCountdown.value > 0);
+
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
 
 function showToast(message: string, type: ToastType = 'default') {
-  toastRef.value?.show({
-    type,
-    message,
-  });
+  toastRef.value?.show({ type, message });
 }
 
 function syncPendingState() {
@@ -67,41 +62,34 @@ function syncPendingState() {
   if (!email.value && pending.state?.email) {
     email.value = pending.state.email;
   }
-
   countdown.value = pending.resendRemainingSeconds;
   verificationCountdown.value = pending.remainingSeconds;
 }
 
 function startStateSyncTimer() {
   syncPendingState();
-
-  if (countdownTimer) {
-    clearInterval(countdownTimer);
-  }
-
-  countdownTimer = setInterval(() => {
-    syncPendingState();
-  }, 1000);
+  if (countdownTimer) clearInterval(countdownTimer);
+  countdownTimer = setInterval(() => syncPendingState(), 1000);
 }
 
 function canResendCode(): boolean {
-  if (!isReadyState.value) {
-    return false;
-  }
-
+  if (!isReadyState.value) return false;
   const pending = getPendingVerificationStatus();
   return Boolean(email.value.trim()) && !sendingCode.value && pending.resendRemainingSeconds === 0;
 }
 
+function onDigitInput(index: number, event: any) {
+  const value = event.detail?.value ?? '';
+  const digit = value.replace(/\D/g, '').slice(-1);
+  codeDigits.value[index] = digit;
+}
+
 async function resendCode() {
   if (!isReadyState.value) {
-    showToast('Verification session is blocked. Please restart registration.', 'error');
+    showToast('Session blocked. Please restart registration.', 'error');
     return;
   }
-
-  if (!canResendCode()) {
-    return;
-  }
+  if (!canResendCode()) return;
 
   sendingCode.value = true;
 
@@ -110,9 +98,9 @@ async function resendCode() {
     showToast(response.message || 'Verification code sent', 'success');
     setPendingVerificationResendCooldown();
     syncPendingState();
-    formData.verifyCode = '';
+    codeDigits.value = ['', '', '', '', '', ''];
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Failed to send code, please retry';
+    const message = error instanceof Error ? error.message : 'Failed to send code';
     showToast(message, 'error');
   } finally {
     sendingCode.value = false;
@@ -121,60 +109,53 @@ async function resendCode() {
 
 async function verifyAndFinish() {
   if (!isReadyState.value) {
-    showToast('Verification session is blocked. Please restart registration.', 'error');
+    showToast('Session blocked. Please restart registration.', 'error');
     return;
   }
-
-  if (submitting.value) {
-    return;
-  }
-
+  if (submitting.value) return;
   if (!email.value.trim()) {
-    showToast('Missing student account. Please register again.', 'error');
+    showToast('Missing account. Please register again.', 'error');
     return;
   }
-
   if (verificationCountdown.value <= 0) {
-    showToast('This verification code has expired. Please resend and try again.', 'error');
+    showToast('Code expired. Please resend.', 'error');
     return;
   }
-
-  const code = formData.verifyCode.trim();
-  if (!/^\d{6}$/.test(code)) {
-    showToast('Please enter a valid 6-digit verification code', 'error');
+  if (!codeValid.value) {
+    showToast('Please enter a valid 6-digit code', 'error');
     return;
   }
 
   submitting.value = true;
 
   try {
-    const response = await authStore.verifyEmail(email.value.trim(), code);
+    const response = await authStore.verifyEmail(email.value.trim(), fullCode.value);
     clearPendingVerification();
-    showToast(response.message || 'Verification successful. Please sign in.', 'success');
+    showToast(response.message || 'Verification successful!', 'success');
     setTimeout(() => {
-      uni.redirectTo({
-        url: toPageUrl(APP_ROUTES.AUTH_LOGIN),
-      });
+      uni.redirectTo({ url: toPageUrl(APP_ROUTES.AUTH_LOGIN) });
     }, 600);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Verification failed, please try again';
+    const message = error instanceof Error ? error.message : 'Verification failed';
     showToast(message, 'error');
   } finally {
     submitting.value = false;
   }
 }
 
+function goBack() {
+  uni.navigateBack({ delta: 1 });
+}
+
 function goToLogin() {
-  uni.redirectTo({
-    url: toPageUrl(APP_ROUTES.AUTH_LOGIN),
-  });
+  uni.redirectTo({ url: toPageUrl(APP_ROUTES.AUTH_LOGIN) });
 }
 
 function restartRegistration() {
   const currentEmail = email.value.trim();
   const currentStudentId = extractStudentIdFromEmail(currentEmail);
   clearPendingVerification();
-  formData.verifyCode = '';
+  codeDigits.value = ['', '', '', '', '', ''];
   const query = currentStudentId ? `?studentId=${encodeURIComponent(currentStudentId)}` : '';
   uni.redirectTo({
     url: `${toPageUrl(APP_ROUTES.AUTH_REGISTER)}${query}`,
@@ -213,7 +194,7 @@ onLoad((options) => {
   const pendingStudentId = extractStudentIdFromEmail(pending.state.email);
   if (queryStudentId && queryStudentId !== pendingStudentId) {
     accessState.value = 'tampered';
-    showToast('Student ID in link does not match your pending account.', 'error');
+    showToast('Student ID mismatch.', 'error');
     syncPendingState();
     return;
   }
@@ -231,86 +212,364 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <view class="verify-page">
+  <view class="page">
     <up-toast ref="toastRef" />
+    <view class="ambient-glow" />
 
-    <view v-if="!isCheckingState" class="verify-card">
-      <text class="verify-title">Verify your account</text>
-      <text class="verify-subtitle">Enter the 6-digit code sent to student ID {{ maskedStudentId }}@nuist.edu.cn</text>
-      <text v-if="hasBlockedState" class="verify-blocked">{{ blockMessage }}</text>
-      <text v-if="!hasBlockedState && verificationCountdown > 0" class="verify-countdown">Code expires in {{ verificationCountdown }}s</text>
-      <text v-else-if="!hasBlockedState" class="verify-expired">Code expired. Request a new code to continue.</text>
+    <!-- Back button -->
+    <view class="back-btn" @click="goBack">
+      <text class="back-arrow">←</text>
+    </view>
 
-      <up-form :model="formData" labelPosition="top">
-        <up-form-item label="Verification Code" required>
-          <up-input
-            v-model="formData.verifyCode"
-            type="number"
-            clearable
-            maxlength="6"
-            placeholder="Enter 6-digit code"
-            border="surround"
-          />
-        </up-form-item>
-      </up-form>
+    <view class="page-inner">
+      <!-- Header -->
+      <view class="header">
+        <section-label align="center" :pulse="true">Verification</section-label>
 
-      <up-button type="primary" :loading="submitting" :disabled="verificationCountdown <= 0 || hasBlockedState" @click="verifyAndFinish">Verify account</up-button>
-      <up-button plain :disabled="!canResendCode()" :loading="sendingCode" @click="resendCode">
-        {{ countdown > 0 ? `Resend code in ${countdown}s` : 'Resend code' }}
-      </up-button>
-      <up-button v-if="verificationCountdown <= 0 || hasBlockedState" plain type="warning" @click="restartRegistration">
-        Start over registration
-      </up-button>
-      <up-button plain @click="goToLogin">Back to login</up-button>
+        <view class="headline-wrap">
+          <text class="headline">Check your </text>
+          <text class="headline gradient-text">email</text>
+        </view>
+
+        <view class="email-row">
+          <text class="subtitle">Enter the 6-digit code sent to</text>
+          <text class="email-value">{{ maskedStudentId }}@nuist.edu.cn</text>
+        </view>
+      </view>
+
+      <!-- Blocked -->
+      <view v-if="hasBlockedState" class="blocked-card">
+        <view class="blocked-dot" />
+        <text class="blocked-text">{{ blockMessage }}</text>
+        <view class="blocked-action" @click="restartRegistration">
+          <text class="blocked-link">Start over →</text>
+        </view>
+      </view>
+
+      <!-- Code Section -->
+      <view v-if="!isCheckingState && !hasBlockedState" class="code-section">
+        <view class="code-boxes">
+          <view
+            v-for="(digit, index) in codeDigits"
+            :key="index"
+            :class="['code-box', digit && 'code-box--filled']"
+          >
+            <input
+              class="code-input"
+              :value="digit"
+              type="number"
+              :maxlength="1"
+              @input="(e) => onDigitInput(index, e)"
+            />
+          </view>
+        </view>
+
+        <!-- Timer -->
+        <view v-if="verificationCountdown > 0" class="timer">
+          <view class="timer-dot" />
+          <text class="timer-text">Code expires in {{ verificationCountdown }}s</text>
+        </view>
+        <view v-else class="timer timer--expired">
+          <text class="timer-text timer-text--expired">Code expired</text>
+        </view>
+
+        <!-- Resend -->
+        <view class="resend-section">
+          <text class="resend-label">Didn't get the code?</text>
+          <text
+            :class="['resend-link', !canResendCode() && 'resend-link--disabled']"
+            @click="resendCode"
+          >
+            {{ countdown > 0 ? `Resend in ${countdown}s` : 'Resend code' }}
+          </text>
+        </view>
+      </view>
+
+      <!-- Loading -->
+      <view v-if="isCheckingState" class="loading-section">
+        <view class="spinner spinner--accent" />
+        <text class="loading-text">Loading...</text>
+      </view>
+    </view>
+
+    <!-- Bottom Button -->
+    <view v-if="!isCheckingState && !hasBlockedState" class="bottom-section">
+      <app-button
+        variant="primary"
+        size="lg"
+        :block="true"
+        :loading="submitting"
+        :disabled="!canVerify"
+        @click="verifyAndFinish"
+      >
+        <text class="btn-label">Verify</text>
+      </app-button>
     </view>
   </view>
 </template>
 
 <style scoped>
-.verify-page {
+.page {
   min-height: 100vh;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 32rpx;
-  background: linear-gradient(180deg, #eef6ff 0%, #f8fbff 60%, #ffffff 100%);
-}
-
-.verify-card {
-  width: 100%;
-  max-width: 700rpx;
-  background: #ffffff;
-  border-radius: 28rpx;
-  padding: 36rpx;
-  box-shadow: 0 14rpx 40rpx rgba(15, 23, 42, 0.08);
+  background: var(--ds-card);
   display: flex;
   flex-direction: column;
-  gap: 24rpx;
+  position: relative;
 }
 
-.verify-title {
-  font-size: 38rpx;
+.ambient-glow {
+  position: absolute;
+  top: -100rpx;
+  right: -100rpx;
+  width: 400rpx;
+  height: 400rpx;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(0, 82, 255, 0.04) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+/* ── Back ──────────────────────────────────────────────── */
+.back-btn {
+  position: absolute;
+  top: 100rpx;
+  left: 32rpx;
+  width: 80rpx;
+  height: 80rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ds-muted);
+  border-radius: 50%;
+  z-index: 10;
+  transition: background 0.2s ease;
+}
+
+.back-btn:active {
+  background: var(--ds-border);
+}
+
+.back-arrow {
+  font-size: 36rpx;
+  color: var(--ds-foreground);
+}
+
+/* ── Page Inner ────────────────────────────────────────── */
+.page-inner {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 200rpx 48rpx 0;
+  animation: ds-fade-in-up 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* ── Header ────────────────────────────────────────────── */
+.header {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 48rpx;
+}
+
+.headline-wrap {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.headline {
+  font-family: var(--ds-font-display);
+  font-size: 60rpx;
+  line-height: 1.15;
+  color: var(--ds-foreground);
+}
+
+.email-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4rpx;
+}
+
+.subtitle {
+  font-size: 28rpx;
+  color: var(--ds-muted-foreground);
+}
+
+.email-value {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--ds-foreground);
+}
+
+/* ── Blocked ───────────────────────────────────────────── */
+.blocked-card {
+  background: #FEF2F2;
+  border: 2rpx solid rgba(220, 38, 38, 0.15);
+  border-radius: var(--ds-radius-lg);
+  padding: 32rpx;
+  text-align: center;
+  width: 100%;
+  max-width: 560rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.blocked-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  background: var(--ds-error);
+  margin-bottom: 4rpx;
+}
+
+.blocked-text {
+  font-size: 26rpx;
+  color: var(--ds-error);
+}
+
+.blocked-link {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--ds-accent);
+}
+
+/* ── Code ──────────────────────────────────────────────── */
+.code-section {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28rpx;
+}
+
+.code-boxes {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  gap: 16rpx;
+}
+
+.code-box {
+  width: 88rpx;
+  height: 108rpx;
+  background: var(--ds-muted);
+  border: 2rpx solid var(--ds-border);
+  border-radius: var(--ds-radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+}
+
+.code-box--filled {
+  border-color: var(--ds-accent);
+  background: rgba(0, 82, 255, 0.04);
+}
+
+.code-input {
+  width: 100%;
+  height: 100%;
+  text-align: center;
+  font-family: var(--ds-font-mono);
+  font-size: 40rpx;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--ds-foreground);
+  background: transparent;
 }
 
-.verify-subtitle {
-  font-size: 24rpx;
-  color: #475569;
+/* ── Timer ─────────────────────────────────────────────── */
+.timer {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10rpx;
 }
 
-.verify-countdown {
-  font-size: 24rpx;
-  color: #1d4ed8;
+.timer-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: var(--ds-accent);
+  animation: ds-pulse 2s infinite;
 }
 
-.verify-expired {
-  font-size: 24rpx;
-  color: #b91c1c;
+.timer-text {
+  font-size: 26rpx;
+  color: var(--ds-muted-foreground);
 }
 
-.verify-blocked {
-  font-size: 24rpx;
-  color: #9a3412;
+.timer-text--expired {
+  color: var(--ds-error);
+}
+
+/* ── Resend ────────────────────────────────────────────── */
+.resend-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.resend-label {
+  font-size: 26rpx;
+  color: var(--ds-muted-foreground);
+}
+
+.resend-link {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--ds-accent);
+}
+
+.resend-link--disabled {
+  color: var(--ds-muted-foreground);
+  opacity: 0.6;
+}
+
+/* ── Loading ───────────────────────────────────────────── */
+.loading-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.loading-text {
+  font-size: 26rpx;
+  color: var(--ds-muted-foreground);
+}
+
+/* ── Spinner ───────────────────────────────────────────── */
+.spinner {
+  width: 40rpx;
+  height: 40rpx;
+  border: 4rpx solid rgba(255, 255, 255, 0.3);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: ds-spin 0.8s linear infinite;
+}
+
+.spinner--accent {
+  width: 56rpx;
+  height: 56rpx;
+  border-color: var(--ds-border);
+  border-top-color: var(--ds-accent);
+}
+
+/* ── Bottom ────────────────────────────────────────────── */
+.bottom-section {
+  padding: 32rpx 48rpx 60rpx;
+}
+
+.btn-label {
+  color: var(--ds-accent-foreground);
+  font-weight: 600;
 }
 </style>

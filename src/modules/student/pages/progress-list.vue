@@ -1,23 +1,36 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
-import {
-  getRegisteredActivityProgressList,
-  type RegisteredActivityProgressSummary,
-} from '@/app/data/repositories/student-activities.repository';
+import { getMyRegistrations, getParticipationHistory } from '@/app/data/api/activities.api';
+import type { MyRegistrationsResponse, ParticipationHistoryResponse } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { formatDate, formatPercentage } from '@/app/core/utils/formatters';
 
-const registeredActivities = ref<RegisteredActivityProgressSummary[]>([]);
+type TabKey = 'registered' | 'waitlist' | 'history';
+
+const activeTab = ref<TabKey>('registered');
+const registrations = ref<MyRegistrationsResponse | null>(null);
+const history = ref<ParticipationHistoryResponse | null>(null);
 const isLoading = ref(false);
 const errorMessage = ref('');
-const hasError = computed(() => Boolean(errorMessage.value));
 
-async function loadProgressList(stopRefresh = false) {
+const currentItems = computed(() => {
+  if (activeTab.value === 'registered') {
+    return registrations.value?.registrations ?? [];
+  }
+
+  if (activeTab.value === 'waitlist') {
+    return registrations.value?.waitlist_entries ?? [];
+  }
+
+  return history.value?.activities ?? [];
+});
+
+async function loadHub(stopRefresh = false) {
   if (isLoading.value) {
     if (stopRefresh) {
       uni.stopPullDownRefresh();
     }
-
     return;
   }
 
@@ -25,175 +38,116 @@ async function loadProgressList(stopRefresh = false) {
   errorMessage.value = '';
 
   try {
-    registeredActivities.value = await getRegisteredActivityProgressList();
+    const [registrationsResponse, historyResponse] = await Promise.all([
+      getMyRegistrations(false),
+      getParticipationHistory(),
+    ]);
+
+    registrations.value = registrationsResponse;
+    history.value = historyResponse;
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Failed to load progress list';
+    errorMessage.value = error instanceof Error ? error.message : 'Failed to load your activity hub.';
   } finally {
     isLoading.value = false;
-
     if (stopRefresh) {
       uni.stopPullDownRefresh();
     }
   }
 }
 
-function openProgressDetail(activity: RegisteredActivityProgressSummary) {
+function openActivityProgress(activityId: number) {
   uni.navigateTo({
-    url: `${toPageUrl(APP_ROUTES.STUDENT_PROGRESS_DETAIL)}?activityId=${activity.activityId}&title=${encodeURIComponent(activity.title)}`,
+    url: `${toPageUrl(APP_ROUTES.STUDENT_PROGRESS_DETAIL)}?activityId=${activityId}`,
   });
 }
 
-function formatType(type: string): string {
-  switch (type) {
-    case 'GENERAL':
-      return 'General';
-    case 'WORKSHOP':
-      return 'Workshop';
-    case 'COMPETITION':
-      return 'Competition';
-    default:
-      return type;
-  }
+function openActivities() {
+  uni.redirectTo({ url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST) });
+}
+
+function openProfile() {
+  uni.redirectTo({ url: toPageUrl(APP_ROUTES.STUDENT_HOME) });
 }
 
 onShow(() => {
-  void loadProgressList();
+  void loadHub();
 });
 
 onPullDownRefresh(() => {
-  void loadProgressList(true);
+  void loadHub(true);
 });
-
-function handleTabChange(tabIndex: number | string) {
-  if (tabIndex === 0 || tabIndex === '0') {
-    uni.redirectTo({
-      url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
-    });
-    return;
-  }
-
-  if (tabIndex === 2 || tabIndex === '2') {
-    uni.redirectTo({
-      url: toPageUrl(APP_ROUTES.STUDENT_HOME),
-    });
-  }
-}
 </script>
 
 <template>
-  <view class="progress-list-page">
-    <text class="page-title">My Progress</text>
-    <text class="page-subtitle">Only registered activities are shown here.</text>
+  <view class="ds-page-shell">
+    <view class="ds-page-stack">
+      <section-label pulse>My Activities</section-label>
+      <text class="ds-title">Registrations and progress</text>
+      <text class="ds-subtitle">Track confirmed seats, waitlist positions, and overall completion history.</text>
 
-    <up-skeleton v-if="isLoading && !registeredActivities.length" rows="5" title :loading="true" />
-
-    <view v-else-if="hasError && !registeredActivities.length" class="state-card">
-      <text class="state-title">Could not load progress</text>
-      <text class="state-message">{{ errorMessage }}</text>
-      <up-button type="primary" size="small" @click="loadProgressList">Retry</up-button>
-    </view>
-
-    <view v-else-if="registeredActivities.length" class="list-wrap">
-      <view v-for="activity in registeredActivities" :key="activity.activityId" class="progress-card" @click="openProgressDetail(activity)">
-        <view class="progress-head">
-          <text class="activity-title">{{ activity.title }}</text>
-          <up-tag :text="formatType(activity.type)" type="success" size="mini" plain />
+      <app-card variant="elevated" padding="md">
+        <view class="ds-chip-row">
+          <view
+            v-for="tab in ['registered', 'waitlist', 'history']"
+            :key="tab"
+            class="ds-chip"
+            :style="activeTab === tab ? 'background:#0052FF;color:#fff;border-color:#0052FF;' : ''"
+            @click="activeTab = tab as TabKey"
+          >
+            <text>{{ tab }}</text>
+          </view>
         </view>
-        <text class="progress-meta">Progress: {{ activity.completedSteps }}/{{ activity.totalSteps }} ({{ activity.percentage }}%)</text>
-        <up-button size="mini" type="primary">Open Progress</up-button>
+      </app-card>
+
+      <state-banner
+        v-if="errorMessage"
+        tone="danger"
+        title="Activity hub unavailable"
+        :message="errorMessage"
+      />
+
+      <up-skeleton v-if="isLoading && !registrations" rows="6" title :loading="true" />
+
+      <view v-else-if="currentItems.length" class="ds-card-list">
+        <app-card
+          v-for="item in currentItems"
+          :key="`${activeTab}-${(item as any).activity_id}`"
+          variant="default"
+          padding="md"
+        >
+          <view class="ds-page-stack">
+            <text class="ds-kv__value">
+              {{ (item as any).activity_title || `Activity #${(item as any).activity_id}` }}
+            </text>
+            <text class="ds-subtitle" v-if="activeTab === 'registered'">
+              Registered on {{ formatDate((item as any).registered_at) }}
+            </text>
+            <text class="ds-subtitle" v-else-if="activeTab === 'waitlist'">
+              Position #{{ (item as any).position }} · Joined {{ formatDate((item as any).joined_at) }}
+            </text>
+            <text class="ds-subtitle" v-else>
+              Completion {{ formatPercentage((item as any).completion_percentage) }} ·
+              {{ (item as any).attended_sessions }}/{{ (item as any).total_sessions }} sessions
+            </text>
+            <app-button variant="secondary" size="md" :block="true" @click="openActivityProgress((item as any).activity_id)">
+              Open details
+            </app-button>
+          </view>
+        </app-card>
       </view>
+
+      <empty-state
+        v-else
+        title="Nothing here yet"
+        message="Your registrations, waitlist entries, and history will appear here."
+      />
+
+      <app-card variant="default" padding="md">
+        <view class="ds-row">
+          <text class="ds-link-text" @click="openActivities">Activities</text>
+          <text class="ds-link-text" @click="openProfile">Profile</text>
+        </view>
+      </app-card>
     </view>
-
-    <up-empty v-else mode="list" text="No registered activities yet" />
-
-    <up-tabbar
-      :value="1"
-      :fixed="true"
-      :placeholder="true"
-      :safeAreaInsetBottom="true"
-      activeColor="#1d4ed8"
-      @change="handleTabChange"
-    >
-      <up-tabbar-item text="Activity" icon="list-dot" :name="0" />
-      <up-tabbar-item text="Progress" icon="clock" :name="1" />
-      <up-tabbar-item text="Profile" icon="account" :name="2" />
-    </up-tabbar>
   </view>
 </template>
-
-<style scoped>
-.progress-list-page {
-  min-height: 100vh;
-  padding: 28rpx;
-  display: flex;
-  flex-direction: column;
-  gap: 20rpx;
-  background: #f3f7fb;
-}
-
-.page-title {
-  font-size: 38rpx;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.page-subtitle {
-  font-size: 24rpx;
-  color: #64748b;
-}
-
-.list-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16rpx;
-}
-
-.progress-card {
-  background: #fff;
-  border-radius: 18rpx;
-  padding: 22rpx;
-  display: flex;
-  flex-direction: column;
-  gap: 12rpx;
-  box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.07);
-}
-
-.progress-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 10rpx;
-}
-
-.activity-title {
-  font-size: 30rpx;
-  font-weight: 600;
-  color: #1e293b;
-}
-
-.progress-meta {
-  font-size: 24rpx;
-  color: #475569;
-}
-
-.state-card {
-  background: #fff;
-  border-radius: 18rpx;
-  padding: 24rpx;
-  display: flex;
-  flex-direction: column;
-  gap: 12rpx;
-  box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.07);
-}
-
-.state-title {
-  font-size: 30rpx;
-  font-weight: 600;
-  color: #1e293b;
-}
-
-.state-message {
-  font-size: 24rpx;
-  color: #64748b;
-}
-</style>

@@ -1,461 +1,191 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
-import { ApiError } from '@/app/data/api/http.client';
-import type {
-  AttendanceCheckResponse,
-  AttendanceEligibilityStatus,
-  VolunteerAttendanceMarkRequest,
-} from '@/app/data/models/activity.models';
-import {
-  checkStudentAttendanceEligibility,
-  confirmStudentAttendanceByToken,
-  confirmStudentAttendanceByVolunteer,
-} from '@/app/data/repositories/student-activities.repository';
+import { checkAttendanceEligibility, markAttendance } from '@/app/data/api/activities.api';
+import type { AttendanceMarkRequest } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { formatDateTime } from '@/app/core/utils/formatters';
 
-type AttendanceFlowMode = 'standard' | 'volunteer';
-type AttendancePageState = 'loading' | 'ready' | 'submitting' | 'completed' | 'error';
+type FlowMode = 'standard' | 'volunteer';
+type PageState = 'loading' | 'challenge' | 'success' | 'error';
 
-const pageState = ref<AttendancePageState>('loading');
-const flowMode = ref<AttendanceFlowMode>('standard');
-const activityId = ref<number | null>(null);
-const source = ref('wechat-qr');
+const pageState = ref<PageState>('loading');
+const flowMode = ref<FlowMode>('standard');
 const token = ref('');
-const volunteerPayload = ref<VolunteerAttendanceMarkRequest | null>(null);
+const volunteerPayload = ref<AttendanceMarkRequest | null>(null);
+const errorMessage = ref('');
+const successMessage = ref('');
 const markedAt = ref<string | null>(null);
 const verifiedBy = ref<string | null>(null);
-const sessionNumber = ref<number | null>(null);
-const windowNumber = ref<number | null>(null);
-const successMessage = ref('Attendance recorded successfully.');
-const infoMessage = ref('Confirm to record your attendance.');
-const errorMessage = ref('');
-const alreadyMarkedNotice = ref(false);
+const challengeAnswer = ref('');
+const leftOperand = ref(0);
+const rightOperand = ref(0);
 
-function getStringParam(query: Record<string, unknown>, key: string): string {
-  const value = query[key];
-
-  if (typeof value === 'string') {
-    return value;
-  }
-
-  if (Array.isArray(value)) {
-    const first = value[0];
-    return typeof first === 'string' ? first : '';
-  }
-
-  return '';
+function buildChallenge() {
+  leftOperand.value = Math.floor(Math.random() * 9) + 1;
+  rightOperand.value = Math.floor(Math.random() * 9) + 1;
+  challengeAnswer.value = '';
 }
 
-function parseNumberParam(query: Record<string, unknown>, key: string): number | null {
-  const parsed = Number.parseInt(getStringParam(query, key), 10);
-  return Number.isFinite(parsed) ? parsed : null;
+function parseVolunteerPayload(query: Record<string, unknown>): AttendanceMarkRequest | null {
+  const windowId = Number(query.w ?? '');
+  const volunteerId = Number(query.v ?? '');
+  const shortToken = typeof query.k === 'string' ? query.k : '';
+
+  if (!windowId || !volunteerId || !shortToken) {
+    return null;
+  }
+
+  return {
+    type: 'volunteer',
+    window_id: windowId,
+    volunteer_id: volunteerId,
+    token: shortToken,
+  };
 }
 
-function toDisplayDate(value: string | null): string {
-  if (!value) {
-    return new Date().toLocaleString();
-  }
+async function resolveFlow(query: Record<string, unknown>) {
+  const type = typeof query.t === 'string' ? query.t : '';
+  const directToken = typeof query.token === 'string' ? query.token : '';
+  const shortToken = typeof query.k === 'string' ? query.k : '';
 
-  const parsed = Date.parse(value);
-  if (!Number.isFinite(parsed)) {
-    return value;
-  }
+  flowMode.value = type === 'v' ? 'volunteer' : 'standard';
+  token.value = directToken || shortToken;
 
-  return new Date(parsed).toLocaleString();
-}
+  if (flowMode.value === 'volunteer') {
+    volunteerPayload.value = parseVolunteerPayload(query);
 
-function mapStatusToMessage(status: AttendanceEligibilityStatus, fallback?: string | null): string {
-  if (fallback) {
-    return fallback;
-  }
-
-  if (status === 'window_closed') {
-    return 'The attendance window has closed.';
-  }
-
-  if (status === 'window_not_open') {
-    return 'Attendance is not open yet.';
-  }
-
-  if (status === 'not_enrolled') {
-    return 'You are not registered for this activity.';
-  }
-
-  if (status === 'invalid_token') {
-    return 'Invalid or expired QR code.';
-  }
-
-  return 'Unable to process this attendance request.';
-}
-
-function setError(message: string) {
-  pageState.value = 'error';
-  alreadyMarkedNotice.value = false;
-  errorMessage.value = message;
-}
-
-function readApiPayloadText(error: ApiError): string {
-  if (typeof error.data === 'object' && error.data !== null) {
-    const maybeMessage = (error.data as { message?: unknown }).message;
-    const maybeDetail = (error.data as { detail?: unknown }).detail;
-
-    if (typeof maybeMessage === 'string' && maybeMessage.trim()) {
-      return maybeMessage;
+    if (!volunteerPayload.value) {
+      pageState.value = 'error';
+      errorMessage.value = 'Invalid volunteer QR payload.';
+      return;
     }
 
-    if (typeof maybeDetail === 'string' && maybeDetail.trim()) {
-      return maybeDetail;
-    }
+    buildChallenge();
+    pageState.value = 'challenge';
+    return;
   }
 
-  return '';
-}
-
-function isAlreadyMarkedAttendanceError(error: unknown): boolean {
-  if (!(error instanceof ApiError)) {
-    return false;
-  }
-
-  if (![400, 409, 422].includes(error.statusCode)) {
-    return false;
-  }
-
-  const payloadText = readApiPayloadText(error);
-  const fullText = `${error.message} ${payloadText}`.toLowerCase();
-  return /already\s+(marked|recorded)|attendance\s+for\s+this\s+window/.test(fullText);
-}
-
-function readApiError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (typeof error.data === 'object' && error.data !== null) {
-      const maybeMessage = (error.data as { detail?: unknown; message?: unknown }).message;
-      const maybeDetail = (error.data as { detail?: unknown; message?: unknown }).detail;
-
-      if (typeof maybeMessage === 'string' && maybeMessage.trim()) {
-        return maybeMessage;
-      }
-
-      if (typeof maybeDetail === 'string' && maybeDetail.trim()) {
-        return maybeDetail;
-      }
-    }
-
-    if (error.message) {
-      return error.message;
-    }
-  }
-
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-
-  return 'Something went wrong. Please try again.';
-}
-
-async function resolveStandardEligibility() {
   if (!token.value) {
-    setError('Invalid QR code. No token found.');
+    pageState.value = 'error';
+    errorMessage.value = 'Missing attendance token.';
+    return;
+  }
+
+  try {
+    const eligibility = await checkAttendanceEligibility(token.value);
+
+    if (eligibility.status === 'ready') {
+      buildChallenge();
+      pageState.value = 'challenge';
+      return;
+    }
+
+    if (eligibility.status === 'completed') {
+      pageState.value = 'success';
+      successMessage.value = eligibility.message || 'Attendance was already recorded.';
+      markedAt.value = eligibility.marked_at;
+      return;
+    }
+
+    pageState.value = 'error';
+    errorMessage.value = eligibility.message || `Attendance status: ${eligibility.status}`;
+  } catch (error) {
+    pageState.value = 'error';
+    errorMessage.value = error instanceof Error ? error.message : 'Unable to verify attendance.';
+  }
+}
+
+async function submitAttendance() {
+  const numericAnswer = Number(challengeAnswer.value);
+  if (numericAnswer !== leftOperand.value + rightOperand.value) {
+    errorMessage.value = 'Incorrect math answer. Please try again.';
     return;
   }
 
   pageState.value = 'loading';
-
-  try {
-    const response: AttendanceCheckResponse = await checkStudentAttendanceEligibility(token.value);
-
-    if (response.status === 'ready') {
-      infoMessage.value = 'Confirm to mark your attendance.';
-      pageState.value = 'ready';
-      return;
-    }
-
-    if (response.status === 'completed') {
-      successMessage.value = response.message ?? 'Attendance has already been marked.';
-      markedAt.value = response.marked_at ?? new Date().toISOString();
-      pageState.value = 'completed';
-      return;
-    }
-
-    setError(mapStatusToMessage(response.status, response.message));
-  } catch (error) {
-    setError(readApiError(error));
-  }
-}
-
-function resolveVolunteerReadiness() {
-  if (!volunteerPayload.value) {
-    setError('Invalid volunteer QR code parameters.');
-    return;
-  }
-
-  infoMessage.value = 'Confirm to mark attendance verified by volunteer QR.';
-  pageState.value = 'ready';
-}
-
-function parseMode(query: Record<string, unknown>) {
-  const type = getStringParam(query, 't');
-  const directToken = getStringParam(query, 'token');
-
-  if (type === 'v') {
-    const windowId = parseNumberParam(query, 'w');
-    const volunteerId = parseNumberParam(query, 'v');
-    const volunteerToken = getStringParam(query, 'k');
-
-    if (!windowId || !volunteerId || !volunteerToken) {
-      setError('Invalid volunteer QR code. Missing required values.');
-      return;
-    }
-
-    flowMode.value = 'volunteer';
-    volunteerPayload.value = {
-      type: 'volunteer',
-      window_id: windowId,
-      volunteer_id: volunteerId,
-      token: volunteerToken,
-    };
-    token.value = volunteerToken;
-    resolveVolunteerReadiness();
-    return;
-  }
-
-  const shortType = getStringParam(query, 't');
-  const shortToken = getStringParam(query, 'k');
-
-  if (directToken) {
-    token.value = directToken;
-  } else if ((shortType === 's' || shortType === 'r') && shortToken) {
-    token.value = shortToken;
-  }
-
-  flowMode.value = 'standard';
-  resolveStandardEligibility();
-}
-
-async function onConfirmAttendance() {
-  if (pageState.value !== 'ready') {
-    return;
-  }
-
-  pageState.value = 'submitting';
   errorMessage.value = '';
 
   try {
-    if (flowMode.value === 'volunteer') {
-      if (!volunteerPayload.value) {
-        throw new Error('Missing volunteer payload.');
-      }
-
-      const result = await confirmStudentAttendanceByVolunteer(volunteerPayload.value);
-      alreadyMarkedNotice.value = false;
-      successMessage.value = result.message;
-      verifiedBy.value = result.verified_by ?? null;
-      sessionNumber.value = result.session_number ?? null;
-      windowNumber.value = result.window_number ?? null;
-      markedAt.value = result.marked_at ?? new Date().toISOString();
-      pageState.value = 'completed';
-      return;
-    }
-
-    const result = await confirmStudentAttendanceByToken(token.value);
-    alreadyMarkedNotice.value = false;
+    const payload = volunteerPayload.value ?? { token: token.value };
+    const result = await markAttendance(payload);
+    pageState.value = 'success';
     successMessage.value = result.message;
-    verifiedBy.value = result.verified_by ?? null;
-    sessionNumber.value = result.session_number ?? null;
-    windowNumber.value = result.window_number ?? null;
-    markedAt.value = result.marked_at ?? new Date().toISOString();
-    pageState.value = 'completed';
+    markedAt.value = result.marked_at;
+    verifiedBy.value = result.verified_by;
   } catch (error) {
-    if (isAlreadyMarkedAttendanceError(error)) {
-      alreadyMarkedNotice.value = true;
-      successMessage.value = 'Attendance was already marked for this window.';
-      markedAt.value = markedAt.value ?? new Date().toISOString();
-      pageState.value = 'completed';
-      return;
-    }
-
-    setError(readApiError(error));
+    pageState.value = 'error';
+    errorMessage.value = error instanceof Error ? error.message : 'Attendance could not be marked.';
   }
 }
 
-async function retryFlow() {
-  errorMessage.value = '';
-
-  if (flowMode.value === 'standard') {
-    await resolveStandardEligibility();
-    return;
-  }
-
-  resolveVolunteerReadiness();
+function openMyActivities() {
+  uni.redirectTo({ url: toPageUrl(APP_ROUTES.STUDENT_PROGRESS_LIST) });
 }
 
-function goToProgressList() {
-  uni.redirectTo({
-    url: toPageUrl(APP_ROUTES.STUDENT_PROGRESS_LIST),
-  });
-}
-
-function goToActivities() {
-  uni.redirectTo({
-    url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
-  });
+function openActivities() {
+  uni.redirectTo({ url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST) });
 }
 
 onLoad((query = {}) => {
-  const safeQuery = query as Record<string, unknown>;
-  activityId.value = parseNumberParam(safeQuery, 'activityId');
-
-  const parsedSource = getStringParam(safeQuery, 'source');
-  source.value = parsedSource || 'wechat-qr';
-
-  parseMode(safeQuery);
+  void resolveFlow(query as Record<string, unknown>);
 });
 
-const isLoading = computed(() => pageState.value === 'loading');
-const isReady = computed(() => pageState.value === 'ready');
-const isSubmitting = computed(() => pageState.value === 'submitting');
-const isCompleted = computed(() => pageState.value === 'completed');
-const isError = computed(() => pageState.value === 'error');
-const pageTitle = computed(() => {
-  if (isCompleted.value) {
-    if (alreadyMarkedNotice.value) {
-      return 'Attendance Already Marked';
-    }
-
-    return 'Attendance Confirmed';
-  }
-
-  if (isError.value) {
-    return 'Unable to Mark Attendance';
-  }
-
-  if (flowMode.value === 'volunteer') {
-    return 'Volunteer Attendance Check';
-  }
-
-  return 'Attendance Check';
-});
-const badgeText = computed(() => (flowMode.value === 'volunteer' ? 'Volunteer QR' : 'Standard QR'));
-const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
+const challengePrompt = computed(() => `${leftOperand.value} + ${rightOperand.value}`);
 </script>
 
 <template>
-  <view class="attendance-confirmation-page">
-    <up-loading-page :loading="isLoading || isSubmitting" :loading-text="isSubmitting ? 'Marking attendance' : 'Checking attendance'" />
+  <view class="ds-page-shell">
+    <view class="ds-page-stack">
+      <section-label pulse>Attendance</section-label>
+      <text class="ds-title">Attendance check</text>
+      <text class="ds-subtitle">
+        {{ flowMode === 'volunteer' ? 'Volunteer-verified attendance flow.' : 'Standard QR attendance flow.' }}
+      </text>
 
-    <view v-if="!isLoading && !isSubmitting" class="confirm-card">
-      <view class="heading-row">
-        <up-tag :text="badgeText" type="primary" size="mini" plain />
-        <text class="source-chip">{{ source }}</text>
-      </view>
+      <app-card variant="featured" padding="md">
+        <view class="ds-page-stack">
+          <up-loading-icon v-if="pageState === 'loading'" mode="circle" color="#0052FF" size="34" :show="true" />
 
-      <up-icon
-        v-if="isCompleted"
-        name="checkmark-circle-fill"
-        color="#16a34a"
-        size="56"
-      />
-      <up-icon
-        v-else-if="isError"
-        name="close-circle-fill"
-        color="#ef4444"
-        size="56"
-      />
-      <up-icon
-        v-else
-        name="clock-fill"
-        color="#0284c7"
-        size="56"
-      />
+          <template v-else-if="pageState === 'challenge'">
+            <state-banner
+              tone="info"
+              title="Quick verification puzzle"
+              message="Solve this before we submit your attendance. This adds a light anti-bot check."
+            />
+            <text class="ds-kv__value">{{ challengePrompt }}</text>
+            <app-input :modelValue="challengeAnswer" @update:modelValue="challengeAnswer = $event" type="number" placeholder="Enter the answer" />
+            <state-banner v-if="errorMessage" tone="danger" title="Check failed" :message="errorMessage" />
+            <app-button variant="primary" size="lg" :block="true" @click="submitAttendance">Mark attendance</app-button>
+          </template>
 
-      <text class="confirm-title">{{ pageTitle }}</text>
+          <template v-else-if="pageState === 'success'">
+            <state-banner
+              tone="success"
+              title="Attendance confirmed"
+              :message="successMessage || 'Attendance recorded successfully.'"
+            />
+            <view class="ds-kv">
+              <text class="ds-kv__label">Marked at</text>
+              <text class="ds-kv__value">{{ formatDateTime(markedAt) }}</text>
+            </view>
+            <view v-if="verifiedBy" class="ds-kv">
+              <text class="ds-kv__label">Verified by</text>
+              <text class="ds-kv__value">{{ verifiedBy }}</text>
+            </view>
+            <app-button variant="primary" size="lg" :block="true" @click="openMyActivities">Open My Activities</app-button>
+          </template>
 
-      <text v-if="isReady" class="confirm-message">{{ infoMessage }}</text>
-      <text v-if="isCompleted" class="confirm-message">{{ successMessage }}</text>
-      <text v-if="isError" class="confirm-message error">{{ errorMessage }}</text>
-
-      <view class="meta-list">
-        <text v-if="activityId" class="meta-item">Activity ID: {{ activityId }}</text>
-        <text class="meta-item">Flow: {{ flowMode }}</text>
-        <text v-if="isCompleted" class="meta-item">Confirmed At: {{ displayMarkedAt }}</text>
-        <text v-if="isCompleted && verifiedBy" class="meta-item">Verified By: {{ verifiedBy }}</text>
-        <text
-          v-if="isCompleted && sessionNumber && windowNumber"
-          class="meta-item"
-        >
-          Session {{ sessionNumber }} • Window {{ windowNumber }}
-        </text>
-      </view>
-
-      <up-button v-if="isReady" type="primary" @click="onConfirmAttendance">Confirm Attendance</up-button>
-      <up-button v-if="isError" type="primary" @click="retryFlow">Retry</up-button>
-      <up-button v-if="isCompleted" type="primary" @click="goToProgressList">Open My Progress</up-button>
-
-      <up-button plain @click="goToActivities">Back to Activities</up-button>
+          <template v-else>
+            <state-banner
+              tone="danger"
+              title="Attendance unavailable"
+              :message="errorMessage || 'This QR code could not be used.'"
+            />
+            <app-button variant="secondary" size="lg" :block="true" @click="openActivities">Back to activities</app-button>
+          </template>
+        </view>
+      </app-card>
     </view>
   </view>
 </template>
-
-<style scoped>
-.attendance-confirmation-page {
-  min-height: 100vh;
-  padding: 28rpx;
-  background: linear-gradient(180deg, #eef8ff 0%, #f8fafc 50%, #ecfeff 100%);
-}
-
-.confirm-card {
-  background: #fff;
-  border-radius: 20rpx;
-  padding: 28rpx;
-  display: flex;
-  flex-direction: column;
-  gap: 16rpx;
-  align-items: flex-start;
-  box-shadow: 0 10rpx 30rpx rgba(15, 23, 42, 0.08);
-}
-
-.heading-row {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.source-chip {
-  font-size: 20rpx;
-  color: #475569;
-  background: #f1f5f9;
-  border-radius: 999rpx;
-  padding: 6rpx 12rpx;
-}
-
-.confirm-title {
-  font-size: 34rpx;
-  font-weight: 700;
-  color: #14532d;
-}
-
-.confirm-message {
-  font-size: 25rpx;
-  color: #166534;
-}
-
-.confirm-message.error {
-  color: #b91c1c;
-}
-
-.meta-list {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 8rpx;
-  background: #f8fafc;
-  border-radius: 14rpx;
-  padding: 16rpx;
-}
-
-.meta-item {
-  font-size: 23rpx;
-  color: #334155;
-}
-</style>

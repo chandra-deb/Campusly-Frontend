@@ -1,78 +1,105 @@
 @import 'uview-plus/theme.scss';
 
-/**
- * 这里是uni-app内置的常用样式变量
- *
- * uni-app 官方扩展插件及插件市场（https://ext.dcloud.net.cn）上很多三方插件均使用了这些样式变量
- * 如果你是插件开发者，建议你使用scss预处理，并在插件代码中直接使用这些变量（无需 import 这个文件），方便用户通过搭积木的方式开发整体风格一致的App
- *
- */
+// ════════════════════════════════════════════════════════════
+// Design System: Minimalist Modern
+// ════════════════════════════════════════════════════════════
 
-/**
- * 如果你是App开发者（插件使用者），你可以通过修改这些变量来定制自己的插件主题，实现自定义主题功能
- *
- * 如果你的项目同样使用了scss预处理，你也可以直接在你的 scss 代码中使用如下变量，同时无需 import 这个文件
- */
+// ── Color Tokens ──────────────────────────────────────────
+$ds-background: #FAFAFA;
+$ds-foreground: #0F172A;
+$ds-muted: #F1F5F9;
+$ds-muted-foreground: #64748B;
+$ds-accent: #0052FF;
+$ds-accent-secondary: #4D7CFF;
+$ds-accent-foreground: #FFFFFF;
+$ds-border: #E2E8F0;
+$ds-card: #FFFFFF;
+$ds-ring: #0052FF;
 
-/* 颜色变量 */
+// ── Semantic Status Colors ────────────────────────────────
+$ds-success: #22C55E;
+$ds-warning: #F59E0B;
+$ds-error: #DC2626;
 
-/* 行为相关颜色 */
-$uni-color-primary: #007aff;
-$uni-color-success: #4cd964;
-$uni-color-warning: #f0ad4e;
-$uni-color-error: #dd524d;
+// ── Override uni-app defaults ─────────────────────────────
+$uni-color-primary: $ds-accent;
+$uni-color-success: $ds-success;
+$uni-color-warning: $ds-warning;
+$uni-color-error: $ds-error;
 
-/* 文字基本颜色 */
-$uni-text-color: #333; // 基本色
-$uni-text-color-inverse: #fff; // 反色
-$uni-text-color-grey: #999; // 辅助灰色，如加载更多的提示信息
-$uni-text-color-placeholder: #808080;
-$uni-text-color-disable: #c0c0c0;
+$uni-text-color: $ds-foreground;
+$uni-text-color-inverse: $ds-accent-foreground;
+$uni-text-color-grey: $ds-muted-foreground;
+$uni-text-color-placeholder: $ds-muted-foreground;
+$uni-text-color-disable: #94A3B8;
 
-/* 背景颜色 */
-$uni-bg-color: #fff;
-$uni-bg-color-grey: #f8f8f8;
-$uni-bg-color-hover: #f1f1f1; // 点击状态颜色
-$uni-bg-color-mask: rgba(0, 0, 0, 0.4); // 遮罩颜色
+$uni-bg-color: $ds-card;
+$uni-bg-color-grey: $ds-background;
+$uni-bg-color-hover: $ds-muted;
+$uni-bg-color-mask: rgba(0, 0, 0, 0.4);
 
-/* 边框颜色 */
-$uni-border-color: #c8c7cc;
+$uni-border-color: $ds-border;
 
-/* 尺寸变量 */
+// ── Typography ────────────────────────────────────────────
+$ds-font-display: 'Calistoga', Georgia, serif;
+$ds-font-body: 'Inter', system-ui, sans-serif;
+$ds-font-mono: 'JetBrains Mono', monospace;
 
-/* 文字尺寸 */
 $uni-font-size-sm: 12px;
 $uni-font-size-base: 14px;
-$uni-font-size-lg: 16;
+$uni-font-size-lg: 16px;
 
-/* 图片尺寸 */
+// ── Border Radius ─────────────────────────────────────────
+$ds-radius-sm: 8px;
+$ds-radius-md: 12px;
+$ds-radius-lg: 16px;
+$ds-radius-xl: 20px;
+$ds-radius-2xl: 24px;
+$ds-radius-pill: 999px;
+
+$uni-border-radius-sm: $ds-radius-sm;
+$uni-border-radius-base: $ds-radius-md;
+$uni-border-radius-lg: $ds-radius-lg;
+$uni-border-radius-circle: 50%;
+
+// ── Spacing ───────────────────────────────────────────────
+$ds-space-1: 4px;
+$ds-space-2: 8px;
+$ds-space-3: 12px;
+$ds-space-4: 16px;
+$ds-space-5: 20px;
+$ds-space-6: 24px;
+$ds-space-8: 32px;
+$ds-space-10: 40px;
+
+$uni-spacing-row-sm: $ds-space-2;
+$uni-spacing-row-base: $ds-space-4;
+$uni-spacing-row-lg: $ds-space-6;
+
+$uni-spacing-col-sm: $ds-space-1;
+$uni-spacing-col-base: $ds-space-2;
+$uni-spacing-col-lg: $ds-space-3;
+
+// ── Shadows ───────────────────────────────────────────────
+$ds-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06);
+$ds-shadow-md: 0 4px 6px rgba(0, 0, 0, 0.07);
+$ds-shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.08);
+$ds-shadow-xl: 0 20px 25px rgba(0, 0, 0, 0.1);
+$ds-shadow-accent: 0 4px 14px rgba(0, 82, 255, 0.25);
+$ds-shadow-accent-lg: 0 8px 24px rgba(0, 82, 255, 0.35);
+
+// ── Opacity ───────────────────────────────────────────────
+$uni-opacity-disabled: 0.4;
+
+// ── Article (legacy uni-app compat) ───────────────────────
+$uni-color-title: $ds-foreground;
+$uni-font-size-title: 20px;
+$uni-color-subtitle: $ds-muted-foreground;
+$uni-font-size-subtitle: 18px;
+$uni-color-paragraph: $ds-foreground;
+$uni-font-size-paragraph: 15px;
+
+// ── Image sizes (unchanged) ──────────────────────────────
 $uni-img-size-sm: 20px;
 $uni-img-size-base: 26px;
 $uni-img-size-lg: 40px;
-
-/* Border Radius */
-$uni-border-radius-sm: 2px;
-$uni-border-radius-base: 3px;
-$uni-border-radius-lg: 6px;
-$uni-border-radius-circle: 50%;
-
-/* 水平间距 */
-$uni-spacing-row-sm: 5px;
-$uni-spacing-row-base: 10px;
-$uni-spacing-row-lg: 15px;
-
-/* 垂直间距 */
-$uni-spacing-col-sm: 4px;
-$uni-spacing-col-base: 8px;
-$uni-spacing-col-lg: 12px;
-
-/* 透明度 */
-$uni-opacity-disabled: 0.3; // 组件禁用态的透明度
-
-/* 文章场景相关 */
-$uni-color-title: #2c405a; // 文章标题颜色
-$uni-font-size-title: 20px;
-$uni-color-subtitle: #555; // 二级标题颜色
-$uni-font-size-subtitle: 18px;
-$uni-color-paragraph: #3f536e; // 文章段落颜色
-$uni-font-size-paragraph: 15px;

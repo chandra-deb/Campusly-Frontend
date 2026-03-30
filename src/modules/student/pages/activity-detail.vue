@@ -1,1942 +1,248 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app';
+import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
 import {
   getActivityDetailForStudent,
-  leaveWaitlist,
   registerForActivity,
   withdrawFromActivity,
+  leaveWaitlist,
 } from '@/app/data/api/activities.api';
-import { ApiError } from '@/app/data/api/http.client';
-import type {
-  ActivityDetailWithStatus,
-  ActivitySession,
-  ActivityRegistrationState,
-  RegistrationResultResponse,
-  StudentRegistrationStatus,
-  RegistrationStatusActions,
-  UserRegistrationState,
-} from '@/app/data/models/activity.models';
+import type { ActivityDetailWithStatus } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
-import { useAuthStore } from '@/app/store/auth.store';
-import { appendQueryToPath, buildQueryString, expandSceneQuery } from '@/app/core/utils/query-string';
-
-const authStore = useAuthStore();
-const ACTIVITY_DETAIL_PATH = '/modules/student/pages/activity-detail';
+import { appendQueryToPath, expandSceneQuery } from '@/app/core/utils/query-string';
+import { formatDateTime } from '@/app/core/utils/formatters';
 
 const activityId = ref<number | null>(null);
 const inviteToken = ref('');
-const isLoading = ref(true);
+const detail = ref<ActivityDetailWithStatus | null>(null);
+const isLoading = ref(false);
 const isActionLoading = ref(false);
 const errorMessage = ref('');
-const detail = ref<ActivityDetailWithStatus | null>(null);
 
-const hasInviteToken = computed(() => Boolean(inviteToken.value));
-
-const registrationStatus = computed(() => detail.value?.registration_status ?? null);
-
-const isRegistrationOpen = computed(() =>
-  registrationStatus.value?.activity_state === 'REGISTRATION_OPEN',
-);
-
-const isRegistered = computed(() => registrationStatus.value?.user_state === 'REGISTERED');
-
-const isWaitlisted = computed(() => registrationStatus.value?.user_state === 'WAITLISTED');
-
-const isPending = computed(() => Boolean(registrationStatus.value?.is_pending));
-
-const canRegister = computed(() => Boolean(registrationStatus.value?.actions.can_register));
-
-const canWithdraw = computed(() => Boolean(registrationStatus.value?.actions.can_withdraw));
-
-const canJoinWaitlist = computed(() => Boolean(registrationStatus.value?.actions.can_join_waitlist));
-
-const canLeaveWaitlist = computed(() => Boolean(registrationStatus.value?.actions.can_leave_waitlist));
-
-const waitlistPosition = computed(() => registrationStatus.value?.waitlist_position ?? null);
-
-const withdrawalDeadline = computed(() => registrationStatus.value?.deadlines.withdrawal_deadline ?? null);
-
-const isPriorityFinalizationPassed = computed(() => {
-  const finalPositionAt = registrationStatus.value?.final_position_at;
-  if (!finalPositionAt) {
-    return false;
+const status = computed(() => detail.value?.registration_status ?? null);
+const ctaLabel = computed(() => {
+  if (!status.value) {
+    return 'Unavailable';
   }
 
-  const finalizationTime = Date.parse(finalPositionAt);
-  if (Number.isNaN(finalizationTime)) {
-    return false;
+  if (status.value.actions.can_register) {
+    return inviteToken.value ? 'Register with invite' : 'Register now';
   }
 
-  return Date.now() >= finalizationTime;
+  if (status.value.actions.can_join_waitlist) {
+    return 'Join waitlist';
+  }
+
+  if (status.value.actions.can_withdraw) {
+    return 'Withdraw';
+  }
+
+  if (status.value.actions.can_leave_waitlist) {
+    return 'Leave waitlist';
+  }
+
+  if (status.value.user_state === 'WAITLISTED') {
+    return `Waitlisted #${status.value.waitlist_position ?? '-'}`;
+  }
+
+  if (status.value.user_state === 'REGISTERED') {
+    return 'Registered';
+  }
+
+  return status.value.activity_state.replaceAll('_', ' ');
 });
 
-const shouldShowPendingPriority = computed(() => {
-  const status = registrationStatus.value;
-  if (!status) {
-    return false;
+const bannerMessage = computed(() => {
+  if (!status.value) {
+    return 'Registration details are unavailable for this activity.';
   }
 
-  if (status.user_state !== 'REGISTERED') {
-    return false;
+  if (status.value.is_pending) {
+    return 'Your registration is pending priority finalization.';
   }
 
-  if (!status.is_priority_activity || !status.final_position_at) {
-    return false;
+  if (status.value.user_state === 'WAITLISTED') {
+    return `You are currently on the waitlist at position #${status.value.waitlist_position ?? '-'}.`;
   }
 
-  if (status.activity_state === 'ACTIVITY_ENDED' || status.activity_state === 'REGISTRATION_CLOSED') {
-    return false;
+  if (status.value.user_state === 'REGISTERED') {
+    return 'You are currently confirmed for this activity.';
   }
 
-  return !isPriorityFinalizationPassed.value;
+  return `Current registration state: ${status.value.activity_state.replaceAll('_', ' ')}.`;
 });
 
-const priorityFinalizationText = computed(() => {
-  const finalPositionAt = detail.value?.registration_status.final_position_at;
-  if (!finalPositionAt) {
-    return '';
-  }
-
-  if (isPriorityFinalizationPassed.value) {
-    return 'Positions finalized';
-  }
-
-  return `Final position at ${formatDateTime(finalPositionAt)}`;
-});
-
-const isBeforeRegistrationOpen = computed(() => {
-  const openAt = detail.value?.registration_open;
-
-  if (!openAt) {
-    return false;
-  }
-
-  const opensAt = Date.parse(openAt);
-  if (Number.isNaN(opensAt)) {
-    return false;
-  }
-
-  return Date.now() < opensAt;
-});
-
-const activityHasEnded = computed(() => {
-  const endAt = detail.value?.end_date;
-  if (!endAt) {
-    return false;
-  }
-
-  const endTime = Date.parse(endAt);
-  if (Number.isNaN(endTime)) {
-    return false;
-  }
-
-  return Date.now() > endTime;
-});
-
-const isCompleted = computed(() =>
-  registrationStatus.value?.user_state === 'REGISTERED' &&
-  registrationStatus.value?.activity_state === 'ACTIVITY_ENDED',
-);
-
-const nextSession = computed(() => {
-  const sessions = detail.value?.sessions ?? [];
-  const now = Date.now();
-
-  const future = sessions
-    .filter((session) => Date.parse(session.end_time) > now)
-    .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
-
-  return future[0] ?? null;
-});
-
-const hasOngoingSession = computed(() => {
-  const sessions = detail.value?.sessions ?? [];
-  const now = Date.now();
-
-  return sessions.some((session) => {
-    const start = Date.parse(session.start_time);
-    const end = Date.parse(session.end_time);
-
-    if (Number.isNaN(start) || Number.isNaN(end)) {
-      return false;
+async function loadDetail(stopRefresh = false) {
+  if (!activityId.value || isLoading.value) {
+    if (stopRefresh) {
+      uni.stopPullDownRefresh();
     }
-
-    return now >= start && now <= end;
-  });
-});
-
-const nextUpcomingSession = computed(() => {
-  const sessions = detail.value?.sessions ?? [];
-  const now = Date.now();
-
-  const future = sessions
-    .filter((session) => Date.parse(session.start_time) > now)
-    .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
-
-  return future[0] ?? null;
-});
-
-const sortedSessions = computed(() => {
-  const sessions = detail.value?.sessions ?? [];
-  return [...sessions].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
-});
-
-type CtaActionKind = 'none' | 'register' | 'withdraw' | 'join_waitlist' | 'leave_waitlist';
-
-type CtaTone = 'green' | 'grey' | 'blueGrey' | 'red' | 'orange' | 'amber' | 'blue' | 'primary';
-
-interface CtaInfo {
-  tone: 'blue' | 'red' | 'orange';
-  icon: string;
-  line1: string;
-  line2?: string;
-}
-
-interface CtaConfig {
-  text: string;
-  icon: string;
-  tone: CtaTone;
-  action: CtaActionKind;
-  disabled: boolean;
-  info: CtaInfo | null;
-}
-
-const ctaConfig = computed<CtaConfig>(() => {
-  const status = registrationStatus.value;
-
-  if (!status) {
-    return {
-      text: 'Unavailable',
-      icon: 'info-circle',
-      tone: 'grey',
-      action: 'none',
-      disabled: true,
-      info: null,
-    };
+    return;
   }
 
-  if (isCompleted.value) {
-    return {
-      text: 'Completed',
-      icon: 'checkmark',
-      tone: 'green',
-      action: 'none',
-      disabled: true,
-      info: null,
-    };
-  }
-
-  if (activityHasEnded.value) {
-    return {
-      text: 'Activity Ended',
-      icon: 'calendar',
-      tone: 'grey',
-      action: 'none',
-      disabled: true,
-      info: null,
-    };
-  }
-
-  if (isBeforeRegistrationOpen.value) {
-    return {
-      text: 'Registration Opens Soon',
-      icon: 'clock',
-      tone: 'blueGrey',
-      action: 'none',
-      disabled: true,
-      info: buildOpeningInfo(),
-    };
-  }
-
-  if (canWithdraw.value) {
-    return {
-      text: 'Withdraw',
-      icon: 'minus-circle',
-      tone: 'red',
-      action: 'withdraw',
-      disabled: false,
-      info: buildWithdrawalInfo(),
-    };
-  }
-
-  if (isRegistered.value && isPending.value) {
-    return {
-      text: 'Withdraw',
-      icon: 'minus-circle',
-      tone: 'red',
-      action: 'none',
-      disabled: true,
-      info: buildWithdrawalInfo(),
-    };
-  }
-
-  if (isRegistered.value && !canWithdraw.value) {
-    if (hasOngoingSession.value) {
-      return {
-        text: 'Happening Now',
-        icon: 'play-right-fill',
-        tone: 'green',
-        action: 'none',
-        disabled: true,
-        info: null,
-      };
-    }
-
-    if (nextUpcomingSession.value) {
-      return {
-        text: 'Upcoming Session',
-        icon: 'clock',
-        tone: 'blue',
-        action: 'none',
-        disabled: true,
-        info: buildUpcomingSessionInfo(nextUpcomingSession.value),
-      };
-    }
-
-    return {
-      text: 'Withdrawal Closed',
-      icon: 'lock',
-      tone: 'grey',
-      action: 'none',
-      disabled: true,
-      info: null,
-    };
-  }
-
-  if (canLeaveWaitlist.value) {
-    return {
-      text: 'Leave Waitlist',
-      icon: 'minus-circle',
-      tone: 'orange',
-      action: 'leave_waitlist',
-      disabled: false,
-      info: buildWaitlistInfo(),
-    };
-  }
-
-  if (isWaitlisted.value && isPending.value) {
-    return {
-      text: 'Leave Waitlist',
-      icon: 'minus-circle',
-      tone: 'orange',
-      action: 'none',
-      disabled: true,
-      info: buildWaitlistInfo(),
-    };
-  }
-
-  if (isWaitlisted.value && !canLeaveWaitlist.value) {
-    if (hasOngoingSession.value) {
-      return {
-        text: 'Happening Now',
-        icon: 'play-right-fill',
-        tone: 'green',
-        action: 'none',
-        disabled: true,
-        info: buildWaitlistInfo(),
-      };
-    }
-
-    if (nextUpcomingSession.value) {
-      return {
-        text: 'Upcoming Session',
-        icon: 'clock',
-        tone: 'blue',
-        action: 'none',
-        disabled: true,
-        info: buildSessionAndWaitlistInfo(nextUpcomingSession.value),
-      };
-    }
-
-    return {
-      text: 'Waitlist Locked',
-      icon: 'lock',
-      tone: 'grey',
-      action: 'none',
-      disabled: true,
-      info: buildWaitlistInfo(),
-    };
-  }
-
-  if (canJoinWaitlist.value) {
-    return {
-      text: hasInviteToken.value ? 'Join Waitlist with Priority' : 'Join Waitlist',
-      icon: hasInviteToken.value ? 'star-fill' : 'plus-circle',
-      tone: hasInviteToken.value ? 'amber' : 'orange',
-      action: 'join_waitlist',
-      disabled: false,
-      info: null,
-    };
-  }
-
-  if (canRegister.value) {
-    return {
-      text: hasInviteToken.value ? 'Register with Priority' : 'Register Now',
-      icon: hasInviteToken.value ? 'star-fill' : 'checkmark',
-      tone: hasInviteToken.value ? 'amber' : 'primary',
-      action: 'register',
-      disabled: false,
-      info: null,
-    };
-  }
-
-  return {
-    text: getDisabledButtonLabel(status),
-    icon: getDisabledIcon(getDisabledButtonLabel(status)),
-    tone: 'grey',
-    action: 'none',
-    disabled: true,
-    info: null,
-  };
-});
-
-const isCtaDisabled = computed(() => ctaConfig.value.disabled || isActionLoading.value);
-
-const ctaButtonStyle = computed(() => ({
-  height: '96rpx',
-  borderRadius: '24rpx',
-  border: '0',
-  fontSize: '30rpx',
-  fontWeight: '700',
-  color: '#ffffff',
-  background: ctaToneColor(ctaConfig.value.tone),
-  opacity: isCtaDisabled.value ? '0.68' : '1',
-}));
-
-const statusCard = computed(() => {
-  const status = registrationStatus.value;
-
-  if (!status) {
-    return {
-      title: 'Status unavailable',
-      message: 'Please refresh to retry.',
-      tone: 'neutral',
-    };
-  }
-
-  const userState: UserRegistrationState = status.user_state;
-  const activityState: ActivityRegistrationState = status.activity_state;
-
-  if (userState === 'REGISTERED' && activityState === 'ACTIVITY_ENDED') {
-    return {
-      title: 'Completed',
-      message: 'You participated in this activity.',
-      tone: 'success',
-    };
-  }
-
-  if (userState === 'REGISTERED') {
-    if (shouldShowPendingPriority.value) {
-      return {
-        title: 'Registered • Pending',
-        message: `Final position at ${formatDateTime(status.final_position_at)}`,
-        tone: 'warning',
-      };
-    }
-
-    return {
-      title: 'Registered',
-      message: 'You have a confirmed registration.',
-      tone: 'success',
-    };
-  }
-
-  if (userState === 'WAITLISTED') {
-    return {
-      title: 'Waitlisted',
-      message: status.waitlist_position
-        ? `You are #${status.waitlist_position} on the waitlist.`
-        : 'You are on the waitlist.',
-      tone: 'warning',
-    };
-  }
-
-  if (userState === 'PREVIOUSLY_WITHDRAWN') {
-    return {
-      title: 'Previously Withdrawn',
-      message: 'You withdrew from this activity and cannot re-register.',
-      tone: 'neutral',
-    };
-  }
-
-  if (userState === 'PREVIOUSLY_LEFT_WAITLIST') {
-    return {
-      title: 'Previously Left Waitlist',
-      message: 'You left the waitlist for this activity and cannot re-register.',
-      tone: 'neutral',
-    };
-  }
-
-  switch (activityState) {
-    case 'REGISTRATION_OPEN':
-      return {
-        title: 'Registration Open',
-        message: 'Review details below before registration.',
-        tone: 'info',
-      };
-    case 'CAPACITY_FULL':
-      return {
-        title: 'Capacity Full',
-        message: 'Activity is full. Waitlist may still be available.',
-        tone: 'warning',
-      };
-    case 'WAITLIST_FULL':
-      return {
-        title: 'Activity & Waitlist Full',
-        message: 'No more spots are currently available.',
-        tone: 'danger',
-      };
-    case 'REGISTRATION_CLOSED':
-      return {
-        title: 'Registration Closed',
-        message: 'The registration period has ended.',
-        tone: 'neutral',
-      };
-    case 'ACTIVITY_ENDED':
-      return {
-        title: 'Activity Ended',
-        message: 'This activity has already taken place.',
-        tone: 'neutral',
-      };
-    default:
-      return {
-        title: 'Not Available',
-        message: 'This activity is not currently available.',
-        tone: 'neutral',
-      };
-  }
-});
-
-const showStatusCard = computed(() => statusCard.value.title !== 'Not Available');
-
-function parseActivityId(query: Record<string, unknown>): number | null {
-  const raw = typeof query.id === 'string'
-    ? query.id
-    : typeof query.activityId === 'string'
-      ? query.activityId
-      : '';
-
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-async function loadActivityDetail(targetId: number, options?: { silent?: boolean }) {
-  const silent = Boolean(options?.silent);
-
-  if (!silent) {
-    isLoading.value = true;
-    errorMessage.value = '';
-  }
+  isLoading.value = true;
+  errorMessage.value = '';
 
   try {
-    detail.value = await getActivityDetailForStudent(targetId);
+    detail.value = await getActivityDetailForStudent(activityId.value);
   } catch (error) {
-    if (!silent) {
-      detail.value = null;
-      errorMessage.value = error instanceof Error ? error.message : 'Failed to load activity detail';
-    }
+    errorMessage.value = error instanceof Error ? error.message : 'Failed to load activity detail.';
   } finally {
-    if (!silent) {
-      isLoading.value = false;
+    isLoading.value = false;
+    if (stopRefresh) {
+      uni.stopPullDownRefresh();
     }
   }
 }
 
-function refreshPage() {
+async function handlePrimaryAction() {
+  if (!activityId.value || !status.value || isActionLoading.value) {
+    return;
+  }
+
+  isActionLoading.value = true;
+  errorMessage.value = '';
+
+  try {
+    if (status.value.actions.can_register || status.value.actions.can_join_waitlist) {
+      await registerForActivity(activityId.value, inviteToken.value || undefined);
+    } else if (status.value.actions.can_withdraw) {
+      await withdrawFromActivity(activityId.value);
+    } else if (status.value.actions.can_leave_waitlist) {
+      await leaveWaitlist(activityId.value);
+    }
+
+    await loadDetail();
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : 'The action could not be completed.';
+  } finally {
+    isActionLoading.value = false;
+  }
+}
+
+function openParticipants() {
   if (!activityId.value) {
     return;
   }
 
-  void loadActivityDetail(activityId.value);
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_PARTICIPANTS)}?activityId=${activityId.value}`,
+  });
 }
 
 function openProgress() {
-  if (!detail.value) {
+  if (!activityId.value) {
     return;
   }
 
   uni.navigateTo({
-    url: `${toPageUrl(APP_ROUTES.STUDENT_PROGRESS_DETAIL)}?activityId=${detail.value.id}&title=${encodeURIComponent(detail.value.title)}`,
+    url: `${toPageUrl(APP_ROUTES.STUDENT_PROGRESS_DETAIL)}?activityId=${activityId.value}`,
   });
-}
-
-function openParticipants() {
-  if (!detail.value) {
-    return;
-  }
-
-  uni.navigateTo({
-    url: `${toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_PARTICIPANTS)}?activityId=${detail.value.id}`,
-  });
-}
-
-function buildActivityDetailUrl(activityIdToShare: number): string {
-  return appendQueryToPath(ACTIVITY_DETAIL_PATH, {
-    id: activityIdToShare,
-    invite: inviteToken.value || undefined,
-  });
-}
-
-function buildShareLink(activityIdToShare: number): string {
-  // #ifdef H5
-  if (typeof window !== 'undefined' && window.location.origin) {
-    return appendQueryToPath(`${window.location.origin}/activity`, {
-      id: activityIdToShare,
-      invite: inviteToken.value || undefined,
-    });
-  }
-  // #endif
-
-  return buildActivityDetailUrl(activityIdToShare);
-}
-
-function copyShareLink() {
-  const activityIdToShare = detail.value?.id;
-  if (typeof activityIdToShare !== 'number') {
-    return;
-  }
-
-  // #ifdef MP-WEIXIN
-  uni.showToast({
-    title: 'Use the share button to send this activity in WeChat.',
-    icon: 'none',
-  });
-  return;
-  // #endif
-
-  const shareLink = buildShareLink(activityIdToShare as number);
-
-  uni.setClipboardData({
-    data: shareLink,
-    success: () => {
-      uni.showToast({
-        title: 'Link copied',
-        icon: 'none',
-      });
-    },
-  });
-}
-
-function buildSharePayload() {
-  const activity = detail.value;
-  const fallbackPath = toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST);
-
-  if (!activity) {
-    return {
-      title: 'Activities',
-      path: fallbackPath,
-      query: '',
-    };
-  }
-
-  const query = buildQueryString({
-    id: activity.id,
-    invite: inviteToken.value || undefined,
-  });
-
-  return {
-    title: activity.title || 'Activity detail',
-    path: buildActivityDetailUrl(activity.id),
-    query,
-  };
-}
-
-onShareAppMessage(() => {
-  const sharePayload = buildSharePayload();
-
-  return {
-    title: sharePayload.title,
-    path: sharePayload.path,
-  };
-});
-
-onShareTimeline(() => {
-  const sharePayload = buildSharePayload();
-
-  return {
-    title: sharePayload.title,
-    query: sharePayload.query,
-  };
-});
-
-async function handleCtaPress() {
-  const activity = detail.value;
-
-  if (!activity || isCtaDisabled.value) {
-    return;
-  }
-
-  switch (ctaConfig.value.action) {
-    case 'register':
-      await registerAction(activity.id);
-      break;
-    case 'join_waitlist':
-      await registerAction(activity.id);
-      break;
-    case 'withdraw':
-      await withdrawAction(activity.id);
-      break;
-    case 'leave_waitlist':
-      await leaveWaitlistAction(activity.id);
-      break;
-    default:
-      break;
-  }
-}
-
-async function registerAction(targetId: number) {
-  if (isActionLoading.value || isPending.value) {
-    return;
-  }
-
-  try {
-    isActionLoading.value = true;
-    const result = await registerForActivity(targetId, inviteToken.value || undefined);
-
-    const nextState = resolveUserStateFromRegistration(result);
-    updateRegistrationStatus(nextState, {
-      waitlistPosition: result.waitlist_position,
-      isPriorityActivity: result.is_priority_activity,
-      isStudentPriority: result.is_student_priority,
-      finalPositionAt: result.final_position_at,
-      usedMemberInvite: result.used_member_invite,
-      isPending: false,
-    });
-
-    if (result.used_member_invite) {
-      uni.showToast({
-        title: 'Member priority applied',
-        icon: 'none',
-      });
-      inviteToken.value = '';
-    }
-  } catch (error) {
-    const message = parseInviteError(getApiErrorMessage(error)) ?? getApiErrorMessage(error);
-    uni.showToast({
-      title: message,
-      icon: 'none',
-      duration: 3000,
-    });
-  } finally {
-    isActionLoading.value = false;
-  }
-}
-
-async function withdrawAction(targetId: number) {
-  if (isActionLoading.value) {
-    return;
-  }
-
-  const confirmed = await confirmAction({
-    title: 'Confirm Withdrawal',
-    content: 'You will lose your spot and may not be able to re-register if the activity is full or closed.',
-    confirmText: 'Yes, Withdraw',
-    confirmColor: '#dc2626',
-  });
-
-  if (!confirmed) {
-    return;
-  }
-
-  try {
-    isActionLoading.value = true;
-    await withdrawFromActivity(targetId);
-
-    updateRegistrationStatus('PREVIOUSLY_WITHDRAWN');
-    await loadActivityDetail(targetId, { silent: true });
-
-    uni.showToast({
-      title: 'Withdrawn',
-      icon: 'none',
-    });
-  } catch (error) {
-    uni.showToast({
-      title: getApiErrorMessage(error),
-      icon: 'none',
-      duration: 3000,
-    });
-  } finally {
-    isActionLoading.value = false;
-  }
-}
-
-async function leaveWaitlistAction(targetId: number) {
-  if (isActionLoading.value) {
-    return;
-  }
-
-  const confirmed = await confirmAction({
-    title: 'Leave Waitlist',
-    content: `You will lose your position #${waitlistPosition.value ?? '?'} on the waitlist.`,
-    confirmText: 'Yes, Leave',
-    confirmColor: '#ea580c',
-  });
-
-  if (!confirmed) {
-    return;
-  }
-
-  try {
-    isActionLoading.value = true;
-    await leaveWaitlist(targetId);
-
-    updateRegistrationStatus('NOT_REGISTERED');
-    await loadActivityDetail(targetId, { silent: true });
-
-    uni.showToast({
-      title: 'Left waitlist',
-      icon: 'none',
-    });
-  } catch (error) {
-    uni.showToast({
-      title: getApiErrorMessage(error),
-      icon: 'none',
-      duration: 3000,
-    });
-  } finally {
-    isActionLoading.value = false;
-  }
-}
-
-function resolveUserStateFromRegistration(result: RegistrationResultResponse): UserRegistrationState {
-  if (result.status === 'REGISTERED' || result.status === 'PENDING_PRIORITY') {
-    return 'REGISTERED';
-  }
-
-  if (result.status === 'WAITLIST') {
-    return 'WAITLISTED';
-  }
-
-  return 'NOT_REGISTERED';
-}
-
-function updateRegistrationStatus(
-  nextUserState: UserRegistrationState,
-  options?: {
-    waitlistPosition?: number | null;
-    isPending?: boolean;
-    isPriorityActivity?: boolean;
-    isStudentPriority?: boolean;
-    finalPositionAt?: string | null;
-    usedMemberInvite?: boolean;
-  },
-) {
-  const currentDetail = detail.value;
-  const currentStatus = currentDetail?.registration_status;
-
-  if (!currentDetail || !currentStatus) {
-    return;
-  }
-
-  const updatedStatus: StudentRegistrationStatus = {
-    ...currentStatus,
-    user_state: nextUserState,
-    waitlist_position: options?.waitlistPosition ?? null,
-    actions: disableAllActions(currentStatus.actions),
-    is_pending: options?.isPending ?? false,
-    is_priority_activity: options?.isPriorityActivity ?? currentStatus.is_priority_activity,
-    is_student_priority: options?.isStudentPriority ?? currentStatus.is_student_priority,
-    final_position_at: options?.finalPositionAt ?? currentStatus.final_position_at,
-    used_member_invite: options?.usedMemberInvite ?? currentStatus.used_member_invite,
-  };
-
-  detail.value = {
-    ...currentDetail,
-    registration_status: updatedStatus,
-  };
-}
-
-function disableAllActions(actions: RegistrationStatusActions): RegistrationStatusActions {
-  return {
-    ...actions,
-    can_register: false,
-    can_withdraw: false,
-    can_join_waitlist: false,
-    can_leave_waitlist: false,
-  };
-}
-
-function getDisabledButtonLabel(status: StudentRegistrationStatus): string {
-  if (status.is_pending) {
-    return 'Processing...';
-  }
-
-  if (status.user_state === 'REGISTERED' && status.activity_state === 'ACTIVITY_ENDED') {
-    return 'Completed';
-  }
-
-  if (status.user_state === 'REGISTERED') {
-    return 'Withdrawal Closed';
-  }
-
-  if (status.user_state === 'WAITLISTED') {
-    return 'Waitlist Locked';
-  }
-
-  if (status.user_state === 'PREVIOUSLY_WITHDRAWN') {
-    if (status.activity_state === 'REGISTRATION_CLOSED') {
-      return 'Registration Closed';
-    }
-    if (status.activity_state === 'ACTIVITY_ENDED') {
-      return 'Activity Ended';
-    }
-    return 'Previously Withdrawn';
-  }
-
-  if (status.user_state === 'PREVIOUSLY_LEFT_WAITLIST') {
-    if (status.activity_state === 'REGISTRATION_CLOSED') {
-      return 'Registration Closed';
-    }
-    if (status.activity_state === 'ACTIVITY_ENDED') {
-      return 'Activity Ended';
-    }
-    return 'Previously Left Waitlist';
-  }
-
-  switch (status.activity_state) {
-    case 'WAITLIST_FULL':
-      return 'Full';
-    case 'REGISTRATION_CLOSED':
-      return 'Registration Closed';
-    case 'ACTIVITY_ENDED':
-      return 'Activity Ended';
-    case 'NOT_AVAILABLE':
-      return 'Not Available';
-    default:
-      return 'Unavailable';
-  }
-}
-
-function getDisabledIcon(label: string): string {
-  if (label.includes('Completed')) return 'checkmark';
-  if (label.includes('Closed')) return 'lock';
-  if (label.includes('Locked')) return 'lock';
-  if (label.includes('Ended')) return 'calendar';
-  if (label.includes('Full')) return 'account';
-  if (label.includes('Withdrawn')) return 'close';
-  return 'info-circle';
-}
-
-function ctaToneColor(tone: CtaTone): string {
-  switch (tone) {
-    case 'green':
-      return '#16a34a';
-    case 'grey':
-      return '#64748b';
-    case 'blueGrey':
-      return '#64748b';
-    case 'red':
-      return '#dc2626';
-    case 'orange':
-      return '#ea580c';
-    case 'amber':
-      return '#d97706';
-    case 'blue':
-      return '#2563eb';
-    default:
-      return '#1d4ed8';
-  }
-}
-
-function buildOpeningInfo(): CtaInfo | null {
-  if (!detail.value?.registration_open) {
-    return null;
-  }
-
-  return {
-    tone: 'blue',
-    icon: 'calendar',
-    line1: `Opens: ${formatDateTimeLong(detail.value.registration_open)}`,
-  };
-}
-
-function buildWaitlistInfo(): CtaInfo | null {
-  if (!waitlistPosition.value) {
-    return null;
-  }
-
-  return {
-    tone: 'orange',
-    icon: 'list-dot',
-    line1: `You are #${waitlistPosition.value} on the waitlist`,
-  };
-}
-
-function buildWithdrawalInfo(): CtaInfo | null {
-  if (!withdrawalDeadline.value) {
-    return null;
-  }
-
-  return {
-    tone: 'red',
-    icon: 'clock',
-    line1: `Withdraw by ${formatDateTimeMedium(withdrawalDeadline.value)}`,
-  };
-}
-
-function buildUpcomingSessionInfo(session: ActivitySession | null): CtaInfo | null {
-  if (!session) {
-    return null;
-  }
-
-  return {
-    tone: 'blue',
-    icon: 'calendar',
-    line1: formatSessionRange(session),
-  };
-}
-
-function buildSessionAndWaitlistInfo(session: ActivitySession | null): CtaInfo | null {
-  if (!session) {
-    return buildWaitlistInfo();
-  }
-
-  return {
-    tone: 'blue',
-    icon: 'calendar',
-    line1: formatSessionRange(session),
-    line2: waitlistPosition.value ? `Waitlist position #${waitlistPosition.value}` : undefined,
-  };
-}
-
-function formatSessionRange(session: ActivitySession): string {
-  const start = new Date(session.start_time);
-  const end = new Date(session.end_time);
-
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-    return 'Upcoming session';
-  }
-
-  return `${start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} @ ${start.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} - ${end.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
-}
-
-function formatDateTimeLong(value: string): string {
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return 'TBD';
-  }
-
-  return date.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
-function formatDateTimeMedium(value: string): string {
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return 'TBD';
-  }
-
-  return date.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
-function getApiErrorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.message || 'Request failed';
-  }
-
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return 'Request failed';
-}
-
-function parseInviteError(message: string): string | null {
-  const lower = message.toLowerCase();
-
-  if (lower.includes('invalid invite') || lower.includes('invite not found')) {
-    return 'This invite link is invalid or has been revoked.';
-  }
-
-  if (lower.includes('expired')) {
-    return 'This invite link has expired.';
-  }
-
-  if (lower.includes('not a member') || lower.includes('not member')) {
-    return 'Only organization members can use this invite link.';
-  }
-
-  if (lower.includes('deactivated') || lower.includes('revoked')) {
-    return 'This invite link has been deactivated by the organizer.';
-  }
-
-  return null;
-}
-
-function confirmAction(options: {
-  title: string;
-  content: string;
-  confirmText: string;
-  confirmColor: string;
-}): Promise<boolean> {
-  return new Promise((resolve) => {
-    uni.showModal({
-      title: options.title,
-      content: options.content,
-      confirmText: options.confirmText,
-      confirmColor: options.confirmColor,
-      cancelText: 'Cancel',
-      success: (result) => {
-        resolve(Boolean(result.confirm));
-      },
-      fail: () => {
-        resolve(false);
-      },
-    });
-  });
-}
-
-function formatDateTime(value?: string | null): string {
-  if (!value) {
-    return 'TBD';
-  }
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return 'TBD';
-  }
-
-  return date.toLocaleString();
-}
-
-function formatSessionStatus(session: ActivitySession): string {
-  const now = Date.now();
-  const start = Date.parse(session.start_time);
-  const end = Date.parse(session.end_time);
-
-  if (!Number.isNaN(end) && now > end) {
-    return 'COMPLETED';
-  }
-
-  if (!Number.isNaN(start) && !Number.isNaN(end) && now >= start && now <= end) {
-    return 'IN_PROGRESS';
-  }
-
-  return session.status;
-}
-
-function statusType(status: string): 'primary' | 'success' | 'warning' | 'error' | 'info' {
-  switch (status) {
-    case 'COMPLETED':
-      return 'success';
-    case 'IN_PROGRESS':
-      return 'warning';
-    case 'CANCELLED':
-      return 'error';
-    case 'SCHEDULED':
-      return 'primary';
-    default:
-      return 'info';
-  }
-}
-
-function formatTypeLabel(type: string): string {
-  return type.replaceAll('_', ' ').toUpperCase();
-}
-
-function formatStatusLabel(status: string): string {
-  return status.replaceAll('_', ' ').toUpperCase();
-}
-
-function formatDateShort(value?: string | null): string {
-  if (!value) {
-    return 'Completed';
-  }
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return 'Completed';
-  }
-
-  return date.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
-function formatTimeOnly(value?: string | null): string {
-  if (!value) {
-    return 'TBD';
-  }
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return 'TBD';
-  }
-
-  return date.toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
-function statusIcon(tone: string): string {
-  switch (tone) {
-    case 'success': return 'checkmark';
-    case 'warning': return 'info';
-    case 'danger': return 'close';
-    case 'info': return 'info-circle';
-    default: return 'more-circle';
-  }
-}
-
-function statusColor(tone: string): string {
-  switch (tone) {
-    case 'success': return '#166534';
-    case 'warning': return '#c2410c';
-    case 'danger': return '#b91c1c';
-    case 'info': return '#1d4ed8';
-    default: return '#334155';
-  }
 }
 
 onLoad((query = {}) => {
-  authStore.hydrateSession();
-  const safeQuery = expandSceneQuery((query ?? {}) as Record<string, unknown>);
+  const safeQuery = expandSceneQuery(query as Record<string, unknown>);
+  const parsedId = Number(safeQuery.id ?? safeQuery.activityId ?? '');
+  activityId.value = Number.isFinite(parsedId) && parsedId > 0 ? parsedId : null;
+  inviteToken.value = safeQuery.invite ?? '';
+  void loadDetail();
+});
 
-  if (!authStore.isAuthenticated.value) {
-    const currentRoute = appendQueryToPath(ACTIVITY_DETAIL_PATH, safeQuery);
-
-    uni.redirectTo({
-      url: `${toPageUrl(APP_ROUTES.AUTH_LOGIN)}?returnUrl=${encodeURIComponent(currentRoute)}`,
-    });
-    return;
-  }
-
-  const parsedId = parseActivityId(safeQuery);
-  const parsedInvite = typeof safeQuery.invite === 'string' ? safeQuery.invite : '';
-
-  inviteToken.value = parsedInvite;
-  activityId.value = parsedId;
-
-  if (!parsedId) {
-    isLoading.value = false;
-    errorMessage.value = 'Missing activity id';
-    return;
-  }
-
-  void loadActivityDetail(parsedId);
+onPullDownRefresh(() => {
+  void loadDetail(true);
 });
 </script>
 
 <template>
-  <view class="detail-page">
-    <up-loading-page :loading="isLoading" loading-text="Loading activity" />
+  <view class="ds-page-shell">
+    <view class="ds-page-stack">
+      <section-label pulse>Activity</section-label>
+      <text class="ds-title">{{ detail?.title || 'Activity detail' }}</text>
+      <text class="ds-subtitle">{{ detail?.description || 'Review the schedule and your registration state.' }}</text>
 
-    <view v-if="!isLoading && detail" class="content-wrap">
-      <view class="hero-card">
-        <view class="hero-watermark">EVENT</view>
-      <view class="hero-row">
-        <view class="hero-badges">
-          <view class="hero-badge">{{ formatTypeLabel(detail.type) }}</view>
-          <view v-if="detail.status !== 'PUBLISHED'" class="hero-badge hero-badge-status">{{ formatStatusLabel(detail.status) }}</view>
-        </view>
-        <!-- #ifdef MP-WEIXIN -->
-        <button class="share-btn share-btn-native" open-type="share">
-          <up-icon name="share" color="#ffffff" size="18"></up-icon>
-          <text>Share</text>
-        </button>
-        <!-- #endif -->
-        <!-- #ifndef MP-WEIXIN -->
-        <view class="share-btn" @click="copyShareLink">
-          <up-icon name="share" color="#ffffff" size="18"></up-icon>
-          <text>Copy Link</text>
-        </view>
-        <!-- #endif -->
-      </view>
-        <text class="hero-title">{{ detail.title }}</text>
-      </view>
+      <state-banner
+        v-if="inviteToken"
+        tone="info"
+        title="Member invite detected"
+        message="This link includes an organization invite token and will be used for registration priority if you are eligible."
+      />
 
-      <view v-if="hasInviteToken" class="invite-banner">
-        <view class="invite-icon">
-          <up-icon name="star-fill" size="20" color="#ffffff"></up-icon>
-        </view>
-        <view class="invite-copy">
-          <text class="invite-title">Member Invite</text>
-          <text class="invite-text">You are entering with priority placement context.</text>
-        </view>
-      </view>
+      <state-banner
+        v-if="detail"
+        :tone="status?.user_state === 'REGISTERED' ? 'success' : status?.user_state === 'WAITLISTED' ? 'warning' : 'info'"
+        title="Registration status"
+        :message="bannerMessage"
+      />
 
-      <view class="section-card">
-        <view class="section-head">
-          <text class="section-title">Quick Facts</text>
-        </view>
+      <state-banner
+        v-if="errorMessage"
+        tone="danger"
+        title="Activity unavailable"
+        :message="errorMessage"
+      />
 
-        <view class="facts-grid">
-          <view class="fact-item">
-            <view class="fact-icon">
-              <up-icon name="calendar" size="20" color="#1d4ed8"></up-icon>
-            </view>
-            <view class="fact-copy">
-              <text class="fact-label">{{ nextSession ? 'Next Session' : 'Date' }}</text>
-              <text class="fact-value">{{ formatDateShort(nextSession?.start_time) }}</text>
-            </view>
-          </view>
+      <up-skeleton v-if="isLoading && !detail" rows="6" title :loading="true" />
 
-          <view class="fact-item">
-            <view class="fact-icon">
-              <up-icon name="clock" size="20" color="#1d4ed8"></up-icon>
-            </view>
-            <view class="fact-copy">
-              <text class="fact-label">{{ nextSession ? 'Time' : 'Status' }}</text>
-              <text class="fact-value">{{ nextSession ? `${formatTimeOnly(nextSession.start_time)} - ${formatTimeOnly(nextSession.end_time)}` : 'Ended' }}</text>
-            </view>
-          </view>
-
-          <view class="fact-item">
-            <view class="fact-icon">
-              <up-icon name="account" size="20" color="#1d4ed8"></up-icon>
-            </view>
-            <view class="fact-copy">
-              <text class="fact-label">Capacity</text>
-              <text class="fact-value">{{ detail.max_participants ? `Max ${detail.max_participants}` : 'Unlimited' }}</text>
-              <text class="fact-sub">{{ detail.has_waitlist ? `Waitlist ${detail.waitlist_max ?? 'Open'}` : 'No waitlist' }}</text>
-            </view>
-          </view>
-        </view>
-      </view>
-
-      <view v-if="detail.is_priority_activity" class="section-card priority-card">
-        <view class="section-head">
-          <text class="section-title">Priority Registration</text>
-        </view>
-        <view class="priority-wrap">
-          <view class="tag-row">
-            <up-tag
-              v-for="dept in detail.priority_departments || []"
-              :key="dept"
-              :text="dept"
-              type="warning"
-              plain
-              size="mini"
-            />
-          </view>
-          <text class="muted-text">
-            {{ detail.registration_status.is_student_priority ? 'You are in a priority department.' : '..' }}
-          </text>
-          <text v-if="priorityFinalizationText" class="muted-text">
-            {{ priorityFinalizationText }}
-          </text>
-        </view>
-      </view>
-
-      <view v-if="showStatusCard" class="section-card">
-        <view class="section-head">
-          <text class="section-title">Registration Status</text>
-        </view>
-        <view class="status-row" :class="`tone-${statusCard.tone}`">
-          <view class="status-icon">
-            <up-icon :name="statusIcon(statusCard.tone)" size="22" :color="statusColor(statusCard.tone)"></up-icon>
-          </view>
-          <view class="status-copy">
-            <text class="status-title">{{ statusCard.title }}</text>
-            <text class="status-message">{{ statusCard.message }}</text>
-          </view>
-        </view>
-      </view>
-
-      <view v-if="detail.stamp_rules.length" class="section-card rewards-card">
-        <view class="section-head">
-          <text class="section-title">Rewards & Stamps</text>
-        </view>
-        <view class="stamp-list">
-          <view v-for="rule in detail.stamp_rules" :key="rule.id" class="stamp-item">
-            <view class="stamp-bullet">
-              <up-icon name="checkmark" size="14" color="#c2410c"></up-icon>
-            </view>
-            <view class="stamp-copy">
-              <text class="stamp-name">{{ rule.name }}</text>
-              <text v-if="rule.description" class="stamp-desc">{{ rule.description }}</text>
-            </view>
-          </view>
-        </view>
-      </view>
-
-      <view v-if="detail.description" class="section-card">
-        <view class="section-head">
-          <text class="section-title">About this Activity</text>
-        </view>
-        <text class="body-text">{{ detail.description }}</text>
-      </view>
-
-      <view v-if="!isRegistrationOpen" class="section-card action-card" @click="openParticipants">
-        <view class="action-copy">
-          <text class="action-title">Who’s Joining</text>
-          <text class="action-sub">View participant list</text>
-        </view>
-        <up-icon name="arrow-right" size="20" color="#94a3b8"></up-icon>
-      </view>
-
-      <view v-if="!isRegistrationOpen && (isRegistered || isCompleted)" class="section-card progress-card" @click="openProgress">
-        <view class="action-copy">
-          <text class="action-title">My Progress</text>
-          <text class="action-sub">View attendance and stamp status</text>
-        </view>
-        <up-icon name="arrow-right" size="20" color="#94a3b8"></up-icon>
-      </view>
-
-      <view v-if="sortedSessions.length" class="section-card">
-        <view class="section-head section-head-sessions">
-          <text class="section-title">Sessions</text>
-          <text class="session-count">{{ sortedSessions.length }} Sessions</text>
-        </view>
-        <view class="timeline-list">
-          <view v-for="(session, index) in sortedSessions" :key="session.id" class="timeline-item">
-            <view class="timeline-rail">
-              <view class="timeline-dot">{{ index + 1 }}</view>
-              <view v-if="index < sortedSessions.length - 1" class="timeline-line" />
-            </view>
-
-            <view class="timeline-content">
-              <view class="session-head">
-                <text class="session-time">{{ formatDateShort(session.start_time) }}</text>
-                <up-tag :text="formatSessionStatus(session)" :type="statusType(formatSessionStatus(session))" size="mini" plain />
+      <template v-else-if="detail">
+        <app-card variant="elevated" padding="md">
+          <view class="ds-page-stack">
+            <view class="ds-grid ds-grid--two">
+              <view class="ds-kv">
+                <text class="ds-kv__label">Starts</text>
+                <text class="ds-kv__value">{{ formatDateTime(detail.start_date) }}</text>
               </view>
-              <text class="session-sub">{{ formatTimeOnly(session.start_time) }} - {{ formatTimeOnly(session.end_time) }}</text>
-              <text class="session-location">{{ session.location || 'Venue TBD' }}</text>
+              <view class="ds-kv">
+                <text class="ds-kv__label">Registration closes</text>
+                <text class="ds-kv__value">{{ formatDateTime(detail.registration_close) }}</text>
+              </view>
+            </view>
+
+            <view class="ds-chip-row">
+              <text class="ds-chip">{{ detail.type }}</text>
+              <text class="ds-chip">{{ detail.status }}</text>
+              <text v-if="detail.is_priority_activity" class="ds-chip">Priority activity</text>
+            </view>
+
+            <app-button variant="primary" size="lg" :block="true" :loading="isActionLoading" @click="handlePrimaryAction">
+              {{ ctaLabel }}
+            </app-button>
+            <app-button variant="secondary" size="md" :block="true" @click="openParticipants">Participants</app-button>
+            <app-button variant="ghost" size="md" :block="true" @click="openProgress">Attendance progress</app-button>
+          </view>
+        </app-card>
+
+        <app-card variant="default" padding="md">
+          <view class="ds-page-stack">
+            <text class="ds-kv__value">Sessions</text>
+            <view v-for="session in detail.sessions" :key="session.id" class="ds-page-stack">
+              <text class="ds-kv__value">Session {{ session.session_number }}</text>
+              <text class="ds-subtitle">
+                {{ formatDateTime(session.start_time) }} to {{ formatDateTime(session.end_time) }}
+              </text>
+              <text class="ds-subtitle">{{ session.location || 'Location will be announced.' }}</text>
+              <view class="ds-divider" />
             </view>
           </view>
-        </view>
-      </view>
+        </app-card>
 
-    </view>
-
-    <view v-if="!isLoading && detail" class="cta-sticky-wrap">
-      <view class="cta-panel">
-        <view v-if="ctaConfig.info" class="cta-info" :class="`cta-info-${ctaConfig.info.tone}`">
-          <up-icon :name="ctaConfig.info.icon" size="18" color="#ffffff" />
-          <view class="cta-info-copy">
-            <text class="cta-info-line">{{ ctaConfig.info.line1 }}</text>
-            <text v-if="ctaConfig.info.line2" class="cta-info-line cta-info-line-sub">{{ ctaConfig.info.line2 }}</text>
+        <app-card variant="default" padding="md">
+          <view class="ds-page-stack">
+            <text class="ds-kv__value">Stamp rules</text>
+            <empty-state
+              v-if="!detail.stamp_rules.length"
+              title="No stamp rules yet"
+              message="This activity has not published any stamp criteria."
+            />
+            <view v-else class="ds-card-list">
+              <view v-for="rule in detail.stamp_rules" :key="rule.id" class="ds-page-stack">
+                <text class="ds-kv__value">{{ rule.name }}</text>
+                <text class="ds-subtitle">{{ rule.description || rule.rule_type }}</text>
+                <view class="ds-divider" />
+              </view>
+            </view>
           </view>
-        </view>
-
-        <up-button
-          :disabled="isCtaDisabled"
-          :loading="isActionLoading"
-          :loading-text="ctaConfig.text"
-          :custom-style="ctaButtonStyle"
-          @click="handleCtaPress"
-        >
-          <view class="cta-btn-inner">
-            <up-icon v-if="!isActionLoading" :name="ctaConfig.icon" size="18" color="#ffffff" />
-            <text>{{ ctaConfig.text }}</text>
-          </view>
-        </up-button>
-      </view>
-    </view>
-
-    <view v-if="!isLoading && !detail" class="state-wrap">
-      <up-empty mode="data" :text="errorMessage || 'Activity not found'" />
-      <up-button type="primary" @click="refreshPage">Retry</up-button>
+        </app-card>
+      </template>
     </view>
   </view>
 </template>
-
-<style scoped>
-.detail-page {
-  min-height: 100vh;
-  background: #edf1f7;
-}
-
-.content-wrap {
-  padding: 24rpx 22rpx 220rpx;
-  display: flex;
-  flex-direction: column;
-  gap: 18rpx;
-}
-
-.hero-card {
-  position: relative;
-  overflow: hidden;
-  border-radius: 24rpx;
-  padding: 28rpx;
-  background: linear-gradient(138deg, #2451d6 0%, #0e1f4f 62%, #0a1431 100%);
-  color: #ffffff;
-  box-shadow: 0 16rpx 30rpx rgba(18, 41, 116, 0.24);
-}
-
-.hero-watermark {
-  position: absolute;
-  right: 12rpx;
-  top: 10rpx;
-  font-size: 64rpx;
-  font-weight: 800;
-  color: rgba(255, 255, 255, 0.08);
-  letter-spacing: 2rpx;
-}
-
-.hero-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12rpx;
-  margin-bottom: 14rpx;
-  position: relative;
-  z-index: 2;
-}
-
-.hero-badges {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
-}
-
-.hero-badge {
-  padding: 6rpx 12rpx;
-  border-radius: 8rpx;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(255, 255, 255, 0.15);
-  color: #ffffff;
-  font-size: 19rpx;
-  font-weight: 700;
-  letter-spacing: 0.5rpx;
-}
-
-.hero-badge-status {
-  background: rgba(249, 115, 22, 0.92);
-  border-color: rgba(255, 196, 150, 0.6);
-}
-
-.share-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8rpx;
-  background: rgba(255, 255, 255, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  padding: 8rpx 16rpx;
-  border-radius: 30rpx;
-  font-size: 22rpx;
-  font-weight: 600;
-}
-
-.share-btn-native {
-  margin: 0;
-  line-height: 1;
-  color: #ffffff;
-}
-
-.share-btn-native::after {
-  border: none;
-}
-
-.hero-title {
-  position: relative;
-  z-index: 2;
-  font-size: 58rpx;
-  font-weight: 700;
-  line-height: 1.2;
-  text-shadow: 0 3rpx 10rpx rgba(0, 0, 0, 0.32);
-}
-
-.invite-banner {
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-  border-radius: 18rpx;
-  padding: 18rpx;
-  background: linear-gradient(124deg, #ffd454 0%, #f59e0b 50%, #ea580c 100%);
-  color: #ffffff;
-  box-shadow: 0 12rpx 24rpx rgba(234, 88, 12, 0.2);
-}
-
-.invite-icon {
-  width: 58rpx;
-  height: 58rpx;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.24);
-}
-
-.invite-copy {
-  display: flex;
-  flex-direction: column;
-}
-
-.invite-title {
-  font-size: 30rpx;
-  font-weight: 700;
-}
-
-.invite-text {
-  margin-top: 6rpx;
-  font-size: 24rpx;
-  opacity: 0.94;
-}
-
-.section-card {
-  background: #ffffff;
-  border-radius: 22rpx;
-  padding: 24rpx;
-  box-shadow: 0 10rpx 20rpx rgba(15, 23, 42, 0.06);
-}
-
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14rpx;
-}
-
-.section-title {
-  font-size: 29rpx;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.facts-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 14rpx;
-}
-
-.fact-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 12rpx;
-}
-
-.fact-icon {
-  width: 48rpx;
-  height: 48rpx;
-  border-radius: 12rpx;
-  background: rgba(37, 99, 235, 0.1);
-  color: #1d4ed8;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22rpx;
-  font-weight: 700;
-}
-
-.fact-copy {
-  flex: 1;
-  min-width: 0;
-}
-
-.fact-label {
-  font-size: 21rpx;
-  color: #475569;
-}
-
-.fact-value {
-  margin-top: 3rpx;
-  font-size: 25rpx;
-  color: #0f172a;
-  font-weight: 600;
-}
-
-.fact-sub {
-  margin-top: 2rpx;
-  font-size: 22rpx;
-  color: #64748b;
-}
-
-.priority-card {
-  background: linear-gradient(160deg, #fff8e6 0%, #ffffff 100%);
-  border: 1px solid #fde68a;
-}
-
-.priority-wrap,
-.stamp-list,
-.session-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10rpx;
-}
-
-.tag-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8rpx;
-}
-
-.muted-text,
-.body-text,
-.session-sub,
-.stamp-desc {
-  font-size: 24rpx;
-  color: #475569;
-  line-height: 1.5;
-}
-
-.status-row {
-  border-radius: 14rpx;
-  padding: 16rpx;
-  display: flex;
-  align-items: flex-start;
-  gap: 14rpx;
-}
-
-.status-icon {
-  width: 50rpx;
-  height: 50rpx;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.5);
-}
-
-.status-copy {
-  flex: 1;
-  min-width: 0;
-}
-
-.status-title {
-  font-size: 30rpx;
-  font-weight: 700;
-}
-
-.status-message {
-  font-size: 24rpx;
-  line-height: 1.45;
-}
-
-.tone-info {
-  background: #eaf2ff;
-  color: #1d4ed8;
-}
-
-.tone-success {
-  background: #ecfdf3;
-  color: #166534;
-}
-
-.tone-warning {
-  background: #fff7ed;
-  color: #c2410c;
-}
-
-.tone-danger {
-  background: #fef2f2;
-  color: #b91c1c;
-}
-
-.tone-neutral {
-  background: #f8fafc;
-  color: #334155;
-}
-
-.rewards-card {
-  background: linear-gradient(144deg, #fff6e8 0%, #ffffff 100%);
-  border: 1px solid rgba(251, 146, 60, 0.3);
-}
-
-.stamp-item {
-  border-radius: 12rpx;
-  padding: 12rpx;
-  background: rgba(255, 255, 255, 0.8);
-  display: flex;
-  align-items: flex-start;
-  gap: 10rpx;
-}
-
-.stamp-bullet {
-  width: 30rpx;
-  height: 30rpx;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(251, 146, 60, 0.18);
-}
-
-.stamp-copy {
-  flex: 1;
-  min-width: 0;
-}
-
-.stamp-name,
-.session-time {
-  font-size: 26rpx;
-  color: #0f172a;
-  font-weight: 600;
-}
-
-.section-head-sessions {
-  margin-bottom: 6rpx;
-}
-
-.session-count {
-  font-size: 22rpx;
-  color: #64748b;
-}
-
-.timeline-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8rpx;
-}
-
-.timeline-item {
-  display: flex;
-  align-items: stretch;
-  gap: 12rpx;
-}
-
-.timeline-rail {
-  width: 42rpx;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.timeline-dot {
-  width: 36rpx;
-  height: 36rpx;
-  border-radius: 50%;
-  background: rgba(37, 99, 235, 0.1);
-  border: 1px solid rgba(37, 99, 235, 0.3);
-  color: #1d4ed8;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 19rpx;
-  font-weight: 700;
-}
-
-.timeline-line {
-  width: 2rpx;
-  flex: 1;
-  background: #d9e2f1;
-  margin: 6rpx 0;
-}
-
-.timeline-content {
-  flex: 1;
-  min-width: 0;
-  padding: 0 0 14rpx;
-}
-
-.session-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10rpx;
-  margin-bottom: 6rpx;
-}
-
-.session-location {
-  font-size: 23rpx;
-  color: #1d4ed8;
-  text-decoration: underline;
-}
-
-.action-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.action-copy {
-  display: flex;
-  flex-direction: column;
-}
-
-.progress-card {
-  background: linear-gradient(145deg, rgba(37, 99, 235, 0.12) 0%, #ffffff 64%);
-  border: 1px solid rgba(37, 99, 235, 0.18);
-}
-
-.action-title {
-  font-size: 29rpx;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.action-sub {
-  margin-top: 3rpx;
-  font-size: 23rpx;
-  color: #64748b;
-}
-
-.cta-sticky-wrap {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 50;
-  padding: 14rpx 20rpx calc(14rpx + env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, rgba(237, 241, 247, 0) 0%, rgba(237, 241, 247, 0.95) 28%, #edf1f7 100%);
-}
-
-.cta-panel {
-  background: #ffffff;
-  border-radius: 24rpx;
-  padding: 16rpx;
-  box-shadow: 0 -6rpx 24rpx rgba(15, 23, 42, 0.12);
-}
-
-.cta-info {
-  display: flex;
-  align-items: flex-start;
-  gap: 10rpx;
-  border-radius: 14rpx;
-  padding: 10rpx 12rpx;
-  margin-bottom: 12rpx;
-}
-
-.cta-info-blue {
-  background: #2563eb;
-}
-
-.cta-info-red {
-  background: #dc2626;
-}
-
-.cta-info-orange {
-  background: #ea580c;
-}
-
-.cta-info-copy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.cta-info-line {
-  font-size: 22rpx;
-  color: #ffffff;
-  line-height: 1.4;
-}
-
-.cta-info-line-sub {
-  margin-top: 2rpx;
-  opacity: 0.9;
-}
-
-.cta-btn-inner {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10rpx;
-}
-
-.state-wrap {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 20rpx;
-  padding: 28rpx;
-}
-</style>

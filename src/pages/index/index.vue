@@ -1,30 +1,61 @@
 <script setup lang="ts">
 import { onLoad, onShow } from '@dcloudio/uni-app';
+import { ref } from 'vue';
 import { useAuthStore } from '@/app/store/auth.store';
 import { toPageUrl } from '@/app/routes/app-routes';
 import { resolveIndexRoute } from '@/app/routes/auth-flow.resolver';
 
 const authStore = useAuthStore();
+const isLoading = ref(true);
+const errorMessage = ref('');
 
-function redirectFromIndex() {
+async function redirectFromIndex() {
+  isLoading.value = true;
+  errorMessage.value = '';
   authStore.hydrateSession();
 
-  const targetRoute = resolveIndexRoute(authStore.isAuthenticated.value);
+  try {
+    if (authStore.isAuthenticated.value) {
+      await authStore.hydrateSessionFromServer();
+    }
 
-  uni.redirectTo({
-    url: toPageUrl(targetRoute),
-  });
+    const targetRoute = resolveIndexRoute(
+      authStore.isAuthenticated.value,
+      authStore.user.value,
+      authStore.effectiveRoleMode.value,
+    );
+
+    uni.redirectTo({
+      url: toPageUrl(targetRoute),
+    });
+  } catch (error) {
+    isLoading.value = false;
+    errorMessage.value = error instanceof Error ? error.message : 'Unable to start the app.';
+  }
 }
 
 onLoad(() => {
-  redirectFromIndex();
+  void redirectFromIndex();
 });
 
 onShow(() => {
-  redirectFromIndex();
+  void redirectFromIndex();
 });
 </script>
 
 <template>
-  <view />
+  <view class="ds-page-shell">
+    <view class="ds-page-stack">
+      <section-label pulse>Campus Activity Management</section-label>
+      <text class="ds-title">Preparing your workspace</text>
+      <text class="ds-subtitle">Checking your session, role, and any shared entry link.</text>
+
+      <app-card variant="featured" padding="md">
+        <view class="ds-page-stack">
+          <up-loading-icon mode="circle" color="#0052FF" size="34" :show="isLoading" />
+          <text class="ds-subtitle">{{ isLoading ? 'Loading your dashboard…' : errorMessage }}</text>
+        </view>
+      </app-card>
+    </view>
+  </view>
 </template>

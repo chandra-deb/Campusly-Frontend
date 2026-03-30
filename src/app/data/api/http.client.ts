@@ -28,12 +28,79 @@ interface HttpResponse<T> {
     statusCode: number;
 }
 
+interface ApiErrorPayload {
+    message?: unknown;
+    detail?: unknown;
+}
+
+interface ValidationErrorItem {
+    loc?: unknown;
+    msg?: unknown;
+}
+
 function toAbsoluteUrl(url: string): string {
     if (url.startsWith('http://') || url.startsWith('https://')) {
         return url;
     }
 
     return `${API_CONFIG.BASE_URL}${url}`;
+}
+
+function formatValidationDetail(detail: unknown): string | null {
+    if (!Array.isArray(detail)) {
+        return null;
+    }
+
+    const messages = detail
+        .map((item) => {
+            if (typeof item !== 'object' || item === null) {
+                return null;
+            }
+
+            const { loc, msg } = item as ValidationErrorItem;
+            const location = Array.isArray(loc)
+                ? loc
+                    .filter((segment) => segment !== 'body')
+                    .map((segment) => String(segment))
+                    .join('.')
+                : '';
+            const message = typeof msg === 'string' ? msg : '';
+
+            if (!message) {
+                return null;
+            }
+
+            return location ? `${location}: ${message}` : message;
+        })
+        .filter((message): message is string => Boolean(message));
+
+    if (messages.length === 0) {
+        return null;
+    }
+
+    return messages.join('\n');
+}
+
+function getApiErrorMessage(data: unknown, fallback = 'Request failed'): string {
+    if (typeof data === 'string' && data.trim()) {
+        return data;
+    }
+
+    if (typeof data !== 'object' || data === null) {
+        return fallback;
+    }
+
+    const payload = data as ApiErrorPayload;
+
+    if (typeof payload.message === 'string' && payload.message.trim()) {
+        return payload.message;
+    }
+
+    if (typeof payload.detail === 'string' && payload.detail.trim()) {
+        return payload.detail;
+    }
+
+    return formatValidationDetail(payload.detail) ?? fallback;
 }
 
 function requestRaw<T>(options: RequestOptions, token?: string): Promise<HttpResponse<T>> {
@@ -110,20 +177,16 @@ export async function request<T>(options: RequestOptions): Promise<T> {
             throw new ApiError('Unauthorized', retryResponse.statusCode, retryResponse.data);
         }
 
-        const retryMessage =
-            typeof retryResponse.data === 'object' &&
-                retryResponse.data !== null &&
-                'message' in retryResponse.data
-                ? String((retryResponse.data as { message?: string }).message ?? 'Request failed')
-                : 'Request failed';
-
-        throw new ApiError(retryMessage, retryResponse.statusCode, retryResponse.data);
+        throw new ApiError(
+            getApiErrorMessage(retryResponse.data),
+            retryResponse.statusCode,
+            retryResponse.data,
+        );
     }
 
-    const message =
-        typeof response.data === 'object' && response.data !== null && 'message' in response.data
-            ? String((response.data as { message?: string }).message ?? 'Request failed')
-            : 'Request failed';
-
-    throw new ApiError(message, response.statusCode, response.data);
+    throw new ApiError(
+        getApiErrorMessage(response.data),
+        response.statusCode,
+        response.data,
+    );
 }

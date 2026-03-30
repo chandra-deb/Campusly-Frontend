@@ -11,7 +11,9 @@ import type {
     VerifyEmailRequest,
     ForgotPasswordRequest,
     ResetPasswordRequest,
+    RegisterAdminRequest,
 } from '@/app/data/models/auth.models';
+import { mapApiMessageResponse, mapAuthMeResponse } from '@/app/data/models/auth.models';
 
 export async function refreshTokenRequest(payload: RefreshTokenRequest): Promise<RefreshTokenResponse> {
     return request<RefreshTokenResponse>({
@@ -37,60 +39,82 @@ export async function loginRequest(payload: {
 }
 
 export async function meRequest(): Promise<AuthMeResponse> {
-    return request<AuthMeResponse>({
+    const response = await request<unknown>({
         url: AUTH_ENDPOINTS.ME,
         method: 'GET',
     });
+
+    return mapAuthMeResponse(response);
 }
 
 export async function registerStudentRequest(payload: RegisterStudentRequest): Promise<ApiMessageResponse> {
-    return request<ApiMessageResponse>({
+    const response = await request<unknown>({
         url: AUTH_ENDPOINTS.REGISTER_STUDENT,
         method: 'POST',
         data: payload,
         skipAuth: true,
         retryOnUnauthorized: false,
     });
+
+    return mapApiMessageResponse(response);
+}
+
+export async function registerAdminRequest(payload: RegisterAdminRequest): Promise<ApiMessageResponse> {
+    const response = await request<unknown>({
+        url: AUTH_ENDPOINTS.REGISTER_ADMIN,
+        method: 'POST',
+        data: payload,
+        skipAuth: true,
+        retryOnUnauthorized: false,
+    });
+
+    return mapApiMessageResponse(response);
 }
 
 export async function verifyEmailRequest(payload: VerifyEmailRequest): Promise<ApiMessageResponse> {
-    return request<ApiMessageResponse>({
+    const response = await request<unknown>({
         url: AUTH_ENDPOINTS.VERIFY_EMAIL,
         method: 'POST',
         data: payload,
         skipAuth: true,
         retryOnUnauthorized: false,
     });
+
+    return mapApiMessageResponse(response);
 }
 
 export async function resendVerificationRequest(payload: ResendVerificationRequest): Promise<ApiMessageResponse> {
-    return request<ApiMessageResponse>({
+    const response = await request<unknown>({
         url: AUTH_ENDPOINTS.RESEND_VERIFICATION,
         method: 'POST',
         data: payload,
         skipAuth: true,
         retryOnUnauthorized: false,
     });
+
+    return mapApiMessageResponse(response);
 }
 
 export async function forgotPasswordRequest(payload: ForgotPasswordRequest): Promise<ApiMessageResponse> {
-    return request<ApiMessageResponse>({
+    const response = await request<unknown>({
         url: AUTH_ENDPOINTS.FORGOT_PASSWORD,
         method: 'POST',
         data: payload,
         skipAuth: true,
         retryOnUnauthorized: false,
     });
+
+    return mapApiMessageResponse(response);
 }
 
 export async function resetPasswordRequest(payload: ResetPasswordRequest): Promise<ApiMessageResponse> {
-    return request<ApiMessageResponse>({
+    const response = await request<unknown>({
         url: AUTH_ENDPOINTS.RESET_PASSWORD,
         method: 'POST',
         data: payload,
         skipAuth: true,
         retryOnUnauthorized: false,
     });
+
+    return mapApiMessageResponse(response);
 }
-
-

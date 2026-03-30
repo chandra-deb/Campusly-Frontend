@@ -24,48 +24,27 @@ onLoad((query = {}) => {
   }
 
   uni.redirectTo({
-    url: appendQueryToPath(toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE), safeQuery),
+    url: appendQueryToPath(toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE_CONFIRMATION), safeQuery),
   });
 });
 </script>
 
 <template>
-  <view class="attendance-entry-page">
-    <up-loading-page :loading="isResolving" loading-text="Processing attendance link" />
+  <view class="ds-page-shell">
+    <view class="ds-page-stack">
+      <section-label pulse>Attendance Entry</section-label>
+      <text class="ds-title">Opening attendance flow</text>
+      <text class="ds-subtitle">Parsing the shared link or QR parameters before the mark screen loads.</text>
 
-    <view v-if="!isResolving && errorMessage" class="state-card">
-      <text class="state-title">Unable to process QR link</text>
-      <text class="state-message">{{ errorMessage }}</text>
-      <up-button type="primary" @click="goToActivities">Open Activities</up-button>
+      <app-card variant="elevated" padding="md">
+        <view class="ds-page-stack">
+          <up-loading-icon mode="circle" color="#0052FF" size="34" :show="isResolving" />
+          <text class="ds-subtitle">{{ isResolving ? 'Processing attendance link…' : errorMessage }}</text>
+          <app-button v-if="!isResolving && errorMessage" variant="secondary" size="md" :block="true" @click="goToActivities">
+            Open activities
+          </app-button>
+        </view>
+      </app-card>
     </view>
   </view>
 </template>
-
-<style scoped>
-.attendance-entry-page {
-  min-height: 100vh;
-  padding: 28rpx;
-  background: #f3f7fb;
-}
-
-.state-card {
-  background: #fff;
-  border-radius: 18rpx;
-  padding: 24rpx;
-  display: flex;
-  flex-direction: column;
-  gap: 12rpx;
-  box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.07);
-}
-
-.state-title {
-  font-size: 30rpx;
-  font-weight: 600;
-  color: #1e293b;
-}
-
-.state-message {
-  font-size: 24rpx;
-  color: #64748b;
-}
-</style>

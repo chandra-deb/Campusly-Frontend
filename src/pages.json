@@ -16,19 +16,25 @@
 		{
 			"path": "modules/auth/pages/login",
 			"style": {
-				"navigationBarTitleText": "Login"
+				"navigationBarTitleText": "",
+				"navigationBarBackgroundColor": "#FAFAFA",
+				"navigationBarTextStyle": "black"
 			}
 		},
 		{
 			"path": "modules/auth/pages/register",
 			"style": {
-				"navigationBarTitleText": "Register"
+				"navigationBarTitleText": "",
+				"navigationBarBackgroundColor": "#FAFAFA",
+				"navigationBarTextStyle": "black"
 			}
 		},
 		{
 			"path": "modules/auth/pages/verify-email",
 			"style": {
-				"navigationBarTitleText": "Verify Email"
+				"navigationBarTitleText": "",
+				"navigationBarBackgroundColor": "#FAFAFA",
+				"navigationBarTextStyle": "black"
 			}
 		},
 		{
@@ -88,12 +94,108 @@
 		{
 			"path": "modules/student/pages/attendance-confirmation",
 			"style": {
-				"navigationBarTitleText": "Attendance Confirmed"
+				"navigationBarTitleText": "Attendance"
+			}
+		},
+		{
+			"path": "modules/president/pages/home",
+			"style": {
+				"navigationBarTitleText": "President Home"
+			}
+		},
+		{
+			"path": "modules/president/pages/activity-list",
+			"style": {
+				"navigationBarTitleText": "Manage Activities"
+			}
+		},
+		{
+			"path": "modules/president/pages/activity-builder",
+			"style": {
+				"navigationBarTitleText": "Activity Builder"
+			}
+		},
+		{
+			"path": "modules/president/pages/activity-registrations",
+			"style": {
+				"navigationBarTitleText": "Registrations"
+			}
+		},
+		{
+			"path": "modules/president/pages/activity-invite",
+			"style": {
+				"navigationBarTitleText": "Member Invite"
+			}
+		},
+		{
+			"path": "modules/president/pages/session-windows",
+			"style": {
+				"navigationBarTitleText": "Attendance Windows"
+			}
+		},
+		{
+			"path": "modules/president/pages/session-analytics",
+			"style": {
+				"navigationBarTitleText": "Session Analytics"
+			}
+		},
+		{
+			"path": "modules/president/pages/window-detail",
+			"style": {
+				"navigationBarTitleText": "Window Detail"
+			}
+		},
+		{
+			"path": "modules/president/pages/volunteer-management",
+			"style": {
+				"navigationBarTitleText": "Volunteers"
+			}
+		},
+		{
+			"path": "modules/president/pages/stamp-review",
+			"style": {
+				"navigationBarTitleText": "Stamp Review"
+			}
+		},
+		{
+			"path": "modules/volunteer/pages/home",
+			"style": {
+				"navigationBarTitleText": "Volunteer"
+			}
+		},
+		{
+			"path": "modules/volunteer/pages/shift-live",
+			"style": {
+				"navigationBarTitleText": "Live Shift"
+			}
+		},
+		{
+			"path": "modules/volunteer/pages/shift-summary",
+			"style": {
+				"navigationBarTitleText": "Shift Summary"
+			}
+		},
+		{
+			"path": "modules/admin/pages/home",
+			"style": {
+				"navigationBarTitleText": "Admin Home"
+			}
+		},
+		{
+			"path": "modules/admin/pages/organizations",
+			"style": {
+				"navigationBarTitleText": "Organizations"
+			}
+		},
+		{
+			"path": "modules/admin/pages/organization-detail",
+			"style": {
+				"navigationBarTitleText": "Organization Detail"
 			}
 		}
 	],
 	"globalStyle": {
 		"navigationStyle": "custom",
-		"backgroundColor": "#F8F8F8"
+		"backgroundColor": "#FAFAFA"
 	}
 }

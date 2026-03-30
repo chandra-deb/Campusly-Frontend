@@ -47,6 +47,7 @@ export const AUTH_ENDPOINTS = {
     ME: '/auth/me',
     REFRESH: '/auth/refresh',
     REGISTER_STUDENT: '/auth/register',
+    REGISTER_ADMIN: '/auth/register/admin',
     VERIFY_EMAIL: '/auth/verify-email',
     RESEND_VERIFICATION: '/auth/resend-verification',
     FORGOT_PASSWORD: '/auth/forgot-password',
@@ -55,17 +56,64 @@ export const AUTH_ENDPOINTS = {
 
 export const ACTIVITY_ENDPOINTS = {
     LIST: '/activities',
-    LIST_FOR_STUDENT: '/activities/for-student',
     PARTICIPATION_HISTORY: '/me/participation-history',
+    MY_REGISTRATIONS: '/me/registrations',
+    MY_VOLUNTEER_WINDOW: '/me/volunteer-window',
     DETAIL: (activityId: number | string) => `/activities/${activityId}`,
     DETAIL_FOR_STUDENT: (activityId: number | string) =>
         `/activities/${activityId}/for-student`,
+    CREATE: '/activities',
+    PUBLISH: (activityId: number | string) => `/activities/${activityId}/publish`,
+    SESSIONS: (activityId: number | string) => `/activities/${activityId}/sessions`,
+    SESSION: (activityId: number | string, sessionId: number | string) =>
+        `/activities/${activityId}/sessions/${sessionId}`,
+    STAMP_RULES: (activityId: number | string) => `/activities/${activityId}/stamp-rules`,
     REGISTER: (activityId: number | string) => `/activities/${activityId}/register`,
     WITHDRAW: (activityId: number | string) => `/activities/${activityId}/withdraw`,
     WAITLIST_LEAVE: (activityId: number | string) => `/activities/${activityId}/waitlist/leave`,
+    REGISTRATIONS: (activityId: number | string) => `/activities/${activityId}/registrations`,
+    CANCEL_REGISTRATION: (activityId: number | string, studentId: number | string) =>
+        `/activities/${activityId}/registrations/${studentId}/cancel`,
     PARTICIPANTS: (activityId: number | string) => `/activities/${activityId}/participants`,
     ATTENDANCE_PROGRESS: (activityId: number | string) =>
         `/activities/${activityId}/progress`,
+    STAMP_ELIGIBILITY: (activityId: number | string) =>
+        `/activities/${activityId}/stamp-eligibility`,
+    MEMBER_INVITE: (activityId: number | string) => `/activities/${activityId}/member-invite`,
+    VOLUNTEER_SUMMARY: (activityId: number | string) =>
+        `/activities/${activityId}/volunteers/summary`,
     ATTENDANCE_CHECK: (token: string) => `/attendance/check?token=${encodeURIComponent(token)}`,
     ATTENDANCE_MARK: '/attendance/mark',
+} as const;
+
+export const ATTENDANCE_ENDPOINTS = {
+    SESSION_WINDOWS: (sessionId: number | string) => `/attendance/sessions/${sessionId}/windows`,
+    WINDOW: (windowId: number | string) => `/attendance/windows/${windowId}`,
+    WINDOW_ACTIVATE: (windowId: number | string) => `/attendance/windows/${windowId}/activate`,
+    WINDOW_DEACTIVATE: (windowId: number | string) =>
+        `/attendance/windows/${windowId}/deactivate`,
+    WINDOW_EXTEND: (windowId: number | string) => `/attendance/windows/${windowId}/extend`,
+    WINDOW_STATS: (activityId: number | string, windowId: number | string) =>
+        `/attendance/activities/${activityId}/windows/${windowId}/stats`,
+    SESSION_STATS: (activityId: number | string, sessionId: number | string) =>
+        `/attendance/activities/${activityId}/sessions/${sessionId}/stats`,
+} as const;
+
+export const VOLUNTEER_ENDPOINTS = {
+    SESSION_VOLUNTEERS: (sessionId: number | string) => `/sessions/${sessionId}/volunteers`,
+    SESSION_VOLUNTEER: (sessionId: number | string, studentId: number | string) =>
+        `/sessions/${sessionId}/volunteers/${studentId}`,
+    SESSION_VOLUNTEER_STATS: (sessionId: number | string) =>
+        `/sessions/${sessionId}/volunteers/stats`,
+    START_SHIFT: (sessionId: number | string) => `/sessions/${sessionId}/volunteer/start`,
+    END_SHIFT: (sessionId: number | string) => `/sessions/${sessionId}/volunteer/end`,
+    SHIFT_STATUS: (sessionId: number | string) => `/sessions/${sessionId}/volunteer/status`,
+    SHIFT_SCANS: (sessionId: number | string) => `/sessions/${sessionId}/volunteer/scans`,
+    TIME_CHECK: (sessionId: number | string) => `/sessions/${sessionId}/volunteer/time-check`,
+    STUDENT_SEARCH: '/students/search',
+} as const;
+
+export const ADMIN_ENDPOINTS = {
+    ORGANIZATIONS: '/admin/organizations',
+    ORGANIZATION_PRESIDENT: (orgId: number | string) => `/admin/organizations/${orgId}/president`,
 } as const;

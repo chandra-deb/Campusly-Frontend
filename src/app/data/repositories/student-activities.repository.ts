@@ -3,6 +3,7 @@ import {
     getActivities,
     getActivityParticipants,
     getParticipationHistory,
+    getMyRegistrations,
     joinWaitlist,
     leaveWaitlist,
     markAttendance,
@@ -20,6 +21,7 @@ import type {
     ActivityType,
     ParticipationHistoryActivitySummary,
     WithdrawResponse,
+    RegistrationItem,
 } from '@/app/data/models/activity.models';
 
 export interface RegisteredActivityProgressSummary {
@@ -104,6 +106,11 @@ export async function leaveStudentActivityWaitlist(activityId: number): Promise<
 
 export async function getStudentActivityParticipants(activityId: number): Promise<ActivityParticipantsResponse> {
     return getActivityParticipants(activityId);
+}
+
+export async function getMyRegisteredActivities(): Promise<RegistrationItem[]> {
+    const response = await getMyRegistrations(false);
+    return response.registrations;
 }
 
 export async function checkStudentAttendanceEligibility(

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
+import { StudentCardIcon } from '@hugeicons/core-free-icons';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
 import { startPendingPasswordReset, clearPendingPasswordReset } from '@/app/core/services/pending-password-reset.service';
@@ -100,63 +101,150 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <view class="forgot-page">
+  <view class="page">
     <up-toast ref="toastRef" />
+    <view class="ambient-glow" />
 
-    <view class="forgot-card">
-      <text class="forgot-title">Forgot Your Password?</text>
-      <text class="forgot-subtitle">Enter your student ID and we'll send you a code to reset your password</text>
+    <view class="page-inner">
+      <!-- Header -->
+      <view class="header">
+        <section-label>Password reset</section-label>
 
-      <up-form labelPosition="top">
-        <up-form-item label="Student ID" required>
-          <up-input
-            v-model="studentId"
-            type="number"
-            clearable
-            placeholder="Enter your student ID"
-            border="surround"
-          />
-        </up-form-item>
-      </up-form>
+        <view class="headline-wrap">
+          <text class="headline">Forgot your </text>
+          <text class="headline gradient-text">password?</text>
+        </view>
 
-      <up-button type="primary" :loading="submitting" :disabled="!isFormValid || submitting" @click="requestResetCode">
-        Send Reset Code
-      </up-button>
-      <up-button plain @click="goToLogin">Back to login</up-button>
+        <text class="subtitle">Enter your student ID and we'll send you a code to reset your password.</text>
+      </view>
+
+      <!-- Form Card -->
+      <app-card variant="elevated" padding="lg">
+        <view class="form">
+          <view class="field">
+            <text class="field-label">Student ID</text>
+            <app-input
+              :modelValue="studentId"
+              @update:modelValue="studentId = $event"
+              type="number"
+              placeholder="Enter your student ID"
+            >
+              <template #prefix>
+                <app-icon :icon="StudentCardIcon" :size="20" />
+              </template>
+            </app-input>
+          </view>
+        </view>
+
+        <view class="actions">
+          <app-button
+            variant="primary"
+            size="lg"
+            :block="true"
+            :loading="submitting"
+            :disabled="!isFormValid || submitting"
+            @click="requestResetCode"
+          >
+            <text class="btn-label">Send reset code</text>
+          </app-button>
+
+          <app-button
+            variant="ghost"
+            size="md"
+            :block="true"
+            @click="goToLogin"
+          >
+            <text class="btn-label-ghost">← Back to login</text>
+          </app-button>
+        </view>
+      </app-card>
     </view>
   </view>
 </template>
 
 <style scoped>
-.forgot-page {
+.page {
   min-height: 100vh;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 32rpx;
-  background: linear-gradient(180deg, #eef6ff 0%, #f8fbff 60%, #ffffff 100%);
+  background: var(--ds-background);
+  position: relative;
 }
 
-.forgot-card {
-  width: 100%;
-  max-width: 700rpx;
-  background: #ffffff;
-  border-radius: 28rpx;
-  padding: 36rpx;
-  box-shadow: 0 14rpx 40rpx rgba(15, 23, 42, 0.08);
+.ambient-glow {
+  position: absolute;
+  top: -120rpx;
+  right: -80rpx;
+  width: 400rpx;
+  height: 400rpx;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(0, 82, 255, 0.05) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.page-inner {
+  padding: 160rpx 40rpx 80rpx;
   display: flex;
   flex-direction: column;
-  gap: 24rpx;
+  gap: 32rpx;
+  animation: ds-fade-in-up 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.forgot-title {
-  font-size: 38rpx;
-  font-weight: 700;
-  color: #0f172a;
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+  margin-bottom: 8rpx;
 }
 
-.forgot-subtitle {
+.headline-wrap {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.headline {
+  font-family: var(--ds-font-display);
+  font-size: 64rpx;
+  line-height: 1.15;
+  color: var(--ds-foreground);
+  letter-spacing: -0.02em;
+}
+
+.subtitle {
+  font-size: 28rpx;
+  color: var(--ds-muted-foreground);
+  line-height: 1.6;
+}
+
+.form {
+  margin-bottom: 32rpx;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.field-label {
   font-size: 24rpx;
-  color: #475569;
+  font-weight: 600;
+  color: var(--ds-foreground);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.btn-label {
+  color: var(--ds-accent-foreground);
+  font-weight: 600;
+}
+
+.btn-label-ghost {
+  color: var(--ds-muted-foreground);
+  font-weight: 500;
 }
 </style>

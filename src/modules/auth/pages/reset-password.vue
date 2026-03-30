@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
+import {
+  Coupon01Icon,
+  SquareLock02Icon,
+  ViewIcon,
+  ViewOffSlashIcon,
+} from '@hugeicons/core-free-icons';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
 import {
@@ -247,125 +253,337 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <view class="reset-page">
+  <view class="page">
     <up-toast ref="toastRef" />
+    <view class="ambient-glow" />
 
-    <view v-if="!isCheckingState" class="reset-card">
-      <text class="reset-title">Reset your password</text>
-      <text class="reset-subtitle">Enter the 6-digit code sent to student ID {{ maskedStudentId }}@nuist.edu.cn</text>
-      <text v-if="hasBlockedState" class="reset-blocked">{{ blockMessage }}</text>
-      <text v-if="!hasBlockedState && resetCountdown > 0" class="reset-countdown">Code expires in {{ resetCountdown }}s</text>
-      <text v-else-if="!hasBlockedState" class="reset-expired">Code expired. Request a new code to continue.</text>
+    <scroll-view class="page-scroll" scroll-y enhanced :bounces="false">
+      <view class="page-inner">
+        <!-- Header -->
+        <view class="header">
+          <section-label>Reset password</section-label>
 
-      <up-form :model="formData" labelPosition="top">
-        <up-form-item label="Reset Code" required>
-          <up-input
-            v-model="formData.resetCode"
-            type="number"
-            clearable
-            maxlength="6"
-            placeholder="Enter 6-digit code"
-            border="surround"
-          />
-        </up-form-item>
+          <view class="headline-wrap">
+            <text class="headline">New </text>
+            <text class="headline gradient-text">password</text>
+          </view>
 
-        <up-form-item label="New Password" required>
-          <up-input
-            v-model="formData.password"
-            :type="isPasswordVisible ? 'text' : 'password'"
-            clearable
-            placeholder="At least 8 characters"
-            border="surround"
-            :suffixIcon="isPasswordVisible ? 'eye' : 'eye-off'"
-            @click-suffix-icon="isPasswordVisible = !isPasswordVisible"
-          />
-          <text v-if="formData.password && !isPasswordValid" class="validation-error">
-            Password must be at least 8 characters
+          <text class="subtitle">
+            Enter the 6-digit code sent to {{ maskedStudentId }}@nuist.edu.cn and choose a new password.
           </text>
-        </up-form-item>
+        </view>
 
-        <up-form-item label="Confirm Password" required>
-          <up-input
-            v-model="formData.confirmPassword"
-            :type="isConfirmVisible ? 'text' : 'password'"
-            clearable
-            placeholder="Confirm your password"
-            border="surround"
-            :suffixIcon="isConfirmVisible ? 'eye' : 'eye-off'"
-            @click-suffix-icon="isConfirmVisible = !isConfirmVisible"
-          />
-          <text v-if="formData.confirmPassword && !isConfirmPasswordValid" class="validation-error">
-            Passwords do not match
-          </text>
-        </up-form-item>
-      </up-form>
+        <!-- Blocked -->
+        <view v-if="hasBlockedState" class="blocked-card">
+          <text class="blocked-text">{{ blockMessage }}</text>
+          <app-button variant="secondary" size="sm" @click="restartPasswordReset">
+            <text class="blocked-btn-text">Start over</text>
+          </app-button>
+        </view>
 
-      <up-button type="primary" :loading="submitting" :disabled="!isFormValid || hasBlockedState" @click="resetPassword">
-        Reset Password
-      </up-button>
-      <up-button plain :disabled="!canResendCode()" :loading="sendingCode" @click="resendCode">
-        {{ countdown > 0 ? `Resend code in ${countdown}s` : 'Resend code' }}
-      </up-button>
-      <up-button v-if="resetCountdown <= 0 || hasBlockedState" plain type="warning" @click="restartPasswordReset">
-        Start over
-      </up-button>
-      <up-button plain @click="goToLogin">Back to login</up-button>
-    </view>
+        <!-- Timer / Expired -->
+        <view v-if="!hasBlockedState && !isCheckingState" class="status-row">
+          <view v-if="resetCountdown > 0" class="timer-badge">
+            <view class="timer-dot" />
+            <text class="timer-text">Code expires in {{ resetCountdown }}s</text>
+          </view>
+          <view v-else class="timer-badge timer-badge--expired">
+            <text class="timer-text timer-text--expired">Code expired — request a new one</text>
+          </view>
+        </view>
+
+        <!-- Form Card -->
+        <app-card v-if="!isCheckingState && !hasBlockedState" variant="elevated" padding="lg">
+          <view class="form">
+            <!-- Reset Code -->
+            <view class="field">
+              <text class="field-label">Reset Code</text>
+              <app-input
+                :modelValue="formData.resetCode"
+                @update:modelValue="formData.resetCode = $event"
+                type="number"
+                placeholder="Enter 6-digit code"
+                :maxlength="6"
+              >
+                <template #prefix>
+                  <app-icon :icon="Coupon01Icon" :size="20" />
+                </template>
+              </app-input>
+            </view>
+
+            <!-- New Password -->
+            <view class="field">
+              <text class="field-label">New Password</text>
+              <app-input
+                :modelValue="formData.password"
+                @update:modelValue="formData.password = $event"
+                type="text"
+                :password="!isPasswordVisible"
+                placeholder="At least 8 characters"
+              >
+                <template #prefix>
+                  <app-icon :icon="SquareLock02Icon" :size="20" />
+                </template>
+                <template #suffix>
+                  <view class="toggle-btn" @click.stop="isPasswordVisible = !isPasswordVisible">
+                    <app-icon
+                      :icon="ViewIcon"
+                      :alt-icon="ViewOffSlashIcon"
+                      :show-alt="!isPasswordVisible"
+                      :size="20"
+                    />
+                  </view>
+                </template>
+              </app-input>
+              <text v-if="formData.password && !isPasswordValid" class="validation-hint">
+                Password must be at least 8 characters
+              </text>
+            </view>
+
+            <!-- Confirm Password -->
+            <view class="field">
+              <text class="field-label">Confirm Password</text>
+              <app-input
+                :modelValue="formData.confirmPassword"
+                @update:modelValue="formData.confirmPassword = $event"
+                type="text"
+                :password="!isConfirmVisible"
+                placeholder="Re-enter your password"
+              >
+                <template #prefix>
+                  <app-icon :icon="SquareLock02Icon" :size="20" />
+                </template>
+                <template #suffix>
+                  <view class="toggle-btn" @click.stop="isConfirmVisible = !isConfirmVisible">
+                    <app-icon
+                      :icon="ViewIcon"
+                      :alt-icon="ViewOffSlashIcon"
+                      :show-alt="!isConfirmVisible"
+                      :size="20"
+                    />
+                  </view>
+                </template>
+              </app-input>
+              <text v-if="formData.confirmPassword && !isConfirmPasswordValid" class="validation-hint">
+                Passwords do not match
+              </text>
+            </view>
+          </view>
+
+          <view class="actions">
+            <app-button
+              variant="primary"
+              size="lg"
+              :block="true"
+              :loading="submitting"
+              :disabled="!isFormValid"
+              @click="resetPassword"
+            >
+              <text class="btn-label">Reset password</text>
+            </app-button>
+
+            <app-button
+              variant="secondary"
+              size="md"
+              :block="true"
+              :loading="sendingCode"
+              :disabled="!canResendCode()"
+              @click="resendCode"
+            >
+              <text class="btn-label-secondary">
+                {{ countdown > 0 ? `Resend code in ${countdown}s` : 'Resend code' }}
+              </text>
+            </app-button>
+
+            <app-button
+              variant="ghost"
+              size="md"
+              :block="true"
+              @click="goToLogin"
+            >
+              <text class="btn-label-ghost">← Back to login</text>
+            </app-button>
+          </view>
+        </app-card>
+      </view>
+    </scroll-view>
   </view>
 </template>
 
 <style scoped>
-.reset-page {
+.page {
   min-height: 100vh;
+  background: var(--ds-background);
+  position: relative;
   display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 32rpx;
-  background: linear-gradient(180deg, #eef6ff 0%, #f8fbff 60%, #ffffff 100%);
+  flex-direction: column;
 }
 
-.reset-card {
-  width: 100%;
-  max-width: 700rpx;
-  background: #ffffff;
-  border-radius: 28rpx;
-  padding: 36rpx;
-  box-shadow: 0 14rpx 40rpx rgba(15, 23, 42, 0.08);
+.ambient-glow {
+  position: absolute;
+  top: -160rpx;
+  left: -120rpx;
+  width: 480rpx;
+  height: 480rpx;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(0, 82, 255, 0.05) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.page-scroll {
+  flex: 1;
+}
+
+.page-inner {
+  padding: 140rpx 40rpx 80rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 28rpx;
+  animation: ds-fade-in-up 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* ── Header ────────────────────────────────────────────── */
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+  margin-bottom: 4rpx;
+}
+
+.headline-wrap {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.headline {
+  font-family: var(--ds-font-display);
+  font-size: 64rpx;
+  line-height: 1.15;
+  color: var(--ds-foreground);
+  letter-spacing: -0.02em;
+}
+
+.subtitle {
+  font-size: 28rpx;
+  color: var(--ds-muted-foreground);
+  line-height: 1.6;
+}
+
+/* ── Status ────────────────────────────────────────────── */
+.status-row {
+  display: flex;
+  flex-direction: row;
+}
+
+.timer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 10rpx 20rpx;
+  border-radius: var(--ds-radius-pill);
+  background: rgba(0, 82, 255, 0.06);
+  border: 2rpx solid rgba(0, 82, 255, 0.15);
+}
+
+.timer-badge--expired {
+  background: #FEF2F2;
+  border-color: rgba(220, 38, 38, 0.15);
+}
+
+.timer-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: var(--ds-accent);
+  animation: ds-pulse 2s infinite;
+}
+
+.timer-text {
+  font-size: 24rpx;
+  color: var(--ds-accent);
+  font-weight: 500;
+}
+
+.timer-text--expired {
+  color: var(--ds-error);
+}
+
+/* ── Blocked ───────────────────────────────────────────── */
+.blocked-card {
+  background: #FEF2F2;
+  border: 2rpx solid rgba(220, 38, 38, 0.15);
+  border-radius: var(--ds-radius-lg);
+  padding: 32rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+}
+
+.blocked-text {
+  font-size: 26rpx;
+  color: var(--ds-error);
+  line-height: 1.5;
+}
+
+.blocked-btn-text {
+  color: var(--ds-foreground);
+  font-weight: 500;
+}
+
+/* ── Form ──────────────────────────────────────────────── */
+.form {
   display: flex;
   flex-direction: column;
   gap: 24rpx;
+  margin-bottom: 32rpx;
 }
 
-.reset-title {
-  font-size: 38rpx;
-  font-weight: 700;
-  color: #0f172a;
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
 }
 
-.reset-subtitle {
+.field-label {
   font-size: 24rpx;
-  color: #475569;
+  font-weight: 600;
+  color: var(--ds-foreground);
 }
 
-.reset-countdown {
-  font-size: 24rpx;
-  color: #1d4ed8;
+.validation-hint {
+  font-size: 22rpx;
+  color: var(--ds-error);
 }
 
-.reset-expired {
-  font-size: 24rpx;
-  color: #b91c1c;
+.toggle-btn {
+  width: 48rpx;
+  height: 48rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.reset-blocked {
-  font-size: 24rpx;
-  color: #9a3412;
+/* ── Actions ───────────────────────────────────────────── */
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
 }
 
-.validation-error {
-  font-size: 20rpx;
-  color: #b91c1c;
-  margin-top: 8rpx;
-  display: block;
+.btn-label {
+  color: var(--ds-accent-foreground);
+  font-weight: 600;
+}
+
+.btn-label-secondary {
+  color: var(--ds-foreground);
+  font-weight: 500;
+}
+
+.btn-label-ghost {
+  color: var(--ds-muted-foreground);
+  font-weight: 500;
 }
 </style>

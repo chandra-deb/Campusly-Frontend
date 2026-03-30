@@ -1,28 +1,30 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/app/store/auth.store';
 import { APP_ROUTES, isValidInternalRoute, toPageUrl } from '@/app/routes/app-routes';
 import { getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
 import { getPendingPasswordResetStatus } from '@/app/core/services/pending-password-reset.service';
+import { resolveAuthenticatedHomeRoute } from '@/app/routes/auth-flow.resolver';
 
 const authStore = useAuthStore();
 
-const studentId = ref('');
+const identifier = ref('');
 const password = ref('');
 const loading = ref(false);
 const errorMessage = ref('');
 const returnUrl = ref('');
-const pendingStudentId = ref('');
-const pendingPasswordResetStudentId = ref('');
 
-function extractStudentIdFromEmail(email: string): string {
-  const match = /^(\d+)@nuist\.edu\.cn$/i.exec(email.trim());
-  return match?.[1] ?? '';
-}
+const pendingEmail = computed(() => getPendingVerificationStatus().state?.email ?? '');
+const resetEmail = computed(() => getPendingPasswordResetStatus().state?.email ?? '');
 
-function toStudentEmail(id: string): string {
-  return `${id.trim()}@nuist.edu.cn`;
+function normalizeLoginEmail(value: string): string {
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) {
+    return `${trimmed}@nuist.edu.cn`;
+  }
+
+  return trimmed;
 }
 
 onLoad((query) => {
@@ -30,36 +32,18 @@ onLoad((query) => {
     const decoded = decodeURIComponent(query.returnUrl);
     returnUrl.value = isValidInternalRoute(decoded) ? decoded : '';
   }
-
-  const verificationEmail = getPendingVerificationStatus().state?.email ?? '';
-  const resetEmail = getPendingPasswordResetStatus().state?.email ?? '';
-  pendingStudentId.value = extractStudentIdFromEmail(verificationEmail);
-  pendingPasswordResetStudentId.value = extractStudentIdFromEmail(resetEmail);
 });
 
 function goToRegister() {
-  uni.navigateTo({
-    url: toPageUrl(APP_ROUTES.AUTH_REGISTER),
-  });
+  uni.navigateTo({ url: toPageUrl(APP_ROUTES.AUTH_REGISTER) });
 }
 
 function goToVerifyEmail() {
-  uni.navigateTo({
-    url: toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL),
-  });
+  uni.navigateTo({ url: toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL) });
 }
 
 function goToForgotPassword() {
-  const query = studentId.value.trim() ? `?studentId=${encodeURIComponent(studentId.value.trim())}` : '';
-  uni.navigateTo({
-    url: `${toPageUrl(APP_ROUTES.AUTH_FORGOT_PASSWORD)}${query}`,
-  });
-}
-
-function continuePasswordReset() {
-  uni.navigateTo({
-    url: toPageUrl(APP_ROUTES.AUTH_RESET_PASSWORD),
-  });
+  uni.navigateTo({ url: toPageUrl(APP_ROUTES.AUTH_FORGOT_PASSWORD) });
 }
 
 async function submitLogin() {
@@ -67,22 +51,27 @@ async function submitLogin() {
     return;
   }
 
-  errorMessage.value = '';
   loading.value = true;
+  errorMessage.value = '';
 
   try {
-    const id = studentId.value.trim();
-    if (!/^\d+$/.test(id)) {
-      errorMessage.value = 'Please enter a valid student ID';
+    const email = normalizeLoginEmail(identifier.value);
+
+    if (!email || !password.value.trim()) {
+      errorMessage.value = 'Enter your email or student ID, then your password.';
       return;
     }
 
-    await authStore.login(toStudentEmail(id), password.value);
+    await authStore.login(email, password.value);
+    await authStore.hydrateSessionFromServer();
+
     uni.redirectTo({
-      url: returnUrl.value || toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
+      url:
+        returnUrl.value ||
+        toPageUrl(resolveAuthenticatedHomeRoute(authStore.user.value, authStore.effectiveRoleMode.value)),
     });
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Login failed';
+    errorMessage.value = error instanceof Error ? error.message : 'Login failed.';
   } finally {
     loading.value = false;
   }
@@ -90,115 +79,70 @@ async function submitLogin() {
 </script>
 
 <template>
-  <view class="login-page">
-    <view class="login-card">
-      <text class="login-title">Student Login</text>
-      <view v-if="pendingPasswordResetStudentId" class="password-reset-reminder">
-        <text class="password-reset-reminder-text">Password reset is pending for student ID {{ pendingPasswordResetStudentId }}. Continue resetting your password.</text>
-        <up-button size="small" plain @click="continuePasswordReset">Continue password reset</up-button>
-      </view>
-      <view v-if="pendingStudentId" class="verify-reminder">
-        <text class="verify-reminder-text">Verification is pending for student ID {{ pendingStudentId }}. Continue on the verify page.</text>
-        <up-button size="small" plain @click="goToVerifyEmail">Continue verification</up-button>
-      </view>
-      <up-input
-        v-model="studentId"
-        placeholder="Enter your student ID"
-        type="text"
-        inputType="number"
-        clearable
-        border="surround"
+  <view class="ds-page-shell">
+    <view class="ds-page-stack">
+      <section-label pulse>Sign In</section-label>
+      <text class="ds-title">Welcome back</text>
+      <text class="ds-subtitle">
+        Use your campus email or numeric student ID. Admin and president accounts use the same login.
+      </text>
+
+      <state-banner
+        v-if="pendingEmail"
+        tone="warning"
+        title="Email verification pending"
+        :message="`${pendingEmail} still needs verification before normal login.`"
+      >
+        <template #action>
+          <app-button variant="ghost" size="sm" @click="goToVerifyEmail">Continue verification</app-button>
+        </template>
+      </state-banner>
+
+      <state-banner
+        v-if="resetEmail"
+        tone="info"
+        title="Password reset in progress"
+        :message="`A reset code was requested for ${resetEmail}.`"
       />
-      <up-input
-        v-model="password"
-        placeholder="Enter your password"
-        type="password"
-        clearable
-        border="surround"
-      />
-      <view class="forgot-password-link">
-        <text @click="goToForgotPassword" class="link-text">Forgot your password?</text>
-      </view>
-      <text v-if="errorMessage" class="error-text">{{ errorMessage }}</text>
-      <up-button type="primary" :loading="loading" @click="submitLogin">Sign in</up-button>
-      <up-button plain @click="goToRegister">Create student account</up-button>
+
+      <app-card variant="elevated" padding="md">
+        <view class="ds-page-stack">
+          <view class="ds-kv">
+            <text class="ds-kv__label">Email or Student ID</text>
+            <app-input
+              :modelValue="identifier"
+              @update:modelValue="identifier = $event"
+              placeholder="e.g. 20231234 or user@nuist.edu.cn"
+            />
+          </view>
+
+          <view class="ds-kv">
+            <text class="ds-kv__label">Password</text>
+            <app-input
+              :modelValue="password"
+              @update:modelValue="password = $event"
+              :password="true"
+              placeholder="Enter your password"
+            />
+          </view>
+
+          <state-banner
+            v-if="errorMessage"
+            tone="danger"
+            title="Unable to sign in"
+            :message="errorMessage"
+          />
+
+          <app-button variant="primary" size="lg" :block="true" :loading="loading" @click="submitLogin">
+            Sign in
+          </app-button>
+
+          <view class="ds-row">
+            <text class="ds-subtitle ds-link-text" @click="goToForgotPassword">Forgot password?</text>
+            <text class="ds-subtitle ds-link-text" @click="goToRegister">Create account</text>
+          </view>
+        </view>
+      </app-card>
     </view>
   </view>
 </template>
-
-<style scoped>
-.login-page {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 32rpx;
-  background: #f5f7fa;
-}
-
-.login-card {
-  width: 100%;
-  max-width: 680rpx;
-  display: flex;
-  flex-direction: column;
-  gap: 24rpx;
-  padding: 32rpx;
-  border-radius: 24rpx;
-  background: #ffffff;
-  box-shadow: 0 12rpx 40rpx rgba(15, 23, 42, 0.08);
-}
-
-.login-title {
-  font-size: 36rpx;
-  font-weight: 600;
-}
-
-.error-text {
-  color: #dc2626;
-  font-size: 24rpx;
-}
-
-.verify-reminder {
-  display: flex;
-  flex-direction: column;
-  gap: 16rpx;
-  padding: 20rpx;
-  border-radius: 20rpx;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-}
-
-.verify-reminder-text {
-  color: #1e3a8a;
-  font-size: 24rpx;
-  line-height: 1.4;
-}
-
-.password-reset-reminder {
-  display: flex;
-  flex-direction: column;
-  gap: 16rpx;
-  padding: 20rpx;
-  border-radius: 20rpx;
-  background: #fef3c7;
-  border: 1px solid #fcd34d;
-}
-
-.password-reset-reminder-text {
-  color: #92400e;
-  font-size: 24rpx;
-  line-height: 1.4;
-}
-
-.forgot-password-link {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.link-text {
-  color: #1d4ed8;
-  font-size: 24rpx;
-  text-decoration: underline;
-  cursor: pointer;
-}
-</style>

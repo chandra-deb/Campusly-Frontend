@@ -1,33 +1,89 @@
-import { ACTIVITY_ENDPOINTS } from '@/app/core/constants/api.constants';
-import { request } from '@/app/data/api/http.client';
+import {
+    ACTIVITY_ENDPOINTS,
+    ATTENDANCE_ENDPOINTS,
+    VOLUNTEER_ENDPOINTS,
+} from '@/app/core/constants/api.constants';
 import { appendQueryToPath, buildQueryString } from '@/app/core/utils/query-string';
+import { request } from '@/app/data/api/http.client';
 import type {
+    ActivityCreateRequest,
     ActivityDetailWithStatus,
+    ActivityListParams,
     ActivityParticipantsResponse,
+    ActivityRegistrationsResponse,
+    ActivitySession,
+    ActivitySessionCreateRequest,
+    ActivitySessionUpdateRequest,
+    ActivityStampEligibilityResponse,
+    ActivitySummary,
+    ActivityVolunteerSummaryResponse,
+    AssignVolunteersRequest,
     AttendanceCheckResponse,
     AttendanceMarkRequest,
     AttendanceMarkResponse,
     AttendanceProgressResponse,
+    AttendanceWindowCreateRequest,
+    AttendanceWindowSummary,
+    CancelRegistrationRequest,
+    CancelRegistrationResponse,
+    EndShiftResponse,
     LeaveWaitlistResponse,
-    ActivityListParams,
+    MemberInviteInfoResponse,
+    MemberInviteResponse,
+    MemberInviteRevokeResponse,
+    MyRegistrationsResponse,
     ParticipationHistoryResponse,
     RegistrationResultResponse,
-    ActivitySummary,
+    SessionAttendanceStatsResponse,
+    SessionVolunteerStatsResponse,
+    StampRule,
+    StampRuleCreateRequest,
+    StudentSearchResponse,
+    TimeSyncCheckRequest,
+    TimeSyncInfo,
+    VolunteerHomeWindowResponse,
+    VolunteerListResponse,
+    VolunteerScansListResponse,
+    VolunteerShiftStatusResponse,
+    WindowAttendanceStatsResponse,
     WithdrawResponse,
 } from '@/app/data/models/activity.models';
 import {
     mapActivityDetailWithStatus,
     mapActivityParticipantsResponse,
+    mapActivityRegistrationsResponse,
+    mapActivitySession,
+    mapActivityStampEligibilityResponse,
+    mapActivitySummary,
+    mapActivityVolunteerSummaryResponse,
     mapAttendanceCheckResponse,
     mapAttendanceMarkResponse,
     mapAttendanceProgressResponse,
-    mapParticipationHistoryResponse,
-    mapActivitySummary,
+    mapAttendanceWindowSummary,
+    mapCancelRegistrationResponse,
+    mapEndShiftResponse,
     mapLeaveWaitlistResponse,
+    mapMemberInviteInfoResponse,
+    mapMemberInviteResponse,
+    mapMemberInviteRevokeResponse,
+    mapMyRegistrationsResponse,
+    mapParticipationHistoryResponse,
     mapRegistrationResultResponse,
+    mapSessionAttendanceStatsResponse,
+    mapSessionVolunteerStatsResponse,
+    mapStampRule,
+    mapStartShiftResponse,
+    mapStudentSearchResponse,
+    mapTimeSyncInfo,
+    mapVolunteerHomeWindowResponse,
+    mapVolunteerListResponse,
+    mapVolunteerScansListResponse,
+    mapVolunteerShiftStatusResponse,
+    mapWindowAttendanceStatsResponse,
     mapWithdrawResponse,
-    unwrapApiPayload,
 } from '@/app/data/models/activity.models';
+import { asArray, unwrapApiPayload } from '@/app/data/models/model.utils';
+import type { StartShiftResponse } from '@/app/data/models/activity.models';
 
 function toQuery(params?: ActivityListParams): string {
     if (!params) {
@@ -50,8 +106,16 @@ export async function getActivities(params?: ActivityListParams): Promise<Activi
         method: 'GET',
     });
 
-    const rawItems = unwrapApiPayload<unknown[]>(response);
-    return (Array.isArray(rawItems) ? rawItems : []).map(mapActivitySummary);
+    return asArray(unwrapApiPayload<unknown[]>(response)).map(mapActivitySummary);
+}
+
+export async function getActivityDetailForStudent(activityId: number): Promise<ActivityDetailWithStatus> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.DETAIL_FOR_STUDENT(activityId),
+        method: 'GET',
+    });
+
+    return mapActivityDetailWithStatus(response);
 }
 
 export async function getParticipationHistory(): Promise<ParticipationHistoryResponse> {
@@ -60,20 +124,27 @@ export async function getParticipationHistory(): Promise<ParticipationHistoryRes
         method: 'GET',
     });
 
-    const payload = unwrapApiPayload<unknown>(response);
-    return mapParticipationHistoryResponse(payload);
+    return mapParticipationHistoryResponse(response);
 }
 
-export async function getActivityDetailForStudent(
-    activityId: number,
-): Promise<ActivityDetailWithStatus> {
+export async function getMyRegistrations(includeWithdrawn = false): Promise<MyRegistrationsResponse> {
     const response = await request<unknown>({
-        url: ACTIVITY_ENDPOINTS.DETAIL_FOR_STUDENT(activityId),
+        url: appendQueryToPath(ACTIVITY_ENDPOINTS.MY_REGISTRATIONS, {
+            include_withdrawn: includeWithdrawn ? 'true' : undefined,
+        }),
         method: 'GET',
     });
 
-    const payload = unwrapApiPayload<unknown>(response);
-    return mapActivityDetailWithStatus(payload);
+    return mapMyRegistrationsResponse(response);
+}
+
+export async function getVolunteerHomeWindow(): Promise<VolunteerHomeWindowResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.MY_VOLUNTEER_WINDOW,
+        method: 'GET',
+    });
+
+    return mapVolunteerHomeWindowResponse(response);
 }
 
 export async function getActivityParticipants(activityId: number): Promise<ActivityParticipantsResponse> {
@@ -82,8 +153,7 @@ export async function getActivityParticipants(activityId: number): Promise<Activ
         method: 'GET',
     });
 
-    const payload = unwrapApiPayload<unknown>(response);
-    return mapActivityParticipantsResponse(payload);
+    return mapActivityParticipantsResponse(response);
 }
 
 export async function getActivityAttendanceProgress(activityId: number): Promise<AttendanceProgressResponse> {
@@ -92,49 +162,40 @@ export async function getActivityAttendanceProgress(activityId: number): Promise
         method: 'GET',
     });
 
-    const payload = unwrapApiPayload<unknown>(response);
-    return mapAttendanceProgressResponse(payload);
+    return mapAttendanceProgressResponse(response);
 }
 
-export async function checkAttendanceEligibility(
-    token: string,
-): Promise<AttendanceCheckResponse> {
+export async function checkAttendanceEligibility(token: string): Promise<AttendanceCheckResponse> {
     const response = await request<unknown>({
         url: ACTIVITY_ENDPOINTS.ATTENDANCE_CHECK(token),
         method: 'GET',
     });
 
-    const payload = unwrapApiPayload<unknown>(response);
-    return mapAttendanceCheckResponse(payload);
+    return mapAttendanceCheckResponse(response);
 }
 
-export async function markAttendance(
-    payload: AttendanceMarkRequest,
-): Promise<AttendanceMarkResponse> {
+export async function markAttendance(payload: AttendanceMarkRequest): Promise<AttendanceMarkResponse> {
     const response = await request<unknown>({
         url: ACTIVITY_ENDPOINTS.ATTENDANCE_MARK,
         method: 'POST',
         data: payload,
     });
 
-    const responsePayload = unwrapApiPayload<unknown>(response);
-    return mapAttendanceMarkResponse(responsePayload);
+    return mapAttendanceMarkResponse(response);
 }
 
 export async function registerForActivity(
     activityId: number,
     inviteToken?: string,
 ): Promise<RegistrationResultResponse> {
-    const endpoint = ACTIVITY_ENDPOINTS.REGISTER(activityId);
     const response = await request<unknown>({
-        url: appendQueryToPath(endpoint, {
+        url: appendQueryToPath(ACTIVITY_ENDPOINTS.REGISTER(activityId), {
             invite: inviteToken || undefined,
         }),
         method: 'POST',
     });
 
-    const payload = unwrapApiPayload<unknown>(response);
-    return mapRegistrationResultResponse(payload);
+    return mapRegistrationResultResponse(response);
 }
 
 export async function withdrawFromActivity(activityId: number): Promise<WithdrawResponse> {
@@ -143,8 +204,7 @@ export async function withdrawFromActivity(activityId: number): Promise<Withdraw
         method: 'POST',
     });
 
-    const payload = unwrapApiPayload<unknown>(response);
-    return mapWithdrawResponse(payload);
+    return mapWithdrawResponse(response);
 }
 
 export async function leaveWaitlist(activityId: number): Promise<LeaveWaitlistResponse> {
@@ -153,8 +213,7 @@ export async function leaveWaitlist(activityId: number): Promise<LeaveWaitlistRe
         method: 'POST',
     });
 
-    const payload = unwrapApiPayload<unknown>(response);
-    return mapLeaveWaitlistResponse(payload);
+    return mapLeaveWaitlistResponse(response);
 }
 
 export async function joinWaitlist(
@@ -162,4 +221,348 @@ export async function joinWaitlist(
     inviteToken?: string,
 ): Promise<RegistrationResultResponse> {
     return registerForActivity(activityId, inviteToken);
+}
+
+export async function createActivity(payload: ActivityCreateRequest): Promise<ActivitySummary> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.CREATE,
+        method: 'POST',
+        data: payload,
+    });
+
+    return mapActivitySummary(response);
+}
+
+export async function addActivitySession(
+    activityId: number,
+    payload: ActivitySessionCreateRequest,
+): Promise<ActivitySession> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.SESSIONS(activityId),
+        method: 'POST',
+        data: payload,
+    });
+
+    return mapActivitySession(response);
+}
+
+export async function updateActivitySession(
+    activityId: number,
+    sessionId: number,
+    payload: ActivitySessionUpdateRequest,
+): Promise<ActivitySession> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.SESSION(activityId, sessionId),
+        method: 'PATCH' as UniApp.RequestOptions['method'],
+        data: payload,
+    });
+
+    return mapActivitySession(response);
+}
+
+export async function deleteActivitySession(activityId: number, sessionId: number): Promise<void> {
+    await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.SESSION(activityId, sessionId),
+        method: 'DELETE',
+    });
+}
+
+export async function createStampRule(activityId: number, payload: StampRuleCreateRequest): Promise<StampRule> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.STAMP_RULES(activityId),
+        method: 'POST',
+        data: payload,
+    });
+
+    return mapStampRule(response);
+}
+
+export async function publishActivity(activityId: number): Promise<ActivitySummary> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.PUBLISH(activityId),
+        method: 'PATCH' as UniApp.RequestOptions['method'],
+    });
+
+    return mapActivitySummary(response);
+}
+
+export async function getActivityRegistrations(
+    activityId: number,
+    status?: string,
+): Promise<ActivityRegistrationsResponse> {
+    const response = await request<unknown>({
+        url: appendQueryToPath(ACTIVITY_ENDPOINTS.REGISTRATIONS(activityId), {
+            status: status || undefined,
+        }),
+        method: 'GET',
+    });
+
+    return mapActivityRegistrationsResponse(response);
+}
+
+export async function cancelActivityRegistration(
+    activityId: number,
+    studentId: number,
+    payload: CancelRegistrationRequest,
+): Promise<CancelRegistrationResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.CANCEL_REGISTRATION(activityId, studentId),
+        method: 'POST',
+        data: payload,
+    });
+
+    return mapCancelRegistrationResponse(response);
+}
+
+export async function getMemberInviteInfo(activityId: number): Promise<MemberInviteInfoResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.MEMBER_INVITE(activityId),
+        method: 'GET',
+    });
+
+    return mapMemberInviteInfoResponse(response);
+}
+
+export async function generateMemberInvite(activityId: number): Promise<MemberInviteResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.MEMBER_INVITE(activityId),
+        method: 'POST',
+    });
+
+    return mapMemberInviteResponse(response);
+}
+
+export async function revokeMemberInvite(activityId: number): Promise<MemberInviteRevokeResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.MEMBER_INVITE(activityId),
+        method: 'DELETE',
+    });
+
+    return mapMemberInviteRevokeResponse(response);
+}
+
+export async function getStampEligibility(activityId: number): Promise<ActivityStampEligibilityResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.STAMP_ELIGIBILITY(activityId),
+        method: 'GET',
+    });
+
+    return mapActivityStampEligibilityResponse(response);
+}
+
+export async function getActivityVolunteerSummary(
+    activityId: number,
+): Promise<ActivityVolunteerSummaryResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.VOLUNTEER_SUMMARY(activityId),
+        method: 'GET',
+    });
+
+    return mapActivityVolunteerSummaryResponse(response);
+}
+
+export async function getSessionWindows(sessionId: number): Promise<AttendanceWindowSummary[]> {
+    const response = await request<unknown>({
+        url: ATTENDANCE_ENDPOINTS.SESSION_WINDOWS(sessionId),
+        method: 'GET',
+    });
+
+    return asArray(unwrapApiPayload<unknown[]>(response)).map(mapAttendanceWindowSummary);
+}
+
+export async function createAttendanceWindow(
+    sessionId: number,
+    payload: AttendanceWindowCreateRequest,
+): Promise<AttendanceWindowSummary> {
+    const response = await request<unknown>({
+        url: ATTENDANCE_ENDPOINTS.SESSION_WINDOWS(sessionId),
+        method: 'POST',
+        data: payload,
+    });
+
+    return mapAttendanceWindowSummary(response);
+}
+
+export async function getAttendanceWindow(windowId: number): Promise<AttendanceWindowSummary> {
+    const response = await request<unknown>({
+        url: ATTENDANCE_ENDPOINTS.WINDOW(windowId),
+        method: 'GET',
+    });
+
+    return mapAttendanceWindowSummary(response);
+}
+
+export async function activateAttendanceWindow(windowId: number): Promise<AttendanceWindowSummary> {
+    const response = await request<unknown>({
+        url: ATTENDANCE_ENDPOINTS.WINDOW_ACTIVATE(windowId),
+        method: 'POST',
+    });
+
+    return mapAttendanceWindowSummary(response);
+}
+
+export async function deactivateAttendanceWindow(windowId: number): Promise<AttendanceWindowSummary> {
+    const response = await request<unknown>({
+        url: ATTENDANCE_ENDPOINTS.WINDOW_DEACTIVATE(windowId),
+        method: 'POST',
+    });
+
+    return mapAttendanceWindowSummary(response);
+}
+
+export async function extendAttendanceWindow(
+    windowId: number,
+    minutes: number,
+): Promise<AttendanceWindowSummary> {
+    const response = await request<unknown>({
+        url: ATTENDANCE_ENDPOINTS.WINDOW_EXTEND(windowId),
+        method: 'POST',
+        data: {
+            minutes,
+        },
+    });
+
+    return mapAttendanceWindowSummary(response);
+}
+
+export async function deleteAttendanceWindow(windowId: number): Promise<void> {
+    await request<unknown>({
+        url: ATTENDANCE_ENDPOINTS.WINDOW(windowId),
+        method: 'DELETE',
+    });
+}
+
+export async function getSessionAttendanceStats(
+    activityId: number,
+    sessionId: number,
+): Promise<SessionAttendanceStatsResponse> {
+    const response = await request<unknown>({
+        url: ATTENDANCE_ENDPOINTS.SESSION_STATS(activityId, sessionId),
+        method: 'GET',
+    });
+
+    return mapSessionAttendanceStatsResponse(response);
+}
+
+export async function getWindowAttendanceStats(
+    activityId: number,
+    windowId: number,
+): Promise<WindowAttendanceStatsResponse> {
+    const response = await request<unknown>({
+        url: ATTENDANCE_ENDPOINTS.WINDOW_STATS(activityId, windowId),
+        method: 'GET',
+    });
+
+    return mapWindowAttendanceStatsResponse(response);
+}
+
+export async function searchStudents(query: string): Promise<StudentSearchResponse> {
+    const response = await request<unknown>({
+        url: appendQueryToPath(VOLUNTEER_ENDPOINTS.STUDENT_SEARCH, {
+            q: query,
+            limit: 20,
+        }),
+        method: 'GET',
+    });
+
+    return mapStudentSearchResponse(response);
+}
+
+export async function assignVolunteers(
+    sessionId: number,
+    payload: AssignVolunteersRequest,
+): Promise<VolunteerListResponse> {
+    await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.SESSION_VOLUNTEERS(sessionId),
+        method: 'POST',
+        data: payload,
+    });
+
+    return listSessionVolunteers(sessionId);
+}
+
+export async function listSessionVolunteers(sessionId: number): Promise<VolunteerListResponse> {
+    const response = await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.SESSION_VOLUNTEERS(sessionId),
+        method: 'GET',
+    });
+
+    return mapVolunteerListResponse(response);
+}
+
+export async function removeSessionVolunteer(sessionId: number, studentId: number): Promise<void> {
+    await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.SESSION_VOLUNTEER(sessionId, studentId),
+        method: 'DELETE',
+    });
+}
+
+export async function getSessionVolunteerStats(
+    sessionId: number,
+): Promise<SessionVolunteerStatsResponse> {
+    const response = await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.SESSION_VOLUNTEER_STATS(sessionId),
+        method: 'GET',
+    });
+
+    return mapSessionVolunteerStatsResponse(response);
+}
+
+export async function startVolunteerShift(sessionId: number): Promise<StartShiftResponse> {
+    const response = await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.START_SHIFT(sessionId),
+        method: 'GET',
+    });
+
+    return mapStartShiftResponse(response);
+}
+
+export async function endVolunteerShift(sessionId: number): Promise<EndShiftResponse> {
+    const response = await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.END_SHIFT(sessionId),
+        method: 'POST',
+    });
+
+    return mapEndShiftResponse(response);
+}
+
+export async function getVolunteerShiftStatus(
+    sessionId: number,
+): Promise<VolunteerShiftStatusResponse> {
+    const response = await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.SHIFT_STATUS(sessionId),
+        method: 'GET',
+    });
+
+    return mapVolunteerShiftStatusResponse(response);
+}
+
+export async function getVolunteerScans(
+    sessionId: number,
+    windowId: number,
+    since?: string | null,
+): Promise<VolunteerScansListResponse> {
+    const response = await request<unknown>({
+        url: appendQueryToPath(VOLUNTEER_ENDPOINTS.SHIFT_SCANS(sessionId), {
+            window_id: windowId,
+            since: since || undefined,
+            limit: 50,
+        }),
+        method: 'GET',
+    });
+
+    return mapVolunteerScansListResponse(response);
+}
+
+export async function checkVolunteerTimeSync(
+    sessionId: number,
+    payload: TimeSyncCheckRequest,
+): Promise<TimeSyncInfo> {
+    const response = await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.TIME_CHECK(sessionId),
+        method: 'POST',
+        data: payload,
+    });
+
+    return mapTimeSyncInfo(response);
 }

@@ -1,22 +1,37 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
+import {
+  ArrowRight01Icon,
+  Building02Icon,
+  CapRoundIcon,
+  SquareLock02Icon,
+  StudentCardIcon,
+  UserIcon,
+  ViewIcon,
+  ViewOffSlashIcon,
+} from '@hugeicons/core-free-icons';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
-import { getPendingVerificationStatus, startPendingVerification } from '@/app/core/services/pending-verification.service';
+import {
+  getPendingVerificationStatus,
+  startPendingVerification,
+} from '@/app/core/services/pending-verification.service';
 import { getPendingPasswordResetStatus } from '@/app/core/services/pending-password-reset.service';
-
-type ToastType = 'default' | 'error' | 'success' | 'loading';
 
 const authStore = useAuthStore();
 
-const formRef = ref<any | null>(null);
-const toastRef = ref<any | null>(null);
 const submitting = ref(false);
+const errorMessage = ref('');
+const successMessage = ref('');
 const pendingVerificationStudentId = ref('');
 const pendingPasswordResetStudentId = ref('');
+const passwordVisible = ref(false);
+const confirmPasswordVisible = ref(false);
 
-const hasPendingVerification = computed(() => Boolean(pendingVerificationStudentId.value));
+const hasPendingVerification = computed(() =>
+  Boolean(pendingVerificationStudentId.value),
+);
 
 const departmentOptions = [
   { text: 'Computer Science & Technology', value: 'CST' },
@@ -26,17 +41,19 @@ const departmentOptions = [
   { text: 'Others', value: 'OTHERS' },
 ] as const;
 
-const departmentColumns = [departmentOptions];
-const departmentPickerValue = ref<string[]>([]);
-
 const yearOptions = [
-  { text: '1', value: '1' },
-  { text: '2', value: '2' },
-  { text: '3', value: '3' },
-  { text: '4', value: '4' },
+  { text: 'Year 1', value: '1' },
+  { text: 'Year 2', value: '2' },
+  { text: 'Year 3', value: '3' },
+  { text: 'Year 4', value: '4' },
 ] as const;
 
-const yearColumns = [yearOptions];
+const departmentPickerOpen = ref(false);
+const yearPickerOpen = ref(false);
+
+const departmentColumns = [departmentOptions.map((d) => ({ ...d }))];
+const yearColumns = [yearOptions.map((y) => ({ ...y }))];
+const departmentPickerValue = ref<string[]>([]);
 const yearPickerValue = ref<string[]>(['1']);
 
 const formData = reactive({
@@ -48,109 +65,23 @@ const formData = reactive({
   confirmPassword: '',
 });
 
-watch(
-  departmentPickerValue,
-  (value) => {
-    formData.department = value?.[0] ?? '';
-  },
-  { deep: true }
-);
+watch(departmentPickerValue, (value) => {
+  formData.department = value?.[0] ?? '';
+}, { deep: true });
 
-watch(
-  yearPickerValue,
-  (value) => {
-    formData.year = value?.[0] ?? '';
-  },
-  { deep: true }
-);
+watch(yearPickerValue, (value) => {
+  formData.year = value?.[0] ?? '';
+}, { deep: true });
 
-const rules = {
-  studentId: [
-    {
-      required: true,
-      message: 'Please enter your student ID',
-      trigger: ['blur', 'change'],
-    },
-    {
-      validator: (_rule: unknown, value: string) => /^\d+$/.test((value ?? '').trim()),
-      message: 'Student ID must contain numbers only',
-      trigger: ['blur', 'change'],
-    },
-  ],
-  name: [
-    {
-      required: true,
-      message: 'Please enter your full name',
-      trigger: ['blur', 'change'],
-    },
-    {
-      min: 2,
-      max: 255,
-      message: 'Name length must be 2-255 characters',
-      trigger: ['blur', 'change'],
-    },
-  ],
-  department: [
-    {
-      required: true,
-      message: 'Please select your department',
-      trigger: ['blur', 'change'],
-    },
-    {
-      validator: (_rule: unknown, value: string) => departmentOptions.some((option) => option.value === value),
-      message: 'Please select a valid department',
-      trigger: ['blur', 'change'],
-    },
-  ],
-  year: [
-    {
-      required: true,
-      message: 'Please select current year',
-      trigger: ['blur', 'change'],
-    },
-    {
-      validator: (_rule: unknown, value: string) => yearOptions.some((option) => option.value === value),
-      message: 'Please select a valid year (1-4)',
-      trigger: ['blur', 'change'],
-    },
-  ],
-  password: [
-    {
-      required: true,
-      message: 'Please enter your password',
-      trigger: ['blur', 'change'],
-    },
-    {
-      min: 8,
-      message: 'Password must be at least 8 characters',
-      trigger: ['blur', 'change'],
-    },
-    {
-      validator: (_rule: unknown, value: string) => /[A-Za-z]/.test(value ?? '') && /\d/.test(value ?? ''),
-      message: 'Password must include letters and numbers',
-      trigger: ['blur', 'change'],
-    },
-  ],
-  confirmPassword: [
-    {
-      required: true,
-      message: 'Please confirm your password',
-      trigger: ['blur', 'change'],
-    },
-    {
-      validator: (_rule: unknown, value: string) => value === formData.password,
-      message: 'Passwords do not match',
-      trigger: ['blur', 'change'],
-    },
-  ],
-};
+const departmentLabel = computed(() => {
+  if (!formData.department) return '';
+  return departmentOptions.find((d) => d.value === formData.department)?.text ?? '';
+});
 
-function showToast(message: string, type: ToastType = 'default') {
-  toastRef.value?.show?.({
-    type,
-    message,
-  });
-}
+const yearLabel = computed(() => {
+  if (!formData.year) return '';
+  return yearOptions.find((y) => y.value === formData.year)?.text ?? '';
+});
 
 function extractStudentIdFromEmail(email: string): string {
   const match = /^(\d+)@nuist\.edu\.cn$/i.exec(email.trim());
@@ -163,8 +94,7 @@ function toStudentEmail(id: string): string {
 
 function buildVerifyEmailUrl(studentId: string): string {
   const route = toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL);
-  const params = `studentId=${encodeURIComponent(studentId)}`;
-  return `${route}?${params}`;
+  return `${route}?studentId=${encodeURIComponent(studentId)}`;
 }
 
 function hydratePendingHint() {
@@ -174,25 +104,45 @@ function hydratePendingHint() {
   pendingPasswordResetStudentId.value = extractStudentIdFromEmail(passwordResetPending.state?.email ?? '');
 }
 
-async function submitRegister() {
-  if (submitting.value) {
-    return;
-  }
+function validate(): string | null {
+  const id = formData.studentId.trim();
+  if (!/^\d{5,50}$/.test(id)) return 'Student ID must be 5–50 digits';
 
-  // Form validation (if form validation disabled, fallback to basic checks)
-  const isValid = await formRef.value?.validate?.();
-  if (!isValid) {
-    return; // Form component will show toast errors
+  const name = formData.name.trim();
+  if (name.length < 2 || name.length > 100) return 'Name must be 2–100 characters';
+
+  if (!departmentOptions.some((d) => d.value === formData.department))
+    return 'Please select a department';
+
+  if (!yearOptions.some((y) => y.value === formData.year))
+    return 'Please select your year';
+
+  if (formData.password.length < 8 || formData.password.length > 72)
+    return 'Password must be 8–72 characters';
+
+  if (!/[A-Za-z]/.test(formData.password) || !/\d/.test(formData.password))
+    return 'Password must include letters and numbers';
+
+  if (formData.confirmPassword !== formData.password)
+    return 'Passwords do not match';
+
+  return null;
+}
+
+async function submitRegister() {
+  if (submitting.value) return;
+
+  const err = validate();
+  if (err) {
+    errorMessage.value = err;
+    return;
   }
 
   const studentId = formData.studentId.trim();
-  if (!/^\d+$/.test(studentId)) {
-    showToast('Student ID must contain numbers only', 'error');
-    return;
-  }
   const email = toStudentEmail(studentId);
 
   submitting.value = true;
+  errorMessage.value = '';
 
   try {
     await authStore.registerStudent({
@@ -207,36 +157,61 @@ async function submitRegister() {
     startPendingVerification(email);
     pendingVerificationStudentId.value = studentId;
 
-    showToast('Account created. Enter the verification code sent to your student email.', 'success');
+    successMessage.value = 'Account created! Redirecting to verification…';
+
     setTimeout(() => {
-      uni.redirectTo({
-        url: buildVerifyEmailUrl(studentId),
-      });
-    }, 500);
+      uni.redirectTo({ url: buildVerifyEmailUrl(studentId) });
+    }, 600);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Registration failed, please try again';
-    showToast(message, 'error');
+    errorMessage.value =
+      error instanceof Error ? error.message : 'Registration failed, please try again';
   } finally {
     submitting.value = false;
   }
 }
 
 function goToLogin() {
-  uni.redirectTo({
-    url: toPageUrl(APP_ROUTES.AUTH_LOGIN),
-  });
+  uni.redirectTo({ url: toPageUrl(APP_ROUTES.AUTH_LOGIN) });
 }
 
 function goToVerifyEmail() {
-  uni.redirectTo({
-    url: toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL),
-  });
+  uni.redirectTo({ url: toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL) });
 }
 
 function continuePasswordReset() {
-  uni.navigateTo({
-    url: toPageUrl(APP_ROUTES.AUTH_RESET_PASSWORD),
-  });
+  uni.navigateTo({ url: toPageUrl(APP_ROUTES.AUTH_RESET_PASSWORD) });
+}
+
+function openDepartmentPicker() {
+  departmentPickerOpen.value = true;
+}
+
+function onDepartmentConfirm(e: any) {
+  const val = e?.value;
+  if (Array.isArray(val) && val.length > 0) {
+    departmentPickerValue.value = [val[0].value ?? val[0]];
+  }
+  departmentPickerOpen.value = false;
+}
+
+function onDepartmentCancel() {
+  departmentPickerOpen.value = false;
+}
+
+function openYearPicker() {
+  yearPickerOpen.value = true;
+}
+
+function onYearConfirm(e: any) {
+  const val = e?.value;
+  if (Array.isArray(val) && val.length > 0) {
+    yearPickerValue.value = [val[0].value ?? val[0]];
+  }
+  yearPickerOpen.value = false;
+}
+
+function onYearCancel() {
+  yearPickerOpen.value = false;
 }
 
 onLoad((options) => {
@@ -258,159 +233,442 @@ onLoad((options) => {
 </script>
 
 <template>
-  <view class="register-page">
-    <up-toast ref="toastRef" />
+  <view class="page">
+    <view class="ambient-glow" />
 
-    <view class="register-card">
-      <text class="register-title">Student Registration</text>
-      <text class="register-subtitle">Create your account first. We will send a verification code to your student email.</text>
+    <scroll-view class="page-scroll" scroll-y enhanced :bounces="false">
+      <view class="page-inner">
+        <!-- Header -->
+        <view class="header">
+          <section-label :pulse="true">Create account</section-label>
 
-      <view v-if="pendingPasswordResetStudentId" class="password-reset-reminder">
-        <text class="password-reset-reminder-text">Password reset is pending for student ID {{ pendingPasswordResetStudentId }}. Continue resetting your password.</text>
-        <up-button size="small" plain @click="continuePasswordReset">Continue password reset</up-button>
+          <view class="headline-wrap">
+            <text class="headline">Get</text>
+            <text class="headline gradient-text">started</text>
+          </view>
+
+          <text class="subtitle">Register with your student ID to access activities and track your progress.</text>
+        </view>
+
+        <!-- Alerts -->
+        <view v-if="pendingPasswordResetStudentId" class="alert alert--warning">
+          <view class="alert-left">
+            <view class="alert-dot alert-dot--warning" />
+            <text class="alert-text">Password reset pending for {{ pendingPasswordResetStudentId }}</text>
+          </view>
+          <text class="alert-action" @click="continuePasswordReset">Continue →</text>
+        </view>
+
+        <view v-if="hasPendingVerification" class="alert alert--info">
+          <view class="alert-left">
+            <view class="alert-dot alert-dot--info" />
+            <text class="alert-text">Verification pending for {{ pendingVerificationStudentId }}</text>
+          </view>
+          <text class="alert-action" @click="goToVerifyEmail">Continue →</text>
+        </view>
+
+        <!-- Form Card -->
+        <app-card variant="elevated" padding="lg">
+          <view class="form">
+            <!-- Student ID -->
+            <view class="field">
+              <text class="field-label">Student ID</text>
+              <app-input
+                :modelValue="formData.studentId"
+                @update:modelValue="formData.studentId = $event"
+                type="number"
+                placeholder="Enter your student ID"
+                :maxlength="50"
+              >
+                <template #prefix>
+                  <app-icon :icon="StudentCardIcon" :size="20" />
+                </template>
+              </app-input>
+            </view>
+
+            <!-- Full Name -->
+            <view class="field">
+              <text class="field-label">Full Name</text>
+              <app-input
+                :modelValue="formData.name"
+                @update:modelValue="formData.name = $event"
+                type="text"
+                placeholder="Enter your full name"
+                :maxlength="100"
+              >
+                <template #prefix>
+                  <app-icon :icon="UserIcon" :size="20" />
+                </template>
+              </app-input>
+            </view>
+
+            <!-- Department -->
+            <view class="field">
+              <text class="field-label">Department</text>
+              <view class="picker-trigger" @click="openDepartmentPicker">
+                <view class="picker-icon">
+                  <app-icon :icon="Building02Icon" :size="20" />
+                </view>
+                <text :class="['picker-text', !departmentLabel && 'picker-text--placeholder']">
+                  {{ departmentLabel || 'Select your department' }}
+                </text>
+                <app-icon :icon="ArrowRight01Icon" :size="18" />
+              </view>
+            </view>
+
+            <!-- Year -->
+            <view class="field">
+              <text class="field-label">Academic Year</text>
+              <view class="picker-trigger" @click="openYearPicker">
+                <view class="picker-icon">
+                  <app-icon :icon="CapRoundIcon" :size="20" />
+                </view>
+                <text :class="['picker-text', !yearLabel && 'picker-text--placeholder']">
+                  {{ yearLabel || 'Select your year' }}
+                </text>
+                <app-icon :icon="ArrowRight01Icon" :size="18" />
+              </view>
+            </view>
+
+            <!-- Password -->
+            <view class="field">
+              <text class="field-label">Password</text>
+              <app-input
+                :modelValue="formData.password"
+                @update:modelValue="formData.password = $event"
+                type="text"
+                :password="!passwordVisible"
+                placeholder="At least 8 characters"
+                :maxlength="72"
+              >
+              <template #prefix>
+                <app-icon :icon="SquareLock02Icon" :size="20" />
+              </template>
+              <template #suffix>
+                <view class="toggle-btn" @click.stop="passwordVisible = !passwordVisible">
+                  <app-icon
+                    :icon="ViewIcon"
+                    :alt-icon="ViewOffSlashIcon"
+                    :show-alt="!passwordVisible"
+                    :size="20"
+                  />
+                </view>
+              </template>
+              </app-input>
+            </view>
+
+            <!-- Confirm Password -->
+            <view class="field">
+              <text class="field-label">Confirm Password</text>
+              <app-input
+                :modelValue="formData.confirmPassword"
+                @update:modelValue="formData.confirmPassword = $event"
+                type="text"
+                :password="!confirmPasswordVisible"
+                placeholder="Re-enter your password"
+                :maxlength="72"
+              >
+              <template #prefix>
+                <app-icon :icon="SquareLock02Icon" :size="20" />
+              </template>
+              <template #suffix>
+                <view class="toggle-btn" @click.stop="confirmPasswordVisible = !confirmPasswordVisible">
+                  <app-icon
+                    :icon="ViewIcon"
+                    :alt-icon="ViewOffSlashIcon"
+                    :show-alt="!confirmPasswordVisible"
+                    :size="20"
+                  />
+                </view>
+              </template>
+              </app-input>
+            </view>
+          </view>
+
+          <!-- Error / Success -->
+          <view v-if="errorMessage" class="message-box message-box--error">
+            <text class="message-text message-text--error">{{ errorMessage }}</text>
+          </view>
+
+          <view v-if="successMessage" class="message-box message-box--success">
+            <text class="message-text message-text--success">{{ successMessage }}</text>
+          </view>
+
+          <!-- Submit -->
+          <app-button
+            variant="primary"
+            size="lg"
+            :block="true"
+            :loading="submitting"
+            @click="submitRegister"
+          >
+            <text class="btn-label">Create account</text>
+          </app-button>
+        </app-card>
+
+        <!-- Footer -->
+        <view class="footer">
+          <text class="footer-text">Already have an account?</text>
+          <text class="footer-link" @click="goToLogin">Sign in</text>
+        </view>
       </view>
+    </scroll-view>
 
-      <view v-if="hasPendingVerification" class="verify-reminder">
-        <text class="verify-reminder-text">Verification is still pending for student ID {{ pendingVerificationStudentId }}. You can continue from the verify page.</text>
-        <up-button size="small" plain @click="goToVerifyEmail">Go to verify page</up-button>
-      </view>
+    <!-- Pickers -->
+    <up-picker
+      :show="departmentPickerOpen"
+      :columns="departmentColumns"
+      keyName="text"
+      @confirm="onDepartmentConfirm"
+      @cancel="onDepartmentCancel"
+      @close="onDepartmentCancel"
+    />
 
-      <up-form ref="formRef" :model="formData" :rules="rules" errorType="toast" labelPosition="top">
-        <up-form-item label="Student ID" prop="studentId" required>
-          <up-input
-            v-model="formData.studentId"
-            type="number"
-            clearable
-            placeholder="e.g. 2023123456"
-            border="surround"
-          />
-        </up-form-item>
-
-        <up-form-item label="Full Name" prop="name" required>
-          <up-input
-            v-model="formData.name"
-            type="text"
-            clearable
-            placeholder="Your full name"
-            border="surround"
-          />
-        </up-form-item>
-
-        <up-form-item label="Department" prop="department" required>
-          <up-picker
-            v-model="departmentPickerValue"
-            hasInput
-            :columns="departmentColumns"
-            keyName="text"
-            valueName="value"
-            title="Select Department"
-            placeholder="Select your department"
-            :inputProps="{ readonly: true, border: 'surround' }"
-          />
-        </up-form-item>
-
-        <up-form-item label="Academic Year (1-4)" prop="year" required>
-          <up-picker
-            v-model="yearPickerValue"
-            hasInput
-            :columns="yearColumns"
-            keyName="text"
-            valueName="value"
-            title="Select Academic Year"
-            placeholder="Select your year"
-            :inputProps="{ readonly: true, border: 'surround' }"
-          />
-        </up-form-item>
-
-        <up-form-item label="Password" prop="password" required>
-          <up-input
-            v-model="formData.password"
-            type="password"
-            clearable
-            placeholder="At least 8 chars with letters and numbers"
-            border="surround"
-          />
-        </up-form-item>
-
-        <up-form-item label="Confirm Password" prop="confirmPassword" required>
-          <up-input
-            v-model="formData.confirmPassword"
-            type="password"
-            clearable
-            placeholder="Re-enter password"
-            border="surround"
-          />
-        </up-form-item>
-      </up-form>
-
-      <up-button type="primary" :loading="submitting" @click="submitRegister">Create account and continue</up-button>
-      <up-button plain :disabled="submitting" @click="goToLogin">Back to login</up-button>
-    </view>
+    <up-picker
+      :show="yearPickerOpen"
+      :columns="yearColumns"
+      keyName="text"
+      @confirm="onYearConfirm"
+      @cancel="onYearCancel"
+      @close="onYearCancel"
+    />
   </view>
 </template>
 
 <style scoped>
-.register-page {
+.page {
   min-height: 100vh;
+  background: var(--ds-background);
+  position: relative;
+  overflow: hidden;
   display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 32rpx;
-  background: linear-gradient(180deg, #eef6ff 0%, #f8fbff 60%, #ffffff 100%);
+  flex-direction: column;
 }
 
-.register-card {
-  width: 100%;
-  max-width: 700rpx;
-  background: #ffffff;
-  border-radius: 28rpx;
-  padding: 36rpx;
-  box-shadow: 0 14rpx 40rpx rgba(15, 23, 42, 0.08);
+.ambient-glow {
+  position: absolute;
+  top: -160rpx;
+  left: -160rpx;
+  width: 500rpx;
+  height: 500rpx;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(0, 82, 255, 0.05) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.page-scroll {
+  flex: 1;
+}
+
+.page-inner {
+  padding: 140rpx 40rpx 80rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 28rpx;
+  animation: ds-fade-in-up 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* ── Header ────────────────────────────────────────────── */
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+  margin-bottom: 4rpx;
+}
+
+.headline-wrap {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 12rpx;
+}
+
+.headline {
+  font-family: var(--ds-font-display);
+  font-size: 68rpx;
+  line-height: 1.15;
+  color: var(--ds-foreground);
+  letter-spacing: -0.01em;
+}
+
+.subtitle {
+  font-size: 28rpx;
+  color: var(--ds-muted-foreground);
+  line-height: 1.6;
+}
+
+/* ── Alerts ────────────────────────────────────────────── */
+.alert {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20rpx 24rpx;
+  border-radius: var(--ds-radius-md);
+  gap: 16rpx;
+}
+
+.alert--warning {
+  background: #FFFBEB;
+  border: 2rpx solid rgba(245, 158, 11, 0.2);
+}
+
+.alert--info {
+  background: rgba(0, 82, 255, 0.05);
+  border: 2rpx solid rgba(0, 82, 255, 0.15);
+}
+
+.alert-left {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12rpx;
+  flex: 1;
+}
+
+.alert-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.alert-dot--warning {
+  background: var(--ds-warning);
+}
+
+.alert-dot--info {
+  background: var(--ds-accent);
+}
+
+.alert-text {
+  font-size: 24rpx;
+  color: var(--ds-foreground);
+}
+
+.alert-action {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: var(--ds-accent);
+  flex-shrink: 0;
+}
+
+/* ── Form ──────────────────────────────────────────────── */
+.form {
   display: flex;
   flex-direction: column;
   gap: 24rpx;
+  margin-bottom: 32rpx;
 }
 
-.register-title {
-  font-size: 38rpx;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.register-subtitle {
-  font-size: 24rpx;
-  color: #475569;
-}
-
-.verify-reminder {
+.field {
   display: flex;
   flex-direction: column;
-  gap: 16rpx;
-  padding: 20rpx;
-  border-radius: 20rpx;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
+  gap: 12rpx;
 }
 
-.verify-reminder-text {
-  color: #1e3a8a;
+.field-label {
   font-size: 24rpx;
-  line-height: 1.4;
+  font-weight: 600;
+  color: var(--ds-foreground);
+  letter-spacing: 0.01em;
 }
 
-.password-reset-reminder {
+.toggle-btn {
+  width: 48rpx;
+  height: 48rpx;
   display: flex;
-  flex-direction: column;
-  gap: 16rpx;
-  padding: 20rpx;
-  border-radius: 20rpx;
-  background: #fef3c7;
-  border: 1px solid #fcd34d;
+  align-items: center;
+  justify-content: center;
 }
 
-.password-reset-reminder-text {
-  color: #92400e;
+/* ── Picker Trigger ────────────────────────────────────── */
+.picker-trigger {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 104rpx;
+  background: var(--ds-card);
+  border: 2rpx solid var(--ds-border);
+  border-radius: var(--ds-radius-md);
+  padding: 0 28rpx;
+  gap: 16rpx;
+  cursor: pointer;
+}
+
+.picker-trigger:active {
+  background: var(--ds-muted);
+}
+
+.picker-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36rpx;
+}
+
+.picker-text {
+  flex: 1;
+  font-size: 28rpx;
+  color: var(--ds-foreground);
+}
+
+.picker-text--placeholder {
+  color: var(--ds-muted-foreground);
+}
+
+/* ── Messages ──────────────────────────────────────────── */
+.message-box {
+  border-radius: var(--ds-radius-sm);
+  padding: 16rpx 20rpx;
+  margin-bottom: 24rpx;
+}
+
+.message-box--error {
+  background: #FEF2F2;
+  border: 2rpx solid rgba(220, 38, 38, 0.15);
+}
+
+.message-box--success {
+  background: #F0FDF4;
+  border: 2rpx solid rgba(34, 197, 94, 0.2);
+}
+
+.message-text--error {
   font-size: 24rpx;
-  line-height: 1.4;
+  color: var(--ds-error);
+}
+
+.message-text--success {
+  font-size: 24rpx;
+  color: var(--ds-success);
+}
+
+/* ── Button ────────────────────────────────────────────── */
+.btn-label {
+  color: var(--ds-accent-foreground);
+  font-weight: 600;
+}
+
+/* ── Footer ────────────────────────────────────────────── */
+.footer {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  padding: 16rpx 0 40rpx;
+}
+
+.footer-text {
+  font-size: 28rpx;
+  color: var(--ds-muted-foreground);
+}
+
+.footer-link {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--ds-accent);
 }
 </style>

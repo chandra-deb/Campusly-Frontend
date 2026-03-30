@@ -1,0 +1,72 @@
+import {
+    asArray,
+    asRecord,
+    readBoolean,
+    readNumber,
+    readNullableString,
+    readString,
+    unwrapApiPayload,
+} from '@/app/data/models/model.utils';
+
+export interface OrganizationSummary {
+    id: number;
+    name: string;
+    description: string | null;
+    is_active: boolean;
+    created_by: string;
+}
+
+export interface OrganizationCreateRequest {
+    name: string;
+    description?: string | null;
+}
+
+export interface PresidentInfoResponse {
+    role_id: number;
+    assigned_at: string;
+    is_active: boolean;
+    student_id: string;
+    department: string;
+    year: number;
+    phone: string | null;
+    user_id: string;
+    name: string;
+    email: string;
+}
+
+export interface AssignPresidentRequest {
+    student_id: number;
+}
+
+export function mapOrganizationSummary(raw: unknown): OrganizationSummary {
+    const source = asRecord(raw);
+
+    return {
+        id: readNumber(source.id),
+        name: readString(source.name, 'Unnamed Organization'),
+        description: readNullableString(source.description),
+        is_active: readBoolean(source.is_active, false),
+        created_by: readString(source.created_by),
+    };
+}
+
+export function mapPresidentInfo(raw: unknown): PresidentInfoResponse {
+    const source = asRecord(raw);
+
+    return {
+        role_id: readNumber(source.role_id),
+        assigned_at: readString(source.assigned_at),
+        is_active: readBoolean(source.is_active, false),
+        student_id: readString(source.student_id),
+        department: readString(source.department),
+        year: readNumber(source.year),
+        phone: readNullableString(source.phone),
+        user_id: readString(source.user_id),
+        name: readString(source.name, 'Unknown President'),
+        email: readString(source.email),
+    };
+}
+
+export function mapOrganizations(raw: unknown): OrganizationSummary[] {
+    return asArray(unwrapApiPayload<unknown[]>(raw)).map(mapOrganizationSummary);
+}
