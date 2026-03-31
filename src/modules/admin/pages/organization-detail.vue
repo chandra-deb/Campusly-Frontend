@@ -167,12 +167,14 @@ async function saveDescription() {
   }
 }
 
-function toggleAssignForm() {
-  showAssignForm.value = !showAssignForm.value;
-  if (!showAssignForm.value) {
-    studentUserIdInput.value = '';
-    localAssignError.value = '';
-  }
+function openAssignPopup() {
+  showAssignForm.value = true;
+}
+
+function closeAssignPopup() {
+  showAssignForm.value = false;
+  studentUserIdInput.value = '';
+  localAssignError.value = '';
 }
 
 function updateStudentUserId(value: string) {
@@ -195,8 +197,7 @@ async function handleAssign() {
     localAssignError.value = '';
     await assignMutation.mutateAsync({ student_user_id: studentUserId });
     successMessage.value = 'President assigned successfully.';
-    studentUserIdInput.value = '';
-    showAssignForm.value = false;
+    closeAssignPopup();
     setTimeout(() => { successMessage.value = ''; }, 4000);
   } catch {
     // rendered via assignMutation.error
@@ -269,7 +270,7 @@ watch(organization, () => {
           </view>
         </view>
 
-        <view class="od__editable-line">
+        <view class="od__editable-line od__editable-line--name">
           <text v-if="activeEditor !== 'name'" class="od__org-name">{{ organization.name }}</text>
           <view v-else class="od__editable-input-wrap">
             <app-input
@@ -399,8 +400,8 @@ watch(organization, () => {
             </view>
 
             <view class="od__pres-action">
-              <app-button variant="ghost" size="sm" @click="toggleAssignForm">
-                {{ showAssignForm ? 'Cancel reassignment' : 'Reassign president' }}
+              <app-button variant="ghost" size="sm" @click="openAssignPopup">
+                Reassign president
               </app-button>
             </view>
           </view>
@@ -414,42 +415,11 @@ watch(organization, () => {
             <view class="od__pres-empty-body">
               <text class="od__pres-empty-title">No president assigned</text>
               <text class="od__pres-empty-hint">Assign a student to grant them president privileges for this organization.</text>
-            </view>
-          </view>
-        </view>
-
-        <view v-if="showAssignForm || !president" class="od__section">
-          <view class="od__section-hd">
-            <view class="od__section-dot od__section-dot--accent" />
-            <text class="od__section-title">{{ president ? 'Reassign' : 'Assign President' }}</text>
-          </view>
-
-          <view class="od__assign-card">
-            <view class="od__assign-strip" />
-            <view class="od__assign-inner">
-              <text class="od__assign-hint">Enter the student's user UUID to assign them as organization president.</text>
-              <text class="od__assign-note">This backend endpoint does not accept numeric student IDs or campus IDs.</text>
-              <view class="od__assign-input-row">
-                <view class="od__assign-input-wrap">
-                  <app-input
-                    :modelValue="studentUserIdInput"
-                    @update:modelValue="updateStudentUserId"
-                    type="text"
-                    placeholder="Student user UUID"
-                    :maxlength="36"
-                  />
-                </view>
+              <view class="od__pres-empty-action">
+                <app-button variant="primary" size="md" :block="true" @click="openAssignPopup">
+                  Assign President
+                </app-button>
               </view>
-              <app-button
-                variant="primary"
-                size="md"
-                :block="true"
-                :loading="assignMutation.isPending.value"
-                :disabled="!canSubmitAssign"
-                @click="handleAssign"
-              >
-                {{ president ? 'Reassign President' : 'Assign President' }}
-              </app-button>
             </view>
           </view>
         </view>
@@ -460,6 +430,43 @@ watch(organization, () => {
         title="Organization not found"
         message="This organization may have been removed or the link is invalid."
       />
+    </view>
+
+    <view v-if="showAssignForm" class="od__popup-backdrop" @click="closeAssignPopup">
+      <view class="od__popup" @click.stop>
+        <view class="od__popup-head">
+          <text class="od__popup-title">{{ president ? 'Reassign President' : 'Assign President' }}</text>
+          <view class="od__popup-close" @click="closeAssignPopup">
+            <up-icon name="close" size="16" color="var(--ds-muted-foreground)" />
+          </view>
+        </view>
+
+        <view class="od__popup-body">
+          <text class="od__assign-hint">Enter the student's user UUID to assign them as organization president.</text>
+          <text class="od__assign-note">This backend endpoint does not accept numeric student IDs or campus IDs.</text>
+          <view class="od__assign-input-row">
+            <view class="od__assign-input-wrap">
+              <app-input
+                :modelValue="studentUserIdInput"
+                @update:modelValue="updateStudentUserId"
+                type="text"
+                placeholder="Student user UUID"
+                :maxlength="36"
+              />
+            </view>
+          </view>
+          <app-button
+            variant="primary"
+            size="md"
+            :block="true"
+            :loading="assignMutation.isPending.value"
+            :disabled="!canSubmitAssign"
+            @click="handleAssign"
+          >
+            {{ president ? 'Reassign President' : 'Assign President' }}
+          </app-button>
+        </view>
+      </view>
     </view>
 
     <app-bottom-nav roleLabel="Admin" navRole="admin" />
@@ -614,6 +621,11 @@ watch(organization, () => {
   gap: 12rpx;
 }
 
+.od__editable-line--name {
+  align-items: center;
+  justify-content: flex-start;
+}
+
 .od__editable-line--desc {
   margin-top: 2rpx;
 }
@@ -629,8 +641,6 @@ watch(organization, () => {
   line-height: 1.08;
   color: var(--ds-foreground);
   display: block;
-  flex: 1;
-  min-width: 0;
 }
 
 .od__org-desc {
@@ -927,23 +937,59 @@ watch(organization, () => {
   line-height: 1.45;
 }
 
-.od__assign-card {
-  background: var(--ds-card);
-  border: 2rpx solid rgba(0, 82, 255, 0.16);
-  border-radius: var(--ds-radius-xl);
-  overflow: hidden;
-  box-shadow:
-    var(--ds-shadow-md),
-    0 0 0 1rpx rgba(0, 82, 255, 0.04);
+.od__pres-empty-action {
+  margin-top: 18rpx;
 }
 
-.od__assign-strip {
-  height: 6rpx;
-  background: linear-gradient(to right, var(--ds-accent), var(--ds-accent-secondary));
-}
-
-.od__assign-inner {
+.od__popup-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.36);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 50;
   padding: 32rpx;
+  box-sizing: border-box;
+}
+
+.od__popup {
+  width: 100%;
+  max-width: 720rpx;
+  background: var(--ds-card);
+  border-radius: 32rpx 32rpx 0 0;
+  box-shadow: 0 -12rpx 48rpx rgba(15, 23, 42, 0.16);
+  overflow: hidden;
+}
+
+.od__popup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 28rpx 32rpx 0;
+}
+
+.od__popup-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  font-family: var(--ds-font-display);
+  color: var(--ds-foreground);
+}
+
+.od__popup-close {
+  width: 52rpx;
+  height: 52rpx;
+  border-radius: 50%;
+  background: var(--ds-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.od__popup-body {
+  padding: 24rpx 32rpx 40rpx;
   display: flex;
   flex-direction: column;
   gap: 24rpx;
