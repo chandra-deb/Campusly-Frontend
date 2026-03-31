@@ -91,6 +91,7 @@ onShow(() => {
     :subtitle="presidentOrg ? `${presidentOrg.org_name} operations` : 'Organization workspace'"
     roleLabel="President"
     :contextLabel="presidentOrg ? `Managing ${presidentOrg.org_name}` : 'No active organization role found.'"
+    :showBack="false"
   >
     <template #actions>
       <app-button variant="secondary" size="sm" @click="switchToStudent">Student view</app-button>

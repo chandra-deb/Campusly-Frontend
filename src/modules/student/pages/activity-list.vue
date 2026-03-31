@@ -59,14 +59,6 @@ function openActivity(activityId: number) {
   });
 }
 
-function openHub() {
-  uni.redirectTo({ url: toPageUrl(APP_ROUTES.STUDENT_PROGRESS_LIST) });
-}
-
-function openProfile() {
-  uni.redirectTo({ url: toPageUrl(APP_ROUTES.STUDENT_HOME) });
-}
-
 onShow(() => {
   void loadActivities();
 });
@@ -79,6 +71,8 @@ onPullDownRefresh(() => {
 <template>
   <view class="ds-page-shell">
     <view class="ds-page-stack">
+      <app-topbar title="Activities" roleLabel="Student" navRole="student" :showBack="false" />
+
       <section-label pulse>Explore</section-label>
       <text class="ds-title">Activities</text>
       <text class="ds-subtitle">Filter by type, inspect capacity, and jump into the registration flow.</text>
@@ -146,13 +140,8 @@ onPullDownRefresh(() => {
         title="No activities match"
         message="Try clearing your search or switching the activity type filter."
       />
-
-      <app-card variant="default" padding="md">
-        <view class="ds-row">
-          <text class="ds-link-text" @click="openHub">My Activities</text>
-          <text class="ds-link-text" @click="openProfile">Profile</text>
-        </view>
-      </app-card>
     </view>
+
+    <app-bottom-nav roleLabel="Student" navRole="student" />
   </view>
 </template>

@@ -33,7 +33,7 @@ onShow(() => {
 </script>
 
 <template>
-  <role-shell title="Volunteer Quick Access" subtitle="Jump into your active or upcoming volunteer assignment." roleLabel="Volunteer">
+  <role-shell title="Volunteer Quick Access" subtitle="Jump into your active or upcoming volunteer assignment." roleLabel="Volunteer" :showBack="false">
     <state-banner v-if="errorMessage" tone="danger" title="Volunteer access unavailable" :message="errorMessage" />
 
     <app-card variant="featured" padding="md">

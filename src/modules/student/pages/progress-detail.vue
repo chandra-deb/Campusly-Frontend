@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
 import { getActivityAttendanceProgress } from '@/app/data/api/activities.api';
 import type { AttendanceProgressResponse } from '@/app/data/models/activity.models';
+import { APP_ROUTES } from '@/app/routes/app-routes';
 import { formatDateTime, formatPercentage } from '@/app/core/utils/formatters';
 
 const activityId = ref<number | null>(null);
@@ -47,6 +48,13 @@ onPullDownRefresh(() => {
 <template>
   <view class="ds-page-shell">
     <view class="ds-page-stack">
+      <app-topbar
+        :title="progress?.activity_title || 'Progress detail'"
+        roleLabel="Student"
+        navRole="student"
+        :backFallback="APP_ROUTES.STUDENT_PROGRESS_LIST"
+      />
+
       <section-label pulse>Attendance</section-label>
       <text class="ds-title">{{ progress?.activity_title || 'Progress detail' }}</text>
       <text class="ds-subtitle">Review session completion, window scans, and stamp status.</text>
@@ -102,5 +110,7 @@ onPullDownRefresh(() => {
         </app-card>
       </template>
     </view>
+
+    <app-bottom-nav roleLabel="Student" navRole="student" />
   </view>
 </template>

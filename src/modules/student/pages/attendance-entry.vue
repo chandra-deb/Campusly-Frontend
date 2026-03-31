@@ -32,6 +32,13 @@ onLoad((query = {}) => {
 <template>
   <view class="ds-page-shell">
     <view class="ds-page-stack">
+      <app-topbar
+        title="Attendance Entry"
+        roleLabel="Student"
+        navRole="student"
+        :backFallback="APP_ROUTES.STUDENT_ACTIVITY_LIST"
+      />
+
       <section-label pulse>Attendance Entry</section-label>
       <text class="ds-title">Opening attendance flow</text>
       <text class="ds-subtitle">Parsing the shared link or QR parameters before the mark screen loads.</text>
@@ -46,5 +53,7 @@ onLoad((query = {}) => {
         </view>
       </app-card>
     </view>
+
+    <app-bottom-nav roleLabel="Student" navRole="student" />
   </view>
 </template>

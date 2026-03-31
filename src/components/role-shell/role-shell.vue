@@ -5,17 +5,31 @@ withDefaults(
     subtitle?: string
     roleLabel?: string
     contextLabel?: string
+    navRole?: 'student' | 'president' | 'admin' | 'volunteer'
+    backFallback?: string
+    showBack?: boolean
   }>(),
   {
     subtitle: '',
     roleLabel: '',
     contextLabel: '',
+    navRole: undefined,
+    backFallback: '',
+    showBack: true,
   },
 );
 </script>
 
 <template>
   <view class="role-shell">
+    <app-topbar
+      :title="title"
+      :roleLabel="roleLabel"
+      :navRole="navRole"
+      :backFallback="backFallback"
+      :showBack="showBack"
+    />
+
     <view class="role-shell__hero">
       <view class="role-shell__meta">
         <section-label v-if="roleLabel">{{ roleLabel }}</section-label>
@@ -38,6 +52,8 @@ withDefaults(
     <view v-if="$slots.footer" class="role-shell__footer">
       <slot name="footer" />
     </view>
+
+    <app-bottom-nav :roleLabel="roleLabel" :navRole="navRole" />
   </view>
 </template>
 
@@ -47,7 +63,7 @@ withDefaults(
   background:
     radial-gradient(circle at top right, rgba(0, 82, 255, 0.08), transparent 26%),
     var(--ds-background);
-  padding: 40rpx 28rpx 48rpx;
+  padding: 0 28rpx 0;
   box-sizing: border-box;
 }
 
@@ -55,6 +71,7 @@ withDefaults(
   display: flex;
   flex-direction: column;
   gap: 24rpx;
+  margin-top: 28rpx;
 }
 
 .role-shell__meta {

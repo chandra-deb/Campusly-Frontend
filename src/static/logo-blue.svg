@@ -1,0 +1,16 @@
+<svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="72" height="72" rx="12" fill="url(#logoGradient)" />
+  <path
+    d="M23 18V48H49V18"
+    stroke="white"
+    stroke-width="8"
+    stroke-linecap="square"
+    stroke-linejoin="round"
+  />
+  <defs>
+    <linearGradient id="logoGradient" x1="6" y1="8" x2="66" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0052FF" />
+      <stop offset="1" stop-color="#4D7CFF" />
+    </linearGradient>
+  </defs>
+</svg>

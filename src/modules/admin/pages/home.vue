@@ -26,7 +26,7 @@ onShow(() => {
 </script>
 
 <template>
-  <role-shell title="Admin Dashboard" subtitle="Manage organizations and assign presidents." roleLabel="Admin">
+  <role-shell title="Admin Dashboard" subtitle="Manage organizations and assign presidents." roleLabel="Admin" :showBack="false">
     <state-banner v-if="errorMessage" tone="danger" title="Admin summary unavailable" :message="errorMessage" />
 
     <view class="ds-grid ds-grid--two">

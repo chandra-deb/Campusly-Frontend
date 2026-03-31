@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
 import { getActivityParticipants } from '@/app/data/api/activities.api';
 import type { ActivityParticipantsResponse } from '@/app/data/models/activity.models';
+import { APP_ROUTES } from '@/app/routes/app-routes';
 import { formatDateTime } from '@/app/core/utils/formatters';
 
 const activityId = ref<number | null>(null);
@@ -47,6 +48,13 @@ onPullDownRefresh(() => {
 <template>
   <view class="ds-page-shell">
     <view class="ds-page-stack">
+      <app-topbar
+        :title="data?.activity_title || 'Participants'"
+        roleLabel="Student"
+        navRole="student"
+        :backFallback="APP_ROUTES.STUDENT_ACTIVITY_LIST"
+      />
+
       <section-label pulse>Participants</section-label>
       <text class="ds-title">{{ data?.activity_title || 'Participants' }}</text>
       <text class="ds-subtitle">See who is confirmed and how the waitlist is moving.</text>
@@ -107,5 +115,7 @@ onPullDownRefresh(() => {
         </app-card>
       </template>
     </view>
+
+    <app-bottom-nav roleLabel="Student" navRole="student" />
   </view>
 </template>

@@ -61,14 +61,6 @@ function openActivityProgress(activityId: number) {
   });
 }
 
-function openActivities() {
-  uni.redirectTo({ url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST) });
-}
-
-function openProfile() {
-  uni.redirectTo({ url: toPageUrl(APP_ROUTES.STUDENT_HOME) });
-}
-
 onShow(() => {
   void loadHub();
 });
@@ -81,6 +73,8 @@ onPullDownRefresh(() => {
 <template>
   <view class="ds-page-shell">
     <view class="ds-page-stack">
+      <app-topbar title="My Activities" roleLabel="Student" navRole="student" :showBack="false" />
+
       <section-label pulse>My Activities</section-label>
       <text class="ds-title">Registrations and progress</text>
       <text class="ds-subtitle">Track confirmed seats, waitlist positions, and overall completion history.</text>
@@ -141,13 +135,8 @@ onPullDownRefresh(() => {
         title="Nothing here yet"
         message="Your registrations, waitlist entries, and history will appear here."
       />
-
-      <app-card variant="default" padding="md">
-        <view class="ds-row">
-          <text class="ds-link-text" @click="openActivities">Activities</text>
-          <text class="ds-link-text" @click="openProfile">Profile</text>
-        </view>
-      </app-card>
     </view>
+
+    <app-bottom-nav roleLabel="Student" navRole="student" />
   </view>
 </template>

@@ -156,6 +156,13 @@ onPullDownRefresh(() => {
 <template>
   <view class="ds-page-shell">
     <view class="ds-page-stack">
+      <app-topbar
+        :title="detail?.title || 'Activity detail'"
+        roleLabel="Student"
+        navRole="student"
+        :backFallback="APP_ROUTES.STUDENT_ACTIVITY_LIST"
+      />
+
       <section-label pulse>Activity</section-label>
       <text class="ds-title">{{ detail?.title || 'Activity detail' }}</text>
       <text class="ds-subtitle">{{ detail?.description || 'Review the schedule and your registration state.' }}</text>
@@ -244,5 +251,7 @@ onPullDownRefresh(() => {
         </app-card>
       </template>
     </view>
+
+    <app-bottom-nav roleLabel="Student" navRole="student" />
   </view>
 </template>

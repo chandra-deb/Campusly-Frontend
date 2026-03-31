@@ -70,6 +70,33 @@ Useful env examples already exist:
 - `.env.example`
 - `.env.mp-weixin.example`
 
+## External API contract workflow
+
+- Treat the backend API as API-first. Before adding or changing a frontend feature, check the OpenAPI spec at `https://dev.nuistcams.me/openapi.json` and prefer an existing endpoint whenever it can support the UI with reasonable mapping.
+- Search the API spec first, then inspect existing request modules in `src/app/data/api` and models in `src/app/data/models` before proposing a new endpoint.
+- If a matching endpoint exists but the shape is slightly different from the UI need, reuse it when practical and document the gap in the final summary instead of inventing a replacement endpoint.
+- If no suitable endpoint exists, do not block the frontend feature. Implement the UI with dummy data or a mock API module that is easy to swap with a real endpoint later.
+- Keep dummy data behind the data layer when possible. Prefer mock request functions, mock response mappers, or page-scoped fixtures over hardcoding ad hoc data directly in templates.
+- When using dummy data for a missing backend capability, also update `docs/backend-api-requests.md` with a backend handoff entry that explains the proposed endpoint and contract.
+- Make the dummy contract realistic. Define request and response types that the future backend endpoint can follow so replacement is mostly a wiring change.
+- In the final summary, state clearly whether the feature uses an existing backend endpoint or a temporary mock contract.
+
+### Backend handoff markdown requirements
+
+- Use `docs/backend-api-requests.md` as the default handoff file for missing or incomplete endpoints.
+- Append a new dated section for each backend request instead of overwriting previous notes.
+- Each entry should include:
+  - feature or screen name
+  - why the current API is insufficient
+  - proposed HTTP method and path
+  - auth requirements or caller role
+  - request parameters, query, and body fields
+  - response shape with field meanings
+  - expected validation or error cases
+  - frontend files currently using dummy data
+  - migration note describing how to replace the mock with the real endpoint
+- Keep the handoff developer-facing and concrete so it can be sent directly to the backend owner with minimal rewriting.
+
 ## Architecture map
 
 - `src/App.vue`
@@ -176,10 +203,12 @@ Do not:
 ## Preferred workflow for Codex
 
 1. Read the smallest set of files needed to understand the feature area.
-2. Follow existing module boundaries instead of inventing a new architecture.
-3. If a change affects navigation, sharing, auth, or request configuration, consider H5 and WeChat behavior explicitly.
-4. After edits, run verification commands relevant to the touched area.
-5. In the final summary, call out any remaining manual WeChat steps such as `AppID`, domain whitelist, or env setup.
+2. Check `https://dev.nuistcams.me/openapi.json` and reuse an existing endpoint if one is suitable for the feature.
+3. Follow existing module boundaries instead of inventing a new architecture.
+4. If a backend endpoint is missing, implement the frontend against dummy data that matches a proposed future contract and record that contract in `docs/backend-api-requests.md`.
+5. If a change affects navigation, sharing, auth, request configuration, or platform conditionals, consider H5 and WeChat behavior explicitly.
+6. After edits, run verification commands relevant to the touched area.
+7. In the final summary, call out any remaining manual WeChat steps such as `AppID`, domain whitelist, or env setup, plus any backend follow-up needed.
 
 ## When adding a new page or flow
 

@@ -137,6 +137,13 @@ const challengePrompt = computed(() => `${leftOperand.value} + ${rightOperand.va
 <template>
   <view class="ds-page-shell">
     <view class="ds-page-stack">
+      <app-topbar
+        title="Attendance"
+        roleLabel="Student"
+        navRole="student"
+        :backFallback="APP_ROUTES.STUDENT_PROGRESS_LIST"
+      />
+
       <section-label pulse>Attendance</section-label>
       <text class="ds-title">Attendance check</text>
       <text class="ds-subtitle">
@@ -187,5 +194,7 @@ const challengePrompt = computed(() => `${leftOperand.value} + ${rightOperand.va
         </view>
       </app-card>
     </view>
+
+    <app-bottom-nav roleLabel="Student" navRole="student" />
   </view>
 </template>
