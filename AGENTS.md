@@ -77,16 +77,20 @@ Useful env examples already exist:
 - If a matching endpoint exists but the shape is slightly different from the UI need, reuse it when practical and document the gap in the final summary instead of inventing a replacement endpoint.
 - If no suitable endpoint exists, do not block the frontend feature. Implement the UI with dummy data or a mock API module that is easy to swap with a real endpoint later.
 - Keep dummy data behind the data layer when possible. Prefer mock request functions, mock response mappers, or page-scoped fixtures over hardcoding ad hoc data directly in templates.
-- When using dummy data for a missing backend capability, also update `docs/backend-api-requests.md` with a backend handoff entry that explains the proposed endpoint and contract.
+- When using dummy data for a missing backend capability, create a GitHub issue in the backend repo `chandra-deb/CAMS` when possible. Use the GitHub CLI with the repo target `chandra-deb/CAMS`.
 - Make the dummy contract realistic. Define request and response types that the future backend endpoint can follow so replacement is mostly a wiring change.
 - In the final summary, state clearly whether the feature uses an existing backend endpoint or a temporary mock contract.
 
-### Backend handoff markdown requirements
+### Backend handoff issue workflow
 
-- Use `docs/backend-api-requests.md` as the default handoff file for missing or incomplete endpoints.
-- Append a new dated section for each backend request instead of overwriting previous notes.
-- Each entry should include:
+- Before creating a new backend issue, search existing issues in `chandra-deb/CAMS` to avoid duplicates. Reuse an existing issue when the request already exists.
+- If issue creation is available, open a GitHub issue in `https://github.com/chandra-deb/CAMS`.
+- Structure the issue so it is directly actionable for the backend developer.
+- Write the `Summary` section in simple, direct language. It should let the backend developer understand the frontend need quickly without opening the frontend code first.
+- Make the `Summary` detailed enough to explain the screen, the user action, the current limitation, and the expected backend support, but keep it easy to scan.
+- Each issue should include:
   - feature or screen name
+  - a clear summary of the user-facing problem and requested backend support
   - why the current API is insufficient
   - proposed HTTP method and path
   - auth requirements or caller role
@@ -95,7 +99,8 @@ Useful env examples already exist:
   - expected validation or error cases
   - frontend files currently using dummy data
   - migration note describing how to replace the mock with the real endpoint
-- Keep the handoff developer-facing and concrete so it can be sent directly to the backend owner with minimal rewriting.
+- If GitHub issue creation is unavailable because `gh` is missing, unauthenticated, or lacks repo access, append the same content to `docs/backend-api-requests.md` as a fallback draft.
+- In the final summary, include the backend issue URL or clearly state that the request was recorded only in the fallback Markdown file.
 
 ## Architecture map
 
@@ -205,10 +210,10 @@ Do not:
 1. Read the smallest set of files needed to understand the feature area.
 2. Check `https://dev.nuistcams.me/openapi.json` and reuse an existing endpoint if one is suitable for the feature.
 3. Follow existing module boundaries instead of inventing a new architecture.
-4. If a backend endpoint is missing, implement the frontend against dummy data that matches a proposed future contract and record that contract in `docs/backend-api-requests.md`.
+4. If a backend endpoint is missing, implement the frontend against dummy data that matches a proposed future contract and create or update a GitHub issue in `chandra-deb/CAMS`.
 5. If a change affects navigation, sharing, auth, request configuration, or platform conditionals, consider H5 and WeChat behavior explicitly.
 6. After edits, run verification commands relevant to the touched area.
-7. In the final summary, call out any remaining manual WeChat steps such as `AppID`, domain whitelist, or env setup, plus any backend follow-up needed.
+7. In the final summary, call out any remaining manual WeChat steps such as `AppID`, domain whitelist, or env setup, plus the backend issue link or fallback note.
 
 ## When adding a new page or flow
 

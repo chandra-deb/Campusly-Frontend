@@ -1,17 +1,32 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
-import { getActivities, getMyRegistrations } from '@/app/data/api/activities.api';
-import type { ActivitySummary, ActivityType, RegistrationItem } from '@/app/data/models/activity.models';
+import {
+  getActivities,
+  getActivityDetailForStudent,
+  getActivityParticipants,
+  getMyRegistrations,
+} from '@/app/data/api/activities.api';
+import type {
+  ActivityDetailWithStatus,
+  ActivitySummary,
+  ActivityType,
+  PublicParticipant,
+  RegistrationItem,
+} from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
 import { formatDate } from '@/app/core/utils/formatters';
+import homeHeroLogo from '@/static/org-logo.png';
 
 const authStore = useAuthStore();
 
 const isLoading = ref(false);
 const errorMessage = ref('');
 const nearestRegistration = ref<RegistrationItem | null>(null);
+const nearestActivityDetail = ref<ActivityDetailWithStatus | null>(null);
+const nearestParticipants = ref<PublicParticipant[]>([]);
+const nearestParticipantCount = ref(0);
 const availableActivities = ref<ActivitySummary[]>([]);
 const recentUpdates = ref<ActivitySummary[]>([]);
 
@@ -32,6 +47,115 @@ const greeting = computed(() => {
   if (hour < 12) return 'Good morning';
   if (hour < 17) return 'Good afternoon';
   return 'Good evening';
+});
+
+const nearestActivitySummary = computed(() => (
+  availableActivities.value.find((activity) => activity.id === nearestRegistration.value?.activity_id) ?? null
+));
+
+const nearestHeroType = computed<ActivityType>(() => (
+  nearestActivityDetail.value?.type
+  ?? nearestActivitySummary.value?.type
+  ?? 'GENERAL'
+));
+
+const nearestHeroSession = computed(() => {
+  const sessions = nearestActivityDetail.value?.sessions ?? [];
+  if (!sessions.length) {
+    return null;
+  }
+
+  const now = Date.now();
+  const sortedSessions = [...sessions].sort((a, b) => (
+    parseSessionMoment(a.session_date, a.start_time) - parseSessionMoment(b.session_date, b.start_time)
+  ));
+
+  return sortedSessions.find((session) => (
+    parseSessionMoment(session.session_date, session.end_time) >= now
+  )) ?? sortedSessions[0] ?? null;
+});
+
+const nearestHeroLocation = computed(() => (
+  nearestHeroSession.value?.location?.trim() || 'Location details soon'
+));
+
+const nearestHeroTime = computed(() => {
+  if (nearestHeroSession.value) {
+    return formatHeroTimeRange(nearestHeroSession.value.start_time, nearestHeroSession.value.end_time);
+  }
+
+  return formatHeroTimeRange(
+    nearestRegistration.value?.activity_start_date,
+    nearestRegistration.value?.activity_end_date,
+  );
+});
+
+const nearestHeroSessionLabel = computed(() => (
+  nearestHeroSession.value
+    ? `Session ${nearestHeroSession.value.session_number}`
+    : 'Session 1'
+));
+
+const nearestHeroStatus = computed(() => {
+  const now = Date.now();
+  const start = Date.parse(nearestRegistration.value?.activity_start_date ?? '');
+  const end = Date.parse(nearestRegistration.value?.activity_end_date ?? '');
+
+  if (!Number.isNaN(start) && !Number.isNaN(end) && start <= now && end >= now) {
+    return 'On Going';
+  }
+
+  if (!Number.isNaN(start) && start > now) {
+    return 'Upcoming';
+  }
+
+  if (!Number.isNaN(end) && end < now) {
+    return 'Completed';
+  }
+
+  return 'Registered';
+});
+
+const nearestHeroStatusClass = computed(() => {
+  switch (nearestHeroStatus.value) {
+    case 'On Going':
+      return 'sh-home__next-status-chip--ongoing';
+    case 'Completed':
+      return 'sh-home__next-status-chip--completed';
+    default:
+      return 'sh-home__next-status-chip--upcoming';
+  }
+});
+
+const nearestHeroParticipantBubbles = computed(() => {
+  const bubbleColors = ['#C0131D', '#6759D7', '#A30E8B', '#2CAB1B'];
+  const preview = nearestParticipants.value.slice(0, 4).map((participant, index) => ({
+    key: `${participant.student_name}-${index}`,
+    label: getNameInitials(participant.student_name),
+    bg: bubbleColors[index % bubbleColors.length] ?? bubbleColors[0]!,
+  }));
+
+  if (preview.length || nearestParticipantCount.value > 0) {
+    return {
+      items: preview,
+      overflow: Math.max(nearestParticipantCount.value - preview.length, 0),
+    };
+  }
+
+  const fallbackItems = (nearestRegistration.value?.activity_title ?? '')
+    .split(/\s+/)
+    .filter((word) => word.length > 2)
+    .slice(-4)
+    .map((word, index) => ({
+      key: `fallback-${word}-${index}`,
+      label: word[0]!.toUpperCase(),
+      bg: bubbleColors[index % bubbleColors.length] ?? bubbleColors[0]!,
+    }));
+
+  return {
+    items: fallbackItems,
+    overflow: 0,
+  };
 });
 
 function findNearestRegistration(items: RegistrationItem[]): RegistrationItem | null {
@@ -85,6 +209,65 @@ function typeLabel(type?: ActivityType | string | null): string {
     case 'VOLUNTEER': return 'Volunteer';
     default: return 'General';
   }
+}
+
+function parseSessionMoment(date?: string | null, time?: string | null): number {
+  if (!date) {
+    return Number.NaN;
+  }
+
+  const combined = time ? `${date}T${time}` : date;
+  return Date.parse(combined);
+}
+
+function formatHeroTimeValue(value?: string | null): string {
+  if (!value) {
+    return 'TBD';
+  }
+
+  const hhmm = value.trim().match(/^(\d{1,2}):(\d{2})/);
+  if (hhmm) {
+    return `${hhmm[1]!.padStart(2, '0')}:${hhmm[2]}`;
+  }
+
+  const parsed = Date.parse(value);
+  if (Number.isNaN(parsed)) {
+    return value;
+  }
+
+  return new Date(parsed).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
+function formatHeroTimeRange(start?: string | null, end?: string | null): string {
+  const startText = formatHeroTimeValue(start);
+  const endText = end ? formatHeroTimeValue(end) : '';
+
+  if (startText === 'TBD' && !endText) {
+    return 'Time TBD';
+  }
+
+  return endText ? `${startText} - ${endText}` : startText;
+}
+
+function getNameInitials(name?: string | null): string {
+  const words = (name ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (!words.length) {
+    return '?';
+  }
+
+  if (words.length === 1) {
+    return words[0]!.slice(0, 2).toUpperCase();
+  }
+
+  return `${words[0]![0]}${words[words.length - 1]![0]}`.toUpperCase();
 }
 
 function makeMockActivities(): { available: ActivitySummary[]; updates: ActivitySummary[]; next: RegistrationItem } {
@@ -232,10 +415,29 @@ function makeMockActivities(): { available: ActivitySummary[]; updates: Activity
   return { available, updates, next };
 }
 
+async function loadNearestActivityHero(activityId: number) {
+  const [detailResult, participantsResult] = await Promise.allSettled([
+    getActivityDetailForStudent(activityId),
+    getActivityParticipants(activityId),
+  ]);
+
+  if (detailResult.status === 'fulfilled') {
+    nearestActivityDetail.value = detailResult.value;
+  }
+
+  if (participantsResult.status === 'fulfilled') {
+    nearestParticipants.value = participantsResult.value.participants;
+    nearestParticipantCount.value = participantsResult.value.participant_count;
+  }
+}
+
 async function loadHomeData() {
   if (isLoading.value) return;
   isLoading.value = true;
   errorMessage.value = '';
+  nearestActivityDetail.value = null;
+  nearestParticipants.value = [];
+  nearestParticipantCount.value = 0;
 
   try {
     if (!authStore.user.value && authStore.isAuthenticated.value) {
@@ -251,6 +453,10 @@ async function loadHomeData() {
     nearestRegistration.value = findNearestRegistration(registrations.registrations);
     availableActivities.value = published;
     recentUpdates.value = completed;
+
+    if (nearestRegistration.value?.activity_id) {
+      await loadNearestActivityHero(nearestRegistration.value.activity_id);
+    }
 
     if (
       USE_MOCK_WHEN_EMPTY
@@ -329,42 +535,58 @@ onShow(() => {
         :hover-stay-time="80"
         @click="openActivity(nearestRegistration.activity_id)"
       >
-        <!-- Layered background -->
         <view class="sh-home__next-bg" />
-        <!-- Decorative rings -->
-        <view class="sh-home__next-ring sh-home__next-ring--outer" />
-        <view class="sh-home__next-ring sh-home__next-ring--inner" />
 
         <view class="sh-home__next-inner">
-          <!-- Top label row -->
-          <view class="sh-home__next-top-row">
-            <view class="sh-home__next-label-chip">
-              <up-icon name="checkmark" size="11" color="rgba(255,255,255,0.8)" />
-              <text class="sh-home__next-label-text">Next Activity</text>
+          <view :class="['sh-home__next-status-chip', nearestHeroStatusClass]">
+            <up-icon name="clock" size="14" color="#FFFFFF" />
+            <text class="sh-home__next-status-text">{{ nearestHeroStatus }}</text>
+          </view>
+
+          <view class="sh-home__next-header">
+            <view class="sh-home__next-symbol">
+              <image class="sh-home__next-logo" :src="homeHeroLogo" mode="aspectFit" />
+            </view>
+
+            <view class="sh-home__next-copy">
+              <text class="sh-home__next-title">
+                {{ nearestRegistration.activity_title ?? 'Activity' }}
+              </text>
+
+              <view class="sh-home__next-meta-row">
+                <view class="sh-home__next-meta-pill">
+                  <up-icon name="map" size="16" color="rgba(255,255,255,0.88)" />
+                  <text class="sh-home__next-meta-text">{{ nearestHeroLocation }}</text>
+                </view>
+                <view class="sh-home__next-meta-pill">
+                  <up-icon name="clock" size="16" color="rgba(255,255,255,0.88)" />
+                  <text class="sh-home__next-meta-text">{{ nearestHeroTime }}</text>
+                </view>
+              </view>
             </view>
           </view>
 
-          <!-- Title -->
-          <text class="sh-home__next-title">
-            {{ nearestRegistration.activity_title ?? 'Activity' }}
-          </text>
+          <view class="sh-home__next-footer">
+            <view class="sh-home__next-session-block">
+              <text class="sh-home__next-session-label">{{ nearestHeroSessionLabel }}</text>
+            </view>
 
-          <!-- Date row -->
-          <view class="sh-home__next-date-row">
-            <up-icon name="calendar" size="13" color="rgba(255,255,255,0.55)" />
-            <text class="sh-home__next-date-text">
-              {{ formatDate(nearestRegistration.activity_start_date) }}
-            </text>
-            <view v-if="nearestRegistration.activity_end_date" class="sh-home__next-date-sep" />
-            <text v-if="nearestRegistration.activity_end_date" class="sh-home__next-date-text">
-              {{ formatDate(nearestRegistration.activity_end_date) }}
-            </text>
-          </view>
-
-          <!-- CTA button -->
-          <view class="sh-home__next-cta-btn">
-            <text class="sh-home__next-cta-text">View details</text>
-            <up-icon name="arrow-right" size="13" color="#0052FF" />
+            <view class="sh-home__next-participants">
+              <view
+                v-if="nearestHeroParticipantBubbles.overflow"
+                class="sh-home__next-bubble sh-home__next-bubble--count"
+              >
+                <text class="sh-home__next-bubble-text">+{{ nearestHeroParticipantBubbles.overflow }}</text>
+              </view>
+              <view
+                v-for="bubble in nearestHeroParticipantBubbles.items"
+                :key="bubble.key"
+                class="sh-home__next-bubble"
+                :style="`background: ${bubble.bg};`"
+              >
+                <text class="sh-home__next-bubble-text">{{ bubble.label }}</text>
+              </view>
+            </view>
           </view>
         </view>
       </view>
@@ -420,13 +642,12 @@ onShow(() => {
             :hover-stay-time="80"
             @click="openActivity(activity.id)"
           >
-            <!-- Color top strip -->
             <view
               class="sh-home__act-strip"
               :style="`background: ${typeAccent(activity.type)};`"
             />
+
             <view class="sh-home__act-body">
-              <!-- Badge -->
               <view
                 class="sh-home__act-badge"
                 :style="`background: ${typeBg(activity.type)};`"
@@ -439,12 +660,15 @@ onShow(() => {
 
               <text class="sh-home__act-name">{{ activity.title }}</text>
 
+              <view class="sh-home__act-divider" />
+
               <view class="sh-home__act-footer">
-                <view class="sh-home__act-date-row">
-                  <up-icon name="calendar" size="11" color="var(--ds-muted-foreground)" />
+                <view class="sh-home__act-meta">
+                  <up-icon name="calendar" size="10" color="var(--ds-muted-foreground)" />
                   <text class="sh-home__act-date">{{ formatDate(activity.start_date) }}</text>
                 </view>
-                <view v-if="activity.max_participants" class="sh-home__act-cap">
+
+                <view v-if="activity.max_participants" class="sh-home__act-meta">
                   <view
                     class="sh-home__act-cap-dot"
                     :style="`background: ${activity.current_participants >= (activity.max_participants ?? 0) ? '#DC2626' : '#22C55E'}`"
@@ -452,6 +676,11 @@ onShow(() => {
                   <text class="sh-home__act-cap-text">
                     {{ activity.current_participants }}/{{ activity.max_participants }}
                   </text>
+                </view>
+
+                <view v-else class="sh-home__act-meta">
+                  <view class="sh-home__act-cap-dot sh-home__act-cap-dot--muted" />
+                  <text class="sh-home__act-cap-text">Open</text>
                 </view>
               </view>
             </view>
@@ -662,131 +891,192 @@ onShow(() => {
 
 /* ── Next Activity Hero Card ──────────────────────────────── */
 .sh-home__next-skeleton {
-  height: 300rpx;
-  border-radius: 28rpx;
+  height: 336rpx;
+  border-radius: 34rpx;
   background: linear-gradient(90deg, var(--ds-muted) 25%, #e8edf5 50%, var(--ds-muted) 75%);
 }
 
 .sh-home__next-card {
   position: relative;
-  border-radius: 28rpx;
+  border-radius: 34rpx;
   overflow: hidden;
-  min-height: 290rpx;
-  /* rich accent shadow */
+  min-height: 350rpx;
   box-shadow:
     0 2rpx 4rpx rgba(0, 0, 0, 0.06),
-    0 12rpx 40rpx rgba(0, 60, 200, 0.32);
+    0 20rpx 56rpx rgba(0, 72, 190, 0.28);
 }
 
 .sh-home__next-card--pressed {
-  opacity: 0.88;
+  opacity: 0.92;
 }
 
-/* Very dark navy → slightly lighter at bottom-right */
 .sh-home__next-bg {
   position: absolute;
   inset: 0;
-  background: linear-gradient(145deg, #061426 0%, #092050 55%, #0A2D7A 100%);
-}
-
-/* Decorative rings — purely visual, positioned top-right */
-.sh-home__next-ring {
-  position: absolute;
-  border-radius: 50%;
-  border: 2rpx solid rgba(255, 255, 255, 0.07);
-}
-
-.sh-home__next-ring--outer {
-  width: 360rpx;
-  height: 360rpx;
-  top: -120rpx;
-  right: -100rpx;
-}
-
-.sh-home__next-ring--inner {
-  width: 220rpx;
-  height: 220rpx;
-  top: -60rpx;
-  right: -40rpx;
-  border-color: rgba(255, 255, 255, 0.10);
+  background:
+    radial-gradient(circle at right top, rgba(125, 163, 255, 0.24) 0%, rgba(125, 163, 255, 0) 42%),
+    linear-gradient(115deg, #31409E 0%, #4152D7 54%, #5167FF 100%);
 }
 
 .sh-home__next-inner {
   position: relative;
   z-index: 1;
-  padding: 40rpx 40rpx 36rpx;
+  padding: 34rpx 30rpx 30rpx;
   display: flex;
   flex-direction: column;
+  min-height: 350rpx;
+  box-sizing: border-box;
 }
 
-.sh-home__next-top-row {
-  margin-bottom: 22rpx;
+.sh-home__next-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 22rpx;
+  padding-right: 186rpx;
 }
 
-/* Compact chip: checkmark + "NEXT ACTIVITY" text */
-.sh-home__next-label-chip {
-  display: inline-flex;
+.sh-home__next-symbol {
+  width: 108rpx;
+  height: 108rpx;
+  border-radius: 32rpx;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 12rpx 24rpx rgba(19, 31, 102, 0.16);
+  display: flex;
   align-items: center;
-  gap: 8rpx;
-  background: rgba(255, 255, 255, 0.10);
-  border: 1rpx solid rgba(255, 255, 255, 0.18);
-  border-radius: var(--ds-radius-pill);
-  padding: 8rpx 20rpx;
-  align-self: flex-start;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 4rpx;
 }
 
-.sh-home__next-label-text {
-  font-size: 19rpx;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.82);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.sh-home__next-logo {
+  width: 68rpx;
+  height: 68rpx;
+}
+
+.sh-home__next-copy {
+  flex: 1;
+  min-width: 0;
+  padding-top: 6rpx;
 }
 
 .sh-home__next-title {
-  font-size: 44rpx;
-  font-weight: 700;
-  font-family: var(--ds-font-display);
+  font-size: 36rpx;
+  font-weight: 800;
+  font-family: var(--ds-font-body);
   color: #ffffff;
-  line-height: 1.18;
-  margin-bottom: 22rpx;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  margin-bottom: 12rpx;
   display: block;
 }
 
-.sh-home__next-date-row {
+.sh-home__next-meta-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10rpx;
-  margin-bottom: 28rpx;
+  gap: 8rpx 14rpx;
 }
 
-.sh-home__next-date-sep {
-  width: 20rpx;
-  height: 2rpx;
-  background: rgba(255, 255, 255, 0.25);
+.sh-home__next-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+  max-width: 100%;
+}
+
+.sh-home__next-meta-text {
+  font-size: 17rpx;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.76);
+  max-width: 220rpx;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sh-home__next-status-chip {
+  position: absolute;
+  top: 30rpx;
+  right: 30rpx;
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+  border-radius: var(--ds-radius-pill);
+  padding: 8rpx 16rpx;
+  border: 2rpx solid rgba(255, 255, 255, 0.14);
+  background: rgba(24, 150, 0, 0.96);
+  box-shadow: 0 10rpx 22rpx rgba(20, 75, 31, 0.26);
   flex-shrink: 0;
 }
 
-.sh-home__next-date-text {
-  font-size: 25rpx;
-  color: rgba(255, 255, 255, 0.60);
+.sh-home__next-status-chip--upcoming {
+  background: rgba(24, 150, 0, 0.96);
+  box-shadow: 0 10rpx 22rpx rgba(20, 75, 31, 0.26);
 }
 
-/* White pill CTA — looks intentionally tappable */
-.sh-home__next-cta-btn {
-  display: inline-flex;
+.sh-home__next-status-chip--completed {
+  background: rgba(100, 116, 139, 0.84);
+  box-shadow: 0 10rpx 22rpx rgba(71, 85, 105, 0.24);
+}
+
+.sh-home__next-status-text {
+  font-size: 14rpx;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.sh-home__next-footer {
+  margin-top: auto;
+  display: flex;
   align-items: center;
-  gap: 8rpx;
-  align-self: flex-start;
-  background: #ffffff;
-  border-radius: var(--ds-radius-pill);
-  padding: 14rpx 28rpx;
+  justify-content: space-between;
+  gap: 24rpx;
 }
 
-.sh-home__next-cta-text {
-  font-size: 25rpx;
-  font-weight: 600;
-  color: #0052FF;
+.sh-home__next-session-block {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sh-home__next-session-label {
+  font-size: 20rpx;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.80);
+  display: block;
+}
+
+.sh-home__next-participants {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: auto;
+  padding-left: 32rpx;
+  flex-shrink: 0;
+}
+
+.sh-home__next-bubble {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  border: 4rpx solid rgba(255, 255, 255, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: -12rpx;
+  box-shadow: 0 8rpx 18rpx rgba(15, 23, 42, 0.22);
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.sh-home__next-bubble--count {
+  width: 62rpx;
+  background: #8B8B8B;
+}
+
+.sh-home__next-bubble-text {
+  font-size: 13rpx;
+  font-weight: 800;
+  color: #FFFFFF;
 }
 
 /* ── Next Activity Empty State ────────────────────────────── */
@@ -865,7 +1155,7 @@ onShow(() => {
 .sh-home__activity-list {
   display: flex;
   flex-direction: row;
-  gap: 16rpx;
+  gap: 18rpx;
   padding: 4rpx 28rpx 16rpx;
   box-sizing: border-box;
 }
@@ -873,91 +1163,94 @@ onShow(() => {
 /* ── Activity Card ────────────────────────────────────────── */
 .sh-home__act-card {
   flex-shrink: 0;
-  width: 256rpx;
-  background: var(--ds-card);
-  border: 1rpx solid var(--ds-border);
-  border-radius: 24rpx;
+  width: 276rpx;
+  min-height: 306rpx;
+  background: #FFFFFF;
+  border: 1rpx solid rgba(203, 213, 225, 0.75);
+  border-radius: 28rpx;
   overflow: hidden;
   box-shadow:
-    0 1rpx 2rpx rgba(0, 0, 0, 0.04),
-    0 4rpx 12rpx rgba(0, 0, 0, 0.06);
+    0 2rpx 6rpx rgba(15, 23, 42, 0.06),
+    0 12rpx 28rpx rgba(15, 23, 42, 0.08);
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
 }
 
 .sh-home__act-card--pressed {
-  opacity: 0.75;
+  opacity: 0.88;
 }
 
-/* 5rpx colored top strip */
 .sh-home__act-strip {
-  height: 5rpx;
+  height: 7rpx;
   width: 100%;
   flex-shrink: 0;
 }
 
 .sh-home__act-body {
-  padding: 24rpx 22rpx 22rpx;
+  padding: 28rpx 24rpx 22rpx;
   display: flex;
   flex-direction: column;
-  gap: 14rpx;
   flex: 1;
 }
 
-/* Square badge: big initials in type color */
 .sh-home__act-badge {
-  width: 60rpx;
-  height: 60rpx;
-  border-radius: 14rpx;
+  width: 66rpx;
+  height: 66rpx;
+  border-radius: 18rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  margin-bottom: 22rpx;
 }
 
 .sh-home__act-badge-text {
-  font-size: 22rpx;
+  font-size: 28rpx;
   font-weight: 800;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
 }
 
 .sh-home__act-name {
-  font-size: 27rpx;
-  font-weight: 600;
-  color: var(--ds-foreground);
-  line-height: 1.32;
+  font-size: 29rpx;
+  font-weight: 700;
+  color: #1E293B;
+  line-height: 1.22;
   flex: 1;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  min-height: 108rpx;
+  margin-bottom: 18rpx;
+}
+
+.sh-home__act-divider {
+  height: 1rpx;
+  background: rgba(203, 213, 225, 0.9);
+  margin-top: auto;
 }
 
 .sh-home__act-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: auto;
-  padding-top: 14rpx;
-  border-top: 1rpx solid var(--ds-border);
+  gap: 14rpx;
+  padding-top: 16rpx;
 }
 
-.sh-home__act-date-row {
+.sh-home__act-meta {
   display: flex;
   align-items: center;
   gap: 6rpx;
+  min-width: 0;
 }
 
 .sh-home__act-date {
-  font-size: 21rpx;
-  color: var(--ds-muted-foreground);
-}
-
-.sh-home__act-cap {
-  display: flex;
-  align-items: center;
-  gap: 6rpx;
+  font-size: 19rpx;
+  font-weight: 500;
+  color: #64748B;
+  white-space: nowrap;
 }
 
 .sh-home__act-cap-dot {
@@ -967,27 +1260,33 @@ onShow(() => {
   flex-shrink: 0;
 }
 
+.sh-home__act-cap-dot--muted {
+  background: #94A3B8;
+}
+
 .sh-home__act-cap-text {
-  font-size: 21rpx;
-  color: var(--ds-muted-foreground);
+  font-size: 19rpx;
+  font-weight: 500;
+  color: #64748B;
+  white-space: nowrap;
 }
 
 /* ── Activity skeleton ────────────────────────────────────── */
 .sh-home__card-skeleton {
   flex-shrink: 0;
-  width: 256rpx;
-  height: 250rpx;
+  width: 276rpx;
+  height: 306rpx;
   background: linear-gradient(90deg, var(--ds-muted) 25%, #e8edf5 50%, var(--ds-muted) 75%);
-  border-radius: 24rpx;
+  border-radius: 28rpx;
 }
 
 /* ── Activity browse empty card ───────────────────────────── */
 .sh-home__act-empty {
   flex-shrink: 0;
-  width: 256rpx;
+  width: 276rpx;
   background: var(--ds-card);
   border: 1rpx dashed var(--ds-border);
-  border-radius: 24rpx;
+  border-radius: 28rpx;
   padding: 44rpx 24rpx;
   display: flex;
   flex-direction: column;

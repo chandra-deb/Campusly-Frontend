@@ -35,7 +35,7 @@ export interface PresidentInfoResponse {
 }
 
 export interface AssignPresidentRequest {
-    student_id: number;
+    student_user_id: string;
 }
 
 export function mapOrganizationSummary(raw: unknown): OrganizationSummary {
@@ -69,4 +69,16 @@ export function mapPresidentInfo(raw: unknown): PresidentInfoResponse {
 
 export function mapOrganizations(raw: unknown): OrganizationSummary[] {
     return asArray(unwrapApiPayload<unknown[]>(raw)).map(mapOrganizationSummary);
+}
+
+export interface AdminDashboardStats {
+    totalOrganizations: number;
+    activeOrganizations: number;
+    totalActivities: number;
+    needsAttentionCount: number;
+}
+
+export interface OrganizationWithPresident extends OrganizationSummary {
+    president: PresidentInfoResponse | null;
+    presidentLoading: boolean;
 }

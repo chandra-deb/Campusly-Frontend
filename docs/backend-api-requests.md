@@ -2,6 +2,8 @@
 
 Use this file to track frontend features that currently rely on dummy data, mock contracts, or partial backend support.
 
+This file is a fallback draft log. Prefer creating or updating a GitHub issue in `https://github.com/chandra-deb/CAMS` first. Only use this file when GitHub issue creation is unavailable or you need a local draft before posting.
+
 Append new requests at the bottom using the template below.
 
 ---
@@ -9,6 +11,8 @@ Append new requests at the bottom using the template below.
 ## YYYY-MM-DD - Feature Name
 
 ### Summary
+
+Write this section for quick backend understanding. Use simple language and explain the screen, what the user is trying to do, what is missing today, and what backend support is needed.
 
 - Screen or flow:
 - Frontend goal:

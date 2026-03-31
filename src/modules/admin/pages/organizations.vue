@@ -1,42 +1,47 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
-import { createOrganization, getOrganizations } from '@/app/data/api/admin.api';
-import type { OrganizationSummary } from '@/app/data/models/admin.models';
+import { ref, computed } from 'vue';
+import {
+  useOrganizationsWithPresidents,
+  useCreateOrganization,
+} from '@/app/data/queries/admin.queries';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 
-const organizations = ref<OrganizationSummary[]>([]);
-const name = ref('');
-const description = ref('');
-const errorMessage = ref('');
-const message = ref('');
+const { presidentsQuery } = useOrganizationsWithPresidents();
+const createOrgMutation = useCreateOrganization();
 
-async function loadOrganizations() {
-  try {
-    organizations.value = await getOrganizations();
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Failed to load organizations.';
-  }
+const searchQuery = ref('');
+const showCreateForm = ref(false);
+const createName = ref('');
+const createDescription = ref('');
+const successMessage = ref('');
+
+const enrichedOrgs = computed(() => presidentsQuery.data.value ?? []);
+
+const filteredOrgs = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase();
+  if (!q) return enrichedOrgs.value;
+  return enrichedOrgs.value.filter(
+    (org) =>
+      org.name.toLowerCase().includes(q) ||
+      (org.description ?? '').toLowerCase().includes(q) ||
+      (org.president?.name ?? '').toLowerCase().includes(q),
+  );
+});
+
+const isLoading = computed(() => presidentsQuery.isLoading.value);
+const hasError = computed(() => presidentsQuery.isError.value);
+const errorMsg = computed(() =>
+  presidentsQuery.error.value instanceof Error
+    ? presidentsQuery.error.value.message
+    : 'Failed to load organizations.',
+);
+
+function presidentBadgeStatus(org: (typeof enrichedOrgs.value)[number]): 'active' | 'unassigned' {
+  return org.president ? 'active' : 'unassigned';
 }
 
-async function handleCreateOrganization() {
-  if (!name.value.trim()) {
-    errorMessage.value = 'Organization name is required.';
-    return;
-  }
-
-  try {
-    await createOrganization({
-      name: name.value.trim(),
-      description: description.value.trim() || null,
-    });
-    message.value = 'Organization created.';
-    name.value = '';
-    description.value = '';
-    await loadOrganizations();
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Unable to create organization.';
-  }
+function presidentLabel(org: (typeof enrichedOrgs.value)[number]): string {
+  return org.president ? org.president.name : 'No president';
 }
 
 function openOrganization(orgId: number) {
@@ -45,33 +50,187 @@ function openOrganization(orgId: number) {
   });
 }
 
-onShow(() => {
-  void loadOrganizations();
-});
+function toggleCreateForm() {
+  showCreateForm.value = !showCreateForm.value;
+  if (!showCreateForm.value) {
+    createName.value = '';
+    createDescription.value = '';
+  }
+}
+
+async function handleCreate() {
+  const name = createName.value.trim();
+  if (!name) return;
+
+  try {
+    await createOrgMutation.mutateAsync({
+      name,
+      description: createDescription.value.trim() || null,
+    });
+    successMessage.value = `"${name}" created successfully.`;
+    createName.value = '';
+    createDescription.value = '';
+    showCreateForm.value = false;
+    setTimeout(() => { successMessage.value = ''; }, 3000);
+  } catch {
+    // mutation error is handled via createOrgMutation.error
+  }
+}
 </script>
 
 <template>
-  <role-shell title="Organizations" subtitle="Create organizations and inspect their current president assignments." roleLabel="Admin">
-    <state-banner v-if="message" tone="success" title="Saved" :message="message" />
-    <state-banner v-if="errorMessage" tone="danger" title="Organization workspace unavailable" :message="errorMessage" />
+  <role-shell
+    title="Organizations"
+    subtitle="Manage student organizations and president assignments."
+    roleLabel="Admin"
+  >
+    <template #actions>
+      <app-button
+        :variant="showCreateForm ? 'secondary' : 'primary'"
+        size="sm"
+        @click="toggleCreateForm"
+      >
+        {{ showCreateForm ? 'Cancel' : '+ Create' }}
+      </app-button>
+    </template>
 
-    <app-card variant="featured" padding="md">
-      <view class="ds-page-stack">
-        <text class="ds-kv__value">Create organization</text>
-        <app-input :modelValue="name" @update:modelValue="name = $event" placeholder="Organization name" />
-        <app-input :modelValue="description" @update:modelValue="description = $event" placeholder="Description" />
-        <app-button variant="primary" size="md" :block="true" @click="handleCreateOrganization">Create organization</app-button>
-      </view>
-    </app-card>
+    <!-- Success -->
+    <state-banner v-if="successMessage" tone="success" title="Created" :message="successMessage" />
 
-    <view class="ds-card-list">
-      <app-card v-for="organization in organizations" :key="organization.id" variant="default" padding="md">
-        <view class="ds-page-stack">
-          <text class="ds-kv__value">{{ organization.name }}</text>
-          <text class="ds-subtitle">{{ organization.description || 'No description' }}</text>
-          <app-button variant="secondary" size="md" :block="true" @click="openOrganization(organization.id)">Open detail</app-button>
+    <!-- Error -->
+    <state-banner v-if="hasError" tone="danger" title="Error loading organizations" :message="errorMsg" />
+    <state-banner
+      v-if="createOrgMutation.isError.value"
+      tone="danger"
+      title="Failed to create"
+      :message="createOrgMutation.error.value instanceof Error ? createOrgMutation.error.value.message : 'Unable to create organization.'"
+    />
+
+    <!-- Create Form (expandable) -->
+    <view v-if="showCreateForm" class="adm-orgs__create">
+      <app-card variant="featured" padding="md">
+        <view class="adm-orgs__create-form">
+          <text class="adm-orgs__create-title">New Organization</text>
+          <app-input
+            :modelValue="createName"
+            @update:modelValue="createName = $event"
+            placeholder="Organization name"
+          />
+          <app-input
+            :modelValue="createDescription"
+            @update:modelValue="createDescription = $event"
+            placeholder="Description (optional)"
+          />
+          <app-button
+            variant="primary"
+            size="md"
+            :block="true"
+            :loading="createOrgMutation.isPending.value"
+            :disabled="!createName.trim()"
+            @click="handleCreate"
+          >
+            Create Organization
+          </app-button>
         </view>
       </app-card>
     </view>
+
+    <!-- Search -->
+    <search-input
+      v-if="!isLoading && enrichedOrgs.length > 0"
+      :modelValue="searchQuery"
+      @update:modelValue="searchQuery = $event"
+      placeholder="Search organizations..."
+    />
+
+    <!-- Loading Skeletons -->
+    <view v-if="isLoading" class="adm-orgs__skeleton-list">
+      <view v-for="n in 4" :key="n" class="adm-orgs__skeleton-row" />
+    </view>
+
+    <!-- Organization List -->
+    <view v-else-if="filteredOrgs.length > 0" class="adm-orgs__list">
+      <view class="adm-orgs__list-wrap">
+        <data-row
+          v-for="org in filteredOrgs"
+          :key="org.id"
+          :title="org.name"
+          :subtitle="`President: ${presidentLabel(org)}`"
+          :hint="org.description || undefined"
+          :clickable="true"
+          @click="openOrganization(org.id)"
+        >
+          <template #end>
+            <status-badge
+              :status="presidentBadgeStatus(org)"
+              :label="org.is_active ? (org.president ? 'Active' : 'Unassigned') : 'Inactive'"
+              size="sm"
+            />
+          </template>
+        </data-row>
+      </view>
+    </view>
+
+    <!-- Search Empty -->
+    <view v-else-if="searchQuery && enrichedOrgs.length > 0" class="adm-orgs__empty-search">
+      <empty-state
+        title="No results"
+        :message="`No organizations match &quot;${searchQuery}&quot;`"
+      />
+    </view>
+
+    <!-- True Empty -->
+    <empty-state
+      v-else-if="!isLoading && !hasError"
+      title="No organizations yet"
+      message="Create your first organization to get started."
+    >
+      <template #action>
+        <app-button variant="primary" size="md" :block="true" @click="toggleCreateForm">
+          Create Organization
+        </app-button>
+      </template>
+    </empty-state>
   </role-shell>
 </template>
+
+<style scoped>
+.adm-orgs__create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+}
+
+.adm-orgs__create-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--ds-foreground);
+}
+
+.adm-orgs__list-wrap {
+  border-radius: var(--ds-radius-lg);
+  border: 2rpx solid var(--ds-border);
+  overflow: hidden;
+  box-shadow: var(--ds-shadow-md);
+}
+
+.adm-orgs__skeleton-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  border-radius: var(--ds-radius-lg);
+  overflow: hidden;
+}
+
+.adm-orgs__skeleton-row {
+  height: 130rpx;
+  background: linear-gradient(90deg, var(--ds-muted) 25%, #e8edf5 50%, var(--ds-muted) 75%);
+  background-size: 200% 100%;
+  animation: adm-shimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes adm-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+</style>
