@@ -12,6 +12,7 @@ export interface OrganizationSummary {
     id: number;
     name: string;
     description: string | null;
+    logo_url: string | null;
     is_active: boolean;
     created_by: string;
 }
@@ -19,6 +20,12 @@ export interface OrganizationSummary {
 export interface OrganizationCreateRequest {
     name: string;
     description?: string | null;
+}
+
+export interface OrganizationUpdateRequest {
+    name?: string | null;
+    description?: string | null;
+    logo_url?: string | null;
 }
 
 export interface PresidentInfoResponse {
@@ -45,6 +52,7 @@ export function mapOrganizationSummary(raw: unknown): OrganizationSummary {
         id: readNumber(source.id),
         name: readString(source.name, 'Unnamed Organization'),
         description: readNullableString(source.description),
+        logo_url: readNullableString(source.logo_url),
         is_active: readBoolean(source.is_active, false),
         created_by: readString(source.created_by),
     };

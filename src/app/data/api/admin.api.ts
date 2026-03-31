@@ -3,6 +3,7 @@ import { request } from '@/app/data/api/http.client';
 import type {
     AssignPresidentRequest,
     OrganizationCreateRequest,
+    OrganizationUpdateRequest,
     OrganizationSummary,
     PresidentInfoResponse,
 } from '@/app/data/models/admin.models';
@@ -38,6 +39,19 @@ export async function getOrganizationPresident(orgId: number): Promise<President
     });
 
     return mapPresidentInfo(response);
+}
+
+export async function updateOrganization(
+    orgId: number,
+    payload: OrganizationUpdateRequest,
+): Promise<OrganizationSummary> {
+    const response = await request<unknown>({
+        url: ADMIN_ENDPOINTS.ORGANIZATION_DETAIL(orgId),
+        method: 'PATCH' as UniApp.RequestOptions['method'],
+        data: payload,
+    });
+
+    return mapOrganizationSummary(response);
 }
 
 export async function assignOrganizationPresident(

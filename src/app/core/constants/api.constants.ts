@@ -115,5 +115,6 @@ export const VOLUNTEER_ENDPOINTS = {
 
 export const ADMIN_ENDPOINTS = {
     ORGANIZATIONS: '/admin/organizations',
+    ORGANIZATION_DETAIL: (orgId: number | string) => `/admin/organizations/${orgId}`,
     ORGANIZATION_PRESIDENT: (orgId: number | string) => `/admin/organizations/${orgId}/president`,
 } as const;

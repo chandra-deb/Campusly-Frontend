@@ -4,11 +4,13 @@ import {
     getOrganizations,
     createOrganization,
     getOrganizationPresident,
+    updateOrganization,
     assignOrganizationPresident,
 } from '@/app/data/api/admin.api';
 import { getActivities } from '@/app/data/api/activities.api';
 import type {
     OrganizationCreateRequest,
+    OrganizationUpdateRequest,
     AssignPresidentRequest,
     AdminDashboardStats,
     OrganizationWithPresident,
@@ -44,6 +46,37 @@ export function useCreateOrganization() {
     });
 }
 
+export function useUpdateOrganization(orgId: Ref<number | null>) {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (payload: OrganizationUpdateRequest) =>
+            updateOrganization(orgId.value!, payload),
+        onSuccess: (updatedOrganization) => {
+            queryClient.setQueryData<OrganizationWithPresident[] | undefined>(
+                [...ADMIN_KEY, 'organizations', 'all-presidents'],
+                (current) =>
+                    current?.map((org) =>
+                        org.id === updatedOrganization.id
+                            ? { ...org, ...updatedOrganization }
+                            : org,
+                    ),
+            );
+            queryClient.setQueryData(
+                [...ADMIN_KEY, 'organizations'],
+                (current: OrganizationWithPresident[] | undefined) =>
+                    current?.map((org) =>
+                        org.id === updatedOrganization.id
+                            ? { ...org, ...updatedOrganization }
+                            : org,
+                    ),
+            );
+            void queryClient.invalidateQueries({
+                queryKey: [...ADMIN_KEY, 'organizations', 'all-presidents'],
+            });
+        },
+    });
+}
+
 export function useAssignPresident(orgId: Ref<number | null>) {
     const queryClient = useQueryClient();
     return useMutation({
@@ -55,6 +88,9 @@ export function useAssignPresident(orgId: Ref<number | null>) {
             });
             void queryClient.invalidateQueries({
                 queryKey: [...ADMIN_KEY, 'organizations'],
+            });
+            void queryClient.invalidateQueries({
+                queryKey: [...ADMIN_KEY, 'organizations', 'all-presidents'],
             });
         },
     });
