@@ -157,9 +157,16 @@ async function handleCreate() {
           :title="org.name"
           :subtitle="`President: ${presidentLabel(org)}`"
           :hint="org.description || undefined"
+          :avatarSrc="org.logo_url || ''"
           :clickable="true"
           @click="openOrganization(org.id)"
         >
+          <template #avatar>
+            <image v-if="org.logo_url" class="adm-orgs__org-logo" :src="org.logo_url" mode="aspectFit" />
+            <view v-else class="adm-orgs__org-fallback">
+              <text class="adm-orgs__org-fallback-text">{{ org.name.slice(0, 2).toUpperCase() }}</text>
+            </view>
+          </template>
           <template #end>
             <status-badge
               :status="presidentBadgeStatus(org)"
@@ -227,6 +234,27 @@ async function handleCreate() {
   background: linear-gradient(90deg, var(--ds-muted) 25%, #e8edf5 50%, var(--ds-muted) 75%);
   background-size: 200% 100%;
   animation: adm-shimmer 1.5s ease-in-out infinite;
+}
+
+.adm-orgs__org-logo,
+.adm-orgs__org-fallback {
+  width: 64rpx;
+  height: 64rpx;
+}
+
+.adm-orgs__org-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18rpx;
+  background: linear-gradient(135deg, var(--ds-accent), var(--ds-accent-secondary));
+}
+
+.adm-orgs__org-fallback-text {
+  font-size: 30rpx;
+  font-weight: 800;
+  color: var(--ds-accent-foreground);
+  letter-spacing: -0.03em;
 }
 
 @keyframes adm-shimmer {

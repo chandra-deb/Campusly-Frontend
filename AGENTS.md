@@ -176,7 +176,15 @@ Useful env examples already exist:
 
 - Prefer `view`, `text`, `image`, `button`, and other `uni-app`/Mini Program-safe components.
 - `uview-plus` components are already wired through `easycom` in `src/pages.json`.
+- For icons, prefer `uview-plus` icons via `<up-icon name="..." size="..." color="..." />` instead of custom SVG/icon libraries unless the task explicitly requires a new asset.
+- Before introducing a new icon name, check existing usages in the repo and stay consistent with the current icon vocabulary where possible.
+- For brand marks and organization logos, prefer `<image />` with `mode="aspectFit"` inside a styled container when the image should be fully visible; use `aspectFill` only when intentional cropping is desired.
+- When a logo may be missing, provide a clean fallback such as initials in an accent card rather than leaving the surface empty.
 - Preserve the current visual language unless the task explicitly asks for a redesign.
+- Keep UI copy lean. Prefer short labels, values, and clear actions over explanatory sentences.
+- Do not add descriptive helper text under section titles, dashboard headings, stat cards, or summary widgets unless it is necessary for the user to complete a task or the user explicitly asks for supporting copy.
+- Avoid copy that merely restates what is already obvious from the title, metric, chart, or surrounding context.
+- For dense surfaces such as dashboards, cards, and overview screens, default to a clean and minimal layout with the smallest amount of text needed for clarity.
 
 ### State and storage
 

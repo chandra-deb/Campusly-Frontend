@@ -5,11 +5,13 @@ withDefaults(
     subtitle?: string
     hint?: string
     clickable?: boolean
+    avatarSrc?: string
   }>(),
   {
     subtitle: '',
     hint: '',
     clickable: false,
+    avatarSrc: '',
   },
 );
 
@@ -26,6 +28,11 @@ defineEmits<{
     @click="clickable ? $emit('click', $event) : undefined"
   >
     <view class="dr__body">
+      <view v-if="avatarSrc || $slots.avatar" class="dr__avatar">
+        <slot name="avatar">
+          <image v-if="avatarSrc" class="dr__avatar-image" :src="avatarSrc" mode="aspectFill" />
+        </slot>
+      </view>
       <view class="dr__main">
         <text class="dr__title">{{ title }}</text>
         <text v-if="subtitle" class="dr__subtitle">{{ subtitle }}</text>
@@ -76,6 +83,25 @@ defineEmits<{
   gap: 20rpx;
 }
 
+.dr__avatar {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 22rpx;
+  background: linear-gradient(135deg, rgba(0, 82, 255, 0.14), rgba(77, 124, 255, 0.24));
+  border: 1rpx solid rgba(0, 82, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  box-shadow: 0 8rpx 18rpx rgba(0, 82, 255, 0.10);
+}
+
+.dr__avatar-image {
+  width: 64rpx;
+  height: 64rpx;
+}
+
 .dr__main {
   display: flex;
   flex-direction: column;
@@ -101,6 +127,11 @@ defineEmits<{
   font-size: 22rpx;
   color: var(--ds-muted-foreground);
   margin-top: 2rpx;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .dr__end {

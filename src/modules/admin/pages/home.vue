@@ -57,29 +57,53 @@ function openOrganization(orgId: number) {
 
     <!-- KPI Grid -->
     <view class="adm-home__stats">
-      <view class="adm-home__stats-row">
-        <view class="adm-home__stat-cell">
-          <view v-if="isLoading" class="adm-home__stat-skeleton" />
-          <stat-card v-else label="Organizations" :value="stats.totalOrganizations" accent />
-        </view>
-        <view class="adm-home__stat-cell">
-          <view v-if="isLoading" class="adm-home__stat-skeleton" />
-          <stat-card v-else label="Active Orgs" :value="stats.activeOrganizations" />
-        </view>
+      <view class="adm-home__stats-head">
+        <text class="adm-home__stats-kicker">Admin Snapshot</text>
       </view>
-      <view class="adm-home__stats-row">
-        <view class="adm-home__stat-cell">
-          <view v-if="isLoading" class="adm-home__stat-skeleton" />
-          <stat-card v-else label="Activities" :value="stats.totalActivities" />
+
+      <view class="adm-home__stats-grid">
+        <view v-if="isLoading" class="adm-home__stat-skeleton" />
+        <view v-else class="adm-home__metric-card">
+          <view class="adm-home__metric-head">
+            <text class="adm-home__metric-title">Organizations</text>
+            <view class="adm-home__metric-badge adm-home__metric-badge--green">
+              <up-icon name="grid" size="18" color="#65a30d" />
+            </view>
+          </view>
+          <text class="adm-home__metric-value">{{ stats.totalOrganizations }}</text>
         </view>
-        <view class="adm-home__stat-cell">
-          <view v-if="isLoading" class="adm-home__stat-skeleton" />
-          <stat-card
-            v-else
-            label="Need Action"
-            :value="stats.needsAttentionCount"
-            :hint="stats.needsAttentionCount > 0 ? 'Orgs without president' : 'All assigned'"
-          />
+
+        <view v-if="isLoading" class="adm-home__stat-skeleton" />
+        <view v-else class="adm-home__metric-card">
+          <view class="adm-home__metric-head">
+            <text class="adm-home__metric-title">Active Orgs</text>
+            <view class="adm-home__metric-badge adm-home__metric-badge--rose">
+              <up-icon name="checkbox-mark" size="18" color="#e11d48" />
+            </view>
+          </view>
+          <text class="adm-home__metric-value">{{ stats.activeOrganizations }}</text>
+        </view>
+
+        <view v-if="isLoading" class="adm-home__stat-skeleton" />
+        <view v-else class="adm-home__metric-card">
+          <view class="adm-home__metric-head">
+            <text class="adm-home__metric-title">Activities</text>
+            <view class="adm-home__metric-badge adm-home__metric-badge--amber">
+              <up-icon name="calendar" size="18" color="#d97706" />
+            </view>
+          </view>
+          <text class="adm-home__metric-value">{{ stats.totalActivities }}</text>
+        </view>
+
+        <view v-if="isLoading" class="adm-home__stat-skeleton" />
+        <view v-else class="adm-home__metric-card">
+          <view class="adm-home__metric-head">
+            <text class="adm-home__metric-title">Need Action</text>
+            <view class="adm-home__metric-badge adm-home__metric-badge--blue">
+              <up-icon name="warning" size="18" color="#2563eb" />
+            </view>
+          </view>
+          <text class="adm-home__metric-value">{{ stats.needsAttentionCount }}</text>
         </view>
       </view>
     </view>
@@ -148,25 +172,105 @@ function openOrganization(orgId: number) {
 .adm-home__stats {
   display: flex;
   flex-direction: column;
-  gap: 16rpx;
+  gap: 20rpx;
+  padding: 8rpx 0 4rpx;
 }
 
-.adm-home__stats-row {
+.adm-home__stats-head {
   display: flex;
-  gap: 16rpx;
 }
 
-.adm-home__stat-cell {
-  flex: 1;
-  min-width: 0;
+.adm-home__stats-kicker {
+  font-size: 22rpx;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--ds-accent);
+  font-family: var(--ds-font-mono);
+}
+
+.adm-home__stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18rpx;
 }
 
 .adm-home__stat-skeleton {
-  height: 170rpx;
-  border-radius: var(--ds-radius-lg);
+  min-height: 168rpx;
+  border-radius: var(--ds-radius-2xl);
   background: linear-gradient(90deg, var(--ds-muted) 25%, #e8edf5 50%, var(--ds-muted) 75%);
   background-size: 200% 100%;
   animation: adm-shimmer 1.5s ease-in-out infinite;
+  border: 1rpx solid var(--ds-border);
+  box-shadow:
+    0 10rpx 24rpx rgba(15, 23, 42, 0.06),
+    0 1rpx 0 rgba(255, 255, 255, 0.9) inset;
+}
+
+.adm-home__metric-card {
+  min-height: 168rpx;
+  border-radius: var(--ds-radius-2xl);
+  background: var(--ds-card);
+  border: 1rpx solid var(--ds-border);
+  box-shadow:
+    0 10rpx 24rpx rgba(15, 23, 42, 0.06),
+    0 1rpx 0 rgba(255, 255, 255, 0.9) inset;
+  padding: 24rpx 24rpx 22rpx;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.adm-home__metric-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.adm-home__metric-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ds-foreground);
+}
+
+.adm-home__metric-badge {
+  min-width: 46rpx;
+  height: 46rpx;
+  padding: 0 14rpx;
+  border-radius: 18rpx;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.adm-home__metric-badge--green {
+  background: rgba(132, 204, 22, 0.18);
+  color: #65a30d;
+}
+
+.adm-home__metric-badge--rose {
+  background: rgba(251, 113, 133, 0.18);
+  color: #e11d48;
+}
+
+.adm-home__metric-badge--amber {
+  background: rgba(250, 204, 21, 0.22);
+  color: #d97706;
+}
+
+.adm-home__metric-badge--blue {
+  background: rgba(96, 165, 250, 0.18);
+  color: #2563eb;
+}
+
+.adm-home__metric-value {
+  font-size: 62rpx;
+  line-height: 1;
+  color: var(--ds-foreground);
+  font-weight: 800;
 }
 
 @keyframes adm-shimmer {
@@ -190,5 +294,11 @@ function openOrganization(orgId: number) {
   border: 2rpx solid var(--ds-border);
   overflow: hidden;
   box-shadow: var(--ds-shadow-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adm-home__stat-skeleton {
+    animation: none;
+  }
 }
 </style>
