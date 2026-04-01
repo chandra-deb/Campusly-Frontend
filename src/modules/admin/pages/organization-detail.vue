@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
+import { searchAdminStudents } from '@/app/data/api/admin.api';
+import { searchStudents } from '@/app/data/api/activities.api';
 import {
   useOrganizations,
   useOrganizationPresident,
@@ -8,6 +10,7 @@ import {
   useAssignPresident,
 } from '@/app/data/queries/admin.queries';
 import { useAuthStore } from '@/app/store/auth.store';
+import type { StudentSearchResult } from '@/app/data/models/activity.models';
 
 type EditableField = 'logo' | 'name' | 'description' | null;
 
@@ -18,16 +21,20 @@ const presidentQuery = useOrganizationPresident(orgId);
 const updateMutation = useUpdateOrganization(orgId);
 const assignMutation = useAssignPresident(orgId);
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
 const activeEditor = ref<EditableField>(null);
 const draftLogoUrl = ref('');
 const draftName = ref('');
 const draftDescription = ref('');
-const studentUserIdInput = ref('');
+const studentSearchQuery = ref('');
+const studentSearchResults = ref<StudentSearchResult[]>([]);
+const selectedStudent = ref<StudentSearchResult | null>(null);
+const isSearchingStudents = ref(false);
+const studentSearchError = ref('');
 const showAssignForm = ref(false);
 const successMessage = ref('');
 const localAssignError = ref('');
+let studentSearchTimer: ReturnType<typeof setTimeout> | null = null;
+let studentSearchRequestId = 0;
 
 const organization = computed(() =>
   (orgsQuery.data.value ?? []).find((o) => o.id === orgId.value) ?? null,
@@ -65,7 +72,7 @@ const canSaveDescription = computed(() =>
   && normalizedDraftDescription.value !== (organization.value.description ?? null)
   && !updateMutation.isPending.value,
 );
-const canSubmitAssign = computed(() => UUID_PATTERN.test(studentUserIdInput.value.trim()));
+const canSubmitAssign = computed(() => selectedStudent.value !== null && !assignMutation.isPending.value);
 const creatorLine = computed(() => {
   const name = authStore.user.value?.name?.trim();
   const email = authStore.user.value?.email?.trim();
@@ -169,33 +176,54 @@ async function saveDescription() {
 
 function openAssignPopup() {
   showAssignForm.value = true;
+  studentSearchQuery.value = '';
+  studentSearchResults.value = [];
+  selectedStudent.value = null;
+  studentSearchError.value = '';
+  localAssignError.value = '';
 }
 
 function closeAssignPopup() {
   showAssignForm.value = false;
-  studentUserIdInput.value = '';
+  studentSearchQuery.value = '';
+  studentSearchResults.value = [];
+  selectedStudent.value = null;
+  isSearchingStudents.value = false;
+  studentSearchError.value = '';
+  if (studentSearchTimer) {
+    clearTimeout(studentSearchTimer);
+    studentSearchTimer = null;
+  }
   localAssignError.value = '';
 }
 
-function updateStudentUserId(value: string) {
-  studentUserIdInput.value = value;
+function updateStudentSearchQuery(value: string) {
+  studentSearchQuery.value = value;
+  selectedStudent.value = null;
+  studentSearchError.value = '';
   if (localAssignError.value) {
     localAssignError.value = '';
   }
 }
 
+function selectStudent(student: StudentSearchResult) {
+  selectedStudent.value = student;
+  studentSearchQuery.value = `${student.name} · ${student.university_id}`;
+  studentSearchResults.value = [];
+  localAssignError.value = '';
+}
+
 async function handleAssign() {
-  const studentUserId = studentUserIdInput.value.trim();
   if (!orgId.value) return;
 
-  if (!UUID_PATTERN.test(studentUserId)) {
-    localAssignError.value = 'Enter the student user UUID. Numeric student IDs are not accepted by this backend endpoint.';
+  if (!selectedStudent.value) {
+    localAssignError.value = 'Search and select a student before assigning the president role.';
     return;
   }
 
   try {
     localAssignError.value = '';
-    await assignMutation.mutateAsync({ student_user_id: studentUserId });
+    await assignMutation.mutateAsync({ student_id: selectedStudent.value.university_id });
     successMessage.value = 'President assigned successfully.';
     closeAssignPopup();
     setTimeout(() => { successMessage.value = ''; }, 4000);
@@ -217,6 +245,57 @@ watch(organization, () => {
     syncDrafts();
   }
 }, { immediate: true });
+
+watch(studentSearchQuery, (nextValue) => {
+  if (studentSearchTimer) {
+    clearTimeout(studentSearchTimer);
+    studentSearchTimer = null;
+  }
+
+  const query = nextValue.trim();
+
+  if (!showAssignForm.value || selectedStudent.value !== null && query === `${selectedStudent.value.name} · ${selectedStudent.value.university_id}`) {
+    return;
+  }
+
+  if (query.length < 2) {
+    studentSearchResults.value = [];
+    isSearchingStudents.value = false;
+    studentSearchError.value = '';
+    return;
+  }
+
+  studentSearchTimer = setTimeout(async () => {
+    const requestId = ++studentSearchRequestId;
+    isSearchingStudents.value = true;
+
+    try {
+      let response;
+
+      try {
+        response = await searchAdminStudents(query);
+      } catch {
+        response = await searchStudents(query);
+      }
+
+      if (requestId !== studentSearchRequestId) {
+        return;
+      }
+      studentSearchResults.value = response.results;
+      studentSearchError.value = '';
+    } catch (error) {
+      if (requestId !== studentSearchRequestId) {
+        return;
+      }
+      studentSearchResults.value = [];
+      studentSearchError.value = error instanceof Error ? error.message : 'Unable to search students right now.';
+    } finally {
+      if (requestId === studentSearchRequestId) {
+        isSearchingStudents.value = false;
+      }
+    }
+  }, 250);
+});
 </script>
 
 <template>
@@ -347,7 +426,7 @@ watch(organization, () => {
       <state-banner
         v-if="localAssignError"
         tone="danger"
-        title="Invalid student identifier"
+        title="Assignment unavailable"
         :message="localAssignError"
       />
       <state-banner
@@ -442,19 +521,53 @@ watch(organization, () => {
         </view>
 
         <view class="od__popup-body">
-          <text class="od__assign-hint">Enter the student's user UUID to assign them as organization president.</text>
-          <text class="od__assign-note">This backend endpoint does not accept numeric student IDs or campus IDs.</text>
           <view class="od__assign-input-row">
             <view class="od__assign-input-wrap">
               <app-input
-                :modelValue="studentUserIdInput"
-                @update:modelValue="updateStudentUserId"
+                :modelValue="studentSearchQuery"
+                @update:modelValue="updateStudentSearchQuery"
                 type="text"
-                placeholder="Student user UUID"
-                :maxlength="36"
+                placeholder="Search by student ID or name"
+                :maxlength="80"
               />
             </view>
           </view>
+
+          <view v-if="studentSearchError" class="od__assign-search-error">
+            <text class="od__assign-search-error-text">{{ studentSearchError }}</text>
+          </view>
+
+          <view v-if="selectedStudent" class="od__assign-selected">
+            <view class="od__assign-selected-copy">
+              <text class="od__assign-selected-name">{{ selectedStudent.name }}</text>
+              <text class="od__assign-selected-meta">{{ selectedStudent.university_id }} · {{ selectedStudent.department }} · Year {{ selectedStudent.year }}</text>
+            </view>
+            <app-button variant="ghost" size="sm" @click="selectedStudent = null">Change</app-button>
+          </view>
+
+          <view v-else-if="isSearchingStudents" class="od__assign-search-state">
+            <text class="od__assign-search-state-text">Searching students...</text>
+          </view>
+
+          <view v-else-if="studentSearchQuery.trim().length >= 2 && studentSearchResults.length > 0" class="od__assign-results">
+            <view
+              v-for="student in studentSearchResults"
+              :key="student.student_id"
+              class="od__assign-result"
+              @click="selectStudent(student)"
+            >
+              <view class="od__assign-result-copy">
+                <text class="od__assign-result-name">{{ student.name }}</text>
+                <text class="od__assign-result-meta">{{ student.university_id }} · {{ student.department }} · Year {{ student.year }}</text>
+              </view>
+              <up-icon name="arrow-right" size="14" color="var(--ds-muted-foreground)" />
+            </view>
+          </view>
+
+          <view v-else-if="studentSearchQuery.trim().length >= 2" class="od__assign-search-state">
+            <text class="od__assign-search-state-text">No matching students found.</text>
+          </view>
+
           <app-button
             variant="primary"
             size="md"
@@ -995,18 +1108,6 @@ watch(organization, () => {
   gap: 24rpx;
 }
 
-.od__assign-hint {
-  font-size: 26rpx;
-  color: var(--ds-muted-foreground);
-  line-height: 1.5;
-}
-
-.od__assign-note {
-  font-size: 22rpx;
-  color: #64748b;
-  line-height: 1.45;
-}
-
 .od__assign-input-row {
   display: flex;
   gap: 16rpx;
@@ -1015,6 +1116,78 @@ watch(organization, () => {
 .od__assign-input-wrap {
   flex: 1;
   min-width: 0;
+}
+
+.od__assign-selected,
+.od__assign-search-error,
+.od__assign-search-state,
+.od__assign-results {
+  border-radius: var(--ds-radius-lg);
+  border: 1rpx solid var(--ds-border);
+  background: rgba(248, 250, 252, 0.9);
+}
+
+.od__assign-search-error {
+  padding: 20rpx 22rpx;
+  border-color: rgba(220, 38, 38, 0.18);
+  background: rgba(254, 242, 242, 0.96);
+}
+
+.od__assign-search-error-text {
+  font-size: 22rpx;
+  line-height: 1.45;
+  color: #b91c1c;
+}
+
+.od__assign-selected {
+  padding: 20rpx 22rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+
+.od__assign-selected-copy,
+.od__assign-result-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  min-width: 0;
+  flex: 1;
+}
+
+.od__assign-selected-name,
+.od__assign-result-name {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: var(--ds-foreground);
+}
+
+.od__assign-selected-meta,
+.od__assign-result-meta,
+.od__assign-search-state-text {
+  font-size: 22rpx;
+  line-height: 1.4;
+  color: var(--ds-muted-foreground);
+}
+
+.od__assign-search-state {
+  padding: 22rpx 24rpx;
+}
+
+.od__assign-results {
+  overflow: hidden;
+}
+
+.od__assign-result {
+  padding: 20rpx 22rpx;
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+}
+
+.od__assign-result + .od__assign-result {
+  border-top: 1rpx solid var(--ds-border);
 }
 
 @keyframes od-shimmer {

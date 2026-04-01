@@ -42,7 +42,7 @@ export interface PresidentInfoResponse {
 }
 
 export interface AssignPresidentRequest {
-    student_user_id: string;
+    student_id: string;
 }
 
 export function mapOrganizationSummary(raw: unknown): OrganizationSummary {

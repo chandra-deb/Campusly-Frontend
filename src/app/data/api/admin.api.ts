@@ -7,11 +7,14 @@ import type {
     OrganizationSummary,
     PresidentInfoResponse,
 } from '@/app/data/models/admin.models';
+import { appendQueryToPath } from '@/app/core/utils/query-string';
+import type { StudentSearchResponse } from '@/app/data/models/activity.models';
 import {
     mapOrganizationSummary,
     mapOrganizations,
     mapPresidentInfo,
 } from '@/app/data/models/admin.models';
+import { mapStudentSearchResponse } from '@/app/data/models/activity.models';
 
 export async function getOrganizations(): Promise<OrganizationSummary[]> {
     const response = await request<unknown>({
@@ -39,6 +42,18 @@ export async function getOrganizationPresident(orgId: number): Promise<President
     });
 
     return mapPresidentInfo(response);
+}
+
+export async function searchAdminStudents(query: string): Promise<StudentSearchResponse> {
+    const response = await request<unknown>({
+        url: appendQueryToPath(ADMIN_ENDPOINTS.STUDENT_SEARCH, {
+            q: query,
+            limit: 8,
+        }),
+        method: 'GET',
+    });
+
+    return mapStudentSearchResponse(response);
 }
 
 export async function updateOrganization(

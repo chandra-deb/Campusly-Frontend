@@ -1302,7 +1302,10 @@ function mapStudentSearchResult(raw: unknown): StudentSearchResult {
 }
 
 export function mapStudentSearchResponse(raw: unknown): StudentSearchResponse {
-    const source = asRecord(unwrapApiPayload<unknown>(raw));
+    const root = asRecord(raw);
+    const source = 'data' in root || 'result' in root || 'item' in root
+        ? asRecord(unwrapApiPayload<unknown>(raw))
+        : root;
     return {
         query: readString(source.query),
         results: asArray(source.results).map(mapStudentSearchResult),
