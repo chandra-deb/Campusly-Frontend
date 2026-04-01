@@ -36,19 +36,39 @@ onLoad((query) => {
     <state-banner v-if="errorMessage" tone="danger" title="Window detail unavailable" :message="errorMessage" />
 
     <template v-if="data">
-      <app-card variant="elevated" padding="md">
-        <view class="ds-page-stack">
-          <text class="ds-kv__value">Window {{ data.window_number }}</text>
-          <text class="ds-subtitle">{{ formatDateTime(data.opens_at) }} to {{ formatDateTime(data.closes_at) }}</text>
-          <text class="ds-subtitle">{{ data.total_scanned }}/{{ data.total_registered }} scanned</text>
+      <app-card variant="featured" padding="md" class="president-hero">
+        <view class="president-hero__content">
+          <view class="president-hero__eyebrow">
+            <view class="president-hero__eyebrow-dot" />
+            <text>{{ data.activity_name }}</text>
+          </view>
+          <view class="ds-page-stack">
+            <text class="president-hero__title">Window {{ data.window_number }} scan coverage.</text>
+            <text class="president-hero__subtitle">{{ formatDateTime(data.opens_at) }} to {{ formatDateTime(data.closes_at) }}</text>
+          </view>
+          <view class="president-hero__stats">
+            <view class="president-hero__stat">
+              <text class="president-hero__stat-label">Scanned</text>
+              <text class="president-hero__stat-value">{{ data.total_scanned }}</text>
+            </view>
+            <view class="president-hero__stat">
+              <text class="president-hero__stat-label">Missing</text>
+              <text class="president-hero__stat-value">{{ data.total_registered - data.total_scanned }}</text>
+            </view>
+          </view>
         </view>
       </app-card>
 
-      <view class="ds-card-list">
+      <view class="president-list">
         <app-card v-for="student in data.students" :key="student.student_id" variant="default" padding="md">
-          <view class="ds-page-stack">
-            <text class="ds-kv__value">{{ student.name }}</text>
-            <text class="ds-subtitle">{{ student.student_number }}</text>
+          <view class="president-list-card">
+            <view class="president-list-card__title-row">
+              <text class="president-list-card__title">{{ student.name }}</text>
+              <text :class="['president-badge', student.scanned ? 'president-badge--success' : 'president-badge--warning']">
+                {{ student.scanned ? 'Scanned' : 'Missing' }}
+              </text>
+            </view>
+            <text class="president-list-card__caption">{{ student.student_number }}</text>
             <state-banner
               :tone="student.scanned ? 'success' : 'warning'"
               :title="student.scanned ? 'Scanned' : 'Missing'"

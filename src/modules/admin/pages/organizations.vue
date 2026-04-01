@@ -58,6 +58,12 @@ function toggleCreateForm() {
   }
 }
 
+function closeCreateForm() {
+  showCreateForm.value = false;
+  createName.value = '';
+  createDescription.value = '';
+}
+
 async function handleCreate() {
   const name = createName.value.trim();
   if (!name) return;
@@ -86,11 +92,11 @@ async function handleCreate() {
   >
     <template #actions>
       <app-button
-        :variant="showCreateForm ? 'secondary' : 'primary'"
+        variant="primary"
         size="sm"
         @click="toggleCreateForm"
       >
-        {{ showCreateForm ? 'Cancel' : '+ Create' }}
+        + Create
       </app-button>
     </template>
 
@@ -105,35 +111,6 @@ async function handleCreate() {
       title="Failed to create"
       :message="createOrgMutation.error.value instanceof Error ? createOrgMutation.error.value.message : 'Unable to create organization.'"
     />
-
-    <!-- Create Form (expandable) -->
-    <view v-if="showCreateForm" class="adm-orgs__create">
-      <app-card variant="featured" padding="md">
-        <view class="adm-orgs__create-form">
-          <text class="adm-orgs__create-title">New Organization</text>
-          <app-input
-            :modelValue="createName"
-            @update:modelValue="createName = $event"
-            placeholder="Organization name"
-          />
-          <app-input
-            :modelValue="createDescription"
-            @update:modelValue="createDescription = $event"
-            placeholder="Description (optional)"
-          />
-          <app-button
-            variant="primary"
-            size="md"
-            :block="true"
-            :loading="createOrgMutation.isPending.value"
-            :disabled="!createName.trim()"
-            @click="handleCreate"
-          >
-            Create Organization
-          </app-button>
-        </view>
-      </app-card>
-    </view>
 
     <!-- Search -->
     <search-input
@@ -198,6 +175,40 @@ async function handleCreate() {
         </app-button>
       </template>
     </empty-state>
+
+    <view v-if="showCreateForm" class="adm-orgs__popup-backdrop" @click="closeCreateForm">
+      <view class="adm-orgs__popup" @click.stop>
+        <view class="adm-orgs__popup-head">
+          <text class="adm-orgs__popup-title">New Organization</text>
+          <view class="adm-orgs__popup-close" @click="closeCreateForm">
+            <up-icon name="close" size="16" color="var(--ds-muted-foreground)" />
+          </view>
+        </view>
+
+        <view class="adm-orgs__create-form">
+          <app-input
+            :modelValue="createName"
+            @update:modelValue="createName = $event"
+            placeholder="Organization name"
+          />
+          <app-input
+            :modelValue="createDescription"
+            @update:modelValue="createDescription = $event"
+            placeholder="Description (optional)"
+          />
+          <app-button
+            variant="primary"
+            size="md"
+            :block="true"
+            :loading="createOrgMutation.isPending.value"
+            :disabled="!createName.trim()"
+            @click="handleCreate"
+          >
+            Create Organization
+          </app-button>
+        </view>
+      </view>
+    </view>
   </role-shell>
 </template>
 
@@ -205,13 +216,55 @@ async function handleCreate() {
 .adm-orgs__create-form {
   display: flex;
   flex-direction: column;
-  gap: 20rpx;
+  gap: 24rpx;
+  padding: 0 32rpx 40rpx;
 }
 
-.adm-orgs__create-title {
-  font-size: 30rpx;
-  font-weight: 700;
+.adm-orgs__popup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 32rpx 24rpx;
+  background: rgba(15, 23, 42, 0.32);
+  backdrop-filter: blur(8rpx);
+}
+
+.adm-orgs__popup {
+  width: 100%;
+  max-width: 680rpx;
+  border-radius: 32rpx;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), #ffffff);
+  box-shadow: 0 32rpx 80rpx rgba(15, 23, 42, 0.16);
+}
+
+.adm-orgs__popup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 32rpx;
+}
+
+.adm-orgs__popup-title {
+  font-family: var(--ds-font-display);
+  font-size: 52rpx;
+  line-height: 1;
   color: var(--ds-foreground);
+}
+
+.adm-orgs__popup-close {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 999rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--ds-muted);
 }
 
 .adm-orgs__list-wrap {

@@ -113,42 +113,92 @@ onLoad((query) => {
     <state-banner v-if="message" tone="success" title="Window updated" :message="message" />
     <state-banner v-if="errorMessage" tone="danger" title="Window action failed" :message="errorMessage" />
 
+    <app-card variant="featured" padding="md" class="president-hero">
+      <view class="president-hero__content">
+        <view class="president-hero__eyebrow">
+          <view class="president-hero__eyebrow-dot" />
+          <text>Window control</text>
+        </view>
+        <view class="ds-page-stack">
+          <text class="president-hero__title">Open the right attendance lane for this session.</text>
+          <text class="president-hero__subtitle">Choose live or scheduled timing first, then keep the current windows under tight control.</text>
+        </view>
+        <view class="president-hero__stats">
+          <view class="president-hero__stat">
+            <text class="president-hero__stat-label">Windows</text>
+            <text class="president-hero__stat-value">{{ windows.length }}</text>
+          </view>
+          <view class="president-hero__stat">
+            <text class="president-hero__stat-label">Active</text>
+            <text class="president-hero__stat-value">{{ windows.filter((item) => item.is_active).length }}</text>
+          </view>
+        </view>
+      </view>
+    </app-card>
+
     <app-card variant="featured" padding="md">
-      <view class="ds-page-stack">
-        <text class="ds-kv__value">Create window</text>
-        <scroll-view scroll-x>
-          <view class="ds-chip-row">
+      <view class="president-panel">
+        <view class="president-panel__title-wrap">
+          <view class="president-panel__icon">
+            <up-icon name="calendar" size="22" color="currentColor" />
+          </view>
+          <view>
+            <text class="president-panel__title">Create window</text>
+            <text class="president-panel__text">Leave the schedule fields empty to create a live window from the duration input.</text>
+          </view>
+        </view>
+        <scroll-view scroll-x class="president-scroll-row">
+          <view class="president-scroll-row__content">
             <view
               v-for="item in ['STATIC_QR', 'VOLUNTEER']"
               :key="item"
-              class="ds-chip"
-              :style="mode === item ? 'background:#0052FF;color:#fff;border-color:#0052FF;' : ''"
+              :class="['president-select-chip', mode === item && 'president-select-chip--active']"
               @click="mode = item as AttendanceMode"
             >
               <text>{{ item }}</text>
             </view>
           </view>
         </scroll-view>
-        <app-input :modelValue="liveDuration" @update:modelValue="liveDuration = $event" type="number" placeholder="Live duration in minutes (leave schedule fields empty for live)" />
-        <app-input :modelValue="opensAt" @update:modelValue="opensAt = $event" placeholder="Scheduled opens_at (ISO string)" />
-        <app-input :modelValue="closesAt" @update:modelValue="closesAt = $event" placeholder="Scheduled closes_at (ISO string)" />
+        <view class="president-form-section">
+          <text class="president-form-section__label">Live duration</text>
+          <app-input :modelValue="liveDuration" @update:modelValue="liveDuration = $event" type="number" placeholder="Live duration in minutes" />
+        </view>
+        <view class="president-form-section">
+          <text class="president-form-section__label">Opens at</text>
+          <app-input :modelValue="opensAt" @update:modelValue="opensAt = $event" placeholder="Scheduled opens_at (ISO string)" />
+        </view>
+        <view class="president-form-section">
+          <text class="president-form-section__label">Closes at</text>
+          <app-input :modelValue="closesAt" @update:modelValue="closesAt = $event" placeholder="Scheduled closes_at (ISO string)" />
+        </view>
         <app-button variant="primary" size="md" :block="true" @click="createWindow">Create window</app-button>
       </view>
     </app-card>
 
     <empty-state v-if="!windows.length" title="No windows yet" message="Create the first attendance window for this session." />
 
-    <view v-else class="ds-card-list">
+    <view v-else class="president-list">
       <app-card v-for="window in windows" :key="window.id" variant="default" padding="md">
-        <view class="ds-page-stack">
-          <text class="ds-kv__value">Window {{ window.window_number }} · {{ window.attendance_mode }}</text>
-          <text class="ds-subtitle">{{ formatDateTime(window.opens_at) }} to {{ formatDateTime(window.closes_at) }}</text>
-          <text class="ds-subtitle">QR token: {{ window.qr_token }}</text>
-          <app-button variant="secondary" size="sm" :block="true" @click="updateWindowState(window.id, window.is_active ? 'deactivate' : 'activate')">
+        <view class="president-list-card">
+          <view class="president-list-card__title-row">
+            <text class="president-list-card__title">Window {{ window.window_number }}</text>
+            <text :class="['president-badge', window.is_active ? 'president-badge--success' : 'president-badge--muted']">
+              {{ window.is_active ? 'Active' : 'Closed' }}
+            </text>
+          </view>
+          <view class="president-list-card__meta">
+            <text class="president-badge president-badge--muted">{{ window.attendance_mode }}</text>
+            <text class="president-badge president-badge--muted">{{ formatDateTime(window.opens_at) }}</text>
+          </view>
+          <text class="president-list-card__caption">{{ formatDateTime(window.opens_at) }} to {{ formatDateTime(window.closes_at) }}</text>
+          <text class="president-list-card__caption">QR token: {{ window.qr_token }}</text>
+          <view class="president-list-card__actions">
+            <app-button variant="secondary" size="sm" :block="true" @click="updateWindowState(window.id, window.is_active ? 'deactivate' : 'activate')">
             {{ window.is_active ? 'Deactivate' : 'Activate' }}
-          </app-button>
-          <app-button variant="ghost" size="sm" :block="true" @click="updateWindowState(window.id, 'extend')">Extend by 10 minutes</app-button>
-          <app-button variant="ghost" size="sm" :block="true" @click="updateWindowState(window.id, 'delete')">Delete window</app-button>
+            </app-button>
+            <app-button variant="ghost" size="sm" :block="true" @click="updateWindowState(window.id, 'extend')">Extend by 10 minutes</app-button>
+            <app-button variant="ghost" size="sm" :block="true" @click="updateWindowState(window.id, 'delete')">Delete window</app-button>
+          </view>
         </view>
       </app-card>
     </view>

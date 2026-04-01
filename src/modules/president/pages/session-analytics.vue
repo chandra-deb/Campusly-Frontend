@@ -47,26 +47,61 @@ onLoad((query) => {
     <state-banner v-if="errorMessage" tone="danger" title="Analytics unavailable" :message="errorMessage" />
 
     <template v-if="data">
+      <app-card variant="featured" padding="md" class="president-hero">
+        <view class="president-hero__content">
+          <view class="president-hero__eyebrow">
+            <view class="president-hero__eyebrow-dot" />
+            <text>{{ data.activity_name }}</text>
+          </view>
+          <view class="ds-page-stack">
+            <text class="president-hero__title">Session {{ data.session_number }} attendance performance.</text>
+            <text class="president-hero__subtitle">{{ formatDateTime(data.start_time) }} to {{ formatDateTime(data.end_time) }}</text>
+          </view>
+          <view class="president-hero__stats">
+            <view class="president-hero__stat">
+              <text class="president-hero__stat-label">Complete</text>
+              <text class="president-hero__stat-value">{{ data.completion_stats.completed_all_windows }}</text>
+            </view>
+            <view class="president-hero__stat">
+              <text class="president-hero__stat-label">Partial</text>
+              <text class="president-hero__stat-value">{{ data.completion_stats.completed_some_windows }}</text>
+            </view>
+          </view>
+        </view>
+      </app-card>
+
       <view class="ds-grid ds-grid--two">
         <stat-card label="Registered" :value="data.total_registered" />
         <stat-card label="Windows" :value="data.total_windows" accent />
       </view>
 
       <app-card variant="default" padding="md">
-        <view class="ds-page-stack">
-          <text class="ds-kv__value">Session {{ data.session_number }}</text>
-          <text class="ds-subtitle">{{ formatDateTime(data.start_time) }} to {{ formatDateTime(data.end_time) }}</text>
-          <text class="ds-subtitle">
+        <view class="president-panel">
+          <view class="president-panel__title-wrap">
+            <view class="president-panel__icon">
+              <up-icon name="grid" size="22" color="currentColor" />
+            </view>
+            <view>
+              <text class="president-panel__title">Completion breakdown</text>
+              <text class="president-panel__text">
             Completed all windows: {{ data.completion_stats.completed_all_windows }} · Partial: {{ data.completion_stats.completed_some_windows }}
-          </text>
+              </text>
+            </view>
+          </view>
         </view>
       </app-card>
 
-      <view class="ds-card-list">
+      <view class="president-list">
         <app-card v-for="window in data.windows" :key="window.window_id" variant="default" padding="md">
-          <view class="ds-page-stack">
-            <text class="ds-kv__value">Window {{ window.window_number }}</text>
-            <text class="ds-subtitle">{{ formatPercentage(window.scan_percentage) }} scanned · {{ window.total_scanned }} total</text>
+          <view class="president-list-card">
+            <view class="president-list-card__title-row">
+              <text class="president-list-card__title">Window {{ window.window_number }}</text>
+              <text :class="['president-badge', window.is_active ? 'president-badge--success' : 'president-badge--muted']">
+                {{ window.is_active ? 'Active' : 'Closed' }}
+              </text>
+            </view>
+            <text class="president-list-card__caption">{{ formatPercentage(window.scan_percentage) }} scanned · {{ window.total_scanned }} total</text>
+            <text class="president-list-card__caption">{{ formatDateTime(window.opens_at) }} to {{ formatDateTime(window.closes_at) }}</text>
             <app-button variant="secondary" size="md" :block="true" @click="openWindow(window.window_id)">Open window detail</app-button>
           </view>
         </app-card>

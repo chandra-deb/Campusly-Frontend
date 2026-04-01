@@ -16,6 +16,14 @@ const volunteerHint = ref('');
 const presidentOrg = computed(() =>
   authStore.user.value?.organization_roles.find((role) => role.role === 'PRESIDENT' && role.is_active) ?? null,
 );
+const workspaceStatus = computed(() => (presidentOrg.value ? 'Operational' : 'Role missing'));
+const volunteerStatus = computed(() => {
+  if (!presidentOrg.value) {
+    return 'Blocked';
+  }
+
+  return volunteerHint.value ? 'Ready' : 'Standby';
+});
 
 async function loadDashboard() {
   if (isLoading.value) {
@@ -99,6 +107,31 @@ onShow(() => {
 
     <state-banner v-if="errorMessage" tone="danger" title="Workspace unavailable" :message="errorMessage" />
 
+    <app-card variant="featured" padding="md" class="president-hero">
+      <view class="president-hero__content">
+        <view class="president-hero__eyebrow">
+          <view class="president-hero__eyebrow-dot" />
+          <text>{{ presidentOrg ? presidentOrg.org_name : 'President access' }}</text>
+        </view>
+        <view class="ds-page-stack">
+          <text class="president-hero__title">Run activity operations from one workspace.</text>
+          <text class="president-hero__subtitle">
+            Track drafts, publish faster, and keep volunteer coordination visible without switching across separate admin flows.
+          </text>
+        </view>
+        <view class="president-hero__stats">
+          <view class="president-hero__stat">
+            <text class="president-hero__stat-label">Workspace</text>
+            <text class="president-hero__stat-value">{{ workspaceStatus }}</text>
+          </view>
+          <view class="president-hero__stat">
+            <text class="president-hero__stat-label">Volunteer lane</text>
+            <text class="president-hero__stat-value">{{ volunteerStatus }}</text>
+          </view>
+        </view>
+      </view>
+    </app-card>
+
     <view class="ds-grid ds-grid--two">
       <stat-card label="Activities" :value="activityCount" hint="All org activities" />
       <stat-card label="Drafts" :value="draftCount" hint="Need setup or publish" />
@@ -106,14 +139,71 @@ onShow(() => {
       <stat-card label="Volunteer" :value="presidentOrg ? 'Ready' : 'Blocked'" hint="Quick access available" />
     </view>
 
+    <view class="president-grid-three">
+      <app-card variant="default" padding="md">
+        <view class="president-panel">
+          <view class="president-panel__head">
+            <view class="president-panel__title-wrap">
+              <view class="president-panel__icon">
+                <up-icon name="calendar" size="22" color="currentColor" />
+              </view>
+              <view>
+                <text class="president-panel__title">Activity roster</text>
+                <text class="president-panel__text">Review every draft, live activity, and registration route in one list.</text>
+              </view>
+            </view>
+          </view>
+          <app-button variant="primary" size="md" :block="true" @click="openActivities">Manage activities</app-button>
+        </view>
+      </app-card>
+
+      <app-card variant="default" padding="md">
+        <view class="president-panel">
+          <view class="president-panel__head">
+            <view class="president-panel__title-wrap">
+              <view class="president-panel__icon">
+                <up-icon name="edit-pen" size="22" color="currentColor" />
+              </view>
+              <view>
+                <text class="president-panel__title">Draft builder</text>
+                <text class="president-panel__text">Start a new activity, add sessions, and prepare the publishing checklist.</text>
+              </view>
+            </view>
+          </view>
+          <app-button variant="secondary" size="md" :block="true" @click="openBuilder">Create activity</app-button>
+        </view>
+      </app-card>
+
+      <app-card variant="default" padding="md">
+        <view class="president-panel">
+          <view class="president-panel__head">
+            <view class="president-panel__title-wrap">
+              <view class="president-panel__icon">
+                <up-icon name="account" size="22" color="currentColor" />
+              </view>
+              <view>
+                <text class="president-panel__title">Volunteer lane</text>
+                <text class="president-panel__text">Jump into volunteer tools when windows need hands-on attendance support.</text>
+              </view>
+            </view>
+          </view>
+          <app-button variant="ghost" size="md" :block="true" @click="openVolunteer">Volunteer quick access</app-button>
+        </view>
+      </app-card>
+    </view>
+
     <app-card variant="elevated" padding="md">
-      <view class="ds-page-stack">
-        <app-button variant="primary" size="lg" :block="true" @click="openActivities">Manage activities</app-button>
-        <app-button variant="secondary" size="lg" :block="true" @click="openBuilder">Create activity</app-button>
-        <app-button variant="ghost" size="lg" :block="true" @click="openVolunteer">Volunteer quick access</app-button>
+      <view class="president-panel">
+        <view class="president-panel__title-wrap">
+          <view class="president-panel__icon">
+            <up-icon name="clock" size="22" color="currentColor" />
+          </view>
+          <view>
+            <text class="president-panel__title">Volunteer note</text>
+            <text class="president-panel__text">{{ volunteerHint || 'Volunteer quick access is available from this workspace.' }}</text>
+          </view>
+        </view>
       </view>
     </app-card>
-
-    <state-banner tone="info" title="Volunteer note" :message="volunteerHint" />
   </role-shell>
 </template>
