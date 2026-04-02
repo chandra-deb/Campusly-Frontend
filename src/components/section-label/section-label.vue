@@ -32,8 +32,8 @@ withDefaults(
   max-width: 100%;
   box-sizing: border-box;
   border-radius: var(--ds-radius-pill);
-  border: 2rpx solid rgba(0, 82, 255, 0.3);
-  background: rgba(0, 82, 255, 0.05);
+  border: 2rpx solid rgba(220, 38, 38, 0.3);
+  background: rgba(220, 38, 38, 0.05);
   padding: 10rpx 20rpx;
 }
 

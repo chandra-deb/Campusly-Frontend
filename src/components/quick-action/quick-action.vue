@@ -48,8 +48,8 @@ defineEmits<{
 }
 
 .qa--accent {
-  border-color: rgba(0, 82, 255, 0.18);
-  background: rgba(0, 82, 255, 0.03);
+  border-color: rgba(220, 38, 38, 0.18);
+  background: rgba(220, 38, 38, 0.03);
 }
 
 .qa--pressed {

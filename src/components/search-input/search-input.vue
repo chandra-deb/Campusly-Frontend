@@ -75,7 +75,7 @@ function onClear() {
 
 .si:focus-within {
   border-color: var(--ds-accent);
-  box-shadow: 0 0 0 4rpx rgba(0, 82, 255, 0.10);
+  box-shadow: 0 0 0 4rpx rgba(220, 38, 38, 0.10);
 }
 
 .si__icon {

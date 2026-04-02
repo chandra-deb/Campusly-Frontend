@@ -82,11 +82,28 @@ export function mapOrganizations(raw: unknown): OrganizationSummary[] {
 export interface AdminDashboardStats {
     totalOrganizations: number;
     activeOrganizations: number;
-    totalActivities: number;
     needsAttentionCount: number;
+    totalActivities: number;
+    activeActivities: number;
+    totalRegistrations: number;
+    totalStudents: number;
 }
 
 export interface OrganizationWithPresident extends OrganizationSummary {
     president: PresidentInfoResponse | null;
     presidentLoading: boolean;
+}
+
+export function mapAdminDashboardStats(raw: unknown): AdminDashboardStats {
+    const source = asRecord(unwrapApiPayload<unknown>(raw));
+
+    return {
+        totalOrganizations: readNumber(source.total_organizations),
+        activeOrganizations: readNumber(source.active_organizations),
+        needsAttentionCount: readNumber(source.organizations_without_president),
+        totalActivities: readNumber(source.total_activities),
+        activeActivities: readNumber(source.active_activities),
+        totalRegistrations: readNumber(source.total_registrations),
+        totalStudents: readNumber(source.total_students),
+    };
 }

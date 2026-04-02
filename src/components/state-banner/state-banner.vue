@@ -37,8 +37,8 @@ withDefaults(
 }
 
 .state-banner--info {
-  border-color: rgba(0, 82, 255, 0.18);
-  background: rgba(0, 82, 255, 0.05);
+  border-color: rgba(220, 38, 38, 0.18);
+  background: rgba(220, 38, 38, 0.05);
 }
 
 .state-banner--success {

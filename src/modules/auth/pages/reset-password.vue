@@ -426,7 +426,7 @@ onUnmounted(() => {
   width: 480rpx;
   height: 480rpx;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(0, 82, 255, 0.05) 0%, transparent 70%);
+  background: radial-gradient(circle, rgba(220, 38, 38, 0.05) 0%, transparent 70%);
   pointer-events: none;
 }
 
@@ -483,8 +483,8 @@ onUnmounted(() => {
   gap: 10rpx;
   padding: 10rpx 20rpx;
   border-radius: var(--ds-radius-pill);
-  background: rgba(0, 82, 255, 0.06);
-  border: 2rpx solid rgba(0, 82, 255, 0.15);
+  background: rgba(220, 38, 38, 0.06);
+  border: 2rpx solid rgba(220, 38, 38, 0.15);
 }
 
 .timer-badge--expired {

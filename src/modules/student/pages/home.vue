@@ -177,7 +177,7 @@ function typeAccent(type?: ActivityType | string | null): string {
     case 'WORKSHOP': return '#7C3AED';
     case 'SEMINAR': return '#059669';
     case 'VOLUNTEER': return '#D97706';
-    default: return '#0052FF';
+    default: return '#DC2626';
   }
 }
 
@@ -187,7 +187,7 @@ function typeBg(type?: ActivityType | string | null): string {
     case 'WORKSHOP': return 'rgba(124,58,237,0.10)';
     case 'SEMINAR': return 'rgba(5,150,105,0.10)';
     case 'VOLUNTEER': return 'rgba(217,119,6,0.10)';
-    default: return 'rgba(0,82,255,0.10)';
+    default: return 'rgba(220, 38, 38, 0.10)';
   }
 }
 
@@ -811,8 +811,8 @@ onShow(() => {
 .sh-home__greeting-pill {
   display: inline-flex;
   align-self: flex-start;
-  background: rgba(0, 82, 255, 0.06);
-  border: 1rpx solid rgba(0, 82, 255, 0.16);
+  background: rgba(220, 38, 38, 0.06);
+  border: 1rpx solid rgba(220, 38, 38, 0.16);
   border-radius: var(--ds-radius-pill);
   padding: 9rpx 22rpx;
 }
@@ -879,8 +879,8 @@ onShow(() => {
   gap: 5rpx;
   padding: 9rpx 18rpx;
   border-radius: var(--ds-radius-pill);
-  border: 1rpx solid rgba(0, 82, 255, 0.22);
-  background: rgba(0, 82, 255, 0.05);
+  border: 1rpx solid rgba(220, 38, 38, 0.22);
+  background: rgba(220, 38, 38, 0.05);
 }
 
 .sh-home__see-all-text {
@@ -1096,8 +1096,8 @@ onShow(() => {
   width: 78rpx;
   height: 78rpx;
   border-radius: var(--ds-radius-lg);
-  background: rgba(0, 82, 255, 0.07);
-  border: 1rpx solid rgba(0, 82, 255, 0.12);
+  background: rgba(220, 38, 38, 0.07);
+  border: 1rpx solid rgba(220, 38, 38, 0.12);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1132,8 +1132,8 @@ onShow(() => {
   gap: 6rpx;
   flex-shrink: 0;
   padding: 11rpx 22rpx;
-  background: rgba(0, 82, 255, 0.06);
-  border: 1rpx solid rgba(0, 82, 255, 0.18);
+  background: rgba(220, 38, 38, 0.06);
+  border: 1rpx solid rgba(220, 38, 38, 0.18);
   border-radius: var(--ds-radius-pill);
 }
 
@@ -1446,8 +1446,8 @@ onShow(() => {
   width: 72rpx;
   height: 72rpx;
   border-radius: 999px;
-  background: rgba(0, 82, 255, 0.07);
-  border: 1rpx solid rgba(0, 82, 255, 0.14);
+  background: rgba(220, 38, 38, 0.07);
+  border: 1rpx solid rgba(220, 38, 38, 0.14);
   display: flex;
   align-items: center;
   justify-content: center;

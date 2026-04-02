@@ -114,7 +114,7 @@ const secretPreview = computed(() => (shift.value?.secret_key ? `${shift.value.s
               v-for="window in shift.active_windows"
               :key="window.id"
               class="ds-chip"
-              :style="selectedWindowId === window.id ? 'background:#0052FF;color:#fff;border-color:#0052FF;' : ''"
+              :style="selectedWindowId === window.id ? 'background:#DC2626;color:#fff;border-color:#DC2626;' : ''"
               @click="selectedWindowId = window.id"
             >
               <text>Window {{ window.window_number }}</text>

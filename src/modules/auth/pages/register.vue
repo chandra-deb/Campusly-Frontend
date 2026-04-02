@@ -452,7 +452,7 @@ onLoad((options) => {
   width: 500rpx;
   height: 500rpx;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(0, 82, 255, 0.05) 0%, transparent 70%);
+  background: radial-gradient(circle, rgba(220, 38, 38, 0.05) 0%, transparent 70%);
   pointer-events: none;
 }
 
@@ -515,8 +515,8 @@ onLoad((options) => {
 }
 
 .alert--info {
-  background: rgba(0, 82, 255, 0.05);
-  border: 2rpx solid rgba(0, 82, 255, 0.15);
+  background: rgba(220, 38, 38, 0.05);
+  border: 2rpx solid rgba(220, 38, 38, 0.15);
 }
 
 .alert-left {

@@ -56,6 +56,7 @@ export function resolveVolunteerBaseHome(user: AuthMeResponse | null | undefined
 export function buildChromeNavItems(role: ChromeNavRole, options: ChromeNavOptions = {}): ChromeNavItem[] {
   const presidentOrgId = options.presidentOrgId ?? null;
   const volunteerBaseHome = options.baseHomeRoute ?? APP_ROUTES.STUDENT_HOME;
+  const isPresidentVolunteerChrome = volunteerBaseHome === APP_ROUTES.PRESIDENT_HOME;
 
   if (role === 'admin') {
     return [
@@ -91,6 +92,7 @@ export function buildChromeNavItems(role: ChromeNavRole, options: ChromeNavOptio
         route: withQuery(APP_ROUTES.PRESIDENT_ACTIVITY_LIST, { orgId: presidentOrgId }),
         matchRoutes: [
           APP_ROUTES.PRESIDENT_ACTIVITY_LIST,
+          APP_ROUTES.PRESIDENT_ACTIVITY_BUILDER,
           APP_ROUTES.PRESIDENT_REGISTRATIONS,
           APP_ROUTES.PRESIDENT_INVITE,
           APP_ROUTES.PRESIDENT_WINDOWS,
@@ -101,24 +103,17 @@ export function buildChromeNavItems(role: ChromeNavRole, options: ChromeNavOptio
         icon: 'stack',
       },
       {
-        key: 'builder',
-        label: 'Builder',
-        route: withQuery(APP_ROUTES.PRESIDENT_ACTIVITY_BUILDER, { orgId: presidentOrgId }),
-        matchRoutes: [APP_ROUTES.PRESIDENT_ACTIVITY_BUILDER],
-        icon: 'plus',
-      },
-      {
-        key: 'volunteer',
-        label: 'Volunteer',
-        route: toPageUrl(APP_ROUTES.VOLUNTEER_HOME),
-        matchRoutes: [APP_ROUTES.PRESIDENT_VOLUNTEERS, APP_ROUTES.VOLUNTEER_HOME, APP_ROUTES.VOLUNTEER_SHIFT, APP_ROUTES.VOLUNTEER_SUMMARY],
-        icon: 'spark',
+        key: 'members',
+        label: 'Members',
+        route: withQuery(APP_ROUTES.PRESIDENT_MEMBERS, { orgId: presidentOrgId }),
+        matchRoutes: [APP_ROUTES.PRESIDENT_MEMBERS],
+        icon: 'users',
       },
     ];
   }
 
   if (role === 'volunteer') {
-    return [
+    const items: ChromeNavItem[] = [
       {
         key: 'workspace',
         label: 'Home',
@@ -133,7 +128,10 @@ export function buildChromeNavItems(role: ChromeNavRole, options: ChromeNavOptio
         matchRoutes: [APP_ROUTES.STUDENT_ACTIVITY_LIST, APP_ROUTES.STUDENT_ACTIVITY_DETAIL, APP_ROUTES.STUDENT_ACTIVITY_PARTICIPANTS],
         icon: 'compass',
       },
-      {
+    ];
+
+    if (!isPresidentVolunteerChrome) {
+      items.splice(2, 0, {
         key: 'progress',
         label: 'My Hub',
         route: toPageUrl(APP_ROUTES.STUDENT_PROGRESS_LIST),
@@ -144,15 +142,10 @@ export function buildChromeNavItems(role: ChromeNavRole, options: ChromeNavOptio
           APP_ROUTES.STUDENT_ATTENDANCE_CONFIRMATION,
         ],
         icon: 'stack',
-      },
-      {
-        key: 'volunteer',
-        label: 'Volunteer',
-        route: toPageUrl(APP_ROUTES.VOLUNTEER_HOME),
-        matchRoutes: [APP_ROUTES.VOLUNTEER_HOME, APP_ROUTES.VOLUNTEER_SHIFT, APP_ROUTES.VOLUNTEER_SUMMARY],
-        icon: 'spark',
-      },
-    ];
+      });
+    }
+
+    return items;
   }
 
   return [
@@ -181,13 +174,6 @@ export function buildChromeNavItems(role: ChromeNavRole, options: ChromeNavOptio
         APP_ROUTES.STUDENT_ATTENDANCE_CONFIRMATION,
       ],
       icon: 'stack',
-    },
-    {
-      key: 'volunteer',
-      label: 'Volunteer',
-      route: toPageUrl(APP_ROUTES.VOLUNTEER_HOME),
-      matchRoutes: [APP_ROUTES.VOLUNTEER_HOME, APP_ROUTES.VOLUNTEER_SHIFT, APP_ROUTES.VOLUNTEER_SUMMARY],
-      icon: 'spark',
     },
   ];
 }

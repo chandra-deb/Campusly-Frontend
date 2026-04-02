@@ -70,7 +70,7 @@ function onInput(event: any) {
 
 .app-input:focus-within {
   border-color: var(--ds-accent);
-  box-shadow: 0 0 0 4rpx rgba(0, 82, 255, 0.12);
+  box-shadow: 0 0 0 4rpx rgba(220, 38, 38, 0.12);
 }
 
 .app-input--disabled {

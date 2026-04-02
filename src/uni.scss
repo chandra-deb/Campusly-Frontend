@@ -9,12 +9,12 @@ $ds-background: #FAFAFA;
 $ds-foreground: #0F172A;
 $ds-muted: #F1F5F9;
 $ds-muted-foreground: #64748B;
-$ds-accent: #0052FF;
-$ds-accent-secondary: #4D7CFF;
+$ds-accent: #DC2626;
+$ds-accent-secondary: #F87171;
 $ds-accent-foreground: #FFFFFF;
 $ds-border: #E2E8F0;
 $ds-card: #FFFFFF;
-$ds-ring: #0052FF;
+$ds-ring: #DC2626;
 
 // ── Semantic Status Colors ────────────────────────────────
 $ds-success: #22C55E;
@@ -85,8 +85,8 @@ $ds-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06);
 $ds-shadow-md: 0 4px 6px rgba(0, 0, 0, 0.07);
 $ds-shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.08);
 $ds-shadow-xl: 0 20px 25px rgba(0, 0, 0, 0.1);
-$ds-shadow-accent: 0 4px 14px rgba(0, 82, 255, 0.25);
-$ds-shadow-accent-lg: 0 8px 24px rgba(0, 82, 255, 0.35);
+$ds-shadow-accent: 0 4px 14px rgba(220, 38, 38, 0.25);
+$ds-shadow-accent-lg: 0 8px 24px rgba(220, 38, 38, 0.35);
 
 // ── Opacity ───────────────────────────────────────────────
 $uni-opacity-disabled: 0.4;

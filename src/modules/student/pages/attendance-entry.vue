@@ -45,7 +45,7 @@ onLoad((query = {}) => {
 
       <app-card variant="elevated" padding="md">
         <view class="ds-page-stack">
-          <up-loading-icon mode="circle" color="#0052FF" size="34" :show="isResolving" />
+          <up-loading-icon mode="circle" color="#DC2626" size="34" :show="isResolving" />
           <text class="ds-subtitle">{{ isResolving ? 'Processing attendance link…' : errorMessage }}</text>
           <app-button v-if="!isResolving && errorMessage" variant="secondary" size="md" :block="true" @click="goToActivities">
             Open activities

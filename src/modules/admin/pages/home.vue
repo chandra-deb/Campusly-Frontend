@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useOrganizationsWithPresidents, useActivityCount } from '@/app/data/queries/admin.queries';
+import { useAdminStats, useOrganizationsWithPresidents } from '@/app/data/queries/admin.queries';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
 
 const authStore = useAuthStore();
-const { orgsQuery, presidentsQuery, dashboardStats, needsAttentionOrgs } = useOrganizationsWithPresidents();
-const activityCountQuery = useActivityCount();
+const statsQuery = useAdminStats();
+const { orgsQuery, presidentsQuery, needsAttentionOrgs } = useOrganizationsWithPresidents();
 
 const adminName = computed(() => {
   const name = authStore.user.value?.name;
@@ -21,16 +21,24 @@ const greeting = computed(() => {
   return 'Good evening';
 });
 
-const stats = computed(() => ({
-  ...dashboardStats.value,
-  totalActivities: activityCountQuery.data.value ?? 0,
-}));
+const stats = computed(() => statsQuery.data.value ?? {
+  totalOrganizations: 0,
+  activeOrganizations: 0,
+  needsAttentionCount: 0,
+  totalActivities: 0,
+  activeActivities: 0,
+  totalRegistrations: 0,
+  totalStudents: 0,
+});
 
-const isLoading = computed(() => orgsQuery.isLoading.value || presidentsQuery.isLoading.value);
-const hasError = computed(() => orgsQuery.isError.value);
+const isLoadingStats = computed(() => statsQuery.isLoading.value);
+const isLoadingAttention = computed(() => orgsQuery.isLoading.value || presidentsQuery.isLoading.value);
+const hasError = computed(() => statsQuery.isError.value || orgsQuery.isError.value);
 const errorMsg = computed(() =>
-  orgsQuery.error.value instanceof Error
-    ? orgsQuery.error.value.message
+  statsQuery.error.value instanceof Error
+    ? statsQuery.error.value.message
+    : orgsQuery.error.value instanceof Error
+      ? orgsQuery.error.value.message
     : 'Failed to load admin dashboard.',
 );
 
@@ -62,7 +70,7 @@ function openOrganization(orgId: number) {
       </view>
 
       <view class="adm-home__stats-grid">
-        <view v-if="isLoading" class="adm-home__stat-skeleton" />
+        <view v-if="isLoadingStats" class="adm-home__stat-skeleton" />
         <view v-else class="adm-home__metric-card">
           <view class="adm-home__metric-head">
             <text class="adm-home__metric-title">Organizations</text>
@@ -73,7 +81,7 @@ function openOrganization(orgId: number) {
           <text class="adm-home__metric-value">{{ stats.totalOrganizations }}</text>
         </view>
 
-        <view v-if="isLoading" class="adm-home__stat-skeleton" />
+        <view v-if="isLoadingStats" class="adm-home__stat-skeleton" />
         <view v-else class="adm-home__metric-card">
           <view class="adm-home__metric-head">
             <text class="adm-home__metric-title">Active Orgs</text>
@@ -84,7 +92,7 @@ function openOrganization(orgId: number) {
           <text class="adm-home__metric-value">{{ stats.activeOrganizations }}</text>
         </view>
 
-        <view v-if="isLoading" class="adm-home__stat-skeleton" />
+        <view v-if="isLoadingStats" class="adm-home__stat-skeleton" />
         <view v-else class="adm-home__metric-card">
           <view class="adm-home__metric-head">
             <text class="adm-home__metric-title">Activities</text>
@@ -95,7 +103,7 @@ function openOrganization(orgId: number) {
           <text class="adm-home__metric-value">{{ stats.totalActivities }}</text>
         </view>
 
-        <view v-if="isLoading" class="adm-home__stat-skeleton" />
+        <view v-if="isLoadingStats" class="adm-home__stat-skeleton" />
         <view v-else class="adm-home__metric-card">
           <view class="adm-home__metric-head">
             <text class="adm-home__metric-title">Need Action</text>
@@ -125,7 +133,7 @@ function openOrganization(orgId: number) {
     </view>
 
     <!-- Needs Attention -->
-    <template v-if="!isLoading && needsAttentionOrgs.length > 0">
+    <template v-if="!isLoadingAttention && needsAttentionOrgs.length > 0">
       <section-label>Needs Attention</section-label>
       <view class="adm-home__alerts">
         <view class="adm-home__alert-wrap">
@@ -143,7 +151,7 @@ function openOrganization(orgId: number) {
     </template>
 
     <!-- All Good State -->
-    <template v-if="!isLoading && !hasError && needsAttentionOrgs.length === 0 && stats.totalOrganizations > 0">
+    <template v-if="!isLoadingAttention && !hasError && needsAttentionOrgs.length === 0 && stats.totalOrganizations > 0">
       <section-label>Status</section-label>
       <state-banner
         tone="success"
@@ -153,7 +161,7 @@ function openOrganization(orgId: number) {
     </template>
 
     <!-- Empty State -->
-    <template v-if="!isLoading && !hasError && stats.totalOrganizations === 0">
+    <template v-if="!isLoadingStats && !hasError && stats.totalOrganizations === 0">
       <empty-state
         title="No organizations yet"
         message="Create your first organization to get started."

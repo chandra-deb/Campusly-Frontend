@@ -101,7 +101,7 @@ defineEmits<{
 
 .app-btn--secondary:active {
   background: var(--ds-muted);
-  border-color: rgba(0, 82, 255, 0.3);
+  border-color: rgba(220, 38, 38, 0.3);
 }
 
 /* ── Ghost ─────────────────────────────────────────────── */

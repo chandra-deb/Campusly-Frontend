@@ -9,8 +9,8 @@
   />
   <defs>
     <linearGradient id="logoGradient" x1="6" y1="8" x2="66" y2="64" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#0052FF" />
-      <stop offset="1" stop-color="#4D7CFF" />
+      <stop stop-color="#DC2626" />
+      <stop offset="1" stop-color="#F87171" />
     </linearGradient>
   </defs>
 </svg>

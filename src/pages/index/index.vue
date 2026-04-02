@@ -52,7 +52,7 @@ onShow(() => {
 
       <app-card variant="featured" padding="md">
         <view class="ds-page-stack">
-          <up-loading-icon mode="circle" color="#0052FF" size="34" :show="isLoading" />
+          <up-loading-icon mode="circle" color="#DC2626" size="34" :show="isLoading" />
           <text class="ds-subtitle">{{ isLoading ? 'Loading your dashboard…' : errorMessage }}</text>
         </view>
       </app-card>

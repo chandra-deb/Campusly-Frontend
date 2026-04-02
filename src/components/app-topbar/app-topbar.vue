@@ -386,8 +386,8 @@ function openScanner() {
 }
 
 .app-topbar__avatar {
-  background: linear-gradient(135deg, rgba(0, 82, 255, 0.14), rgba(77, 124, 255, 0.22));
-  border-color: rgba(0, 82, 255, 0.18);
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.14), rgba(248, 113, 113, 0.22));
+  border-color: rgba(220, 38, 38, 0.18);
 }
 
 .app-topbar__avatar-text {

@@ -61,7 +61,7 @@ withDefaults(
 .role-shell {
   min-height: 100vh;
   background:
-    radial-gradient(circle at top right, rgba(0, 82, 255, 0.08), transparent 26%),
+    radial-gradient(circle at top right, rgba(220, 38, 38, 0.08), transparent 26%),
     var(--ds-background);
   padding: 0 28rpx 0;
   box-sizing: border-box;
@@ -103,7 +103,7 @@ withDefaults(
   padding: 20rpx 24rpx;
   border-radius: var(--ds-radius-lg);
   background: rgba(255, 255, 255, 0.75);
-  border: 2rpx solid rgba(0, 82, 255, 0.12);
+  border: 2rpx solid rgba(220, 38, 38, 0.12);
 }
 
 .role-shell__context-text {

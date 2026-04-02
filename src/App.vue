@@ -146,12 +146,14 @@ onHide(() => {
   --ds-foreground: #0F172A;
   --ds-muted: #F1F5F9;
   --ds-muted-foreground: #64748B;
-  --ds-accent: #0052FF;
-  --ds-accent-secondary: #4D7CFF;
+  --ds-accent: #DC2626;
+  --ds-accent-secondary: #F87171;
   --ds-accent-foreground: #FFFFFF;
   --ds-border: #E2E8F0;
   --ds-card: #FFFFFF;
-  --ds-ring: #0052FF;
+  --ds-ring: #DC2626;
+  --ds-accent-rgb: 220, 38, 38;
+  --ds-accent-secondary-rgb: 248, 113, 113;
 
   --ds-success: #22C55E;
   --ds-warning: #F59E0B;
@@ -172,8 +174,8 @@ onHide(() => {
   --ds-shadow-md: 0 4px 6px rgba(0, 0, 0, 0.07);
   --ds-shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.08);
   --ds-shadow-xl: 0 20px 25px rgba(0, 0, 0, 0.1);
-  --ds-shadow-accent: 0 4px 14px rgba(0, 82, 255, 0.25);
-  --ds-shadow-accent-lg: 0 8px 24px rgba(0, 82, 255, 0.35);
+  --ds-shadow-accent: 0 4px 14px rgba(var(--ds-accent-rgb), 0.25);
+  --ds-shadow-accent-lg: 0 8px 24px rgba(var(--ds-accent-rgb), 0.35);
 }
 
 page,
@@ -208,7 +210,7 @@ body {
   min-height: 100vh;
   padding: 32rpx 28rpx 48rpx;
   background:
-    radial-gradient(circle at top right, rgba(0, 82, 255, 0.08), transparent 26%),
+    radial-gradient(circle at top right, rgba(220, 38, 38, 0.08), transparent 26%),
     var(--ds-background);
   box-sizing: border-box;
 }
@@ -265,8 +267,8 @@ body {
   gap: 8rpx;
   padding: 12rpx 18rpx;
   border-radius: var(--ds-radius-pill);
-  background: rgba(0, 82, 255, 0.06);
-  border: 2rpx solid rgba(0, 82, 255, 0.16);
+  background: rgba(220, 38, 38, 0.06);
+  border: 2rpx solid rgba(220, 38, 38, 0.16);
   color: var(--ds-accent);
   font-size: 22rpx;
 }
@@ -309,8 +311,8 @@ body {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at top right, rgba(77, 124, 255, 0.24), transparent 36%),
-    radial-gradient(circle at bottom left, rgba(0, 82, 255, 0.16), transparent 34%);
+    radial-gradient(circle at top right, rgba(248, 113, 113, 0.24), transparent 36%),
+    radial-gradient(circle at bottom left, rgba(220, 38, 38, 0.16), transparent 34%);
   pointer-events: none;
 }
 
@@ -342,7 +344,7 @@ body {
   height: 12rpx;
   border-radius: 999rpx;
   background: linear-gradient(135deg, var(--ds-accent), var(--ds-accent-secondary));
-  box-shadow: 0 0 0 8rpx rgba(0, 82, 255, 0.12);
+  box-shadow: 0 0 0 8rpx rgba(220, 38, 38, 0.12);
 }
 
 .president-hero__title {
@@ -418,7 +420,7 @@ body {
   width: 72rpx;
   height: 72rpx;
   border-radius: 22rpx;
-  background: linear-gradient(135deg, rgba(0, 82, 255, 0.14), rgba(77, 124, 255, 0.24));
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.14), rgba(248, 113, 113, 0.24));
   color: var(--ds-accent);
   flex-shrink: 0;
 }
@@ -449,8 +451,8 @@ body {
   gap: 8rpx;
   padding: 10rpx 16rpx;
   border-radius: var(--ds-radius-pill);
-  background: rgba(0, 82, 255, 0.06);
-  border: 2rpx solid rgba(0, 82, 255, 0.14);
+  background: rgba(220, 38, 38, 0.06);
+  border: 2rpx solid rgba(220, 38, 38, 0.14);
   color: var(--ds-accent);
   font-size: 22rpx;
   line-height: 1;
@@ -508,7 +510,7 @@ body {
   padding: 20rpx;
   border-radius: var(--ds-radius-lg);
   background: var(--ds-muted);
-  border: 2rpx solid rgba(0, 82, 255, 0.08);
+  border: 2rpx solid rgba(220, 38, 38, 0.08);
 }
 
 .president-metric__label {
@@ -594,8 +596,8 @@ body {
 .president-kv-tile {
   padding: 20rpx;
   border-radius: var(--ds-radius-md);
-  background: rgba(0, 82, 255, 0.04);
-  border: 2rpx solid rgba(0, 82, 255, 0.08);
+  background: rgba(220, 38, 38, 0.04);
+  border: 2rpx solid rgba(220, 38, 38, 0.08);
 }
 
 .president-scroll-row {
@@ -615,8 +617,8 @@ body {
   min-width: 140rpx;
   padding: 18rpx 22rpx;
   border-radius: var(--ds-radius-pill);
-  border: 2rpx solid rgba(0, 82, 255, 0.12);
-  background: rgba(0, 82, 255, 0.04);
+  border: 2rpx solid rgba(220, 38, 38, 0.12);
+  background: rgba(220, 38, 38, 0.04);
   color: var(--ds-accent);
   font-size: 22rpx;
   line-height: 1;
@@ -647,7 +649,7 @@ body {
   padding: 22rpx 24rpx;
   border-radius: var(--ds-radius-lg);
   background: var(--ds-muted);
-  border: 2rpx dashed rgba(0, 82, 255, 0.14);
+  border: 2rpx dashed rgba(220, 38, 38, 0.14);
 }
 
 @media (min-width: 960px) {

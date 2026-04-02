@@ -1073,8 +1073,8 @@ onLoad((query) => {
 .builder-list__item {
   padding: 20rpx;
   border-radius: var(--ds-radius-md);
-  background: rgba(0, 82, 255, 0.04);
-  border: 2rpx solid rgba(0, 82, 255, 0.08);
+  background: rgba(220, 38, 38, 0.04);
+  border: 2rpx solid rgba(220, 38, 38, 0.08);
 }
 
 .builder-list__row {

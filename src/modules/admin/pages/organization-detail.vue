@@ -608,7 +608,7 @@ watch(studentSearchQuery, (nextValue) => {
   width: 400rpx;
   height: 400rpx;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(0, 82, 255, 0.10) 0%, transparent 70%);
+  background: radial-gradient(circle, rgba(220, 38, 38, 0.10) 0%, transparent 70%);
   pointer-events: none;
 }
 
@@ -649,7 +649,7 @@ watch(studentSearchQuery, (nextValue) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8rpx 24rpx rgba(0, 82, 255, 0.28);
+  box-shadow: 0 8rpx 24rpx rgba(220, 38, 38, 0.28);
   overflow: hidden;
 }
 
@@ -883,7 +883,7 @@ watch(studentSearchQuery, (nextValue) => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 6rpx 16rpx rgba(0, 82, 255, 0.24);
+  box-shadow: 0 6rpx 16rpx rgba(220, 38, 38, 0.24);
 }
 
 .od__pres-avatar-text {

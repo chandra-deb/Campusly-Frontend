@@ -152,7 +152,7 @@ const challengePrompt = computed(() => `${leftOperand.value} + ${rightOperand.va
 
       <app-card variant="featured" padding="md">
         <view class="ds-page-stack">
-          <up-loading-icon v-if="pageState === 'loading'" mode="circle" color="#0052FF" size="34" :show="true" />
+          <up-loading-icon v-if="pageState === 'loading'" mode="circle" color="#DC2626" size="34" :show="true" />
 
           <template v-else-if="pageState === 'challenge'">
             <state-banner

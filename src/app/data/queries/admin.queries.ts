@@ -1,18 +1,17 @@
 import { computed, type Ref } from 'vue';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query';
 import {
+    getAdminStatsOverview,
     getOrganizations,
     createOrganization,
     getOrganizationPresident,
     updateOrganization,
     assignOrganizationPresident,
 } from '@/app/data/api/admin.api';
-import { getActivities } from '@/app/data/api/activities.api';
 import type {
     OrganizationCreateRequest,
     OrganizationUpdateRequest,
     AssignPresidentRequest,
-    AdminDashboardStats,
     OrganizationWithPresident,
 } from '@/app/data/models/admin.models';
 
@@ -42,6 +41,7 @@ export function useCreateOrganization() {
         mutationFn: (payload: OrganizationCreateRequest) => createOrganization(payload),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: [...ADMIN_KEY, 'organizations'] });
+            void queryClient.invalidateQueries({ queryKey: [...ADMIN_KEY, 'stats', 'overview'] });
         },
     });
 }
@@ -92,21 +92,17 @@ export function useAssignPresident(orgId: Ref<number | null>) {
             void queryClient.invalidateQueries({
                 queryKey: [...ADMIN_KEY, 'organizations', 'all-presidents'],
             });
+            void queryClient.invalidateQueries({
+                queryKey: [...ADMIN_KEY, 'stats', 'overview'],
+            });
         },
     });
 }
 
-export function useActivityCount() {
+export function useAdminStats() {
     return useQuery({
-        queryKey: [...ADMIN_KEY, 'activity-count'],
-        queryFn: async () => {
-            try {
-                const activities = await getActivities({ limit: 200 });
-                return activities.length;
-            } catch {
-                return 0;
-            }
-        },
+        queryKey: [...ADMIN_KEY, 'stats', 'overview'],
+        queryFn: getAdminStatsOverview,
         staleTime: 60_000,
     });
 }
@@ -137,21 +133,6 @@ export function useOrganizationsWithPresidents() {
         staleTime: 30_000,
     });
 
-    const dashboardStats = computed<AdminDashboardStats>(() => {
-        const enriched = presidentsQuery.data.value ?? [];
-        const orgs = orgsQuery.data.value ?? [];
-        const totalOrganizations = orgs.length;
-        const activeOrganizations = orgs.filter((o) => o.is_active).length;
-        const needsAttentionCount = enriched.filter((o) => !o.president).length;
-
-        return {
-            totalOrganizations,
-            activeOrganizations,
-            totalActivities: 0,
-            needsAttentionCount,
-        };
-    });
-
     const needsAttentionOrgs = computed(() =>
         (presidentsQuery.data.value ?? []).filter((o) => !o.president),
     );
@@ -159,7 +140,6 @@ export function useOrganizationsWithPresidents() {
     return {
         orgsQuery,
         presidentsQuery,
-        dashboardStats,
         needsAttentionOrgs,
     };
 }

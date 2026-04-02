@@ -82,9 +82,12 @@ onPullDownRefresh(() => {
 </script>
 
 <template>
-  <role-shell title="Activities" roleLabel="President">
+  <role-shell class="activity-list-page" title="Activities" roleLabel="President">
     <template #actions>
-      <app-button variant="primary" size="sm" @click="openBuilder()">New activity</app-button>
+      <app-button variant="primary" size="sm" @click="openBuilder()">
+        <up-icon name="plus" size="16" color="currentColor" />
+        <text>New activity</text>
+      </app-button>
     </template>
 
     <state-banner v-if="errorMessage" tone="danger" title="List unavailable" :message="errorMessage" />
@@ -97,7 +100,10 @@ onPullDownRefresh(() => {
       message="Create an activity to get started."
     >
       <template #action>
-        <app-button variant="primary" size="md" :block="true" @click="openBuilder()">New activity</app-button>
+        <app-button variant="primary" size="md" :block="true" @click="openBuilder()">
+          <up-icon name="plus" size="16" color="currentColor" />
+          <text>New activity</text>
+        </app-button>
       </template>
     </empty-state>
 
@@ -132,3 +138,19 @@ onPullDownRefresh(() => {
     </view>
   </role-shell>
 </template>
+
+<style scoped lang="scss">
+.activity-list-page {
+  :deep(.role-shell__hero) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    column-gap: 24rpx;
+    row-gap: 20rpx;
+  }
+
+  :deep(.role-shell__actions) {
+    justify-content: flex-end;
+  }
+}
+</style>

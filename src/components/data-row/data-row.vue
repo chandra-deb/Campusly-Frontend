@@ -87,14 +87,14 @@ defineEmits<{
   width: 88rpx;
   height: 88rpx;
   border-radius: 22rpx;
-  background: linear-gradient(135deg, rgba(0, 82, 255, 0.14), rgba(77, 124, 255, 0.24));
-  border: 1rpx solid rgba(0, 82, 255, 0.12);
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.14), rgba(248, 113, 113, 0.24));
+  border: 1rpx solid rgba(220, 38, 38, 0.12);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   overflow: hidden;
-  box-shadow: 0 8rpx 18rpx rgba(0, 82, 255, 0.10);
+  box-shadow: 0 8rpx 18rpx rgba(220, 38, 38, 0.10);
 }
 
 .dr__avatar-image {

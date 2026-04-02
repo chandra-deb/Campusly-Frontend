@@ -324,7 +324,7 @@ onUnmounted(() => {
   width: 400rpx;
   height: 400rpx;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(0, 82, 255, 0.04) 0%, transparent 70%);
+  background: radial-gradient(circle, rgba(220, 38, 38, 0.04) 0%, transparent 70%);
   pointer-events: none;
 }
 
@@ -470,7 +470,7 @@ onUnmounted(() => {
 
 .code-box--filled {
   border-color: var(--ds-accent);
-  background: rgba(0, 82, 255, 0.04);
+  background: rgba(220, 38, 38, 0.04);
 }
 
 .code-input {

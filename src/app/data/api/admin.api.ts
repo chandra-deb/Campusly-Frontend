@@ -1,6 +1,7 @@
 import { ADMIN_ENDPOINTS } from '@/app/core/constants/api.constants';
 import { request } from '@/app/data/api/http.client';
 import type {
+    AdminDashboardStats,
     AssignPresidentRequest,
     OrganizationCreateRequest,
     OrganizationUpdateRequest,
@@ -10,6 +11,7 @@ import type {
 import { appendQueryToPath } from '@/app/core/utils/query-string';
 import type { StudentSearchResponse } from '@/app/data/models/activity.models';
 import {
+    mapAdminDashboardStats,
     mapOrganizationSummary,
     mapOrganizations,
     mapPresidentInfo,
@@ -42,6 +44,15 @@ export async function getOrganizationPresident(orgId: number): Promise<President
     });
 
     return mapPresidentInfo(response);
+}
+
+export async function getAdminStatsOverview(): Promise<AdminDashboardStats> {
+    const response = await request<unknown>({
+        url: ADMIN_ENDPOINTS.STATS_OVERVIEW,
+        method: 'GET',
+    });
+
+    return mapAdminDashboardStats(response);
 }
 
 export async function searchAdminStudents(query: string): Promise<StudentSearchResponse> {

@@ -28,16 +28,16 @@ Whitespace is a precision instrument for directing attention. Motion is communic
 | `foreground` | `#0F172A` | Primary text, inverted section backgrounds |
 | `muted` | `#F1F5F9` | Secondary surfaces, subtle fills |
 | `muted-foreground` | `#64748B` | Secondary text, descriptions |
-| `accent` | `#0052FF` | Primary action color |
-| `accent-secondary` | `#4D7CFF` | Gradient endpoint |
+| `accent` | `#DC2626` | Primary action color |
+| `accent-secondary` | `#F87171` | Gradient endpoint |
 | `accent-foreground` | `#FFFFFF` | Text on accent backgrounds |
 | `border` | `#E2E8F0` | Structural borders |
 | `card` | `#FFFFFF` | Elevated surfaces |
-| `ring` | `#0052FF` | Focus rings |
+| `ring` | `#DC2626` | Focus rings |
 
 **Signature Gradient:**
 ```css
-background: linear-gradient(to right, #0052FF, #4D7CFF);
+background: linear-gradient(to right, #DC2626, #F87171);
 ```
 
 ### Typography
@@ -81,8 +81,8 @@ Base scale: `4, 8, 12, 16, 20, 24, 32, 40`
 | `shadow-md` | `0 4px 6px rgba(0,0,0,0.07)` |
 | `shadow-lg` | `0 10px 15px rgba(0,0,0,0.08)` |
 | `shadow-xl` | `0 20px 25px rgba(0,0,0,0.1)` |
-| `shadow-accent` | `0 4px 14px rgba(0,82,255,0.25)` |
-| `shadow-accent-lg` | `0 8px 24px rgba(0,82,255,0.35)` |
+| `shadow-accent` | `0 4px 14px rgba(220,38,38,0.25)` |
+| `shadow-accent-lg` | `0 8px 24px rgba(220,38,38,0.35)` |
 
 ---
 

@@ -85,7 +85,7 @@ onPullDownRefresh(() => {
             v-for="tab in ['registered', 'waitlist', 'history']"
             :key="tab"
             class="ds-chip"
-            :style="activeTab === tab ? 'background:#0052FF;color:#fff;border-color:#0052FF;' : ''"
+            :style="activeTab === tab ? 'background:#DC2626;color:#fff;border-color:#DC2626;' : ''"
             @click="activeTab = tab as TabKey"
           >
             <text>{{ tab }}</text>

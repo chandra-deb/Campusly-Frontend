@@ -86,7 +86,7 @@ onPullDownRefresh(() => {
                 v-for="type in activityTypes"
                 :key="type"
                 class="ds-chip"
-                :style="selectedType === type ? 'background:#0052FF;color:#fff;border-color:#0052FF;' : ''"
+                :style="selectedType === type ? 'background:#DC2626;color:#fff;border-color:#DC2626;' : ''"
                 @click="selectedType = type"
               >
                 <text>{{ type }}</text>

@@ -44,7 +44,8 @@ withDefaults(
 
 .app-card--featured {
   border: none;
-  box-shadow: var(--ds-shadow-lg);
+  box-shadow: none;
+  border-radius: calc(var(--ds-radius-lg) - 4rpx);
 }
 
 /* ── Gradient Border Wrapper ───────────────────────────── */
@@ -52,6 +53,8 @@ withDefaults(
   border-radius: var(--ds-radius-lg);
   background: linear-gradient(135deg, var(--ds-accent), var(--ds-accent-secondary), var(--ds-accent));
   padding: 4rpx;
+  box-shadow: var(--ds-shadow-lg);
+  overflow: hidden;
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;

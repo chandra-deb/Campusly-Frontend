@@ -116,6 +116,12 @@
 			}
 		},
 		{
+			"path": "modules/president/pages/members",
+			"style": {
+				"navigationBarTitleText": "Members"
+			}
+		},
+		{
 			"path": "modules/president/pages/activity-registrations",
 			"style": {
 				"navigationBarTitleText": "Registrations"
