@@ -6,6 +6,8 @@ import { APP_ROUTES, isValidInternalRoute, toPageUrl } from '@/app/routes/app-ro
 import { getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
 import { getPendingPasswordResetStatus } from '@/app/core/services/pending-password-reset.service';
 import { resolveAuthenticatedHomeRoute } from '@/app/routes/auth-flow.resolver';
+import loginBackground from '@/static/login-background.png';
+import appLogo from '@/static/logo-blue.svg';
 
 const authStore = useAuthStore();
 
@@ -79,70 +81,268 @@ async function submitLogin() {
 </script>
 
 <template>
-  <view class="ds-page-shell">
-    <view class="ds-page-stack">
-      <section-label pulse>Sign In</section-label>
-      <text class="ds-title">Welcome back</text>
-      <text class="ds-subtitle">
-        Use your campus email or numeric student ID. Admin and president accounts use the same login.
-      </text>
+  <view class="login-page">
+    <view class="login-page__shell">
+      <view class="login-page__hero">
+        <view class="login-page__hero-art" :style="{ backgroundImage: `url(${loginBackground})` }" />
+        <view class="login-page__hero-scrim" />
+        <view class="login-page__hero-logo-wrap">
+          <image class="login-page__hero-logo" :src="appLogo" mode="aspectFit" />
+        </view>
+      </view>
 
-      <state-banner
-        v-if="pendingEmail"
-        tone="warning"
-        title="Email verification pending"
-        :message="`${pendingEmail} still needs verification before normal login.`"
-      >
-        <template #action>
-          <app-button variant="ghost" size="sm" @click="goToVerifyEmail">Continue verification</app-button>
-        </template>
-      </state-banner>
+      <view class="login-page__sheet">
+        <state-banner
+          v-if="pendingEmail"
+          tone="warning"
+          title="Email verification pending"
+          :message="`${pendingEmail} still needs verification before normal login.`"
+        >
+          <template #action>
+            <app-button variant="ghost" size="sm" @click="goToVerifyEmail">Continue verification</app-button>
+          </template>
+        </state-banner>
 
-      <state-banner
-        v-if="resetEmail"
-        tone="info"
-        title="Password reset in progress"
-        :message="`A reset code was requested for ${resetEmail}.`"
-      />
+        <state-banner
+          v-if="resetEmail"
+          tone="info"
+          title="Password reset in progress"
+          :message="`A reset code was requested for ${resetEmail}.`"
+        />
 
-      <app-card variant="elevated" padding="md">
-        <view class="ds-page-stack">
-          <view class="ds-kv">
-            <text class="ds-kv__label">Email or Student ID</text>
+        <view class="login-page__fields">
+          <view class="login-page__field">
+            <text class="login-page__field-label">Email or Student ID</text>
             <app-input
               :modelValue="identifier"
               @update:modelValue="identifier = $event"
-              placeholder="e.g. 20231234 or user@nuist.edu.cn"
-            />
+              placeholder="20231234 or user@nuist.edu.cn"
+            >
+              <template #prefix>
+                <text class="login-page__field-prefix">ID</text>
+              </template>
+            </app-input>
           </view>
 
-          <view class="ds-kv">
-            <text class="ds-kv__label">Password</text>
+          <view class="login-page__field">
+            <view class="login-page__field-head">
+              <text class="login-page__field-label">Password</text>
+              <text class="login-page__field-link" @click="goToForgotPassword">Forgot?</text>
+            </view>
             <app-input
               :modelValue="password"
               @update:modelValue="password = $event"
               :password="true"
               placeholder="Enter your password"
-            />
-          </view>
-
-          <state-banner
-            v-if="errorMessage"
-            tone="danger"
-            title="Unable to sign in"
-            :message="errorMessage"
-          />
-
-          <app-button variant="primary" size="lg" :block="true" :loading="loading" @click="submitLogin">
-            Sign in
-          </app-button>
-
-          <view class="ds-row">
-            <text class="ds-subtitle ds-link-text" @click="goToForgotPassword">Forgot password?</text>
-            <text class="ds-subtitle ds-link-text" @click="goToRegister">Create account</text>
+            >
+              <template #prefix>
+                <text class="login-page__field-prefix">PW</text>
+              </template>
+            </app-input>
           </view>
         </view>
-      </app-card>
+
+        <state-banner
+          v-if="errorMessage"
+          tone="danger"
+          title="Unable to sign in"
+          :message="errorMessage"
+        />
+
+        <app-button variant="primary" size="md" :block="true" :loading="loading" @click="submitLogin">
+          Log in
+        </app-button>
+
+        <view class="login-page__meta">
+          <text class="login-page__meta-copy">New here?</text>
+          <text class="login-page__meta-link" @click="goToRegister">Create account</text>
+        </view>
+      </view>
     </view>
   </view>
 </template>
+
+<style scoped lang="scss">
+.login-page {
+  height: 100vh;
+  background:
+    linear-gradient(180deg, #7f1d1d 0%, #dc2626 34%, #fee2e2 74%, #fafafa 100%);
+  overflow: hidden;
+}
+
+.login-page__shell {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.login-page__hero {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.login-page__hero-art,
+.login-page__hero-scrim {
+  position: absolute;
+  inset: 0;
+}
+
+.login-page__hero-logo-wrap {
+  position: absolute;
+  top: 14%;
+  left: 50%;
+  z-index: 1;
+  transform: translateX(-50%);
+  width: 152rpx;
+  height: 152rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 36rpx;
+  background: rgba(255, 252, 252, 0.24);
+  border: 2rpx solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 16rpx 34rpx rgba(127, 29, 29, 0.14);
+  backdrop-filter: blur(12rpx);
+}
+
+.login-page__hero-logo {
+  width: 112rpx;
+  height: 112rpx;
+  display: block;
+}
+
+.login-page__hero-art {
+  background-size: cover;
+  background-position: center 31%;
+  transform: scale(1.02);
+}
+
+.login-page__hero-scrim {
+  background:
+    linear-gradient(180deg, rgba(127, 29, 29, 0.04) 0%, rgba(220, 38, 38, 0.02) 52%, rgba(250, 250, 250, 0.22) 100%),
+    linear-gradient(0deg, rgba(250, 250, 250, 0.18) 0%, rgba(250, 250, 250, 0) 42%);
+}
+
+.login-page__sheet {
+  position: relative;
+  z-index: 2;
+  margin-top: -34rpx;
+  border-radius: 40rpx 40rpx 0 0;
+  background: rgba(255, 252, 252, 0.96);
+  border-top: 2rpx solid rgba(255, 255, 255, 0.82);
+  box-shadow: 0 -20rpx 44rpx rgba(127, 29, 29, 0.16);
+  padding: 24rpx 28rpx 36rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+
+.login-page__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+
+.login-page__field {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.login-page__field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.login-page__field-label {
+  font-size: 24rpx;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--ds-foreground);
+}
+
+.login-page__field-link {
+  font-size: 24rpx;
+  color: var(--ds-accent);
+}
+
+.login-page__field-prefix {
+  min-width: 52rpx;
+  height: 52rpx;
+  padding: 0 16rpx;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--ds-font-mono);
+  font-size: 20rpx;
+  letter-spacing: 0.08em;
+  color: var(--ds-accent);
+  background: rgba(var(--ds-accent-rgb), 0.08);
+}
+
+.login-page__meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+  flex-wrap: wrap;
+}
+
+.login-page__meta-copy {
+  font-size: 24rpx;
+  color: var(--ds-muted-foreground);
+}
+
+.login-page__meta-link {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: var(--ds-accent);
+}
+
+@media (min-width: 960px) {
+  .login-page {
+    padding: 28rpx;
+    box-sizing: border-box;
+  }
+
+  .login-page__shell {
+    max-width: 980rpx;
+    margin: 0 auto;
+  }
+
+  .login-page__hero {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .login-page__hero-art {
+    background-position: center 28%;
+  }
+
+  .login-page__hero-logo-wrap {
+    top: 12%;
+    width: 176rpx;
+    height: 176rpx;
+  }
+
+  .login-page__hero-logo {
+    width: 128rpx;
+    height: 128rpx;
+  }
+
+  .login-page__sheet {
+    padding: 28rpx 40rpx 42rpx;
+    border-radius: 40rpx;
+    margin: -44rpx 24rpx 0;
+  }
+}
+</style>

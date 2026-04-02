@@ -18,6 +18,7 @@ import {
   startPendingVerification,
 } from '@/app/core/services/pending-verification.service';
 import { getPendingPasswordResetStatus } from '@/app/core/services/pending-password-reset.service';
+import loginBackground from '@/static/login-background.png';
 
 const authStore = useAuthStore();
 
@@ -234,6 +235,11 @@ onLoad((options) => {
 
 <template>
   <view class="page">
+    <view class="page-hero">
+      <view class="page-hero__image" :style="{ backgroundImage: `url(${loginBackground})` }" />
+      <view class="page-hero__fade" />
+    </view>
+
     <view class="ambient-glow" />
 
     <scroll-view class="page-scroll" scroll-y enhanced :bounces="false">
@@ -445,6 +451,33 @@ onLoad((options) => {
   flex-direction: column;
 }
 
+.page-hero {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 980rpx;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.page-hero__image,
+.page-hero__fade {
+  position: absolute;
+  inset: 0;
+}
+
+.page-hero__image {
+  background-size: cover;
+  background-position: center 18%;
+  transform: scale(1.04);
+}
+
+.page-hero__fade {
+  background:
+    linear-gradient(180deg, rgba(127, 29, 29, 0.18) 0%, rgba(127, 29, 29, 0.08) 14%, rgba(250, 250, 250, 0.06) 32%, rgba(250, 250, 250, 0.42) 58%, rgba(250, 250, 250, 0.82) 78%, var(--ds-background) 100%);
+}
+
 .ambient-glow {
   position: absolute;
   top: -160rpx;
@@ -474,6 +507,26 @@ onLoad((options) => {
   flex-direction: column;
   gap: 20rpx;
   margin-bottom: 4rpx;
+  position: relative;
+  padding: 24rpx 20rpx 18rpx;
+}
+
+.header::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 32rpx;
+  background:
+    linear-gradient(180deg, rgba(255, 252, 252, 0.94) 0%, rgba(255, 252, 252, 0.88) 62%, rgba(255, 252, 252, 0.6) 100%);
+  border: 1rpx solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 14rpx 34rpx rgba(127, 29, 29, 0.08);
+  backdrop-filter: blur(14px);
+  pointer-events: none;
+}
+
+.header > * {
+  position: relative;
+  z-index: 1;
 }
 
 .headline-wrap {
@@ -490,12 +543,15 @@ onLoad((options) => {
   line-height: 1.15;
   color: var(--ds-foreground);
   letter-spacing: -0.01em;
+  text-shadow: 0 2rpx 10rpx rgba(255, 255, 255, 0.22);
 }
 
 .subtitle {
-  font-size: 28rpx;
-  color: var(--ds-muted-foreground);
-  line-height: 1.6;
+  font-size: 24rpx;
+  color: #334155;
+  line-height: 1.55;
+  font-weight: 500;
+  max-width: 560rpx;
 }
 
 /* ── Alerts ────────────────────────────────────────────── */
