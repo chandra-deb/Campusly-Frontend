@@ -110,6 +110,14 @@ export interface ActivitySummary {
     current_participants: number;
 }
 
+export interface ActivityOrganizationInfo {
+    id: number;
+    name: string;
+    description: string | null;
+    logo_url: string | null;
+    is_active: boolean;
+}
+
 export interface ActivitySession {
     id: number;
     activity_id: number;
@@ -819,6 +827,18 @@ export function mapActivitySummary(raw: unknown): ActivitySummary {
         priority_departments: readStringArray(source.priority_departments),
         is_priority_activity: readBoolean(source.is_priority_activity),
         current_participants: readNumber(source.current_participants),
+    };
+}
+
+export function mapActivityOrganizationInfo(raw: unknown): ActivityOrganizationInfo {
+    const source = asRecord(unwrapApiPayload<unknown>(raw));
+
+    return {
+        id: readNumber(source.id),
+        name: readString(source.name, 'Organization'),
+        description: readNullableString(source.description),
+        logo_url: readNullableString(source.logo_url),
+        is_active: readBoolean(source.is_active, true),
     };
 }
 

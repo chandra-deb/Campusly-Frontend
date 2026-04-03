@@ -56,6 +56,7 @@ export const AUTH_ENDPOINTS = {
 
 export const ACTIVITY_ENDPOINTS = {
     LIST: '/activities',
+    ORGANIZATION_INFO: (orgId: number | string) => `/activities/organizations/${orgId}`,
     PARTICIPATION_HISTORY: '/me/participation-history',
     MY_REGISTRATIONS: '/me/registrations',
     MY_VOLUNTEER_WINDOW: '/me/volunteer-window',

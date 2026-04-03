@@ -8,6 +8,7 @@ import { request } from '@/app/data/api/http.client';
 import type {
     ActivityCreateRequest,
     ActivityDetailWithStatus,
+    ActivityOrganizationInfo,
     ActivityListParams,
     ActivityStatus,
     ActivityParticipantsResponse,
@@ -51,6 +52,7 @@ import type {
 } from '@/app/data/models/activity.models';
 import {
     mapActivityDetailWithStatus,
+    mapActivityOrganizationInfo,
     mapActivityParticipantsResponse,
     mapActivityRegistrationsResponse,
     mapActivitySession,
@@ -117,6 +119,15 @@ export async function getActivities(params?: ActivityListParams): Promise<Activi
     });
 
     return asArray(unwrapApiPayload<unknown[]>(response)).map(mapActivitySummary);
+}
+
+export async function getActivityOrganizationInfo(orgId: number): Promise<ActivityOrganizationInfo> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.ORGANIZATION_INFO(orgId),
+        method: 'GET',
+    });
+
+    return mapActivityOrganizationInfo(response);
 }
 
 export async function getOrganizationWorkspaceActivities(orgId: number): Promise<ActivitySummary[]> {
