@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
-import { getActivities } from '@/app/data/api/activities.api';
+import { getOrganizationWorkspaceActivities } from '@/app/data/api/activities.api';
 import type { ActivitySummary } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
@@ -27,6 +27,10 @@ const sortedActivities = computed(() =>
   }),
 );
 
+const draftActivities = computed(() =>
+  sortedActivities.value.filter((activity) => activity.status === 'DRAFT'),
+);
+
 function activityHistoryState(activity: ActivitySummary): 'ended' | 'ongoing' | 'upcoming' {
   if (activity.status === 'COMPLETED' || activity.status === 'ARCHIVED' || activity.status === 'CANCELLED') {
     return 'ended';
@@ -48,6 +52,10 @@ function activityHistoryState(activity: ActivitySummary): 'ended' | 'ongoing' | 
 }
 
 function activityHistoryLabel(activity: ActivitySummary): string {
+  if (activity.status === 'DRAFT') {
+    return 'Draft';
+  }
+
   const state = activityHistoryState(activity);
 
   if (state === 'ended') {
@@ -62,6 +70,10 @@ function activityHistoryLabel(activity: ActivitySummary): string {
 }
 
 function activityHistoryClass(activity: ActivitySummary): string {
+  if (activity.status === 'DRAFT') {
+    return 'history-badge history-badge--draft';
+  }
+
   return `history-badge history-badge--${activityHistoryState(activity)}`;
 }
 
@@ -70,11 +82,11 @@ function activityHistoryDate(activity: ActivitySummary): string {
 }
 
 const ongoingCount = computed(() =>
-  activities.value.filter((activity) => activityHistoryState(activity) === 'ongoing').length,
+  activities.value.filter((activity) => activity.status !== 'DRAFT' && activityHistoryState(activity) === 'ongoing').length,
 );
 
 const upcomingCount = computed(() =>
-  activities.value.filter((activity) => activityHistoryState(activity) === 'upcoming').length,
+  activities.value.filter((activity) => activity.status !== 'DRAFT' && activityHistoryState(activity) === 'upcoming').length,
 );
 
 const recentActivity = computed(() => sortedActivities.value[0] ?? null);
@@ -129,7 +141,7 @@ async function loadDashboard() {
       throw new Error('No president organization was found on your account.');
     }
 
-    const activityItems = await getActivities({ org_id: orgId, limit: 100, skip: 0 });
+    const activityItems = await getOrganizationWorkspaceActivities(orgId);
 
     activities.value = activityItems;
     activityCount.value = activityItems.length;
@@ -141,23 +153,23 @@ async function loadDashboard() {
   }
 }
 
-function openActivities() {
+function openActivities(tab?: 'all' | 'drafts' | 'live' | 'ended') {
   if (!presidentOrg.value) {
     return;
   }
 
   uni.navigateTo({
-    url: `${toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST)}?orgId=${presidentOrg.value.org_id}`,
+    url: `${toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST)}?orgId=${presidentOrg.value.org_id}${tab ? `&tab=${tab}` : ''}`,
   });
 }
 
-function openBuilder() {
+function openBuilder(activityId?: number) {
   if (!presidentOrg.value) {
     return;
   }
 
   uni.navigateTo({
-    url: `${toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_BUILDER)}?orgId=${presidentOrg.value.org_id}`,
+    url: `${toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_BUILDER)}?orgId=${presidentOrg.value.org_id}${activityId ? `&activityId=${activityId}` : ''}`,
   });
 }
 
@@ -253,19 +265,19 @@ onShow(() => {
         </view>
 
         <view class="president-home__metric-grid">
-          <view class="president-home__metric-card president-home__metric-card--primary president-home__metric-card--wide">
+          <view class="president-home__metric-card president-home__metric-card--primary president-home__metric-card--wide" @click="openActivities('all')">
             <text class="president-home__metric-label">Total activities</text>
             <text class="president-home__metric-value">{{ activityCount }}</text>
             <text class="president-home__metric-note">Across your organization</text>
           </view>
 
-          <view class="president-home__metric-card">
+          <view class="president-home__metric-card" @click="openActivities('drafts')">
             <text class="president-home__metric-label">Drafts</text>
             <text class="president-home__metric-value">{{ draftCount }}</text>
             <text class="president-home__metric-note">Waiting to publish</text>
           </view>
 
-          <view class="president-home__metric-card">
+          <view class="president-home__metric-card" @click="openActivities('live')">
             <text class="president-home__metric-label">Live pipeline</text>
             <text class="president-home__metric-value">{{ ongoingCount }} / {{ upcomingCount }}</text>
             <text class="president-home__metric-note">Ongoing and upcoming</text>
@@ -274,29 +286,40 @@ onShow(() => {
       </view>
 
       <view class="president-home__content-grid">
-        <view class="president-home__section president-home__section--history">
+        <view class="president-home__section president-home__section--drafts">
           <view class="president-home__section-head">
-            <text class="president-home__section-title">Activity feed</text>
-            <text class="president-home__section-meta">{{ sortedActivities.length }}</text>
+            <text class="president-home__section-title">Draft queue</text>
+            <text class="president-home__section-link" @click="openActivities('drafts')">Open</text>
           </view>
 
-          <view v-if="sortedActivities.length" class="history-list">
+          <view v-if="draftActivities.length" class="history-list">
             <view
-              v-for="activity in sortedActivities.slice(0, 6)"
+              v-for="activity in draftActivities.slice(0, 4)"
               :key="activity.id"
               class="history-item"
-              @click="openActivities"
+              @click="openBuilder(activity.id)"
             >
               <view class="history-item__main">
                 <text class="history-item__title">{{ activity.title }}</text>
-                <text class="history-item__date">{{ activityHistoryDate(activity) }}</text>
+                <text class="history-item__date">Updated {{ formatDate(activity.updated_at || activity.created_at) }}</text>
               </view>
-              <text :class="activityHistoryClass(activity)">{{ activityHistoryLabel(activity) }}</text>
+              <text class="history-badge history-badge--draft">Draft</text>
             </view>
           </view>
 
           <view v-else class="history-empty">
-            <text class="history-empty__text">No activity history yet.</text>
+            <text class="history-empty__text">No drafts in progress.</text>
+          </view>
+        </view>
+
+        <view class="president-home__section president-home__section--history">
+          <view class="president-home__section-head">
+            <text class="president-home__section-title">Activity feed</text>
+            <text class="president-home__section-meta">0</text>
+          </view>
+
+          <view class="history-empty">
+            <text class="history-empty__text">No activity feed yet.</text>
           </view>
         </view>
       </view>
@@ -672,6 +695,11 @@ onShow(() => {
 .history-badge--ended {
   background: rgba(15, 23, 42, 0.06);
   color: var(--ds-muted-foreground);
+}
+
+.history-badge--draft {
+  background: rgba(220, 38, 38, 0.1);
+  color: var(--ds-accent);
 }
 
 .history-badge--ongoing {

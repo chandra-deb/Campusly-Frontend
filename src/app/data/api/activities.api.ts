@@ -9,6 +9,7 @@ import type {
     ActivityCreateRequest,
     ActivityDetailWithStatus,
     ActivityListParams,
+    ActivityStatus,
     ActivityParticipantsResponse,
     ActivityRegistrationsResponse,
     ActivitySession,
@@ -100,6 +101,15 @@ function toQuery(params?: ActivityListParams): string {
     return queryString ? `?${queryString}` : '';
 }
 
+const WORKSPACE_ACTIVITY_STATUSES: ActivityStatus[] = [
+    'DRAFT',
+    'PUBLISHED',
+    'ACTIVE',
+    'COMPLETED',
+    'ARCHIVED',
+    'CANCELLED',
+];
+
 export async function getActivities(params?: ActivityListParams): Promise<ActivitySummary[]> {
     const response = await request<unknown>({
         url: `${ACTIVITY_ENDPOINTS.LIST}${toQuery(params)}`,
@@ -107,6 +117,24 @@ export async function getActivities(params?: ActivityListParams): Promise<Activi
     });
 
     return asArray(unwrapApiPayload<unknown[]>(response)).map(mapActivitySummary);
+}
+
+export async function getOrganizationWorkspaceActivities(orgId: number): Promise<ActivitySummary[]> {
+    const grouped = await Promise.all(
+        WORKSPACE_ACTIVITY_STATUSES.map((status) => getActivities({
+            org_id: orgId,
+            status,
+            limit: 100,
+            skip: 0,
+        })),
+    );
+
+    const byId = new Map<number, ActivitySummary>();
+    grouped.flat().forEach((activity) => {
+        byId.set(activity.id, activity);
+    });
+
+    return Array.from(byId.values());
 }
 
 export async function getActivityDetailForStudent(activityId: number): Promise<ActivityDetailWithStatus> {

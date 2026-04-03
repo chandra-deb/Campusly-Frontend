@@ -4,7 +4,6 @@ import { onLoad } from '@dcloudio/uni-app';
 import {
   addActivitySession,
   createActivity,
-  createStampRule,
   getActivityDetailForStudent,
   publishActivity,
 } from '@/app/data/api/activities.api';
@@ -12,17 +11,16 @@ import type {
   ActivityCreateRequest,
   ActivityDetailWithStatus,
   ActivityType,
-  StampRuleType,
 } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { formatDate, formatDateTime } from '@/app/core/utils/formatters';
 
-type WizardStepId = 'basics' | 'sessions' | 'rules' | 'review';
+type WizardStepId = 'basics' | 'registration' | 'sessions' | 'review';
 
 const WIZARD_STEPS: Array<{ id: WizardStepId; label: string }> = [
   { id: 'basics', label: 'Basics' },
+  { id: 'registration', label: 'Registration' },
   { id: 'sessions', label: 'Sessions' },
-  { id: 'rules', label: 'Stamp Rules' },
   { id: 'review', label: 'Review' },
 ];
 
@@ -40,8 +38,6 @@ const feedbackTouchStartY = ref(0);
 const feedbackSwipeActive = ref(false);
 
 const activityTypes: ActivityType[] = ['GENERAL', 'WORKSHOP', 'COMPETITION', 'SEMINAR', 'VOLUNTEER'];
-const ruleTypes: StampRuleType[] = ['SESSION_RANGE', 'ALL_SESSIONS', 'PER_SESSION', 'MANUAL'];
-
 const form = ref<ActivityCreateRequest>({
   org_id: 0,
   title: '',
@@ -62,17 +58,8 @@ const sessionForm = ref({
   location: '',
 });
 
-const ruleForm = ref({
-  rule_type: 'PER_SESSION' as StampRuleType,
-  name: '',
-  description: '',
-  required_sessions: '',
-  from_session_number: '',
-  to_session_number: '',
-});
-
 const hasDraft = computed(() => Boolean(activityId.value));
-const isBasicsLocked = computed(() => hasDraft.value);
+const isDraftLocked = computed(() => hasDraft.value);
 const currentStepIndex = computed(() => WIZARD_STEPS.findIndex((step) => step.id === currentStep.value));
 const canAddSession = computed(() =>
   Boolean(
@@ -81,9 +68,6 @@ const canAddSession = computed(() =>
     && sessionForm.value.start_time
     && sessionForm.value.end_time,
   ) && !isLoading.value,
-);
-const canAddRule = computed(() =>
-  Boolean(activityId.value && ruleForm.value.name.trim()) && !isLoading.value,
 );
 const canPublish = computed(() => Boolean(activityId.value && detail.value?.sessions.length) && !isLoading.value);
 const canAdvance = computed(() => {
@@ -95,12 +79,12 @@ const canAdvance = computed(() => {
     return Boolean(orgId.value && form.value.title.trim());
   }
 
-  if (currentStep.value === 'sessions') {
-    return Boolean(detail.value?.sessions.length);
+  if (currentStep.value === 'registration') {
+    return true;
   }
 
-  if (currentStep.value === 'rules') {
-    return hasDraft.value;
+  if (currentStep.value === 'sessions') {
+    return Boolean(detail.value?.sessions.length);
   }
 
   return canPublish.value;
@@ -111,7 +95,7 @@ const primaryActionLabel = computed(() => {
     return 'Next';
   }
 
-  if (currentStep.value === 'rules') {
+  if (currentStep.value === 'sessions') {
     return 'Review';
   }
 
@@ -229,17 +213,6 @@ function buildSessionDateTime(date: string, time: string): string {
   return `${date}T${time}:00`;
 }
 
-function resetRuleForm() {
-  ruleForm.value = {
-    rule_type: 'PER_SESSION',
-    name: '',
-    description: '',
-    required_sessions: '',
-    from_session_number: '',
-    to_session_number: '',
-  };
-}
-
 function setMaxParticipants(value: string) {
   const nextValue = value.trim();
   form.value.max_participants = nextValue ? Number(nextValue) : null;
@@ -284,14 +257,11 @@ function syncFormFromDetail(source: ActivityDetailWithStatus) {
 function syncCompletedSteps() {
   if (activityId.value) {
     markStepComplete('basics');
+    markStepComplete('registration');
   }
 
   if (detail.value?.sessions.length) {
     markStepComplete('sessions');
-  }
-
-  if (detail.value?.stamp_rules.length) {
-    markStepComplete('rules');
   }
 }
 
@@ -339,11 +309,22 @@ function buildActivityPayload(): ActivityCreateRequest {
 async function createDraftStep(): Promise<boolean> {
   if (activityId.value) {
     markStepComplete('basics');
+    markStepComplete('registration');
     return true;
   }
 
   if (!orgId.value || !form.value.title.trim()) {
     errorMessage.value = 'Organization and title are required.';
+    return false;
+  }
+
+  if (form.value.max_participants != null && form.value.max_participants <= 0) {
+    errorMessage.value = 'Max participants must be greater than zero.';
+    return false;
+  }
+
+  if (form.value.has_waitlist && form.value.waitlist_max != null && form.value.waitlist_max <= 0) {
+    errorMessage.value = 'Waitlist size must be greater than zero.';
     return false;
   }
 
@@ -355,6 +336,7 @@ async function createDraftStep(): Promise<boolean> {
     activityId.value = created.id;
     await refreshDetail();
     markStepComplete('basics');
+    markStepComplete('registration');
     message.value = 'Draft created.';
     return true;
   } catch (error) {
@@ -404,39 +386,6 @@ async function handleAddSession() {
   }
 }
 
-async function handleAddRule() {
-  if (!activityId.value) {
-    errorMessage.value = 'Create the draft first.';
-    return;
-  }
-
-  if (!ruleForm.value.name.trim()) {
-    errorMessage.value = 'Rule name is required.';
-    return;
-  }
-
-  isLoading.value = true;
-  clearFeedback();
-
-  try {
-    await createStampRule(activityId.value, {
-      rule_type: ruleForm.value.rule_type,
-      name: ruleForm.value.name.trim(),
-      description: ruleForm.value.description?.trim() ? ruleForm.value.description.trim() : null,
-      required_sessions: ruleForm.value.required_sessions ? Number(ruleForm.value.required_sessions) : null,
-      from_session_number: ruleForm.value.from_session_number ? Number(ruleForm.value.from_session_number) : null,
-      to_session_number: ruleForm.value.to_session_number ? Number(ruleForm.value.to_session_number) : null,
-    });
-    await refreshDetail();
-    resetRuleForm();
-    message.value = 'Stamp rule added.';
-  } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : 'Unable to add the rule.';
-  } finally {
-    isLoading.value = false;
-  }
-}
-
 async function handlePublish() {
   if (!activityId.value) {
     return;
@@ -461,6 +410,29 @@ async function handlePublish() {
   }
 }
 
+function buildActivityListUrl(tab: 'all' | 'drafts' = 'drafts') {
+  const targetOrgId = detail.value?.org_id ?? orgId.value;
+  return targetOrgId
+    ? `${toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST)}?orgId=${targetOrgId}&tab=${tab}`
+    : toPageUrl(APP_ROUTES.PRESIDENT_HOME);
+}
+
+async function saveDraftAndExit() {
+  if (currentStep.value === 'registration' && !activityId.value) {
+    const ok = await createDraftStep();
+    if (!ok) {
+      return;
+    }
+  }
+
+  if (!activityId.value) {
+    errorMessage.value = 'Complete the registration step before saving a draft.';
+    return;
+  }
+
+  uni.redirectTo({ url: buildActivityListUrl('drafts') });
+}
+
 function moveToStep(stepId: WizardStepId) {
   if (canSelectStep(stepId)) {
     currentStep.value = stepId;
@@ -477,6 +449,13 @@ function goBack() {
 
 async function goNext() {
   if (currentStep.value === 'basics') {
+    clearFeedback();
+    markStepComplete('basics');
+    currentStep.value = 'registration';
+    return;
+  }
+
+  if (currentStep.value === 'registration') {
     const ok = await createDraftStep();
     if (ok) {
       currentStep.value = 'sessions';
@@ -492,13 +471,6 @@ async function goNext() {
 
     clearFeedback();
     markStepComplete('sessions');
-    currentStep.value = 'rules';
-    return;
-  }
-
-  if (currentStep.value === 'rules') {
-    clearFeedback();
-    markStepComplete('rules');
     currentStep.value = 'review';
   }
 }
@@ -580,14 +552,14 @@ onLoad((query) => {
         <view v-if="currentStep === 'basics'" class="president-panel">
           <view class="builder-section-head">
             <text class="president-panel__title">Basics</text>
-            <text v-if="isBasicsLocked" class="president-badge president-badge--muted">Saved</text>
+            <text v-if="isDraftLocked" class="president-badge president-badge--muted">Saved</text>
           </view>
 
           <view class="president-form-section">
             <text class="president-form-section__label">Title</text>
             <app-input
               :modelValue="form.title"
-              :disabled="isBasicsLocked"
+              :disabled="isDraftLocked"
               @update:modelValue="form.title = $event"
               placeholder="Activity title"
             />
@@ -597,7 +569,7 @@ onLoad((query) => {
             <text class="president-form-section__label">Description</text>
             <app-input
               :modelValue="form.description || ''"
-              :disabled="isBasicsLocked"
+              :disabled="isDraftLocked"
               @update:modelValue="form.description = $event"
               placeholder="Description"
             />
@@ -607,7 +579,7 @@ onLoad((query) => {
             <text class="president-form-section__label">Category</text>
             <app-input
               :modelValue="form.category || ''"
-              :disabled="isBasicsLocked"
+              :disabled="isDraftLocked"
               @update:modelValue="form.category = $event"
               placeholder="Category"
             />
@@ -623,9 +595,9 @@ onLoad((query) => {
                   :class="[
                     'president-select-chip',
                     form.type === type && 'president-select-chip--active',
-                    isBasicsLocked && 'builder-select-chip--disabled',
+                    isDraftLocked && 'builder-select-chip--disabled',
                   ]"
-                  @click="!isBasicsLocked ? (form.type = type) : undefined"
+                  @click="!isDraftLocked ? (form.type = type) : undefined"
                 >
                   <text>{{ type }}</text>
                 </view>
@@ -633,9 +605,23 @@ onLoad((query) => {
             </scroll-view>
           </view>
 
+          <view class="builder-step-actions">
+            <app-button variant="primary" size="md" :block="true" :disabled="!canAdvance" :loading="isLoading" @click="handlePrimaryAction">
+              <up-icon name="arrow-right" size="16" color="currentColor" />
+              {{ primaryActionLabel }}
+            </app-button>
+          </view>
+        </view>
+
+        <view v-else-if="currentStep === 'registration'" class="president-panel">
+          <view class="builder-section-head">
+            <text class="president-panel__title">Registration</text>
+            <text v-if="isDraftLocked" class="president-badge president-badge--muted">Saved</text>
+          </view>
+
           <view class="builder-meta-panel">
             <view class="builder-meta-panel__head">
-              <text class="president-form-section__label">Registration</text>
+              <text class="president-form-section__label">Capacity</text>
               <text class="builder-meta-panel__note">Optional</text>
             </view>
 
@@ -646,14 +632,14 @@ onLoad((query) => {
               </view>
               <view class="builder-binary">
                 <view
-                  :class="['builder-binary__chip', !form.has_waitlist && 'builder-binary__chip--active', isBasicsLocked && 'builder-binary__chip--disabled']"
-                  @click="!isBasicsLocked ? setHasWaitlist(false) : undefined"
+                  :class="['builder-binary__chip', !form.has_waitlist && 'builder-binary__chip--active', isDraftLocked && 'builder-binary__chip--disabled']"
+                  @click="!isDraftLocked ? setHasWaitlist(false) : undefined"
                 >
                   <text>No</text>
                 </view>
                 <view
-                  :class="['builder-binary__chip', form.has_waitlist && 'builder-binary__chip--active', isBasicsLocked && 'builder-binary__chip--disabled']"
-                  @click="!isBasicsLocked ? setHasWaitlist(true) : undefined"
+                  :class="['builder-binary__chip', form.has_waitlist && 'builder-binary__chip--active', isDraftLocked && 'builder-binary__chip--disabled']"
+                  @click="!isDraftLocked ? setHasWaitlist(true) : undefined"
                 >
                   <text>Yes</text>
                 </view>
@@ -666,7 +652,7 @@ onLoad((query) => {
                 <app-input
                   :modelValue="form.max_participants == null ? '' : String(form.max_participants)"
                   type="digit"
-                  :disabled="isBasicsLocked"
+                  :disabled="isDraftLocked"
                   @update:modelValue="setMaxParticipants($event)"
                   placeholder="Unlimited"
                 />
@@ -677,7 +663,7 @@ onLoad((query) => {
                 <app-input
                   :modelValue="form.waitlist_max == null ? '' : String(form.waitlist_max)"
                   type="digit"
-                  :disabled="isBasicsLocked"
+                  :disabled="isDraftLocked"
                   @update:modelValue="setWaitlistMax($event)"
                   placeholder="Unlimited"
                 />
@@ -691,7 +677,7 @@ onLoad((query) => {
               </view>
               <app-input
                 :modelValue="priorityDepartmentsInput"
-                :disabled="isBasicsLocked"
+                :disabled="isDraftLocked"
                 @update:modelValue="setPriorityDepartments($event)"
                 placeholder="AI, CST, Software"
               />
@@ -708,11 +694,19 @@ onLoad((query) => {
           </view>
 
           <view class="builder-step-actions">
-            <app-button variant="primary" size="md" :block="true" :disabled="!canAdvance" :loading="isLoading" @click="handlePrimaryAction">
+            <app-button variant="secondary" size="md" :disabled="isLoading" @click="goBack">
+              <up-icon name="arrow-left" size="16" color="currentColor" />
+              Back
+            </app-button>
+            <app-button variant="primary" size="md" :disabled="!canAdvance" :loading="isLoading" @click="handlePrimaryAction">
               <up-icon name="arrow-right" size="16" color="currentColor" />
               {{ primaryActionLabel }}
             </app-button>
           </view>
+          <app-button variant="ghost" size="md" :block="true" :disabled="isLoading" @click="saveDraftAndExit">
+            <up-icon name="bookmark" size="16" color="currentColor" />
+            Save draft
+          </app-button>
         </view>
 
         <view v-else-if="currentStep === 'sessions'" class="president-panel">
@@ -795,69 +789,10 @@ onLoad((query) => {
               {{ primaryActionLabel }}
             </app-button>
           </view>
-        </view>
-
-        <view v-else-if="currentStep === 'rules'" class="president-panel">
-          <view class="builder-section-head">
-            <text class="president-panel__title">Stamp Rules</text>
-            <text class="president-badge president-badge--muted">{{ detail?.stamp_rules.length ?? 0 }}</text>
-          </view>
-
-          <empty-state v-if="!detail?.stamp_rules.length" title="No rules" />
-
-          <view v-else class="builder-list">
-            <view v-for="rule in detail.stamp_rules" :key="rule.id" class="builder-list__item">
-              <view class="builder-list__row">
-                <text class="builder-list__title">{{ rule.name }}</text>
-                <text class="president-badge president-badge--muted">{{ rule.rule_type }}</text>
-              </view>
-              <text v-if="rule.description" class="builder-list__meta">{{ rule.description }}</text>
-            </view>
-          </view>
-
-          <view class="builder-divider" />
-
-          <view class="president-form-section">
-            <text class="president-form-section__label">Rule type</text>
-            <scroll-view scroll-x class="president-scroll-row">
-              <view class="president-scroll-row__content">
-                <view
-                  v-for="type in ruleTypes"
-                  :key="type"
-                  :class="['president-select-chip', ruleForm.rule_type === type && 'president-select-chip--active']"
-                  @click="ruleForm.rule_type = type"
-                >
-                  <text>{{ type }}</text>
-                </view>
-              </view>
-            </scroll-view>
-          </view>
-
-          <view class="president-form-section">
-            <text class="president-form-section__label">Rule name</text>
-            <app-input :modelValue="ruleForm.name" @update:modelValue="ruleForm.name = $event" placeholder="Rule name" />
-          </view>
-
-          <view class="president-form-section">
-            <text class="president-form-section__label">Description</text>
-            <app-input :modelValue="ruleForm.description" @update:modelValue="ruleForm.description = $event" placeholder="Rule description" />
-          </view>
-
-          <app-button variant="secondary" size="md" :block="true" :disabled="!canAddRule" :loading="isLoading" @click="handleAddRule">
-            <up-icon name="plus" size="16" color="currentColor" />
-            Add rule
+          <app-button variant="ghost" size="md" :block="true" :disabled="isLoading || !activityId" @click="saveDraftAndExit">
+            <up-icon name="bookmark" size="16" color="currentColor" />
+            Save draft
           </app-button>
-
-          <view class="builder-step-actions">
-            <app-button variant="secondary" size="md" :disabled="isLoading" @click="goBack">
-              <up-icon name="arrow-left" size="16" color="currentColor" />
-              Back
-            </app-button>
-            <app-button variant="primary" size="md" :disabled="!canAdvance" :loading="isLoading" @click="handlePrimaryAction">
-              <up-icon name="arrow-right" size="16" color="currentColor" />
-              {{ primaryActionLabel }}
-            </app-button>
-          </view>
         </view>
 
         <view v-else class="president-panel">
@@ -878,10 +813,6 @@ onLoad((query) => {
             <view class="president-kv-tile">
               <text class="ds-kv__label">Sessions</text>
               <text class="ds-kv__value">{{ detail?.sessions.length ?? 0 }}</text>
-            </view>
-            <view class="president-kv-tile">
-              <text class="ds-kv__label">Stamp rules</text>
-              <text class="ds-kv__value">{{ detail?.stamp_rules.length ?? 0 }}</text>
             </view>
             <view class="president-kv-tile">
               <text class="ds-kv__label">Capacity</text>
@@ -938,17 +869,6 @@ onLoad((query) => {
             </view>
           </view>
 
-          <view class="builder-review-block">
-            <text class="president-form-section__label">Stamp rules</text>
-            <empty-state v-if="!detail?.stamp_rules.length" title="No rules" />
-            <view v-else class="builder-list">
-              <view v-for="rule in detail.stamp_rules" :key="rule.id" class="builder-list__item">
-                <text class="builder-list__title">{{ rule.name }}</text>
-                <text class="builder-list__meta">{{ rule.rule_type }}</text>
-              </view>
-            </view>
-          </view>
-
           <view class="builder-step-actions">
             <app-button variant="secondary" size="md" :disabled="isLoading" @click="goBack">
               <up-icon name="arrow-left" size="16" color="currentColor" />
@@ -959,6 +879,10 @@ onLoad((query) => {
               {{ primaryActionLabel }}
             </app-button>
           </view>
+          <app-button variant="ghost" size="md" :block="true" :disabled="isLoading || !activityId" @click="saveDraftAndExit">
+            <up-icon name="bookmark" size="16" color="currentColor" />
+            Save draft
+          </app-button>
         </view>
       </app-card>
     </view>
