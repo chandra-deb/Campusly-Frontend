@@ -1,44 +1,110 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
+import { onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import {
   getActivityDetailForStudent,
-  registerForActivity,
-  withdrawFromActivity,
   leaveWaitlist,
+  listRegistrationTracks,
+  registerForActivity,
+  updateMyPendingAnswers,
+  withdrawFromActivity,
 } from '@/app/data/api/activities.api';
-import type { ActivityDetailWithStatus } from '@/app/data/models/activity.models';
-import { APP_ROUTES } from '@/app/routes/app-routes';
+import {
+  clearStoredActivityRegistrationDraft,
+  getStoredActivityRegistrationDraft,
+  saveStoredActivityRegistrationDraft,
+  type StoredActivityRegistrationDraft,
+} from '@/app/core/services/activity-registration-draft.service';
+import {
+  getStoredTeamWorkspace,
+  type StoredTeamWorkspaceEntry,
+} from '@/app/core/services/team-workspace.service';
+import {
+  describeQuestionnaireIssues,
+  normalizeQuestionnaireAnswers,
+  questionnaireHasQuestions,
+  validateQuestionnaireAnswers,
+} from '@/app/core/utils/questionnaires';
+import type { ActivityDetailWithStatus, RegistrationTrack } from '@/app/data/models/activity.models';
+import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { expandSceneQuery } from '@/app/core/utils/query-string';
 import { formatDateTime } from '@/app/core/utils/formatters';
 
 const activityId = ref<number | null>(null);
 const inviteToken = ref('');
 const detail = ref<ActivityDetailWithStatus | null>(null);
+const tracks = ref<RegistrationTrack[]>([]);
+const selectedTrackId = ref<number | null>(null);
+const registrationAnswers = ref<Record<string, unknown>>({});
+const storedTeamWorkspace = ref<StoredTeamWorkspaceEntry | null>(null);
+const storedRegistrationDraft = ref<StoredActivityRegistrationDraft | null>(null);
 const isLoading = ref(false);
 const isActionLoading = ref(false);
 const errorMessage = ref('');
+const successMessage = ref('');
 
+const activeTracks = computed(() =>
+  tracks.value
+    .filter((track) => track.is_active)
+    .sort((left, right) => left.display_order - right.display_order),
+);
+const selectedTrack = computed(() =>
+  activeTracks.value.find((track) => track.id === selectedTrackId.value) ?? null,
+);
 const status = computed(() => detail.value?.registration_status ?? null);
+const requiresTrackSelection = computed(() =>
+  Boolean(
+    activeTracks.value.length
+    && status.value
+    && (
+      status.value.actions.can_register
+      || status.value.actions.can_join_waitlist
+      || status.value.user_state === 'PENDING_APPROVAL'
+    ),
+  ),
+);
+const canEditPendingAnswers = computed(() =>
+  Boolean(
+    activityId.value
+    && selectedTrack.value
+    && !selectedTrack.value.team_mode_enabled
+    && status.value?.user_state === 'PENDING_APPROVAL'
+    && !isActionLoading.value,
+  ),
+);
 const hasPrimaryAction = computed(() => {
   if (!status.value) {
     return false;
   }
 
-  return status.value.actions.can_register
-    || status.value.actions.can_join_waitlist
-    || status.value.actions.can_withdraw
-    || status.value.actions.can_leave_waitlist;
+  if (status.value.actions.can_register || status.value.actions.can_join_waitlist) {
+    if (requiresTrackSelection.value && !selectedTrack.value) {
+      return false;
+    }
+
+    return true;
+  }
+
+  return status.value.actions.can_withdraw || status.value.actions.can_leave_waitlist;
 });
 const statusTone = computed(() => {
   if (!status.value) {
     return 'info';
   }
 
+  if (status.value.user_state === 'REJECTED') {
+    return 'danger';
+  }
+
+  if (status.value.user_state === 'PENDING_APPROVAL' || status.value.is_pending || status.value.user_state === 'WAITLISTED') {
+    return 'warning';
+  }
+
   if (
     status.value.actions.can_register
     || status.value.actions.can_join_waitlist
     || status.value.actions.can_withdraw
+    || status.value.user_state === 'REGISTERED'
   ) {
     return 'success';
   }
@@ -54,20 +120,20 @@ const statusTone = computed(() => {
     return 'danger';
   }
 
-  if (status.value.user_state === 'REGISTERED') {
-    return 'success';
-  }
-
-  if (status.value.user_state === 'WAITLISTED' || status.value.is_pending) {
-    return 'warning';
-  }
-
   return 'info';
 });
 const registrationCapsuleClass = computed(() => `activity-detail__status-pill--${statusTone.value}`);
 const registrationCapsuleLabel = computed(() => {
   if (!status.value) {
     return 'Registration unavailable';
+  }
+
+  if (status.value.user_state === 'PENDING_APPROVAL') {
+    return 'Awaiting review';
+  }
+
+  if (status.value.user_state === 'REJECTED') {
+    return 'Rejected';
   }
 
   if (status.value.is_pending) {
@@ -105,12 +171,16 @@ const ctaLabel = computed(() => {
     return 'Unavailable';
   }
 
-  if (status.value.actions.can_register) {
-    return inviteToken.value ? 'Register with invite' : 'Register';
-  }
+  if (status.value.actions.can_register || status.value.actions.can_join_waitlist) {
+    if (selectedTrack.value?.team_mode_enabled) {
+      return storedTeamWorkspace.value ? 'Open team workspace' : 'Start team registration';
+    }
 
-  if (status.value.actions.can_join_waitlist) {
-    return 'Join waitlist';
+    if (selectedTrack.value?.requires_approval) {
+      return 'Submit application';
+    }
+
+    return inviteToken.value ? 'Register with invite' : 'Register';
   }
 
   if (status.value.actions.can_withdraw) {
@@ -129,8 +199,16 @@ const ctaLabel = computed(() => {
     return 'Registered';
   }
 
+  if (status.value.user_state === 'PENDING_APPROVAL') {
+    return 'Awaiting review';
+  }
+
+  if (status.value.user_state === 'REJECTED') {
+    return 'Rejected';
+  }
+
   if (status.value.user_state === 'PREVIOUSLY_WITHDRAWN') {
-    return 'Withdrawn - cannot apply again';
+    return 'Withdrawn';
   }
 
   if (status.value.user_state === 'PREVIOUSLY_LEFT_WAITLIST') {
@@ -139,10 +217,17 @@ const ctaLabel = computed(() => {
 
   return status.value.activity_state.replaceAll('_', ' ');
 });
-
 const bannerMessage = computed(() => {
   if (!status.value) {
     return 'Registration details are unavailable for this activity.';
+  }
+
+  if (status.value.user_state === 'PENDING_APPROVAL') {
+    return 'Your application is pending organizer review. You can still revise the questionnaire answers below.';
+  }
+
+  if (status.value.user_state === 'REJECTED') {
+    return 'Your previous application was rejected. Review the track requirements before applying again.';
   }
 
   if (status.value.is_pending) {
@@ -168,6 +253,47 @@ const bannerMessage = computed(() => {
   return `Current registration state: ${status.value.activity_state.replaceAll('_', ' ')}.`;
 });
 
+function setSuccess(message: string) {
+  successMessage.value = message;
+  setTimeout(() => {
+    if (successMessage.value === message) {
+      successMessage.value = '';
+    }
+  }, 3000);
+}
+
+function syncSelectionFromStorage() {
+  if (selectedTrackId.value) {
+    return;
+  }
+
+  if (storedRegistrationDraft.value && activeTracks.value.some((track) => track.id === storedRegistrationDraft.value?.trackId)) {
+    selectedTrackId.value = storedRegistrationDraft.value.trackId;
+    registrationAnswers.value = { ...storedRegistrationDraft.value.answers };
+    return;
+  }
+
+  if (storedTeamWorkspace.value?.trackId && activeTracks.value.some((track) => track.id === storedTeamWorkspace.value?.trackId)) {
+    selectedTrackId.value = storedTeamWorkspace.value.trackId;
+    return;
+  }
+
+  if (activeTracks.value.length === 1) {
+    selectedTrackId.value = activeTracks.value[0].id;
+  }
+}
+
+function selectTrack(trackId: number) {
+  selectedTrackId.value = trackId;
+
+  if (storedRegistrationDraft.value?.trackId === trackId) {
+    registrationAnswers.value = { ...storedRegistrationDraft.value.answers };
+    return;
+  }
+
+  registrationAnswers.value = {};
+}
+
 async function loadDetail(stopRefresh = false) {
   if (!activityId.value || isLoading.value) {
     if (stopRefresh) {
@@ -180,7 +306,17 @@ async function loadDetail(stopRefresh = false) {
   errorMessage.value = '';
 
   try {
-    detail.value = await getActivityDetailForStudent(activityId.value);
+    storedTeamWorkspace.value = getStoredTeamWorkspace(activityId.value);
+    storedRegistrationDraft.value = getStoredActivityRegistrationDraft(activityId.value);
+
+    const [detailResponse, trackResponse] = await Promise.all([
+      getActivityDetailForStudent(activityId.value),
+      listRegistrationTracks(activityId.value),
+    ]);
+
+    detail.value = detailResponse;
+    tracks.value = trackResponse;
+    syncSelectionFromStorage();
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : 'Failed to load activity detail.';
   } finally {
@@ -189,6 +325,46 @@ async function loadDetail(stopRefresh = false) {
       uni.stopPullDownRefresh();
     }
   }
+}
+
+function buildRegistrationPayload() {
+  if (!selectedTrack.value) {
+    return undefined;
+  }
+
+  const normalizedAnswers = questionnaireHasQuestions(selectedTrack.value.questionnaire_schema)
+    ? normalizeQuestionnaireAnswers(selectedTrack.value.questionnaire_schema, registrationAnswers.value)
+    : {};
+
+  return {
+    track_id: selectedTrack.value.id,
+    answers: Object.keys(normalizedAnswers).length ? normalizedAnswers : undefined,
+  };
+}
+
+function validateTrackQuestionnaire(): string {
+  if (!selectedTrack.value || selectedTrack.value.team_mode_enabled) {
+    return '';
+  }
+
+  const issues = validateQuestionnaireAnswers(selectedTrack.value.questionnaire_schema, registrationAnswers.value);
+  return describeQuestionnaireIssues(issues);
+}
+
+function openTeamWorkspace() {
+  if (!activityId.value || !selectedTrack.value) {
+    return;
+  }
+
+  const params = [
+    `activityId=${activityId.value}`,
+    `trackId=${selectedTrack.value.id}`,
+    storedTeamWorkspace.value?.teamId ? `teamId=${storedTeamWorkspace.value.teamId}` : '',
+  ].filter(Boolean).join('&');
+
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.STUDENT_TEAM_WORKSPACE)}?${params}`,
+  });
 }
 
 async function handlePrimaryAction() {
@@ -201,11 +377,42 @@ async function handlePrimaryAction() {
 
   try {
     if (status.value.actions.can_register || status.value.actions.can_join_waitlist) {
-      await registerForActivity(activityId.value, inviteToken.value || undefined);
+      if (requiresTrackSelection.value && !selectedTrack.value) {
+        throw new Error('Select a registration track before continuing.');
+      }
+
+      if (selectedTrack.value?.team_mode_enabled) {
+        openTeamWorkspace();
+        return;
+      }
+
+      const questionnaireError = validateTrackQuestionnaire();
+      if (questionnaireError) {
+        throw new Error(questionnaireError);
+      }
+
+      const registration = buildRegistrationPayload();
+
+      await registerForActivity(activityId.value, {
+        inviteToken: inviteToken.value || undefined,
+        registration,
+      });
+
+      if (registration?.track_id) {
+        saveStoredActivityRegistrationDraft(activityId.value, registration.track_id, registration.answers ?? {});
+      } else {
+        clearStoredActivityRegistrationDraft(activityId.value);
+      }
+
+      setSuccess(selectedTrack.value?.requires_approval ? 'Application submitted.' : 'Registration updated.');
     } else if (status.value.actions.can_withdraw) {
-      await withdrawFromActivity(activityId.value);
+      const response = await withdrawFromActivity(activityId.value);
+      clearStoredActivityRegistrationDraft(activityId.value);
+      setSuccess(response.message);
     } else if (status.value.actions.can_leave_waitlist) {
-      await leaveWaitlist(activityId.value);
+      const response = await leaveWaitlist(activityId.value);
+      clearStoredActivityRegistrationDraft(activityId.value);
+      setSuccess(response.message);
     }
 
     await loadDetail();
@@ -216,12 +423,47 @@ async function handlePrimaryAction() {
   }
 }
 
+async function handlePendingAnswerUpdate() {
+  if (!activityId.value || !selectedTrack.value || isActionLoading.value) {
+    return;
+  }
+
+  const questionnaireError = validateTrackQuestionnaire();
+  if (questionnaireError) {
+    errorMessage.value = questionnaireError;
+    return;
+  }
+
+  isActionLoading.value = true;
+  errorMessage.value = '';
+
+  try {
+    const answers = normalizeQuestionnaireAnswers(selectedTrack.value.questionnaire_schema, registrationAnswers.value);
+    await updateMyPendingAnswers(activityId.value, { answers });
+    saveStoredActivityRegistrationDraft(activityId.value, selectedTrack.value.id, answers);
+    setSuccess('Pending answers updated.');
+    await loadDetail();
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : 'Unable to update the pending answers.';
+  } finally {
+    isActionLoading.value = false;
+  }
+}
+
 onLoad((query = {}) => {
   const safeQuery = expandSceneQuery(query as Record<string, unknown>);
   const parsedId = Number(safeQuery.id ?? safeQuery.activityId ?? '');
+  const parsedTrackId = Number(safeQuery.trackId ?? '');
   activityId.value = Number.isFinite(parsedId) && parsedId > 0 ? parsedId : null;
+  selectedTrackId.value = Number.isFinite(parsedTrackId) && parsedTrackId > 0 ? parsedTrackId : null;
   inviteToken.value = safeQuery.invite ?? '';
   void loadDetail();
+});
+
+onShow(() => {
+  if (activityId.value) {
+    void loadDetail();
+  }
 });
 
 onPullDownRefresh(() => {
@@ -259,13 +501,20 @@ onPullDownRefresh(() => {
         </view>
       </view>
 
-      <text class="ds-subtitle">{{ detail?.description || 'Review the schedule and your registration state.' }}</text>
+      <text class="ds-subtitle">{{ detail?.description || 'Review the schedule, choose a track, and submit the right registration flow.' }}</text>
 
       <state-banner
         v-if="inviteToken"
         tone="info"
         title="Member invite detected"
         message="This link includes an organization invite token and will be used for registration priority if you are eligible."
+      />
+
+      <state-banner
+        v-if="successMessage"
+        tone="success"
+        title="Updated"
+        :message="successMessage"
       />
 
       <state-banner
@@ -299,9 +548,110 @@ onPullDownRefresh(() => {
           </view>
         </app-card>
 
+        <app-card v-if="activeTracks.length" variant="default" padding="md">
+          <view class="activity-detail__tracks">
+            <view class="activity-detail__section-head">
+              <text class="activity-detail__section-title">Registration tracks</text>
+              <text class="activity-detail__section-note">
+                {{ selectedTrack ? selectedTrack.name : 'Choose a lane before applying.' }}
+              </text>
+            </view>
+
+            <view class="activity-detail__track-list">
+              <view
+                v-for="track in activeTracks"
+                :key="track.id"
+                :class="['activity-detail__track-chip', selectedTrackId === track.id && 'activity-detail__track-chip--active']"
+                @click="selectTrack(track.id)"
+              >
+                <view class="activity-detail__track-chip-copy">
+                  <text class="activity-detail__track-chip-title">{{ track.name }}</text>
+                  <text class="activity-detail__track-chip-meta">
+                    {{ track.team_mode_enabled ? 'Team' : (track.requires_approval ? 'Approval' : 'Direct') }}
+                  </text>
+                </view>
+                <text class="activity-detail__track-chip-meta">
+                  {{ track.max_participants ?? 'Open' }}
+                </text>
+              </view>
+            </view>
+
+            <view v-if="selectedTrack" class="activity-detail__track-summary">
+              <text v-if="selectedTrack.description" class="activity-detail__track-summary-copy">{{ selectedTrack.description }}</text>
+              <view class="ds-chip-row">
+                <text class="ds-chip">{{ selectedTrack.requires_approval ? 'Needs review' : 'Auto confirm' }}</text>
+                <text class="ds-chip">{{ selectedTrack.team_mode_enabled ? 'Team mode' : 'Solo mode' }}</text>
+                <text class="ds-chip">
+                  Waitlist {{ selectedTrack.has_waitlist ? (selectedTrack.waitlist_max ?? 'Open') : 'Off' }}
+                </text>
+              </view>
+            </view>
+          </view>
+        </app-card>
+
+        <state-banner
+          v-if="selectedTrack?.team_mode_enabled"
+          tone="info"
+          title="Team-enabled track"
+          :message="storedTeamWorkspace ? 'A saved team workspace is available for this activity.' : 'Use the team workspace to create a team, join with a token, and submit the final application.'"
+        >
+          <template #action>
+            <app-button
+              variant="secondary"
+              size="md"
+              :block="true"
+              @click="openTeamWorkspace"
+            >
+              {{ storedTeamWorkspace ? 'Open team workspace' : 'Go to team workspace' }}
+            </app-button>
+          </template>
+        </state-banner>
+
+        <app-card
+          v-if="selectedTrack && !selectedTrack.team_mode_enabled && questionnaireHasQuestions(selectedTrack.questionnaire_schema)"
+          variant="default"
+          padding="md"
+        >
+          <view class="activity-detail__form-panel">
+            <view class="activity-detail__section-head">
+              <text class="activity-detail__section-title">
+                {{ canEditPendingAnswers ? 'Pending answers' : 'Application form' }}
+              </text>
+              <text class="activity-detail__section-note">
+                {{ canEditPendingAnswers ? 'Update the questionnaire before review finishes.' : 'Complete the form, then use the main action above.' }}
+              </text>
+            </view>
+
+            <questionnaire-form
+              :schema="selectedTrack.questionnaire_schema"
+              :modelValue="registrationAnswers"
+              :disabled="isActionLoading"
+              @update:modelValue="registrationAnswers = $event"
+            />
+
+            <app-button
+              v-if="canEditPendingAnswers"
+              variant="secondary"
+              size="md"
+              :block="true"
+              :loading="isActionLoading"
+              @click="handlePendingAnswerUpdate"
+            >
+              Update pending answers
+            </app-button>
+          </view>
+        </app-card>
+
+        <state-banner
+          v-if="status"
+          :tone="statusTone === 'success' ? 'success' : statusTone === 'warning' ? 'warning' : statusTone === 'danger' ? 'danger' : 'info'"
+          title="Registration state"
+          :message="bannerMessage"
+        />
+
         <app-card variant="default" padding="md">
           <view class="activity-detail__sessions">
-            <text class="activity-detail__sessions-title">Sessions</text>
+            <text class="activity-detail__section-title">Sessions</text>
 
             <view class="activity-detail__session-list">
               <view v-for="session in detail.sessions" :key="session.id" class="activity-detail__session-card">
@@ -326,7 +676,6 @@ onPullDownRefresh(() => {
             </view>
           </view>
         </app-card>
-
       </template>
     </view>
 
@@ -375,23 +724,79 @@ onPullDownRefresh(() => {
   box-shadow: none;
 }
 
+.activity-detail__section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.activity-detail__section-title {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: var(--ds-foreground);
+}
+
+.activity-detail__section-note,
+.activity-detail__track-summary-copy {
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: var(--ds-muted-foreground);
+}
+
+.activity-detail__tracks,
+.activity-detail__form-panel,
 .activity-detail__sessions {
   display: flex;
   flex-direction: column;
   gap: 24rpx;
 }
 
-.activity-detail__sessions-title {
-  font-size: 44rpx;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--ds-foreground);
-}
-
+.activity-detail__track-list,
 .activity-detail__session-list {
   display: flex;
   flex-direction: column;
   gap: 18rpx;
+}
+
+.activity-detail__track-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18rpx;
+  padding: 24rpx;
+  border-radius: 24rpx;
+  border: 2rpx solid rgba(15, 23, 42, 0.08);
+  background: rgba(248, 250, 252, 0.72);
+}
+
+.activity-detail__track-chip--active {
+  border-color: rgba(220, 38, 38, 0.2);
+  background: rgba(220, 38, 38, 0.06);
+}
+
+.activity-detail__track-chip-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.activity-detail__track-chip-title,
+.activity-detail__session-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--ds-foreground);
+}
+
+.activity-detail__track-chip-meta {
+  font-size: 22rpx;
+  color: var(--ds-muted-foreground);
+}
+
+.activity-detail__track-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
 }
 
 .activity-detail__session-card {
@@ -435,13 +840,8 @@ onPullDownRefresh(() => {
   gap: 10rpx;
 }
 
-.activity-detail__session-title {
-  font-size: 34rpx;
-  font-weight: 700;
-  color: var(--ds-foreground);
-}
-
-.activity-detail__session-time {
+.activity-detail__session-time,
+.activity-detail__session-location {
   font-size: 27rpx;
   line-height: 1.5;
   color: var(--ds-muted-foreground);
@@ -451,12 +851,6 @@ onPullDownRefresh(() => {
   display: inline-flex;
   align-items: center;
   gap: 12rpx;
-}
-
-.activity-detail__session-location {
-  font-size: 26rpx;
-  line-height: 1.4;
-  color: var(--ds-foreground);
 }
 
 .activity-detail__status-pill {
@@ -516,12 +910,13 @@ onPullDownRefresh(() => {
 }
 
 @media (max-width: 720px) {
-  .activity-detail__hero-action {
-    width: 196rpx;
+  .activity-detail__hero-head,
+  .activity-detail__section-head {
+    flex-direction: column;
   }
 
-  .activity-detail__session-top {
-    align-items: center;
+  .activity-detail__hero-action {
+    width: 100%;
   }
 }
 </style>

@@ -36,7 +36,11 @@ const errorMsg = computed(() =>
     : 'Failed to load organizations.',
 );
 
-function presidentBadgeStatus(org: (typeof enrichedOrgs.value)[number]): 'active' | 'unassigned' {
+function presidentBadgeStatus(org: (typeof enrichedOrgs.value)[number]): 'active' | 'inactive' | 'unassigned' {
+  if (!org.is_active) {
+    return 'inactive';
+  }
+
   return org.president ? 'active' : 'unassigned';
 }
 

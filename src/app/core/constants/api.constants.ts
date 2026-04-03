@@ -72,7 +72,18 @@ export const ACTIVITY_ENDPOINTS = {
     REGISTER: (activityId: number | string) => `/activities/${activityId}/register`,
     WITHDRAW: (activityId: number | string) => `/activities/${activityId}/withdraw`,
     WAITLIST_LEAVE: (activityId: number | string) => `/activities/${activityId}/waitlist/leave`,
+    PENDING_ANSWERS: (activityId: number | string) =>
+        `/activities/${activityId}/registrations/me/pending-answers`,
+    TRACKS: (activityId: number | string) => `/activities/${activityId}/tracks`,
+    TRACK: (activityId: number | string, trackId: number | string) =>
+        `/activities/${activityId}/tracks/${trackId}`,
     REGISTRATIONS: (activityId: number | string) => `/activities/${activityId}/registrations`,
+    REGISTRATIONS_PENDING: (activityId: number | string) =>
+        `/activities/${activityId}/registrations/pending`,
+    APPROVE_PENDING_REGISTRATION: (activityId: number | string, registrationId: number | string) =>
+        `/activities/${activityId}/registrations/${registrationId}/approve`,
+    REJECT_PENDING_REGISTRATION: (activityId: number | string, registrationId: number | string) =>
+        `/activities/${activityId}/registrations/${registrationId}/reject`,
     CANCEL_REGISTRATION: (activityId: number | string, studentId: number | string) =>
         `/activities/${activityId}/registrations/${studentId}/cancel`,
     PARTICIPANTS: (activityId: number | string) => `/activities/${activityId}/participants`,
@@ -81,6 +92,23 @@ export const ACTIVITY_ENDPOINTS = {
     STAMP_ELIGIBILITY: (activityId: number | string) =>
         `/activities/${activityId}/stamp-eligibility`,
     MEMBER_INVITE: (activityId: number | string) => `/activities/${activityId}/member-invite`,
+    TEAMS: (activityId: number | string) => `/activities/${activityId}/teams`,
+    TEAM_JOIN: (activityId: number | string) => `/activities/${activityId}/teams/join`,
+    TEAM: (activityId: number | string, teamId: number | string) =>
+        `/activities/${activityId}/teams/${teamId}`,
+    TEAM_ME: (activityId: number | string, teamId: number | string) =>
+        `/activities/${activityId}/teams/${teamId}/me`,
+    TEAM_LEADER_ANSWERS: (activityId: number | string, teamId: number | string) =>
+        `/activities/${activityId}/teams/${teamId}/leader-answers`,
+    TEAM_MEMBER_ANSWERS: (activityId: number | string, teamId: number | string) =>
+        `/activities/${activityId}/teams/${teamId}/members/me/answers`,
+    TEAM_SUBMIT: (activityId: number | string, teamId: number | string) =>
+        `/activities/${activityId}/teams/${teamId}/submit`,
+    TEAMS_PENDING: (activityId: number | string) => `/activities/${activityId}/teams/pending`,
+    APPROVE_TEAM: (activityId: number | string, teamId: number | string) =>
+        `/activities/${activityId}/teams/${teamId}/approve`,
+    REJECT_TEAM: (activityId: number | string, teamId: number | string) =>
+        `/activities/${activityId}/teams/${teamId}/reject`,
     VOLUNTEER_SUMMARY: (activityId: number | string) =>
         `/activities/${activityId}/volunteers/summary`,
     ATTENDANCE_CHECK: (token: string) => `/attendance/check?token=${encodeURIComponent(token)}`,

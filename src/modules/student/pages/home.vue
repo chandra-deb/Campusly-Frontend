@@ -30,12 +30,6 @@ const nearestParticipantCount = ref(0);
 const availableActivities = ref<ActivitySummary[]>([]);
 const recentUpdates = ref<ActivitySummary[]>([]);
 
-/**
- * Temporary mock content when backend returns empty.
- * Remove by deleting `USE_MOCK_WHEN_EMPTY` + `makeMockActivities()` + the fallback blocks in `loadHomeData()`.
- */
-const USE_MOCK_WHEN_EMPTY = true;
-
 const userName = computed(() => {
   const name = authStore.user.value?.name;
   if (name) return name.split(' ')[0] ?? name;
@@ -270,151 +264,6 @@ function getNameInitials(name?: string | null): string {
   return `${words[0]![0]}${words[words.length - 1]![0]}`.toUpperCase();
 }
 
-function makeMockActivities(): { available: ActivitySummary[]; updates: ActivitySummary[]; next: RegistrationItem } {
-  const now = Date.now();
-  const day = 24 * 60 * 60 * 1000;
-  const toIso = (ms: number) => new Date(ms).toISOString();
-
-  const available: ActivitySummary[] = [
-    {
-      id: 101,
-      org_id: 1,
-      created_by: 'system',
-      title: 'Intro to Robotics Workshop',
-      description: 'Hands-on session with sensors and Arduino basics.',
-      category: 'Engineering',
-      type: 'WORKSHOP',
-      max_participants: 40,
-      has_waitlist: true,
-      waitlist_max: 20,
-      registration_open: toIso(now - 5 * day),
-      registration_close: toIso(now + 3 * day),
-      start_date: toIso(now + 4 * day),
-      end_date: toIso(now + 4 * day),
-      status: 'PUBLISHED',
-      created_at: toIso(now - 10 * day),
-      updated_at: toIso(now - 2 * day),
-      published_at: toIso(now - 8 * day),
-      priority_departments: [],
-      is_priority_activity: false,
-      current_participants: 18,
-    },
-    {
-      id: 102,
-      org_id: 2,
-      created_by: 'system',
-      title: 'Programming Contest Tryouts',
-      description: 'Team selection + warmup problems.',
-      category: 'Computer Science',
-      type: 'COMPETITION',
-      max_participants: 120,
-      has_waitlist: false,
-      waitlist_max: null,
-      registration_open: toIso(now - 2 * day),
-      registration_close: toIso(now + 8 * day),
-      start_date: toIso(now + 10 * day),
-      end_date: toIso(now + 10 * day),
-      status: 'PUBLISHED',
-      created_at: toIso(now - 12 * day),
-      updated_at: toIso(now - 1 * day),
-      published_at: toIso(now - 10 * day),
-      priority_departments: [],
-      is_priority_activity: false,
-      current_participants: 86,
-    },
-    {
-      id: 103,
-      org_id: 3,
-      created_by: 'system',
-      title: 'Research Seminar: AI in Healthcare',
-      description: 'Guest speaker + Q&A.',
-      category: 'Seminar',
-      type: 'SEMINAR',
-      max_participants: 80,
-      has_waitlist: false,
-      waitlist_max: null,
-      registration_open: toIso(now - 1 * day),
-      registration_close: toIso(now + 14 * day),
-      start_date: toIso(now + 15 * day),
-      end_date: toIso(now + 15 * day),
-      status: 'PUBLISHED',
-      created_at: toIso(now - 6 * day),
-      updated_at: toIso(now - 1 * day),
-      published_at: toIso(now - 5 * day),
-      priority_departments: [],
-      is_priority_activity: false,
-      current_participants: 22,
-    },
-  ];
-
-  const updates: ActivitySummary[] = [
-    {
-      id: 201,
-      org_id: 4,
-      created_by: 'system',
-      title: 'Volunteer Day Wrap-up',
-      description: 'Highlights, photos, and participation certificates.',
-      category: 'Community',
-      type: 'VOLUNTEER',
-      max_participants: null,
-      has_waitlist: false,
-      waitlist_max: null,
-      registration_open: null,
-      registration_close: null,
-      start_date: toIso(now - 20 * day),
-      end_date: toIso(now - 20 * day),
-      status: 'COMPLETED',
-      created_at: toIso(now - 30 * day),
-      updated_at: toIso(now - 19 * day),
-      published_at: toIso(now - 28 * day),
-      priority_departments: [],
-      is_priority_activity: false,
-      current_participants: 0,
-    },
-    {
-      id: 202,
-      org_id: 5,
-      created_by: 'system',
-      title: 'Workshop Recap: Public Speaking',
-      description: 'Key takeaways and recommended resources.',
-      category: 'Skills',
-      type: 'WORKSHOP',
-      max_participants: null,
-      has_waitlist: false,
-      waitlist_max: null,
-      registration_open: null,
-      registration_close: null,
-      start_date: toIso(now - 9 * day),
-      end_date: toIso(now - 9 * day),
-      status: 'COMPLETED',
-      created_at: toIso(now - 15 * day),
-      updated_at: toIso(now - 8 * day),
-      published_at: toIso(now - 14 * day),
-      priority_departments: [],
-      is_priority_activity: false,
-      current_participants: 0,
-    },
-  ];
-
-  const next: RegistrationItem = {
-    id: 9001,
-    activity_id: available[0]!.id,
-    student_id: 0,
-    status: 'REGISTERED',
-    registered_at: toIso(now - 2 * day),
-    withdrawn_at: null,
-    cancelled_at: null,
-    cancellation_reason: null,
-    used_member_invite: false,
-    activity_title: available[0]!.title,
-    activity_status: 'PUBLISHED',
-    activity_start_date: available[0]!.start_date,
-    activity_end_date: available[0]!.end_date,
-  };
-
-  return { available, updates, next };
-}
-
 async function loadNearestActivityHero(activityId: number) {
   const [detailResult, participantsResult] = await Promise.allSettled([
     getActivityDetailForStudent(activityId),
@@ -458,27 +307,8 @@ async function loadHomeData() {
       await loadNearestActivityHero(nearestRegistration.value.activity_id);
     }
 
-    if (
-      USE_MOCK_WHEN_EMPTY
-      && !nearestRegistration.value
-      && availableActivities.value.length === 0
-      && recentUpdates.value.length === 0
-    ) {
-      const mock = makeMockActivities();
-      nearestRegistration.value = mock.next;
-      availableActivities.value = mock.available;
-      recentUpdates.value = mock.updates;
-    }
   } catch (error) {
-    if (USE_MOCK_WHEN_EMPTY) {
-      const mock = makeMockActivities();
-      nearestRegistration.value = mock.next;
-      availableActivities.value = mock.available;
-      recentUpdates.value = mock.updates;
-      errorMessage.value = '';
-    } else {
-      errorMessage.value = error instanceof Error ? error.message : 'Failed to load home.';
-    }
+    errorMessage.value = error instanceof Error ? error.message : 'Failed to load home.';
   } finally {
     isLoading.value = false;
   }

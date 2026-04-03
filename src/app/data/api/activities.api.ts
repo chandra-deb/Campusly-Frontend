@@ -7,6 +7,7 @@ import { appendQueryToPath, buildQueryString } from '@/app/core/utils/query-stri
 import { request } from '@/app/data/api/http.client';
 import type {
     ActivityCreateRequest,
+    ActivityDetail,
     ActivityDetailWithStatus,
     ActivityOrganizationInfo,
     ActivityListParams,
@@ -19,6 +20,8 @@ import type {
     ActivityStampEligibilityResponse,
     ActivitySummary,
     ActivityVolunteerSummaryResponse,
+    ApprovePendingRegistrationRequest,
+    ApproveTeamRequest,
     AssignVolunteersRequest,
     AttendanceCheckResponse,
     AttendanceMarkRequest,
@@ -34,15 +37,30 @@ import type {
     MemberInviteResponse,
     MemberInviteRevokeResponse,
     MyRegistrationsResponse,
+    PendingRegistrationsResponse,
     ParticipationHistoryResponse,
+    RegisterForTrackRequest,
+    RegistrationTrack,
+    RegistrationTrackCreateRequest,
+    RegistrationTrackUpdateRequest,
     RegistrationResultResponse,
+    RejectPendingRegistrationRequest,
+    RejectTeamRequest,
     SessionAttendanceStatsResponse,
     SessionVolunteerStatsResponse,
     StampRule,
     StampRuleCreateRequest,
     StudentSearchResponse,
+    Team,
+    TeamAnswersUpdateRequest,
+    TeamCreateRequest,
+    TeamJoinRequest,
+    TeamJoinResponse,
+    TeamListResponse,
+    TeamMemberAnswersUpdateRequest,
     TimeSyncCheckRequest,
     TimeSyncInfo,
+    UpdatePendingAnswersRequest,
     VolunteerHomeWindowResponse,
     VolunteerListResponse,
     VolunteerScansListResponse,
@@ -51,6 +69,7 @@ import type {
     WithdrawResponse,
 } from '@/app/data/models/activity.models';
 import {
+    mapActivityDetail,
     mapActivityDetailWithStatus,
     mapActivityOrganizationInfo,
     mapActivityParticipantsResponse,
@@ -70,13 +89,18 @@ import {
     mapMemberInviteResponse,
     mapMemberInviteRevokeResponse,
     mapMyRegistrationsResponse,
+    mapPendingRegistrationsResponse,
     mapParticipationHistoryResponse,
+    mapRegistrationTrack,
     mapRegistrationResultResponse,
     mapSessionAttendanceStatsResponse,
     mapSessionVolunteerStatsResponse,
     mapStampRule,
     mapStartShiftResponse,
     mapStudentSearchResponse,
+    mapTeam,
+    mapTeamJoinResponse,
+    mapTeamListResponse,
     mapTimeSyncInfo,
     mapVolunteerHomeWindowResponse,
     mapVolunteerListResponse,
@@ -146,6 +170,15 @@ export async function getOrganizationWorkspaceActivities(orgId: number): Promise
     });
 
     return Array.from(byId.values());
+}
+
+export async function getActivityDetail(activityId: number): Promise<ActivityDetail> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.DETAIL(activityId),
+        method: 'GET',
+    });
+
+    return mapActivityDetail(response);
 }
 
 export async function getActivityDetailForStudent(activityId: number): Promise<ActivityDetailWithStatus> {
@@ -225,13 +258,21 @@ export async function markAttendance(payload: AttendanceMarkRequest): Promise<At
 
 export async function registerForActivity(
     activityId: number,
-    inviteToken?: string,
+    options?: string | {
+        inviteToken?: string;
+        registration?: RegisterForTrackRequest | null;
+    },
 ): Promise<RegistrationResultResponse> {
+    const resolved = typeof options === 'string'
+        ? { inviteToken: options, registration: undefined }
+        : options;
+
     const response = await request<unknown>({
         url: appendQueryToPath(ACTIVITY_ENDPOINTS.REGISTER(activityId), {
-            invite: inviteToken || undefined,
+            invite: resolved?.inviteToken || undefined,
         }),
         method: 'POST',
+        data: resolved?.registration ?? undefined,
     });
 
     return mapRegistrationResultResponse(response);
@@ -257,9 +298,12 @@ export async function leaveWaitlist(activityId: number): Promise<LeaveWaitlistRe
 
 export async function joinWaitlist(
     activityId: number,
-    inviteToken?: string,
+    options?: string | {
+        inviteToken?: string;
+        registration?: RegisterForTrackRequest | null;
+    },
 ): Promise<RegistrationResultResponse> {
-    return registerForActivity(activityId, inviteToken);
+    return registerForActivity(activityId, options);
 }
 
 export async function createActivity(payload: ActivityCreateRequest): Promise<ActivitySummary> {
@@ -325,6 +369,47 @@ export async function publishActivity(activityId: number): Promise<ActivitySumma
     return mapActivitySummary(response);
 }
 
+export async function listRegistrationTracks(
+    activityId: number,
+    includeInactive = false,
+): Promise<RegistrationTrack[]> {
+    const response = await request<unknown>({
+        url: appendQueryToPath(ACTIVITY_ENDPOINTS.TRACKS(activityId), {
+            include_inactive: includeInactive ? 'true' : undefined,
+        }),
+        method: 'GET',
+    });
+
+    return asArray(unwrapApiPayload<unknown[]>(response)).map(mapRegistrationTrack);
+}
+
+export async function createRegistrationTrack(
+    activityId: number,
+    payload: RegistrationTrackCreateRequest,
+): Promise<RegistrationTrack> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.TRACKS(activityId),
+        method: 'POST',
+        data: payload,
+    });
+
+    return mapRegistrationTrack(response);
+}
+
+export async function updateRegistrationTrack(
+    activityId: number,
+    trackId: number,
+    payload: RegistrationTrackUpdateRequest,
+): Promise<RegistrationTrack> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.TRACK(activityId, trackId),
+        method: 'PATCH' as UniApp.RequestOptions['method'],
+        data: payload,
+    });
+
+    return mapRegistrationTrack(response);
+}
+
 export async function getActivityRegistrations(
     activityId: number,
     status?: string,
@@ -337,6 +422,55 @@ export async function getActivityRegistrations(
     });
 
     return mapActivityRegistrationsResponse(response);
+}
+
+export async function listPendingRegistrations(
+    activityId: number,
+    trackId?: number | null,
+): Promise<PendingRegistrationsResponse> {
+    const response = await request<unknown>({
+        url: appendQueryToPath(ACTIVITY_ENDPOINTS.REGISTRATIONS_PENDING(activityId), {
+            track_id: typeof trackId === 'number' ? trackId : undefined,
+        }),
+        method: 'GET',
+    });
+
+    return mapPendingRegistrationsResponse(response);
+}
+
+export async function approvePendingRegistration(
+    activityId: number,
+    registrationId: number,
+    payload: ApprovePendingRegistrationRequest = {},
+): Promise<void> {
+    await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.APPROVE_PENDING_REGISTRATION(activityId, registrationId),
+        method: 'POST',
+        data: payload,
+    });
+}
+
+export async function rejectPendingRegistration(
+    activityId: number,
+    registrationId: number,
+    payload: RejectPendingRegistrationRequest,
+): Promise<void> {
+    await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.REJECT_PENDING_REGISTRATION(activityId, registrationId),
+        method: 'POST',
+        data: payload,
+    });
+}
+
+export async function updateMyPendingAnswers(
+    activityId: number,
+    payload: UpdatePendingAnswersRequest,
+): Promise<void> {
+    await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.PENDING_ANSWERS(activityId),
+        method: 'PATCH' as UniApp.RequestOptions['method'],
+        data: payload,
+    });
 }
 
 export async function cancelActivityRegistration(
@@ -378,6 +512,142 @@ export async function revokeMemberInvite(activityId: number): Promise<MemberInvi
     });
 
     return mapMemberInviteRevokeResponse(response);
+}
+
+export async function createTeam(
+    activityId: number,
+    payload: TeamCreateRequest,
+): Promise<Team> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.TEAMS(activityId),
+        method: 'POST',
+        data: payload,
+    });
+
+    return mapTeam(response);
+}
+
+export async function listTeams(
+    activityId: number,
+    options?: {
+        trackId?: number | null;
+        status?: string | null;
+    },
+): Promise<TeamListResponse> {
+    const response = await request<unknown>({
+        url: appendQueryToPath(ACTIVITY_ENDPOINTS.TEAMS(activityId), {
+            track_id: typeof options?.trackId === 'number' ? options.trackId : undefined,
+            status: options?.status || undefined,
+        }),
+        method: 'GET',
+    });
+
+    return mapTeamListResponse(response);
+}
+
+export async function joinTeam(
+    activityId: number,
+    payload: TeamJoinRequest,
+): Promise<TeamJoinResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.TEAM_JOIN(activityId),
+        method: 'POST',
+        data: payload,
+    });
+
+    return mapTeamJoinResponse(response);
+}
+
+export async function getMyTeam(
+    activityId: number,
+    teamId: number,
+): Promise<Team> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.TEAM_ME(activityId, teamId),
+        method: 'GET',
+    });
+
+    return mapTeam(response);
+}
+
+export async function updateLeaderTeamAnswers(
+    activityId: number,
+    teamId: number,
+    payload: TeamAnswersUpdateRequest,
+): Promise<Team> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.TEAM_LEADER_ANSWERS(activityId, teamId),
+        method: 'PATCH' as UniApp.RequestOptions['method'],
+        data: payload,
+    });
+
+    return mapTeam(response);
+}
+
+export async function updateMyTeamMemberAnswers(
+    activityId: number,
+    teamId: number,
+    payload: TeamMemberAnswersUpdateRequest,
+): Promise<void> {
+    await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.TEAM_MEMBER_ANSWERS(activityId, teamId),
+        method: 'PATCH' as UniApp.RequestOptions['method'],
+        data: payload,
+    });
+}
+
+export async function submitTeam(
+    activityId: number,
+    teamId: number,
+): Promise<Team> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.TEAM_SUBMIT(activityId, teamId),
+        method: 'POST',
+    });
+
+    return mapTeam(response);
+}
+
+export async function listPendingTeams(
+    activityId: number,
+    trackId?: number | null,
+): Promise<TeamListResponse> {
+    const response = await request<unknown>({
+        url: appendQueryToPath(ACTIVITY_ENDPOINTS.TEAMS_PENDING(activityId), {
+            track_id: typeof trackId === 'number' ? trackId : undefined,
+        }),
+        method: 'GET',
+    });
+
+    return mapTeamListResponse(response);
+}
+
+export async function approveTeam(
+    activityId: number,
+    teamId: number,
+    payload: ApproveTeamRequest = {},
+): Promise<Team> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.APPROVE_TEAM(activityId, teamId),
+        method: 'POST',
+        data: payload,
+    });
+
+    return mapTeam(response);
+}
+
+export async function rejectTeam(
+    activityId: number,
+    teamId: number,
+    payload: RejectTeamRequest,
+): Promise<Team> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.REJECT_TEAM(activityId, teamId),
+        method: 'POST',
+        data: payload,
+    });
+
+    return mapTeam(response);
 }
 
 export async function getStampEligibility(activityId: number): Promise<ActivityStampEligibilityResponse> {

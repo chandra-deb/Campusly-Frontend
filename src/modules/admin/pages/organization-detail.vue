@@ -3,8 +3,7 @@ import { ref, computed, watch } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { searchStudents } from '@/app/data/api/activities.api';
 import {
-  useOrganizations,
-  useOrganizationPresident,
+  useOrganizationDetail,
   useUpdateOrganization,
   useAssignPresident,
 } from '@/app/data/queries/admin.queries';
@@ -14,9 +13,11 @@ import type { StudentSearchResult } from '@/app/data/models/activity.models';
 type EditableField = 'logo' | 'name' | 'description' | null;
 
 const orgId = ref<number | null>(null);
+const includeInactiveMembers = ref(false);
 const authStore = useAuthStore();
-const orgsQuery = useOrganizations();
-const presidentQuery = useOrganizationPresident(orgId);
+const organizationQuery = useOrganizationDetail(orgId, {
+  includeInactiveMembers,
+});
 const updateMutation = useUpdateOrganization(orgId);
 const assignMutation = useAssignPresident(orgId);
 
@@ -35,13 +36,11 @@ const localAssignError = ref('');
 let studentSearchTimer: ReturnType<typeof setTimeout> | null = null;
 let studentSearchRequestId = 0;
 
-const organization = computed(() =>
-  (orgsQuery.data.value ?? []).find((o) => o.id === orgId.value) ?? null,
-);
-const president = computed(() => presidentQuery.data.value ?? null);
-const isLoadingOrg = computed(() => orgsQuery.isLoading.value);
-const isLoadingPresident = computed(() => presidentQuery.isLoading.value);
-const hasOrgError = computed(() => orgsQuery.isError.value);
+const organization = computed(() => organizationQuery.data.value ?? null);
+const president = computed(() => organization.value?.president ?? null);
+const isLoadingOrg = computed(() => organizationQuery.isLoading.value);
+const isLoadingPresident = computed(() => organizationQuery.isLoading.value);
+const hasOrgError = computed(() => organizationQuery.isError.value);
 const normalizedDraftLogoUrl = computed(() => {
   const value = draftLogoUrl.value.trim();
   return value ? value : null;
@@ -72,6 +71,7 @@ const canSaveDescription = computed(() =>
   && !updateMutation.isPending.value,
 );
 const canSubmitAssign = computed(() => selectedStudent.value !== null && !assignMutation.isPending.value);
+const canToggleOrganizationState = computed(() => organization.value !== null && !updateMutation.isPending.value);
 const creatorLine = computed(() => {
   const name = authStore.user.value?.name?.trim();
   const email = authStore.user.value?.email?.trim();
@@ -94,6 +94,17 @@ const creatorLine = computed(() => {
 const pageTitle = computed(() => organization.value?.name ?? 'Organization');
 const orgStatusLabel = computed(() => organization.value?.is_active ? 'Active' : 'Inactive');
 const orgStatusClass = computed(() => organization.value?.is_active ? 'od__status--active' : 'od__status--inactive');
+const membersMetaLabel = computed(() => {
+  if (!organization.value) {
+    return '0';
+  }
+
+  if (includeInactiveMembers.value) {
+    return `${organization.value.total_members} shown`;
+  }
+
+  return `${organization.value.total_members} active`;
+});
 
 function formatDate(isoDate: string | null | undefined): string {
   if (!isoDate) return '—';
@@ -173,6 +184,22 @@ async function saveDescription() {
   }
 }
 
+async function toggleOrganizationState() {
+  if (!orgId.value || !organization.value) return;
+
+  try {
+    await updateMutation.mutateAsync({
+      is_active: !organization.value.is_active,
+    });
+    successMessage.value = organization.value.is_active
+      ? 'Organization deactivated successfully.'
+      : 'Organization activated successfully.';
+    setTimeout(() => { successMessage.value = ''; }, 4000);
+  } catch {
+    // rendered via updateMutation.error
+  }
+}
+
 function openAssignPopup() {
   showAssignForm.value = true;
   studentSearchQuery.value = '';
@@ -180,6 +207,10 @@ function openAssignPopup() {
   selectedStudent.value = null;
   studentSearchError.value = '';
   localAssignError.value = '';
+}
+
+function toggleInactiveMembers() {
+  includeInactiveMembers.value = !includeInactiveMembers.value;
 }
 
 function closeAssignPopup() {
@@ -430,6 +461,39 @@ watch(studentSearchQuery, (nextValue) => {
       />
 
       <template v-if="organization">
+        <app-card variant="elevated" padding="md">
+          <view class="od__summary-card">
+            <view class="od__summary-copy">
+              <text class="od__summary-title">Organization status</text>
+              <text class="od__summary-text">
+                {{ organization.is_active ? 'Visible for new assignments and administration.' : 'Paused. Existing records remain visible, but the organization is marked inactive.' }}
+              </text>
+            </view>
+
+            <view class="od__summary-stats">
+              <view class="od__summary-stat">
+                <text class="od__summary-stat-label">Members</text>
+                <text class="od__summary-stat-value">{{ organization.total_members }}</text>
+              </view>
+              <view class="od__summary-stat">
+                <text class="od__summary-stat-label">President</text>
+                <text class="od__summary-stat-value">{{ president ? 'Assigned' : 'Open' }}</text>
+              </view>
+            </view>
+
+            <app-button
+              variant="secondary"
+              size="md"
+              :block="true"
+              :loading="updateMutation.isPending.value"
+              :disabled="!canToggleOrganizationState"
+              @click="toggleOrganizationState"
+            >
+              {{ organization.is_active ? 'Deactivate organization' : 'Activate organization' }}
+            </app-button>
+          </view>
+        </app-card>
+
         <view class="od__section">
           <view class="od__section-hd">
             <view class="od__section-dot" />
@@ -491,6 +555,52 @@ watch(studentSearchQuery, (nextValue) => {
                 <app-button variant="primary" size="md" :block="true" @click="openAssignPopup">
                   Assign President
                 </app-button>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <view class="od__section">
+          <view class="od__section-hd">
+            <view class="od__section-headline">
+              <view class="od__section-dot" />
+              <text class="od__section-title">Members</text>
+              <text class="od__section-meta">{{ membersMetaLabel }}</text>
+            </view>
+
+            <view
+              :class="['od__filter-chip', includeInactiveMembers && 'od__filter-chip--active']"
+              @click="toggleInactiveMembers"
+            >
+              <text>{{ includeInactiveMembers ? 'Hide inactive' : 'Show inactive' }}</text>
+            </view>
+          </view>
+
+          <empty-state
+            v-if="!organization.members.length"
+            title="No members found"
+            message="Member records from the organization detail endpoint will appear here."
+          />
+
+          <view v-else class="od__members-list">
+            <view v-for="member in organization.members" :key="member.role_id" class="od__member-card">
+              <view class="od__member-top">
+                <view class="od__member-avatar">
+                  <text class="od__member-avatar-text">{{ getInitials(member.name) }}</text>
+                </view>
+                <view class="od__member-copy">
+                  <view class="od__member-heading">
+                    <text class="od__member-name">{{ member.name }}</text>
+                    <text class="od__member-role">{{ member.role.replaceAll('_', ' ') }}</text>
+                  </view>
+                  <text class="od__member-email">{{ member.email }}</text>
+                </view>
+                <status-badge :status="member.is_active ? 'active' : 'inactive'" size="sm" />
+              </view>
+
+              <view class="od__member-meta-row">
+                <text class="od__member-meta">{{ member.student_id }} · {{ member.department }} · Year {{ member.year }}</text>
+                <text class="od__member-meta">Assigned {{ formatDate(member.assigned_at) }}</text>
               </view>
             </view>
           </view>
@@ -700,8 +810,8 @@ watch(studentSearchQuery, (nextValue) => {
 }
 
 .od__status--inactive {
-  background: rgba(148, 163, 184, 0.10);
-  border: 1rpx solid rgba(148, 163, 184, 0.22);
+  background: rgba(220, 38, 38, 0.06);
+  border: 1rpx solid rgba(220, 38, 38, 0.18);
 }
 
 .od__status-dot {
@@ -711,7 +821,7 @@ watch(studentSearchQuery, (nextValue) => {
 }
 
 .od__status--active .od__status-dot { background: #22c55e; }
-.od__status--inactive .od__status-dot { background: #94a3b8; }
+.od__status--inactive .od__status-dot { background: #dc2626; }
 
 .od__status-text {
   font-size: 22rpx;
@@ -719,7 +829,7 @@ watch(studentSearchQuery, (nextValue) => {
 }
 
 .od__status--active .od__status-text { color: #16a34a; }
-.od__status--inactive .od__status-text { color: #64748b; }
+.od__status--inactive .od__status-text { color: #dc2626; }
 
 .od__editable-line {
   display: flex;
@@ -830,7 +940,15 @@ watch(studentSearchQuery, (nextValue) => {
 .od__section-hd {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 18rpx;
+}
+
+.od__section-headline {
+  display: flex;
+  align-items: center;
   gap: 14rpx;
+  min-width: 0;
 }
 
 .od__section-dot {
@@ -850,6 +968,177 @@ watch(studentSearchQuery, (nextValue) => {
   font-weight: 700;
   font-family: var(--ds-font-display);
   color: var(--ds-foreground);
+}
+
+.od__section-meta {
+  font-size: 22rpx;
+  color: var(--ds-muted-foreground);
+  font-family: var(--ds-font-mono);
+}
+
+.od__filter-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 58rpx;
+  padding: 0 20rpx;
+  border-radius: var(--ds-radius-pill);
+  border: 2rpx solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.92);
+  font-size: 22rpx;
+  font-weight: 600;
+  color: var(--ds-muted-foreground);
+  font-family: var(--ds-font-mono);
+  white-space: nowrap;
+}
+
+.od__filter-chip--active {
+  border-color: rgba(220, 38, 38, 0.16);
+  background: rgba(220, 38, 38, 0.08);
+  color: var(--ds-accent);
+}
+
+.od__summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+}
+
+.od__summary-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.od__summary-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--ds-foreground);
+}
+
+.od__summary-text {
+  font-size: 25rpx;
+  line-height: 1.5;
+  color: var(--ds-muted-foreground);
+}
+
+.od__summary-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16rpx;
+}
+
+.od__summary-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  padding: 22rpx 24rpx;
+  border-radius: 22rpx;
+  background: rgba(248, 250, 252, 0.86);
+  border: 2rpx solid rgba(15, 23, 42, 0.06);
+}
+
+.od__summary-stat-label {
+  font-size: 20rpx;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-family: var(--ds-font-mono);
+  color: var(--ds-muted-foreground);
+}
+
+.od__summary-stat-value {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: var(--ds-foreground);
+}
+
+.od__members-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+
+.od__member-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding: 28rpx;
+  border-radius: var(--ds-radius-xl);
+  border: 2rpx solid var(--ds-border);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.84));
+  box-shadow: var(--ds-shadow-sm);
+}
+
+.od__member-top {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+}
+
+.od__member-avatar {
+  width: 74rpx;
+  height: 74rpx;
+  border-radius: 24rpx;
+  background: rgba(220, 38, 38, 0.1);
+  color: var(--ds-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.od__member-avatar-text {
+  font-size: 26rpx;
+  font-weight: 800;
+}
+
+.od__member-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.od__member-heading {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-wrap: wrap;
+}
+
+.od__member-name {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: var(--ds-foreground);
+}
+
+.od__member-role {
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: rgba(220, 38, 38, 0.08);
+  color: var(--ds-accent);
+  font-size: 20rpx;
+  font-family: var(--ds-font-mono);
+  text-transform: uppercase;
+}
+
+.od__member-email {
+  font-size: 23rpx;
+  color: var(--ds-muted-foreground);
+}
+
+.od__member-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  flex-wrap: wrap;
+}
+
+.od__member-meta {
+  font-size: 22rpx;
+  color: var(--ds-muted-foreground);
 }
 
 .od__pres-card {

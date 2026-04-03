@@ -108,12 +108,6 @@ const shortcutItems = computed(() => {
       action: () => openBuilder(),
     },
     {
-      key: 'review',
-      label: 'Stamp review',
-      icon: 'checkmark-circle',
-      action: () => openStampReview(),
-    },
-    {
       key: 'members',
       label: 'Members',
       icon: 'account',
@@ -176,12 +170,6 @@ function openBuilder(activityId?: number) {
 function openMembers() {
   uni.navigateTo({
     url: toPageUrl(APP_ROUTES.PRESIDENT_MEMBERS),
-  });
-}
-
-function openStampReview() {
-  uni.navigateTo({
-    url: toPageUrl(APP_ROUTES.PRESIDENT_STAMP_REVIEW),
   });
 }
 

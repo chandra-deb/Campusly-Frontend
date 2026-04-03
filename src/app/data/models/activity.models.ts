@@ -20,11 +20,18 @@ export type ActivityStatus =
     | 'COMPLETED'
     | 'ARCHIVED'
     | 'CANCELLED';
-export type RegistrationStatus = 'REGISTERED' | 'WITHDRAWN' | 'CANCELLED';
+export type RegistrationStatus =
+    | 'PENDING_APPROVAL'
+    | 'REGISTERED'
+    | 'REJECTED'
+    | 'WITHDRAWN'
+    | 'CANCELLED';
 export type UserRegistrationState =
     | 'NOT_REGISTERED'
+    | 'PENDING_APPROVAL'
     | 'REGISTERED'
     | 'WAITLISTED'
+    | 'REJECTED'
     | 'PREVIOUSLY_WITHDRAWN'
     | 'PREVIOUSLY_LEFT_WAITLIST';
 export type ActivityRegistrationState =
@@ -38,6 +45,21 @@ export type ActivityRegistrationState =
 export type AttendanceMode = 'STATIC_QR' | 'VOLUNTEER';
 export type StampRuleType = 'SESSION_RANGE' | 'ALL_SESSIONS' | 'PER_SESSION' | 'MANUAL';
 export type WaitlistStatus = 'WAITING' | 'PROMOTED' | 'EXPIRED' | 'CANCELLED';
+export type QuestionnaireQuestionType =
+    | 'text'
+    | 'long_text'
+    | 'single_choice'
+    | 'multi_choice'
+    | 'number'
+    | 'boolean';
+export type TeamStatus =
+    | 'FORMING'
+    | 'PENDING_APPROVAL'
+    | 'WAITLISTED'
+    | 'APPROVED'
+    | 'REJECTED'
+    | 'CANCELLED';
+export type TeamMemberStatus = 'COMPLETED' | 'LEFT';
 export type AttendanceEligibilityStatus =
     | 'ready'
     | 'completed'
@@ -56,11 +78,19 @@ const ACTIVITY_STATUSES = [
     'ARCHIVED',
     'CANCELLED',
 ] as const;
-const REGISTRATION_STATUSES = ['REGISTERED', 'WITHDRAWN', 'CANCELLED'] as const;
+const REGISTRATION_STATUSES = [
+    'PENDING_APPROVAL',
+    'REGISTERED',
+    'REJECTED',
+    'WITHDRAWN',
+    'CANCELLED',
+] as const;
 const USER_REGISTRATION_STATES = [
     'NOT_REGISTERED',
+    'PENDING_APPROVAL',
     'REGISTERED',
     'WAITLISTED',
+    'REJECTED',
     'PREVIOUSLY_WITHDRAWN',
     'PREVIOUSLY_LEFT_WAITLIST',
 ] as const;
@@ -76,6 +106,23 @@ const ACTIVITY_REGISTRATION_STATES = [
 const ATTENDANCE_MODES = ['STATIC_QR', 'VOLUNTEER'] as const;
 const STAMP_RULE_TYPES = ['SESSION_RANGE', 'ALL_SESSIONS', 'PER_SESSION', 'MANUAL'] as const;
 const WAITLIST_STATUSES = ['WAITING', 'PROMOTED', 'EXPIRED', 'CANCELLED'] as const;
+const QUESTIONNAIRE_QUESTION_TYPES = [
+    'text',
+    'long_text',
+    'single_choice',
+    'multi_choice',
+    'number',
+    'boolean',
+] as const;
+const TEAM_STATUSES = [
+    'FORMING',
+    'PENDING_APPROVAL',
+    'WAITLISTED',
+    'APPROVED',
+    'REJECTED',
+    'CANCELLED',
+] as const;
+const TEAM_MEMBER_STATUSES = ['COMPLETED', 'LEFT'] as const;
 const ATTENDANCE_ELIGIBILITY_STATUSES = [
     'ready',
     'completed',
@@ -167,9 +214,12 @@ export interface StudentRegistrationStatus {
     final_position_at: string | null;
 }
 
-export interface ActivityDetailWithStatus extends ActivitySummary {
+export interface ActivityDetail extends ActivitySummary {
     sessions: ActivitySession[];
     stamp_rules: StampRule[];
+}
+
+export interface ActivityDetailWithStatus extends ActivityDetail {
     registration_status: StudentRegistrationStatus | null;
 }
 
@@ -213,6 +263,89 @@ export interface StampRuleCreateRequest {
     from_session_number?: number | null;
     to_session_number?: number | null;
     dependent_on_rule_id?: number | null;
+}
+
+export interface QuestionnaireQuestion {
+    id: string;
+    label: string;
+    type: QuestionnaireQuestionType;
+    required: boolean;
+    help_text: string | null;
+    options: string[] | null;
+    min_length: number | null;
+    max_length: number | null;
+    min_value: number | null;
+    max_value: number | null;
+}
+
+export interface TrackQuestionnaireSchema {
+    title: string | null;
+    description: string | null;
+    questions: QuestionnaireQuestion[];
+}
+
+export interface RegistrationTrack {
+    id: number;
+    activity_id: number;
+    name: string;
+    description: string | null;
+    display_order: number;
+    is_active: boolean;
+    requires_approval: boolean;
+    max_participants: number | null;
+    has_waitlist: boolean;
+    waitlist_max: number | null;
+    questionnaire_schema: TrackQuestionnaireSchema;
+    team_mode_enabled: boolean;
+    team_size_min: number | null;
+    team_size_max: number | null;
+    team_questions_schema: TrackQuestionnaireSchema;
+    member_questions_schema: TrackQuestionnaireSchema;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface RegistrationTrackCreateRequest {
+    name: string;
+    description?: string | null;
+    display_order?: number;
+    is_active?: boolean;
+    requires_approval?: boolean;
+    max_participants?: number | null;
+    has_waitlist?: boolean;
+    waitlist_max?: number | null;
+    questionnaire_schema?: TrackQuestionnaireSchema | null;
+    team_mode_enabled?: boolean;
+    team_size_min?: number | null;
+    team_size_max?: number | null;
+    team_questions_schema?: TrackQuestionnaireSchema | null;
+    member_questions_schema?: TrackQuestionnaireSchema | null;
+}
+
+export interface RegistrationTrackUpdateRequest {
+    name?: string | null;
+    description?: string | null;
+    display_order?: number | null;
+    is_active?: boolean | null;
+    requires_approval?: boolean | null;
+    max_participants?: number | null;
+    has_waitlist?: boolean | null;
+    waitlist_max?: number | null;
+    questionnaire_schema?: TrackQuestionnaireSchema | null;
+    team_mode_enabled?: boolean | null;
+    team_size_min?: number | null;
+    team_size_max?: number | null;
+    team_questions_schema?: TrackQuestionnaireSchema | null;
+    member_questions_schema?: TrackQuestionnaireSchema | null;
+}
+
+export interface RegisterForTrackRequest {
+    track_id: number;
+    answers?: Record<string, unknown>;
+}
+
+export interface UpdatePendingAnswersRequest {
+    answers?: Record<string, unknown>;
 }
 
 export interface RegistrationResultResponse {
@@ -271,11 +404,14 @@ export interface RegistrationItem {
     id: number;
     activity_id: number;
     student_id: number;
+    track_id: number | null;
+    track_name: string | null;
     status: RegistrationStatus;
     registered_at: string;
     withdrawn_at: string | null;
     cancelled_at: string | null;
     cancellation_reason: string | null;
+    questionnaire_answers: Record<string, unknown> | null;
     used_member_invite: boolean;
     activity_title: string | null;
     activity_status: ActivityStatus | null;
@@ -482,11 +618,14 @@ export interface ActivityRegistrationInfo {
     student_name: string;
     student_university_id: string | null;
     student_department: string;
+    track_id: number | null;
+    track_name: string | null;
     status: RegistrationStatus;
     registered_at: string;
     withdrawn_at: string | null;
     cancelled_at: string | null;
     cancellation_reason: string | null;
+    questionnaire_answers: Record<string, unknown> | null;
     used_member_invite: boolean;
 }
 
@@ -523,6 +662,34 @@ export interface CancelRegistrationRequest {
 export interface CancelRegistrationResponse {
     success: boolean;
     message: string;
+}
+
+export interface PendingRegistrationInfo {
+    registration_id: number;
+    activity_id: number;
+    track_id: number;
+    track_name: string;
+    student_id: number;
+    student_name: string;
+    student_university_id: string | null;
+    student_department: string;
+    submitted_at: string;
+    answers: Record<string, unknown>;
+}
+
+export interface PendingRegistrationsResponse {
+    activity_id: number;
+    track_id: number | null;
+    total_pending: number;
+    items: PendingRegistrationInfo[];
+}
+
+export interface ApprovePendingRegistrationRequest {
+    note?: string | null;
+}
+
+export interface RejectPendingRegistrationRequest {
+    reason: string;
 }
 
 export interface MemberInviteInfoResponse {
@@ -735,6 +902,83 @@ export interface VolunteerHomeWindowResponse {
     message: string | null;
 }
 
+export interface TeamMember {
+    id: number;
+    team_id: number;
+    student_id: number;
+    student_name: string | null;
+    student_university_id: string | null;
+    student_department: string | null;
+    status: TeamMemberStatus;
+    answers: Record<string, unknown> | null;
+    answers_submitted_at: string | null;
+    joined_at: string;
+}
+
+export interface Team {
+    id: number;
+    activity_id: number;
+    track_id: number;
+    track_name: string | null;
+    leader_student_id: number;
+    leader_name: string | null;
+    leader_university_id: string | null;
+    leader_department: string | null;
+    team_name: string;
+    join_token: string | null;
+    status: TeamStatus;
+    team_answers: Record<string, unknown> | null;
+    team_answers_submitted_at: string | null;
+    submitted_at: string | null;
+    reviewed_by: string | null;
+    reviewed_at: string | null;
+    review_note: string | null;
+    created_at: string;
+    updated_at: string;
+    total_members_including_leader: number;
+    members: TeamMember[];
+}
+
+export interface TeamListResponse {
+    activity_id: number;
+    total: number;
+    items: Team[];
+}
+
+export interface TeamCreateRequest {
+    track_id: number;
+    team_name: string;
+    team_answers?: Record<string, unknown>;
+}
+
+export interface TeamJoinRequest {
+    join_token: string;
+    answers?: Record<string, unknown>;
+}
+
+export interface TeamJoinResponse {
+    success: boolean;
+    message: string;
+    team_id: number;
+    member: TeamMember;
+}
+
+export interface TeamAnswersUpdateRequest {
+    answers?: Record<string, unknown>;
+}
+
+export interface TeamMemberAnswersUpdateRequest {
+    answers?: Record<string, unknown>;
+}
+
+export interface ApproveTeamRequest {
+    note?: string | null;
+}
+
+export interface RejectTeamRequest {
+    reason: string;
+}
+
 function mapRegistrationStatusActions(raw: unknown): RegistrationStatusActions {
     const source = asRecord(raw);
     return {
@@ -768,6 +1012,39 @@ function mapStudentRegistrationStatus(raw: unknown): StudentRegistrationStatus |
         is_priority_activity: readBoolean(source.is_priority_activity),
         is_student_priority: readBoolean(source.is_student_priority),
         final_position_at: readNullableString(source.final_position_at),
+    };
+}
+
+function mapLooseObject(raw: unknown): Record<string, unknown> | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return null;
+    }
+
+    return asRecord(raw);
+}
+
+function mapQuestionnaireQuestion(raw: unknown): QuestionnaireQuestion {
+    const source = asRecord(raw);
+    return {
+        id: readString(source.id),
+        label: readString(source.label, 'Question'),
+        type: readEnum(source.type, QUESTIONNAIRE_QUESTION_TYPES, 'text'),
+        required: readBoolean(source.required),
+        help_text: readNullableString(source.help_text),
+        options: source.options ? readStringArray(source.options) : null,
+        min_length: readNullableNumber(source.min_length),
+        max_length: readNullableNumber(source.max_length),
+        min_value: readNullableNumber(source.min_value),
+        max_value: readNullableNumber(source.max_value),
+    };
+}
+
+function mapTrackQuestionnaireSchema(raw: unknown): TrackQuestionnaireSchema {
+    const source = mapLooseObject(raw) ?? {};
+    return {
+        title: readNullableString(source.title),
+        description: readNullableString(source.description),
+        questions: asArray(source.questions).map(mapQuestionnaireQuestion),
     };
 }
 
@@ -842,12 +1119,19 @@ export function mapActivityOrganizationInfo(raw: unknown): ActivityOrganizationI
     };
 }
 
-export function mapActivityDetailWithStatus(raw: unknown): ActivityDetailWithStatus {
+export function mapActivityDetail(raw: unknown): ActivityDetail {
     const source = asRecord(unwrapApiPayload<unknown>(raw));
     return {
         ...mapActivitySummary(source),
         sessions: asArray(source.sessions).map(mapActivitySession),
         stamp_rules: asArray(source.stamp_rules).map(mapStampRule),
+    };
+}
+
+export function mapActivityDetailWithStatus(raw: unknown): ActivityDetailWithStatus {
+    const source = asRecord(unwrapApiPayload<unknown>(raw));
+    return {
+        ...mapActivityDetail(source),
         registration_status: mapStudentRegistrationStatus(source.registration_status),
     };
 }
@@ -893,11 +1177,14 @@ function mapRegistrationItem(raw: unknown): RegistrationItem {
         id: readNumber(source.id),
         activity_id: readNumber(source.activity_id),
         student_id: readNumber(source.student_id),
+        track_id: readNullableNumber(source.track_id),
+        track_name: readNullableString(source.track_name),
         status: readEnum(source.status, REGISTRATION_STATUSES, 'REGISTERED'),
         registered_at: readString(source.registered_at),
         withdrawn_at: readNullableString(source.withdrawn_at),
         cancelled_at: readNullableString(source.cancelled_at),
         cancellation_reason: readNullableString(source.cancellation_reason),
+        questionnaire_answers: mapLooseObject(source.questionnaire_answers),
         used_member_invite: readBoolean(source.used_member_invite),
         activity_title: readNullableString(source.activity_title),
         activity_status: source.activity_status
@@ -1183,11 +1470,14 @@ function mapActivityRegistrationInfo(raw: unknown): ActivityRegistrationInfo {
         student_name: readString(source.student_name, 'Unknown Student'),
         student_university_id: readNullableString(source.student_university_id),
         student_department: readString(source.student_department),
+        track_id: readNullableNumber(source.track_id),
+        track_name: readNullableString(source.track_name),
         status: readEnum(source.status, REGISTRATION_STATUSES, 'REGISTERED'),
         registered_at: readString(source.registered_at),
         withdrawn_at: readNullableString(source.withdrawn_at),
         cancelled_at: readNullableString(source.cancelled_at),
         cancellation_reason: readNullableString(source.cancellation_reason),
+        questionnaire_answers: mapLooseObject(source.questionnaire_answers),
         used_member_invite: readBoolean(source.used_member_invite),
     };
 }
@@ -1229,6 +1519,118 @@ export function mapCancelRegistrationResponse(raw: unknown): CancelRegistrationR
     return {
         success: readBoolean(source.success, true),
         message: readString(source.message, 'Registration cancelled'),
+    };
+}
+
+function mapPendingRegistrationInfo(raw: unknown): PendingRegistrationInfo {
+    const source = asRecord(raw);
+    return {
+        registration_id: readNumber(source.registration_id),
+        activity_id: readNumber(source.activity_id),
+        track_id: readNumber(source.track_id),
+        track_name: readString(source.track_name, 'Track'),
+        student_id: readNumber(source.student_id),
+        student_name: readString(source.student_name, 'Unknown Student'),
+        student_university_id: readNullableString(source.student_university_id),
+        student_department: readString(source.student_department),
+        submitted_at: readString(source.submitted_at),
+        answers: mapLooseObject(source.answers) ?? {},
+    };
+}
+
+export function mapPendingRegistrationsResponse(raw: unknown): PendingRegistrationsResponse {
+    const source = asRecord(unwrapApiPayload<unknown>(raw));
+    return {
+        activity_id: readNumber(source.activity_id),
+        track_id: readNullableNumber(source.track_id),
+        total_pending: readNumber(source.total_pending),
+        items: asArray(source.items).map(mapPendingRegistrationInfo),
+    };
+}
+
+export function mapRegistrationTrack(raw: unknown): RegistrationTrack {
+    const source = asRecord(raw);
+    return {
+        id: readNumber(source.id),
+        activity_id: readNumber(source.activity_id),
+        name: readString(source.name, 'Track'),
+        description: readNullableString(source.description),
+        display_order: readNumber(source.display_order, 1),
+        is_active: readBoolean(source.is_active, true),
+        requires_approval: readBoolean(source.requires_approval),
+        max_participants: readNullableNumber(source.max_participants),
+        has_waitlist: readBoolean(source.has_waitlist),
+        waitlist_max: readNullableNumber(source.waitlist_max),
+        questionnaire_schema: mapTrackQuestionnaireSchema(source.questionnaire_schema),
+        team_mode_enabled: readBoolean(source.team_mode_enabled),
+        team_size_min: readNullableNumber(source.team_size_min),
+        team_size_max: readNullableNumber(source.team_size_max),
+        team_questions_schema: mapTrackQuestionnaireSchema(source.team_questions_schema),
+        member_questions_schema: mapTrackQuestionnaireSchema(source.member_questions_schema),
+        created_at: readString(source.created_at),
+        updated_at: readString(source.updated_at),
+    };
+}
+
+function mapTeamMember(raw: unknown): TeamMember {
+    const source = asRecord(raw);
+    return {
+        id: readNumber(source.id),
+        team_id: readNumber(source.team_id),
+        student_id: readNumber(source.student_id),
+        student_name: readNullableString(source.student_name),
+        student_university_id: readNullableString(source.student_university_id),
+        student_department: readNullableString(source.student_department),
+        status: readEnum(source.status, TEAM_MEMBER_STATUSES, 'COMPLETED'),
+        answers: mapLooseObject(source.answers),
+        answers_submitted_at: readNullableString(source.answers_submitted_at),
+        joined_at: readString(source.joined_at),
+    };
+}
+
+export function mapTeam(raw: unknown): Team {
+    const source = asRecord(raw);
+    return {
+        id: readNumber(source.id),
+        activity_id: readNumber(source.activity_id),
+        track_id: readNumber(source.track_id),
+        track_name: readNullableString(source.track_name),
+        leader_student_id: readNumber(source.leader_student_id),
+        leader_name: readNullableString(source.leader_name),
+        leader_university_id: readNullableString(source.leader_university_id),
+        leader_department: readNullableString(source.leader_department),
+        team_name: readString(source.team_name, 'Team'),
+        join_token: readNullableString(source.join_token),
+        status: readEnum(source.status, TEAM_STATUSES, 'FORMING'),
+        team_answers: mapLooseObject(source.team_answers),
+        team_answers_submitted_at: readNullableString(source.team_answers_submitted_at),
+        submitted_at: readNullableString(source.submitted_at),
+        reviewed_by: readNullableString(source.reviewed_by),
+        reviewed_at: readNullableString(source.reviewed_at),
+        review_note: readNullableString(source.review_note),
+        created_at: readString(source.created_at),
+        updated_at: readString(source.updated_at),
+        total_members_including_leader: readNumber(source.total_members_including_leader, 1),
+        members: asArray(source.members).map(mapTeamMember),
+    };
+}
+
+export function mapTeamListResponse(raw: unknown): TeamListResponse {
+    const source = asRecord(unwrapApiPayload<unknown>(raw));
+    return {
+        activity_id: readNumber(source.activity_id),
+        total: readNumber(source.total),
+        items: asArray(source.items).map(mapTeam),
+    };
+}
+
+export function mapTeamJoinResponse(raw: unknown): TeamJoinResponse {
+    const source = asRecord(unwrapApiPayload<unknown>(raw));
+    return {
+        success: readBoolean(source.success, true),
+        message: readString(source.message, 'Joined team'),
+        team_id: readNumber(source.team_id),
+        member: mapTeamMember(source.member),
     };
 }
 

@@ -64,11 +64,11 @@ const statusDefaults: Record<string, string> = {
 .sb__dot--active { background: #22c55e; }
 
 .sb--inactive {
-  background: rgba(148, 163, 184, 0.10);
-  border: 1rpx solid rgba(148, 163, 184, 0.22);
+  background: rgba(220, 38, 38, 0.06);
+  border: 1rpx solid rgba(220, 38, 38, 0.18);
 }
-.sb--inactive .sb__text { color: #64748b; }
-.sb__dot--inactive { background: #94a3b8; }
+.sb--inactive .sb__text { color: #dc2626; }
+.sb__dot--inactive { background: #dc2626; }
 
 .sb--warning {
   background: rgba(245, 158, 11, 0.08);

@@ -74,6 +74,12 @@
 			}
 		},
 		{
+			"path": "modules/student/pages/team-workspace",
+			"style": {
+				"navigationBarTitleText": "Team Registration"
+			}
+		},
+		{
 			"path": "modules/student/pages/progress-list",
 			"style": {
 				"navigationBarTitleText": "My Progress"

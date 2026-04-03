@@ -2,6 +2,7 @@ import { computed, type Ref } from 'vue';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query';
 import {
     getAdminStatsOverview,
+    getOrganizationDetail,
     getOrganizations,
     createOrganization,
     getOrganizationPresident,
@@ -10,6 +11,7 @@ import {
 } from '@/app/data/api/admin.api';
 import type {
     OrganizationCreateRequest,
+    OrganizationDetail,
     OrganizationUpdateRequest,
     AssignPresidentRequest,
     OrganizationWithPresident,
@@ -29,6 +31,35 @@ export function useOrganizationPresident(orgId: Ref<number | null>) {
     return useQuery({
         queryKey: computed(() => [...ADMIN_KEY, 'organizations', orgId.value, 'president']),
         queryFn: () => getOrganizationPresident(orgId.value!),
+        enabled: computed(() => orgId.value !== null && orgId.value > 0),
+        staleTime: 30_000,
+        retry: false,
+    });
+}
+
+export function useOrganizationDetail(
+    orgId: Ref<number | null>,
+    options?: {
+        includeInactiveMembers?: Ref<boolean>;
+        memberSkip?: Ref<number>;
+        memberLimit?: Ref<number>;
+    },
+) {
+    return useQuery({
+        queryKey: computed(() => [
+            ...ADMIN_KEY,
+            'organizations',
+            orgId.value,
+            'detail',
+            options?.memberSkip?.value ?? 0,
+            options?.memberLimit?.value ?? 50,
+            options?.includeInactiveMembers?.value ?? false,
+        ]),
+        queryFn: (): Promise<OrganizationDetail> => getOrganizationDetail(orgId.value!, {
+            memberSkip: options?.memberSkip?.value,
+            memberLimit: options?.memberLimit?.value,
+            includeInactiveMembers: options?.includeInactiveMembers?.value,
+        }),
         enabled: computed(() => orgId.value !== null && orgId.value > 0),
         staleTime: 30_000,
         retry: false,
@@ -70,8 +101,16 @@ export function useUpdateOrganization(orgId: Ref<number | null>) {
                             : org,
                     ),
             );
+            queryClient.setQueryData(
+                [...ADMIN_KEY, 'organizations', orgId.value, 'detail'],
+                (current: OrganizationDetail | undefined) =>
+                    current ? { ...current, ...updatedOrganization } : current,
+            );
             void queryClient.invalidateQueries({
                 queryKey: [...ADMIN_KEY, 'organizations', 'all-presidents'],
+            });
+            void queryClient.invalidateQueries({
+                queryKey: [...ADMIN_KEY, 'organizations', orgId.value, 'detail'],
             });
         },
     });
@@ -91,6 +130,9 @@ export function useAssignPresident(orgId: Ref<number | null>) {
             });
             void queryClient.invalidateQueries({
                 queryKey: [...ADMIN_KEY, 'organizations', 'all-presidents'],
+            });
+            void queryClient.invalidateQueries({
+                queryKey: [...ADMIN_KEY, 'organizations', orgId.value, 'detail'],
             });
             void queryClient.invalidateQueries({
                 queryKey: [...ADMIN_KEY, 'stats', 'overview'],

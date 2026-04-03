@@ -7,6 +7,8 @@ import {
     readString,
     unwrapApiPayload,
 } from '@/app/data/models/model.utils';
+import type { OrganizationMemberResponse } from '@/app/data/models/organization-member.models';
+import { mapOrganizationMember } from '@/app/data/models/organization-member.models';
 
 export interface OrganizationSummary {
     id: number;
@@ -26,6 +28,7 @@ export interface OrganizationUpdateRequest {
     name?: string | null;
     description?: string | null;
     logo_url?: string | null;
+    is_active?: boolean | null;
 }
 
 export interface PresidentInfoResponse {
@@ -94,6 +97,12 @@ export interface OrganizationWithPresident extends OrganizationSummary {
     presidentLoading: boolean;
 }
 
+export interface OrganizationDetail extends OrganizationSummary {
+    president: PresidentInfoResponse | null;
+    members: OrganizationMemberResponse[];
+    total_members: number;
+}
+
 export function mapAdminDashboardStats(raw: unknown): AdminDashboardStats {
     const source = asRecord(unwrapApiPayload<unknown>(raw));
 
@@ -105,5 +114,21 @@ export function mapAdminDashboardStats(raw: unknown): AdminDashboardStats {
         activeActivities: readNumber(source.active_activities),
         totalRegistrations: readNumber(source.total_registrations),
         totalStudents: readNumber(source.total_students),
+    };
+}
+
+export function mapOrganizationDetail(raw: unknown): OrganizationDetail {
+    const source = asRecord(unwrapApiPayload<unknown>(raw));
+
+    return {
+        id: readNumber(source.id),
+        name: readString(source.name, 'Unnamed Organization'),
+        description: readNullableString(source.description),
+        logo_url: readNullableString(source.logo_url),
+        is_active: readBoolean(source.is_active, false),
+        created_by: readNullableString(source.created_by) ?? '',
+        president: source.president ? mapPresidentInfo(source.president) : null,
+        members: asArray(source.members).map(mapOrganizationMember),
+        total_members: readNumber(source.total_members),
     };
 }
