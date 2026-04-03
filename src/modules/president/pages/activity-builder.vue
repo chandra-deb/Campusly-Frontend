@@ -48,11 +48,12 @@ const form = ref<ActivityCreateRequest>({
   description: '',
   category: '',
   type: 'GENERAL',
-  has_waitlist: true,
-  waitlist_max: 20,
-  max_participants: 50,
+  has_waitlist: false,
+  waitlist_max: null,
+  max_participants: null,
   priority_departments: [],
 });
+const priorityDepartmentsInput = ref('');
 
 const sessionForm = ref({
   session_date: '',
@@ -239,6 +240,31 @@ function resetRuleForm() {
   };
 }
 
+function setMaxParticipants(value: string) {
+  const nextValue = value.trim();
+  form.value.max_participants = nextValue ? Number(nextValue) : null;
+}
+
+function setWaitlistMax(value: string) {
+  const nextValue = value.trim();
+  form.value.waitlist_max = nextValue ? Number(nextValue) : null;
+}
+
+function setHasWaitlist(enabled: boolean) {
+  form.value.has_waitlist = enabled;
+  if (!enabled) {
+    form.value.waitlist_max = null;
+  }
+}
+
+function setPriorityDepartments(value: string) {
+  priorityDepartmentsInput.value = value;
+  form.value.priority_departments = value
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
 function syncFormFromDetail(source: ActivityDetailWithStatus) {
   form.value = {
     ...form.value,
@@ -248,10 +274,11 @@ function syncFormFromDetail(source: ActivityDetailWithStatus) {
     category: source.category ?? '',
     type: source.type,
     has_waitlist: source.has_waitlist,
-    waitlist_max: source.waitlist_max ?? 20,
-    max_participants: source.max_participants ?? 50,
+    waitlist_max: source.waitlist_max ?? null,
+    max_participants: source.max_participants ?? null,
     priority_departments: source.priority_departments ?? [],
   };
+  priorityDepartmentsInput.value = (source.priority_departments ?? []).join(', ');
 }
 
 function syncCompletedSteps() {
@@ -303,6 +330,9 @@ function buildActivityPayload(): ActivityCreateRequest {
     title: form.value.title.trim(),
     description: form.value.description?.trim() ? form.value.description.trim() : null,
     category: form.value.category?.trim() ? form.value.category.trim() : null,
+    max_participants: form.value.max_participants ?? null,
+    waitlist_max: form.value.has_waitlist ? (form.value.waitlist_max ?? null) : null,
+    priority_departments: form.value.priority_departments ?? [],
   };
 }
 
@@ -603,6 +633,80 @@ onLoad((query) => {
             </scroll-view>
           </view>
 
+          <view class="builder-meta-panel">
+            <view class="builder-meta-panel__head">
+              <text class="president-form-section__label">Registration</text>
+              <text class="builder-meta-panel__note">Optional</text>
+            </view>
+
+            <view class="builder-toggle-row">
+              <view class="builder-toggle-row__copy">
+                <text class="builder-toggle-row__title">Waitlist</text>
+                <text class="builder-toggle-row__meta">{{ form.has_waitlist ? 'Enabled' : 'Disabled' }}</text>
+              </view>
+              <view class="builder-binary">
+                <view
+                  :class="['builder-binary__chip', !form.has_waitlist && 'builder-binary__chip--active', isBasicsLocked && 'builder-binary__chip--disabled']"
+                  @click="!isBasicsLocked ? setHasWaitlist(false) : undefined"
+                >
+                  <text>No</text>
+                </view>
+                <view
+                  :class="['builder-binary__chip', form.has_waitlist && 'builder-binary__chip--active', isBasicsLocked && 'builder-binary__chip--disabled']"
+                  @click="!isBasicsLocked ? setHasWaitlist(true) : undefined"
+                >
+                  <text>Yes</text>
+                </view>
+              </view>
+            </view>
+
+            <view class="builder-form-grid">
+              <view class="president-form-section">
+                <text class="president-form-section__label">Max participants</text>
+                <app-input
+                  :modelValue="form.max_participants == null ? '' : String(form.max_participants)"
+                  type="digit"
+                  :disabled="isBasicsLocked"
+                  @update:modelValue="setMaxParticipants($event)"
+                  placeholder="Unlimited"
+                />
+              </view>
+
+              <view v-if="form.has_waitlist" class="president-form-section">
+                <text class="president-form-section__label">Waitlist size</text>
+                <app-input
+                  :modelValue="form.waitlist_max == null ? '' : String(form.waitlist_max)"
+                  type="digit"
+                  :disabled="isBasicsLocked"
+                  @update:modelValue="setWaitlistMax($event)"
+                  placeholder="Unlimited"
+                />
+              </view>
+            </view>
+
+            <view class="president-form-section">
+              <view class="builder-section-head builder-section-head--stack">
+                <text class="president-form-section__label">Priority departments</text>
+                <text class="builder-meta-panel__note">{{ form.priority_departments?.length ?? 0 }}</text>
+              </view>
+              <app-input
+                :modelValue="priorityDepartmentsInput"
+                :disabled="isBasicsLocked"
+                @update:modelValue="setPriorityDepartments($event)"
+                placeholder="AI, CST, Software"
+              />
+              <view v-if="form.priority_departments?.length" class="builder-chip-row">
+                <text
+                  v-for="department in form.priority_departments"
+                  :key="department"
+                  class="builder-chip-row__item"
+                >
+                  {{ department }}
+                </text>
+              </view>
+            </view>
+          </view>
+
           <view class="builder-step-actions">
             <app-button variant="primary" size="md" :block="true" :disabled="!canAdvance" :loading="isLoading" @click="handlePrimaryAction">
               <up-icon name="arrow-right" size="16" color="currentColor" />
@@ -778,6 +882,48 @@ onLoad((query) => {
             <view class="president-kv-tile">
               <text class="ds-kv__label">Stamp rules</text>
               <text class="ds-kv__value">{{ detail?.stamp_rules.length ?? 0 }}</text>
+            </view>
+            <view class="president-kv-tile">
+              <text class="ds-kv__label">Capacity</text>
+              <text class="ds-kv__value">{{ detail?.max_participants ?? form.max_participants ?? 'Unlimited' }}</text>
+            </view>
+            <view class="president-kv-tile">
+              <text class="ds-kv__label">Waitlist</text>
+              <text class="ds-kv__value">
+                {{ (detail?.has_waitlist ?? form.has_waitlist) ? (detail?.waitlist_max ?? form.waitlist_max ?? 'Unlimited') : 'Off' }}
+              </text>
+            </view>
+            <view class="president-kv-tile">
+              <text class="ds-kv__label">Priority depts</text>
+              <text class="ds-kv__value">{{ detail?.priority_departments?.length ?? form.priority_departments?.length ?? 0 }}</text>
+            </view>
+          </view>
+
+          <view class="builder-review-block">
+            <text class="president-form-section__label">Registration</text>
+            <view class="builder-chip-row">
+              <text class="builder-chip-row__item">
+                Capacity {{ detail?.max_participants ?? form.max_participants ?? 'Unlimited' }}
+              </text>
+              <text class="builder-chip-row__item">
+                Waitlist {{
+                  (detail?.has_waitlist ?? form.has_waitlist)
+                    ? (detail?.waitlist_max ?? form.waitlist_max ?? 'Unlimited')
+                    : 'Off'
+                }}
+              </text>
+              <text class="builder-chip-row__item">
+                Priority {{ detail?.priority_departments?.length ?? form.priority_departments?.length ?? 0 }}
+              </text>
+            </view>
+            <view v-if="(detail?.priority_departments?.length ?? form.priority_departments?.length ?? 0)" class="builder-chip-row">
+              <text
+                v-for="department in (detail?.priority_departments?.length ? detail.priority_departments : form.priority_departments)"
+                :key="department"
+                class="builder-chip-row__item"
+              >
+                {{ department }}
+              </text>
             </view>
           </view>
 
@@ -1024,8 +1170,112 @@ onLoad((query) => {
   gap: 16rpx;
 }
 
+.builder-section-head--stack {
+  align-items: baseline;
+}
+
 .builder-select-chip--disabled {
   opacity: 0.6;
+}
+
+.builder-meta-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+  padding: 22rpx;
+  border-radius: var(--ds-radius-lg);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(246, 248, 252, 0.92));
+  border: 2rpx solid rgba(15, 23, 42, 0.06);
+}
+
+.builder-meta-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.builder-meta-panel__note {
+  font-size: 22rpx;
+  color: var(--ds-muted-foreground);
+}
+
+.builder-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.builder-toggle-row__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.builder-toggle-row__title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: var(--ds-foreground);
+}
+
+.builder-toggle-row__meta {
+  font-size: 24rpx;
+  color: var(--ds-muted-foreground);
+}
+
+.builder-binary {
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 8rpx;
+  border-radius: var(--ds-radius-pill);
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.builder-binary__chip {
+  min-width: 86rpx;
+  padding: 16rpx 20rpx;
+  border-radius: var(--ds-radius-pill);
+  text-align: center;
+  font-size: 22rpx;
+  font-weight: 700;
+  color: var(--ds-muted-foreground);
+}
+
+.builder-binary__chip--active {
+  background: #ffffff;
+  color: var(--ds-foreground);
+  box-shadow: 0 8rpx 18rpx rgba(15, 23, 42, 0.08);
+}
+
+.builder-binary__chip--disabled {
+  opacity: 0.55;
+}
+
+.builder-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16rpx;
+}
+
+.builder-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.builder-chip-row__item {
+  display: inline-flex;
+  align-items: center;
+  min-height: 52rpx;
+  padding: 0 18rpx;
+  border-radius: var(--ds-radius-pill);
+  background: rgba(220, 38, 38, 0.06);
+  color: var(--ds-accent);
+  font-size: 22rpx;
+  font-weight: 600;
 }
 
 .builder-divider {
@@ -1127,6 +1377,17 @@ onLoad((query) => {
 
   .builder-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .builder-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 719px) {
+  .builder-toggle-row {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 </style>

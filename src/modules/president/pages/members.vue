@@ -39,8 +39,7 @@ const selectedMember = ref<OrganizationMemberResponse | null>(null);
 const presidentOrg = computed(() =>
   authStore.user.value?.organization_roles.find((role) => role.role === 'PRESIDENT' && role.is_active) ?? null,
 );
-const selectedSearchMissingUserId = computed(() => Boolean(selectedSearchStudent.value && !selectedSearchStudent.value.user_id));
-const canSubmitAdd = computed(() => Boolean(selectedSearchStudent.value?.user_id) && !isSaving.value);
+const canSubmitAdd = computed(() => Boolean(selectedSearchStudent.value) && !isSaving.value);
 const activeMembers = computed(() => members.value.filter((member) => member.is_active));
 const inactiveMembers = computed(() => members.value.filter((member) => !member.is_active));
 const displayedMembers = computed(() => (currentTab.value === 'active' ? activeMembers.value : inactiveMembers.value));
@@ -120,7 +119,7 @@ async function runSearch() {
   selectedSearchStudent.value = null;
 
   try {
-    const response = await searchOrganizationStudents(resolvedOrgId, searchQuery.value.trim());
+    const response = await searchOrganizationStudents(searchQuery.value.trim());
     searchResults.value = response.results;
   } catch (error) {
     addError.value = error instanceof Error ? error.message : 'Student search failed.';
@@ -136,7 +135,7 @@ function selectSearchStudent(student: OrganizationStudentSearchResult) {
 
 async function submitAddMember() {
   const resolvedOrgId = await ensureOrgId();
-  if (!resolvedOrgId || !selectedSearchStudent.value?.user_id || isSaving.value) {
+  if (!resolvedOrgId || !selectedSearchStudent.value || isSaving.value) {
     return;
   }
 
@@ -145,7 +144,7 @@ async function submitAddMember() {
 
   try {
     await addOrganizationMember(resolvedOrgId, {
-      student_user_id: selectedSearchStudent.value.user_id,
+      student_id: selectedSearchStudent.value.student_id,
       role: selectedRole.value,
     });
     message.value = 'Member added.';
@@ -168,12 +167,7 @@ function closeMemberPopup() {
 }
 
 async function resolveDeleteStudentId(member: OrganizationMemberResponse) {
-  const resolvedOrgId = await ensureOrgId();
-  if (!resolvedOrgId) {
-    return null;
-  }
-
-  const response = await searchOrganizationStudents(resolvedOrgId, member.student_id);
+  const response = await searchOrganizationStudents(member.student_id);
   const exactMatch = response.results.find((entry) => entry.university_id === member.student_id);
 
   return exactMatch?.student_id ?? null;
@@ -206,7 +200,7 @@ async function deleteSelectedMember() {
   try {
     const deleteStudentId = await resolveDeleteStudentId(member);
     if (!deleteStudentId) {
-      throw new Error('Unable to resolve this member for deletion. The member search endpoint may not be available yet.');
+      throw new Error('Unable to resolve this member for deletion.');
     }
 
     await deactivateOrganizationMember(resolvedOrgId, deleteStudentId);
@@ -357,13 +351,6 @@ onShow(() => {
             </view>
             <app-button variant="ghost" size="sm" @click="selectedSearchStudent = null">Change</app-button>
           </view>
-
-          <state-banner
-            v-if="selectedSearchMissingUserId"
-            tone="danger"
-            title="Search incomplete"
-            message="This search result does not include a user ID yet, so member assignment cannot be submitted."
-          />
 
           <view v-if="!selectedSearchStudent && searchResults.length" class="members-search-results">
             <view

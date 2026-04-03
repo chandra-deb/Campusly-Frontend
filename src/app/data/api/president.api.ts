@@ -1,6 +1,6 @@
 import { PRESIDENT_ENDPOINTS, VOLUNTEER_ENDPOINTS } from '@/app/core/constants/api.constants';
 import { appendQueryToPath } from '@/app/core/utils/query-string';
-import { ApiError, request } from '@/app/data/api/http.client';
+import { request } from '@/app/data/api/http.client';
 import type {
     OrganizationMemberCreateRequest,
     OrganizationMemberListParams,
@@ -56,32 +56,15 @@ export async function deactivateOrganizationMember(
 }
 
 export async function searchOrganizationStudents(
-    orgId: number,
     query: string,
 ): Promise<OrganizationStudentSearchResponse> {
-    try {
-        const response = await request<unknown>({
-            url: appendQueryToPath(PRESIDENT_ENDPOINTS.ORGANIZATION_STUDENT_SEARCH(orgId), {
-                q: query,
-                limit: 20,
-            }),
-            method: 'GET',
-        });
+    const response = await request<unknown>({
+        url: appendQueryToPath(VOLUNTEER_ENDPOINTS.STUDENT_SEARCH, {
+            q: query,
+            limit: 20,
+        }),
+        method: 'GET',
+    });
 
-        return mapOrganizationStudentSearchResponse(response);
-    } catch (error) {
-        if (!(error instanceof ApiError) || ![404, 405].includes(error.statusCode)) {
-            throw error;
-        }
-
-        const fallback = await request<unknown>({
-            url: appendQueryToPath(VOLUNTEER_ENDPOINTS.STUDENT_SEARCH, {
-                q: query,
-                limit: 20,
-            }),
-            method: 'GET',
-        });
-
-        return mapOrganizationStudentSearchResponse(fallback);
-    }
+    return mapOrganizationStudentSearchResponse(response);
 }

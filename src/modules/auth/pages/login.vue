@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
+import { SquareLock02Icon, StudentCardIcon } from '@hugeicons/core-free-icons';
 import { useAuthStore } from '@/app/store/auth.store';
 import { APP_ROUTES, isValidInternalRoute, toPageUrl } from '@/app/routes/app-routes';
 import { getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
@@ -119,7 +120,9 @@ async function submitLogin() {
               placeholder="20231234 or user@nuist.edu.cn"
             >
               <template #prefix>
-                <text class="login-page__field-prefix">ID</text>
+                <view class="login-page__field-prefix">
+                  <app-icon :icon="StudentCardIcon" :size="20" />
+                </view>
               </template>
             </app-input>
           </view>
@@ -136,7 +139,9 @@ async function submitLogin() {
               placeholder="Enter your password"
             >
               <template #prefix>
-                <text class="login-page__field-prefix">PW</text>
+                <view class="login-page__field-prefix">
+                  <app-icon :icon="SquareLock02Icon" :size="20" />
+                </view>
               </template>
             </app-input>
           </view>

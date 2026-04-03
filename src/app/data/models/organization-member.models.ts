@@ -4,9 +4,9 @@ import {
     asRecord,
     readBoolean,
     readEnum,
-    readNullableString,
     readNumber,
     readString,
+    readNullableString,
     unwrapApiPayload,
 } from '@/app/data/models/model.utils';
 
@@ -35,7 +35,7 @@ export interface OrganizationMembersResponse {
 }
 
 export interface OrganizationMemberCreateRequest {
-    student_user_id: string;
+    student_id: number;
     role: Extract<OrgRole, 'MEMBER' | 'VICE_PRESIDENT'>;
 }
 
@@ -46,7 +46,6 @@ export interface OrganizationMemberListParams {
 }
 
 export interface OrganizationStudentSearchResult {
-    user_id: string | null;
     student_id: number;
     university_id: string;
     name: string;
@@ -95,7 +94,6 @@ function mapOrganizationStudentSearchResult(raw: unknown): OrganizationStudentSe
     const source = asRecord(raw);
 
     return {
-        user_id: readNullableString(source.user_id),
         student_id: readNumber(source.student_id),
         university_id: readString(source.university_id),
         name: readString(source.name, 'Unknown Student'),

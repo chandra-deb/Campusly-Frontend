@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
-import { searchAdminStudents } from '@/app/data/api/admin.api';
 import { searchStudents } from '@/app/data/api/activities.api';
 import {
   useOrganizations,
@@ -270,13 +269,7 @@ watch(studentSearchQuery, (nextValue) => {
     isSearchingStudents.value = true;
 
     try {
-      let response;
-
-      try {
-        response = await searchAdminStudents(query);
-      } catch {
-        response = await searchStudents(query);
-      }
+      const response = await searchStudents(query);
 
       if (requestId !== studentSearchRequestId) {
         return;

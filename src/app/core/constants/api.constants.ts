@@ -117,8 +117,6 @@ export const PRESIDENT_ENDPOINTS = {
     ORGANIZATION_MEMBERS: (orgId: number | string) => `/president/organizations/${orgId}/members`,
     ORGANIZATION_MEMBER: (orgId: number | string, studentId: number | string) =>
         `/president/organizations/${orgId}/members/${studentId}`,
-    ORGANIZATION_STUDENT_SEARCH: (orgId: number | string) =>
-        `/president/organizations/${orgId}/students/search`,
 } as const;
 
 export const ADMIN_ENDPOINTS = {
@@ -126,5 +124,4 @@ export const ADMIN_ENDPOINTS = {
     ORGANIZATIONS: '/admin/organizations',
     ORGANIZATION_DETAIL: (orgId: number | string) => `/admin/organizations/${orgId}`,
     ORGANIZATION_PRESIDENT: (orgId: number | string) => `/admin/organizations/${orgId}/president`,
-    STUDENT_SEARCH: '/admin/students/search',
 } as const;
