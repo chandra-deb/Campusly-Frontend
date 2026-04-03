@@ -87,6 +87,13 @@ export function buildChromeNavItems(role: ChromeNavRole, options: ChromeNavOptio
         icon: 'briefcase',
       },
       {
+        key: 'copilot',
+        label: 'Copilot',
+        route: toPageUrl(APP_ROUTES.PRESIDENT_COPILOT),
+        matchRoutes: [APP_ROUTES.PRESIDENT_COPILOT],
+        icon: 'spark',
+      },
+      {
         key: 'activities',
         label: 'Activities',
         route: withQuery(APP_ROUTES.PRESIDENT_ACTIVITY_LIST, { orgId: presidentOrgId }),

@@ -104,6 +104,12 @@
 			}
 		},
 		{
+			"path": "modules/president/pages/copilot",
+			"style": {
+				"navigationBarTitleText": "President Copilot"
+			}
+		},
+		{
 			"path": "modules/president/pages/activity-list",
 			"style": {
 				"navigationBarTitleText": "Manage Activities"
