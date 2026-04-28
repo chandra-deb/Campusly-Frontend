@@ -204,13 +204,21 @@ async function submitRegister() {
       year: Number(formData.year),
     });
 
-    startPendingVerification(email);
-    pendingVerificationStudentId.value = studentId;
+    // TODO: Temporarily redirecting to login page instead of verification
+    // Previous implementation (to be re-enabled later):
+    // startPendingVerification(email);
+    // pendingVerificationStudentId.value = studentId;
+    // showToast('Account created. Enter the verification code sent to your student email.', 'success');
+    // setTimeout(() => {
+    //   uni.redirectTo({
+    //     url: buildVerifyEmailUrl(studentId),
+    //   });
+    // }, 500);
 
-    showToast('Account created. Enter the verification code sent to your student email.', 'success');
+    showToast('Account created. You can now log in.', 'success');
     setTimeout(() => {
       uni.redirectTo({
-        url: buildVerifyEmailUrl(studentId),
+        url: toPageUrl(APP_ROUTES.AUTH_LOGIN),
       });
     }, 500);
   } catch (error) {
