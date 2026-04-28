@@ -1,6 +1,7 @@
 import { API_CONFIG } from '@/app/core/constants/api.constants';
-import { clearTokens, getAccessToken } from '@/app/core/services/token.service';
+import { getAccessToken } from '@/app/core/services/token.service';
 import { refreshAccessToken } from '@/app/core/services/token-refresh.service';
+import { useAuthStore } from '@/app/store/auth.store';
 
 export interface RequestOptions {
     url: string;
@@ -79,7 +80,7 @@ export async function request<T>(options: RequestOptions): Promise<T> {
         try {
             newAccessToken = await refreshAccessToken();
         } catch (error) {
-            clearTokens();
+            useAuthStore().logout();
             throw error;
         }
 
@@ -98,7 +99,7 @@ export async function request<T>(options: RequestOptions): Promise<T> {
         // Refresh succeeded, so preserve session for business errors.
         // Only clear tokens when retry still reports unauthorized.
         if (retryResponse.statusCode === 401) {
-            clearTokens();
+            useAuthStore().logout();
             throw new ApiError('Unauthorized', retryResponse.statusCode, retryResponse.data);
         }
 
