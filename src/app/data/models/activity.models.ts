@@ -35,6 +35,7 @@ export interface ActivitySummary {
     is_priority_activity?: boolean;
     start_date?: string | null;
     end_date?: string | null;
+    required_platform_for_competition?: string | null;
 }
 
 export interface ActivitySession {
@@ -558,6 +559,7 @@ export function mapActivitySummary(raw: unknown): ActivitySummary {
         is_priority_activity: readBoolean(source.is_priority_activity, false),
         start_date: readNullableString(source.start_date),
         end_date: readNullableString(source.end_date),
+        required_platform_for_competition: readNullableString(source.required_platform_for_competition),
     };
 }
 
@@ -616,4 +618,46 @@ export function unwrapApiPayload<T>(raw: unknown): T {
     }
 
     return raw as T;
+}
+
+export interface CompetitionResult {
+    rank: number;
+    score: number;
+    time_taken: number;
+    handle: string;
+    avatar_url: string | null;
+    student_id: number;
+    student_name: string;
+    student_department: string;
+}
+
+export interface CompetitionLeaderboardResponse {
+    activity_id: number;
+    activity_title: string;
+    platform: string;
+    total_participants: number;
+    results: CompetitionResult[];
+}
+
+export function mapCompetitionResult(raw: any): CompetitionResult {
+    return {
+        rank: Number(raw?.rank) || 0,
+        score: Number(raw?.score) || 0,
+        time_taken: Number(raw?.time_taken) || 0,
+        handle: String(raw?.handle || ''),
+        avatar_url: raw?.avatar_url ? String(raw.avatar_url) : null,
+        student_id: Number(raw?.student_id) || 0,
+        student_name: String(raw?.student_name || ''),
+        student_department: String(raw?.student_department || '')
+    };
+}
+
+export function mapCompetitionLeaderboardResponse(raw: any): CompetitionLeaderboardResponse {
+    return {
+        activity_id: Number(raw?.activity_id) || 0,
+        activity_title: String(raw?.activity_title || ''),
+        platform: String(raw?.platform || ''),
+        total_participants: Number(raw?.total_participants) || 0,
+        results: Array.isArray(raw?.results) ? raw.results.map(mapCompetitionResult) : []
+    };
 }

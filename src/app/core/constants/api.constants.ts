@@ -32,6 +32,7 @@ export const ACTIVITY_ENDPOINTS = {
         `/activities/${activityId}/progress`,
     ATTENDANCE_CHECK: (token: string) => `/attendance/check?token=${encodeURIComponent(token)}`,
     ATTENDANCE_MARK: '/attendance/mark',
+    LEADERBOARD: (activityId: number | string) => `/competitions/activities/${activityId}/results`,
 } as const;
 
 export const COMPETITION_PROFILE_ENDPOINTS = {

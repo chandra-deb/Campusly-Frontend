@@ -570,6 +570,16 @@ function openParticipants() {
   });
 }
 
+function openRankings() {
+  if (!detail.value) {
+    return;
+  }
+
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_RANKINGS)}?activityId=${detail.value.id}&title=${encodeURIComponent(detail.value.title)}`,
+  });
+}
+
 function buildShareLink(activityIdToShare: number): string {
   const inviteQuery = inviteToken.value ? `?invite=${encodeURIComponent(inviteToken.value)}` : '';
 
@@ -1320,6 +1330,14 @@ onLoad((query = {}) => {
         <up-icon name="arrow-right" size="20" color="#94a3b8"></up-icon>
       </view>
 
+      <view v-if="detail.required_platform_for_competition" class="section-card action-card trophy-card" @click="openRankings">
+        <view class="action-copy">
+          <text class="action-title">Leaderboard</text>
+          <text class="action-sub">View competition rankings & scores</text>
+        </view>
+        <!-- <up-icon name="" size="24" color="#d97706"></up-icon> -->
+      </view>
+
       <view v-if="!isRegistrationOpen && (isRegistered || isCompleted)" class="section-card progress-card" @click="openProgress">
         <view class="action-copy">
           <text class="action-title">My Progress</text>
@@ -1782,6 +1800,11 @@ onLoad((query = {}) => {
 .progress-card {
   background: linear-gradient(145deg, rgba(37, 99, 235, 0.12) 0%, #ffffff 64%);
   border: 1px solid rgba(37, 99, 235, 0.18);
+}
+
+.trophy-card {
+  background: linear-gradient(145deg, rgba(217, 119, 6, 0.12) 0%, #ffffff 64%);
+  border: 1px solid rgba(217, 119, 6, 0.2);
 }
 
 .action-title {
