@@ -1322,7 +1322,8 @@ onLoad((query = {}) => {
         <text class="body-text">{{ detail.description }}</text>
       </view>
 
-      <view v-if="!isRegistrationOpen" class="section-card action-card" @click="openParticipants">
+      <!-- <view v-if="!isRegistrationOpen" class="section-card action-card" @click="openParticipants"> -->
+      <view class="section-card action-card" @click="openParticipants">
         <view class="action-copy">
           <text class="action-title">Who’s Joining</text>
           <text class="action-sub">View participant list</text>
