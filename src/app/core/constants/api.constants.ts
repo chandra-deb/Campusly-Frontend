@@ -33,3 +33,8 @@ export const ACTIVITY_ENDPOINTS = {
     ATTENDANCE_CHECK: (token: string) => `/attendance/check?token=${encodeURIComponent(token)}`,
     ATTENDANCE_MARK: '/attendance/mark',
 } as const;
+
+export const COMPETITION_PROFILE_ENDPOINTS = {
+    LIST: '/me/competition-profiles',
+    ADD: '/me/competition-profiles',
+} as const;
