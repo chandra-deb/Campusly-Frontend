@@ -1,0 +1,219 @@
+// Vibrant Campus Design System Tokens
+// Based on Chinese-style "Super App" aesthetic with 3 theme palettes
+
+// =============================================================================
+// THEME 1: Prosperity Red (Default) - JD.com, Pinduoduo style
+// High energy, urgency, prosperity
+// =============================================================================
+
+// Brand Colors
+$primary: #E63946;
+$primary-light: #FF6B6B;
+$primary-dark: #C1121F;
+$secondary: #FF8C42;
+$accent: #FFD700;
+
+// Gradient Colors (Chinese-style gradient buttons/cards)
+$gradient-start: #E63946;
+$gradient-end: #FF8C42;
+$primary-gradient: linear-gradient(135deg, $gradient-start, $gradient-end);
+$button-gradient: linear-gradient(90deg, $gradient-start, $gradient-end);
+
+// Background Colors
+$background: #F5F5F5;
+$surface: #FFFFFF;
+$card: #FFFFFF;
+
+// Text Colors
+$text-primary: #1A1A1A;
+$text-secondary: #666666;
+$text-on-primary: #FFFFFF;
+$text-hint: #999999;
+
+// Status Colors
+$success: #4CAF50;
+$warning: #FF9800;
+$error: #F44336;
+$info: #2196F3;
+
+// UI Element Colors
+$divider: #EEEEEE;
+$border: #E0E0E0;
+$shadow: rgba(0, 0, 0, 0.1);
+$disabled: #BDBDBD;
+
+// Badge Colors
+$badge: #E63946;
+$badge-text: #FFFFFF;
+
+// Icon Colors
+$icon-primary: #1A1A1A;
+$icon-secondary: #666666;
+$icon-active: #E63946;
+
+// Bottom Navigation
+$nav-bar-background: #FFFFFF;
+$nav-bar-active: #E63946;
+$nav-bar-inactive: #999999;
+
+// =============================================================================
+// THEME 2: Tech Blue - Alipay, Tencent style
+// Trustworthy, modern, professional
+// =============================================================================
+
+$tech-blue: (
+  primary: #1890FF,
+  primary-light: #40A9FF,
+  primary-dark: #096DD9,
+  secondary: #722ED1,
+  accent: #13C2C2,
+  gradient-start: #1890FF,
+  gradient-end: #722ED1,
+  background: #F0F2F5,
+  surface: #FFFFFF,
+  text-primary: #1A1A1A,
+  text-secondary: #666666,
+  success: #52C41A,
+  warning: #FAAD14,
+  error: #FF4D4F,
+  info: #1890FF,
+  divider: #E8E8E8,
+  border: #D9D9D9,
+  nav-bar-active: #1890FF,
+);
+
+// =============================================================================
+// THEME 3: Premium Gold - Meituan VIP style
+// High-end, exclusive, premium features
+// =============================================================================
+
+$premium-gold: (
+  primary: #D4A574,
+  primary-light: #E8C9A0,
+  primary-dark: #B8860B,
+  secondary: #2C2C2C,
+  accent: #FFD700,
+  gradient-start: #D4A574,
+  gradient-end: #B8860B,
+  background: #FAF8F5,
+  surface: #FFFFFF,
+  text-primary: #2C2C2C,
+  text-secondary: #666666,
+  success: #52C41A,
+  warning: #FAAD14,
+  error: #CF1322,
+  info: #1890FF,
+  divider: #F0E6D8,
+  border: #E8DCC8,
+  nav-bar-active: #D4A574,
+);
+
+// =============================================================================
+// Legacy Material Design Tokens (for backward compatibility)
+// =============================================================================
+
+$surface-dim: #dbdad9;
+$surface-bright: #fbf9f9;
+$surface-container-lowest: #ffffff;
+$surface-container-low: #f5f3f3;
+$surface-container: #efeded;
+$surface-container-high: #e9e8e7;
+$surface-container-highest: #e3e2e2;
+$on-surface: #1b1c1c;
+$on-surface-variant: #5a403e;
+$inverse-surface: #303031;
+$inverse-on-surface: #f2f0f0;
+$outline: #8e706d;
+$outline-variant: #e3bebb;
+$on-primary: #ffffff;
+$primary-container: #d63a3c;
+$on-primary-container: #fffbff;
+$inverse-primary: #ffb3ae;
+$on-secondary: #ffffff;
+$secondary-container: #fc8a40;
+$on-secondary-container: #672c00;
+$tertiary: #755700;
+$on-tertiary: #ffffff;
+$tertiary-container: #936f03;
+$on-tertiary-container: #fffbff;
+$error-container: #ffdad6;
+$on-error-container: #93000a;
+$sunset-gradient: $primary-gradient;
+
+// =============================================================================
+// Typography
+// =============================================================================
+
+$font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+$h1-size: 24px;
+$h1-weight: 700;
+$h1-line: 32px;
+
+$h2-size: 20px;
+$h2-weight: 700;
+$h2-line: 28px;
+
+$h3-size: 18px;
+$h3-weight: 600;
+$h3-line: 24px;
+
+$body-lg-size: 16px;
+$body-lg-weight: 500;
+$body-lg-line: 24px;
+
+$body-md-size: 14px;
+$body-md-weight: 400;
+$body-md-line: 20px;
+
+$label-bold-size: 12px;
+$label-bold-weight: 700;
+$label-bold-line: 16px;
+$label-bold-letter: 0.02em;
+
+$label-sm-size: 11px;
+$label-sm-weight: 500;
+$label-sm-line: 14px;
+
+// =============================================================================
+// Spacing (4px baseline)
+// =============================================================================
+
+$spacing-base: 4px;
+$spacing-xs: 8px;
+$spacing-sm: 12px;
+$spacing-md: 16px;
+$spacing-lg: 24px;
+$spacing-xl: 32px;
+$container-margin: 20px;
+$gutter: 16px;
+
+// =============================================================================
+// Border Radius
+// =============================================================================
+
+$radius-sm: 0.25rem;
+$radius: 0.5rem;
+$radius-md: 0.75rem;
+$radius-lg: 1rem;
+$radius-xl: 1.5rem;
+$radius-full: 9999px;
+
+// =============================================================================
+// Shadows
+// =============================================================================
+
+$shadow-ambient: 0 10px 20px rgba(0, 0, 0, 0.05);
+$shadow-interactive: 0 12px 24px rgba(230, 57, 70, 0.15);
+$shadow-elevated: 0 15px 30px rgba(0, 0, 0, 0.1);
+
+// =============================================================================
+// Activity Type Colors
+// =============================================================================
+
+$activity-general-bg: #e3f2fd;
+$activity-general-icon: #1565c0;
+$activity-workshop-bg: #fce4cc;
+$activity-workshop-icon: $secondary;
+$activity-competition-bg: #fff3d6;
+$activity-competition-icon: $tertiary;
