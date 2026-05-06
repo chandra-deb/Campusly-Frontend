@@ -158,6 +158,9 @@ function selectTab(index: number) {
 
 function rowStatusLabel(row: ParticipantRow): string {
   if (row.kind === 'waitlist') {
+    if (row.data.status === 'EXPIRED') {
+      return 'Expired';
+    }
     return `Waitlist #${row.data.position}`;
   }
 
@@ -298,7 +301,10 @@ onPullDownRefresh(handlePullDownRefresh);
           v-for="(row, index) in filteredRows"
           :key="`${row.kind}-${row.data.student_name}-${index}`"
           class="participant-card"
-          :class="{ 'participant-card-waitlist': row.kind === 'waitlist' }"
+          :class="{
+            'participant-card-waitlist': row.kind === 'waitlist' && row.data.status !== 'EXPIRED',
+            'participant-card-expired': row.kind === 'waitlist' && row.data.status === 'EXPIRED',
+          }"
         >
           <view
             class="avatar"
@@ -314,7 +320,10 @@ onPullDownRefresh(handlePullDownRefresh);
           <view class="participant-copy">
             <view class="name-row">
               <text class="participant-name">{{ row.data.student_name }}</text>
-              <view class="status-badge" :class="{ 'status-badge-waitlist': row.kind === 'waitlist' }">
+              <view class="status-badge" :class="{
+                'status-badge-waitlist': row.kind === 'waitlist' && row.data.status !== 'EXPIRED',
+                'status-badge-expired': row.kind === 'waitlist' && row.data.status === 'EXPIRED',
+              }">
                 <text>{{ rowStatusLabel(row) }}</text>
               </view>
             </view>
@@ -507,6 +516,11 @@ onPullDownRefresh(handlePullDownRefresh);
   border-color: #fed7aa;
 }
 
+.participant-card-expired {
+  border-color: #e2e8f0;
+  opacity: 0.6;
+}
+
 .avatar {
   width: 72rpx;
   height: 72rpx;
@@ -539,6 +553,10 @@ onPullDownRefresh(handlePullDownRefresh);
   color: #0f172a;
 }
 
+.participant-card-expired .participant-name {
+  color: #94a3b8;
+}
+
 .status-badge {
   background: #dcfce7;
   color: #166534;
@@ -551,6 +569,11 @@ onPullDownRefresh(handlePullDownRefresh);
 .status-badge-waitlist {
   background: #ffedd5;
   color: #c2410c;
+}
+
+.status-badge-expired {
+  background: #e2e8f0;
+  color: #64748b;
 }
 
 .meta-row {

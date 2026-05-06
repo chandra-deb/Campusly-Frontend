@@ -117,6 +117,7 @@ export interface PublicWaitlistEntry {
     student_name: string;
     student_department?: string | null;
     joined_at: string;
+    status: 'WAITING' | 'EXPIRED';
 }
 
 export interface ActivityParticipantsResponse {
@@ -431,12 +432,14 @@ function mapPublicParticipant(raw: unknown): PublicParticipant {
 
 function mapPublicWaitlistEntry(raw: unknown): PublicWaitlistEntry {
     const source = asRecord(raw);
+    const status = readEnum(source.status, ['WAITING', 'EXPIRED'] as const, 'WAITING');
 
     return {
         position: readNumber(source.position),
         student_name: readString(source.student_name, 'Unknown Student'),
         student_department: readNullableString(source.student_department),
         joined_at: readString(source.joined_at),
+        status,
     };
 }
 
