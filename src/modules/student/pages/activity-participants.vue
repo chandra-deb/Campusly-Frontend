@@ -185,9 +185,9 @@ function avatarInitials(name: string): string {
 }
 
 function avatarColor(name: string): string {
-  const palette = ['#2563eb', '#0d9488', '#ea580c', '#7c3aed', '#db2777', '#0891b2', '#16a34a'];
+  const palette = ['#E63946', '#FF8C42', '#FFD700', '#4CAF50', '#2196F3', '#722ED1', '#13C2C2'];
   const code = Array.from(name).reduce((sum, char) => sum + char.charCodeAt(0), 0);
-  return palette[code % palette.length] ?? '#2563eb';
+  return palette[code % palette.length] ?? '#E63946';
 }
 
 function formatTimestamp(value?: string | null): string {
@@ -329,12 +329,12 @@ onPullDownRefresh(handlePullDownRefresh);
             </view>
 
             <view v-if="row.data.student_department" class="meta-row">
-              <up-icon name="grid" size="14" color="#64748b" />
+              <up-icon name="grid" size="14" color="#666666" />
               <text>{{ row.data.student_department }}</text>
             </view>
 
             <view class="meta-row">
-              <up-icon name="clock" size="14" color="#64748b" />
+              <up-icon name="clock" size="14" color="#666666" />
               <text class="mono-time">{{ formatTimestamp(rowTimestamp(row)) }}</text>
             </view>
           </view>
@@ -348,41 +348,45 @@ onPullDownRefresh(handlePullDownRefresh);
   </view>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
+@import '@/styles/design-tokens.scss';
+
 .participants-page {
   min-height: 100vh;
-  padding: 28rpx;
+  padding: $container-margin;
   display: flex;
   flex-direction: column;
-  gap: 20rpx;
-  background: #f3f7fb;
+  gap: $spacing-sm;
+  background: $background;
 }
 
 .page-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16rpx;
+  gap: $spacing-sm;
 }
 
 .page-title {
   display: block;
-  font-size: 38rpx;
-  font-weight: 700;
-  color: #0f172a;
+  font-family: $font-family;
+  font-size: $h1-size;
+  font-weight: $h1-weight;
+  color: $text-primary;
 }
 
 .page-subtitle {
   display: block;
-  margin-top: 6rpx;
-  font-size: 24rpx;
-  color: #64748b;
+  margin-top: $spacing-base;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  color: $text-secondary;
 }
 
 .content-wrap {
   display: flex;
   flex-direction: column;
-  gap: 16rpx;
+  gap: $spacing-sm;
 }
 
 .capacity-card,
@@ -390,198 +394,210 @@ onPullDownRefresh(handlePullDownRefresh);
 .state-card,
 .participant-card,
 .tabs-row {
-  background: #ffffff;
-  border-radius: 18rpx;
-  box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.07);
+  background: $surface;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-ambient;
 }
 
 .capacity-card {
-  padding: 22rpx;
+  padding: $spacing-md;
   display: flex;
   flex-direction: column;
-  gap: 14rpx;
+  gap: $spacing-xs;
 }
 
 .capacity-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16rpx;
+  gap: $spacing-sm;
 }
 
 .section-title {
-  font-size: 28rpx;
-  font-weight: 700;
-  color: #0f172a;
+  font-family: $font-family;
+  font-size: $h3-size;
+  font-weight: $h3-weight;
+  color: $text-primary;
 }
 
 .capacity-meta {
-  font-size: 24rpx;
-  color: #475569;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  color: $text-secondary;
 }
 
 .capacity-bar-track {
   width: 100%;
   height: 14rpx;
-  border-radius: 999rpx;
-  background: #e2e8f0;
+  border-radius: $radius-full;
+  background: $divider;
   overflow: hidden;
 }
 
 .capacity-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, #2563eb, #0ea5e9);
+  background: $sunset-gradient;
 }
 
 .capacity-row {
   display: flex;
-  gap: 12rpx;
+  gap: $spacing-xs;
   flex-wrap: wrap;
 }
 
 .capacity-chip {
-  font-size: 22rpx;
-  color: #334155;
-  background: #eff6ff;
-  border-radius: 999rpx;
-  padding: 8rpx 16rpx;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  color: $text-secondary;
+  background: rgba($primary, 0.08);
+  border-radius: $radius-full;
+  padding: $spacing-base $spacing-sm;
 }
 
 .search-card {
-  padding: 16rpx;
+  padding: $spacing-sm;
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: $spacing-xs;
 }
 
 .search-input {
   flex: 1;
-  font-size: 26rpx;
+  font-family: $font-family;
+  font-size: $body-md-size;
   line-height: 1.4;
-  color: #0f172a;
+  color: $text-primary;
 }
 
 .tabs-row {
-  padding: 10rpx;
+  padding: $spacing-xs;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10rpx;
+  gap: $spacing-xs;
 }
 
 .tab-item {
-  border-radius: 12rpx;
-  border: 1px solid #cbd5e1;
-  padding: 14rpx 8rpx;
+  border-radius: $radius-md;
+  border: 1px solid $border;
+  padding: $spacing-sm $spacing-xs;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4rpx;
+  gap: $spacing-base;
 }
 
 .tab-item.selected {
-  border-color: #2563eb;
-  background: #eff6ff;
+  border-color: transparent;
+  background: $sunset-gradient;
 }
 
 .tab-count {
-  font-size: 28rpx;
-  font-weight: 700;
-  color: #0f172a;
+  font-family: $font-family;
+  font-size: $h3-size;
+  font-weight: $h3-weight;
+  color: $text-primary;
 }
 
 .tab-item.selected .tab-count,
 .tab-item.selected .tab-label {
-  color: #1d4ed8;
+  color: $text-on-primary;
 }
 
 .tab-label {
-  font-size: 21rpx;
-  color: #475569;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  color: $text-secondary;
 }
 
 .list-wrap {
   display: flex;
   flex-direction: column;
-  gap: 12rpx;
+  gap: $spacing-xs;
 }
 
 .participant-card {
-  padding: 20rpx;
-  border: 1px solid #e2e8f0;
+  padding: $spacing-md;
+  border: 1px solid $border;
   display: flex;
-  gap: 14rpx;
+  gap: $spacing-sm;
 }
 
 .participant-card-waitlist {
-  border-color: #fed7aa;
+  border-color: rgba($warning, 0.3);
 }
 
 .participant-card-expired {
-  border-color: #e2e8f0;
+  border-color: $border;
   opacity: 0.6;
 }
 
 .avatar {
   width: 72rpx;
   height: 72rpx;
-  border-radius: 999rpx;
-  border: 2px solid transparent;
+  border-radius: $radius-full;
+  border: 2px solid $primary;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24rpx;
-  font-weight: 700;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $h3-weight;
+  color: $primary;
+  background: rgba($primary, 0.1);
 }
 
 .participant-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: $spacing-xs;
 }
 
 .name-row {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: $spacing-xs;
 }
 
 .participant-name {
   flex: 1;
-  font-size: 28rpx;
-  font-weight: 600;
-  color: #0f172a;
+  font-family: $font-family;
+  font-size: $h3-size;
+  font-weight: $h3-weight;
+  color: $text-primary;
 }
 
 .participant-card-expired .participant-name {
-  color: #94a3b8;
+  color: $text-hint;
 }
 
 .status-badge {
-  background: #dcfce7;
+  background: #ecfdf3;
   color: #166534;
   padding: 4rpx 12rpx;
-  border-radius: 999rpx;
-  font-size: 20rpx;
-  font-weight: 700;
+  border-radius: $radius-full;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  font-weight: $label-bold-weight;
 }
 
 .status-badge-waitlist {
-  background: #ffedd5;
+  background: #fff7ed;
   color: #c2410c;
 }
 
 .status-badge-expired {
-  background: #e2e8f0;
-  color: #64748b;
+  background: #f8fafc;
+  color: $text-secondary;
 }
 
 .meta-row {
   display: flex;
   align-items: center;
-  gap: 8rpx;
-  font-size: 22rpx;
-  color: #64748b;
+  gap: $spacing-xs;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  color: $text-secondary;
 }
 
 .mono-time {
@@ -589,24 +605,26 @@ onPullDownRefresh(handlePullDownRefresh);
 }
 
 .state-card {
-  padding: 24rpx;
+  padding: $spacing-lg;
   display: flex;
   flex-direction: column;
-  gap: 12rpx;
+  gap: $spacing-sm;
 }
 
 .state-title {
-  font-size: 30rpx;
-  font-weight: 600;
-  color: #1e293b;
+  font-family: $font-family;
+  font-size: $h3-size;
+  font-weight: $h3-weight;
+  color: $text-primary;
 }
 
 .state-message {
-  font-size: 24rpx;
-  color: #64748b;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  color: $text-secondary;
 }
 
 .empty-wrap {
-  padding: 28rpx 0;
+  padding: $spacing-lg 0;
 }
 </style>
