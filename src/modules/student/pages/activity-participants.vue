@@ -159,7 +159,7 @@ function selectTab(index: number) {
 function rowStatusLabel(row: ParticipantRow): string {
   if (row.kind === 'waitlist') {
     if (row.data.status === 'EXPIRED') {
-      return 'Expired';
+      return `#${row.data.position} Expired`;
     }
     return `Waitlist #${row.data.position}`;
   }
