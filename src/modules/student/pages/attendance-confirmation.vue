@@ -424,7 +424,7 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
             <view class="receipt-row" v-if="verifiedBy">
               <text class="receipt-key">Verified By</text>
               <view class="receipt-value-verified">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="#4CAF50"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
                 <text>{{ verifiedBy }}</text>
               </view>
             </view>
