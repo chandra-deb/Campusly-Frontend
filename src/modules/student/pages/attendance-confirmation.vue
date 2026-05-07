@@ -543,7 +543,7 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
 // =============================================================================
 
 .hero-banner {
-  padding: 36px $spacing-lg 52px;
+  padding: 12vh $spacing-lg 52px;
   text-align: center;
 }
 

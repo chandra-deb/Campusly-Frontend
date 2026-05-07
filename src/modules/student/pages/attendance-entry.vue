@@ -93,6 +93,7 @@ onLoad((query = {}) => {
   align-items: center;
   justify-content: center;
   padding: $spacing-xl;
+  box-sizing: border-box;
 }
 
 .entry-loader {
