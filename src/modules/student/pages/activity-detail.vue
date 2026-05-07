@@ -1646,11 +1646,16 @@ onLoad((query = {}) => {
   color: $text-secondary;
 }
 
-.session-sub,
+.session-sub {
+  font-family: $font-family;
+  font-size: $body-md-size;
+  color: $text-secondary;
+}
+
 .stamp-desc {
-  font-size: 24rpx;
-  color: #475569;
-  line-height: 1.5;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  color: $text-secondary;
 }
 
 .status-row {
@@ -1719,8 +1724,8 @@ onLoad((query = {}) => {
 }
 
 .rewards-card {
-  background: linear-gradient(144deg, #fff6e8 0%, #ffffff 100%);
-  border: 1px solid rgba(251, 146, 60, 0.3);
+  background: linear-gradient(144deg, rgba($warning, 0.05) 0%, $surface 100%);
+  border: 1px solid rgba($warning, 0.2);
 }
 
 .stamp-item {
@@ -1735,11 +1740,11 @@ onLoad((query = {}) => {
 .stamp-bullet {
   width: 30rpx;
   height: 30rpx;
-  border-radius: 50%;
+  border-radius: $radius-full;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(251, 146, 60, 0.18);
+  background: rgba($warning, 0.18);
 }
 
 .stamp-copy {
@@ -1747,11 +1752,11 @@ onLoad((query = {}) => {
   min-width: 0;
 }
 
-.stamp-name,
-.session-time {
-  font-size: 26rpx;
-  color: #0f172a;
-  font-weight: 600;
+.stamp-name {
+  font-family: $font-family;
+  font-size: $body-lg-size;
+  font-weight: $body-lg-weight;
+  color: $text-primary;
 }
 
 .section-head-sessions {
