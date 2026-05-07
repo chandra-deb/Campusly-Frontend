@@ -60,41 +60,136 @@ onLoad((query = {}) => {
 
 <template>
   <view class="attendance-entry-page">
-    <up-loading-page :loading="isResolving" loading-text="Processing attendance link" />
+    <view v-if="isResolving" class="entry-gradient">
+      <view class="entry-loader">
+        <view class="spinner" />
+        <text class="entry-title">Checking Attendance</text>
+        <text class="entry-subtitle">Processing attendance link...</text>
+        <view class="shimmer-bar">
+          <view class="shimmer-track" />
+        </view>
+      </view>
+    </view>
 
-    <view v-if="!isResolving && errorMessage" class="state-card">
-      <text class="state-title">Unable to process QR link</text>
-      <text class="state-message">{{ errorMessage }}</text>
-      <up-button type="primary" @click="goToActivities">Open Activities</up-button>
+    <view v-else class="entry-gradient">
+      <view class="entry-card error-card">
+        <text class="entry-card-title">Unable to process QR link</text>
+        <text class="entry-card-message">{{ errorMessage }}</text>
+        <button class="gradient-btn" @click="goToActivities">Open Activities</button>
+      </view>
     </view>
   </view>
 </template>
 
 <style scoped>
+@import '@/styles/design-tokens.scss';
+
 .attendance-entry-page {
   min-height: 100vh;
-  padding: 28rpx;
-  background: #f3f7fb;
 }
 
-.state-card {
-  background: #fff;
-  border-radius: 18rpx;
-  padding: 24rpx;
+.entry-gradient {
+  min-height: 100vh;
+  background: $primary-gradient;
   display: flex;
-  flex-direction: column;
-  gap: 12rpx;
-  box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.07);
+  align-items: center;
+  justify-content: center;
+  padding: $spacing-xl;
 }
 
-.state-title {
-  font-size: 30rpx;
-  font-weight: 600;
-  color: #1e293b;
+.entry-loader {
+  text-align: center;
 }
 
-.state-message {
-  font-size: 24rpx;
-  color: #64748b;
+.spinner {
+  width: 48px;
+  height: 48px;
+  border: 4px solid rgba(255, 255, 255, 0.25);
+  border-top-color: $text-on-primary;
+  border-radius: 50%;
+  margin: 0 auto $spacing-lg;
+  animation: spin 1s linear infinite;
+}
+
+.entry-title {
+  display: block;
+  color: $text-on-primary;
+  font-size: $h2-size;
+  font-weight: $h2-weight;
+  margin-bottom: $spacing-xs;
+}
+
+.entry-subtitle {
+  display: block;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: $body-md-size;
+  margin-bottom: 28px;
+}
+
+.shimmer-bar {
+  width: 200px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.25);
+  border-radius: $radius-full;
+  margin: 0 auto;
+  overflow: hidden;
+}
+
+.shimmer-track {
+  width: 50%;
+  height: 100%;
+  background: $text-on-primary;
+  border-radius: $radius-full;
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+
+.entry-card {
+  background: $surface;
+  border-radius: $radius-xl;
+  padding: $spacing-lg;
+  box-shadow: $shadow-elevated;
+  max-width: 400px;
+  width: 100%;
+  text-align: center;
+}
+
+.error-card {
+  border-top: 4px solid $error;
+}
+
+.entry-card-title {
+  display: block;
+  font-size: $h3-size;
+  font-weight: $h3-weight;
+  color: $text-primary;
+  margin-bottom: $spacing-xs;
+}
+
+.entry-card-message {
+  display: block;
+  font-size: $body-md-size;
+  color: $text-secondary;
+  margin-bottom: $spacing-lg;
+}
+
+.gradient-btn {
+  width: 100%;
+  background: $button-gradient;
+  color: $text-on-primary;
+  border: none;
+  border-radius: $radius-lg;
+  padding: $spacing-md;
+  font-size: $body-lg-size;
+  font-weight: $body-lg-weight;
+  box-shadow: $shadow-interactive;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
 }
 </style>
