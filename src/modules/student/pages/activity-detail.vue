@@ -1771,8 +1771,9 @@ onLoad((query = {}) => {
 }
 
 .session-count {
-  font-size: 22rpx;
-  color: #64748b;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  color: $text-secondary;
 }
 
 .timeline-list {
@@ -1797,21 +1798,22 @@ onLoad((query = {}) => {
 .timeline-dot {
   width: 36rpx;
   height: 36rpx;
-  border-radius: 50%;
-  background: rgba(37, 99, 235, 0.1);
-  border: 1px solid rgba(37, 99, 235, 0.3);
-  color: #1d4ed8;
+  border-radius: $radius-full;
+  background: rgba($primary, 0.1);
+  border: 1px solid rgba($primary, 0.3);
+  color: $primary;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 19rpx;
-  font-weight: 700;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  font-weight: $label-bold-weight;
 }
 
 .timeline-line {
   width: 2rpx;
   flex: 1;
-  background: #d9e2f1;
+  background: $divider;
   margin: 6rpx 0;
 }
 
@@ -1830,8 +1832,9 @@ onLoad((query = {}) => {
 }
 
 .session-location {
-  font-size: 23rpx;
-  color: #1d4ed8;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  color: $primary;
   text-decoration: underline;
 }
 
@@ -1847,25 +1850,29 @@ onLoad((query = {}) => {
 }
 
 .progress-card {
-  background: linear-gradient(145deg, rgba(37, 99, 235, 0.12) 0%, #ffffff 64%);
-  border: 1px solid rgba(37, 99, 235, 0.18);
+  background: linear-gradient(145deg, rgba($primary, 0.12) 0%, $surface 64%);
+  border: 1px solid rgba($primary, 0.18);
 }
 
 .trophy-card {
-  background: linear-gradient(145deg, rgba(217, 119, 6, 0.12) 0%, #ffffff 64%);
-  border: 1px solid rgba(217, 119, 6, 0.2);
+  background: linear-gradient(145deg, rgba($accent, 0.12) 0%, $surface 64%);
+  border: 1px solid rgba($accent, 0.2);
 }
 
 .action-title {
-  font-size: 29rpx;
-  font-weight: 700;
-  color: #0f172a;
+  font-family: $font-family;
+  font-size: $h3-size;
+  font-weight: $h3-weight;
+  line-height: $h3-line;
+  color: $text-primary;
 }
 
 .action-sub {
-  margin-top: 3rpx;
-  font-size: 23rpx;
-  color: #64748b;
+  margin-top: $spacing-base;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $body-md-weight;
+  color: $text-secondary;
 }
 
 .cta-sticky-wrap {
