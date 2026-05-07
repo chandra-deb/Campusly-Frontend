@@ -1437,10 +1437,10 @@ onLoad((query = {}) => {
   background: rgba(255, 255, 255, 0.15);
   color: $text-on-primary;
   font-family: $font-family;
-  font-size: $label-sm-size;
+  font-size: $label-bold-size;
   font-weight: $label-bold-weight;
-  line-height: $label-sm-line;
-  letter-spacing: 0.5rpx;
+  line-height: $label-bold-line;
+  letter-spacing: $label-bold-letter;
 }
 
 .share-btn {
