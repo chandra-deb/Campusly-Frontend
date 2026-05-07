@@ -1228,7 +1228,7 @@ onLoad((query = {}) => {
         <view class="facts-grid">
           <view class="fact-item">
             <view class="fact-icon">
-              <up-icon name="calendar" size="20" color="#1d4ed8"></up-icon>
+              <up-icon name="calendar" size="20" color="#E63946"></up-icon>
             </view>
             <view class="fact-copy">
               <text class="fact-label">{{ nextSession ? 'Next Session' : 'Date' }}</text>
@@ -1238,7 +1238,7 @@ onLoad((query = {}) => {
 
           <view class="fact-item">
             <view class="fact-icon">
-              <up-icon name="clock" size="20" color="#1d4ed8"></up-icon>
+              <up-icon name="clock" size="20" color="#E63946"></up-icon>
             </view>
             <view class="fact-copy">
               <text class="fact-label">{{ nextSession ? 'Time' : 'Status' }}</text>
@@ -1248,7 +1248,7 @@ onLoad((query = {}) => {
 
           <view class="fact-item">
             <view class="fact-icon">
-              <up-icon name="account" size="20" color="#1d4ed8"></up-icon>
+              <up-icon name="account" size="20" color="#E63946"></up-icon>
             </view>
             <view class="fact-copy">
               <text class="fact-label">Capacity</text>
@@ -1305,7 +1305,7 @@ onLoad((query = {}) => {
         <view class="stamp-list">
           <view v-for="rule in detail.stamp_rules" :key="rule.id" class="stamp-item">
             <view class="stamp-bullet">
-              <up-icon name="checkmark" size="14" color="#c2410c"></up-icon>
+              <up-icon name="checkmark" size="14" color="#FF9800"></up-icon>
             </view>
             <view class="stamp-copy">
               <text class="stamp-name">{{ rule.name }}</text>
