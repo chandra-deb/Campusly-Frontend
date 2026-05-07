@@ -1405,27 +1405,66 @@ onLoad((query = {}) => {
   </view>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
+@import '@/styles/design-tokens.scss';
+
 .detail-page {
   min-height: 100vh;
-  background: #edf1f7;
+  background: $background;
 }
 
 .content-wrap {
-  padding: 24rpx 22rpx 220rpx;
+  padding: $spacing-md $spacing-md 220rpx;
   display: flex;
   flex-direction: column;
-  gap: 18rpx;
+  gap: $spacing-sm;
 }
 
 .hero-card {
   position: relative;
   overflow: hidden;
-  border-radius: 24rpx;
-  padding: 28rpx;
-  background: linear-gradient(138deg, #2451d6 0%, #0e1f4f 62%, #0a1431 100%);
-  color: #ffffff;
-  box-shadow: 0 16rpx 30rpx rgba(18, 41, 116, 0.24);
+  border-radius: $radius-xl;
+  padding: $spacing-lg;
+  background: $primary-gradient;
+  color: $text-on-primary;
+  box-shadow: $shadow-interactive;
+}
+
+.hero-badge {
+  padding: 6rpx 12rpx;
+  border-radius: 8rpx;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.15);
+  color: $text-on-primary;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  font-weight: $label-bold-weight;
+  line-height: $label-sm-line;
+  letter-spacing: 0.5rpx;
+}
+
+.share-btn {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  padding: 8rpx 16rpx;
+  border-radius: 30rpx;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $body-md-weight;
+  color: $text-on-primary;
+}
+
+.hero-title {
+  position: relative;
+  z-index: 2;
+  font-family: $font-family;
+  font-size: $h1-size;
+  font-weight: $h1-weight;
+  line-height: $h1-line;
+  text-shadow: 0 3rpx 10rpx rgba(0, 0, 0, 0.32);
 }
 
 .hero-watermark {
