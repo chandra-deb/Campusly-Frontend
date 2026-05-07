@@ -1536,10 +1536,10 @@ onLoad((query = {}) => {
 }
 
 .section-card {
-  background: #ffffff;
-  border-radius: 22rpx;
-  padding: 24rpx;
-  box-shadow: 0 10rpx 20rpx rgba(15, 23, 42, 0.06);
+  background: $surface;
+  border-radius: $radius-xl;
+  padding: $spacing-md;
+  box-shadow: $shadow-ambient;
 }
 
 .section-head {
@@ -1550,9 +1550,11 @@ onLoad((query = {}) => {
 }
 
 .section-title {
-  font-size: 29rpx;
-  font-weight: 700;
-  color: #0f172a;
+  font-family: $font-family;
+  font-size: $h3-size;
+  font-weight: $h3-weight;
+  color: $text-primary;
+  line-height: $h3-line;
 }
 
 .facts-grid {
@@ -1570,14 +1572,12 @@ onLoad((query = {}) => {
 .fact-icon {
   width: 48rpx;
   height: 48rpx;
-  border-radius: 12rpx;
-  background: rgba(37, 99, 235, 0.1);
-  color: #1d4ed8;
+  border-radius: $radius-md;
+  background: rgba($primary, 0.1);
+  color: $primary;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 22rpx;
-  font-weight: 700;
 }
 
 .fact-copy {
@@ -1586,26 +1586,34 @@ onLoad((query = {}) => {
 }
 
 .fact-label {
-  font-size: 21rpx;
-  color: #475569;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  font-weight: $label-sm-weight;
+  line-height: $label-sm-line;
+  color: $text-secondary;
 }
 
 .fact-value {
-  margin-top: 3rpx;
-  font-size: 25rpx;
-  color: #0f172a;
-  font-weight: 600;
+  margin-top: $spacing-base;
+  font-family: $font-family;
+  font-size: $body-lg-size;
+  font-weight: $body-lg-weight;
+  line-height: $body-lg-line;
+  color: $text-primary;
 }
 
 .fact-sub {
-  margin-top: 2rpx;
-  font-size: 22rpx;
-  color: #64748b;
+  margin-top: $spacing-base;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  font-weight: $label-sm-weight;
+  line-height: $label-sm-line;
+  color: $text-hint;
 }
 
 .priority-card {
-  background: linear-gradient(160deg, #fff8e6 0%, #ffffff 100%);
-  border: 1px solid #fde68a;
+  background: linear-gradient(160deg, rgba($primary, 0.05) 0%, $surface 100%);
+  border: 1px solid rgba($primary, 0.2);
 }
 
 .priority-wrap,
@@ -1622,8 +1630,22 @@ onLoad((query = {}) => {
   gap: 8rpx;
 }
 
-.muted-text,
-.body-text,
+.muted-text {
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $body-md-weight;
+  line-height: $body-md-line;
+  color: $text-secondary;
+}
+
+.body-text {
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $body-md-weight;
+  line-height: $body-md-line;
+  color: $text-secondary;
+}
+
 .session-sub,
 .stamp-desc {
   font-size: 24rpx;
@@ -1632,21 +1654,21 @@ onLoad((query = {}) => {
 }
 
 .status-row {
-  border-radius: 14rpx;
-  padding: 16rpx;
+  border-radius: $radius;
+  padding: $spacing-sm;
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
+  gap: $spacing-sm;
 }
 
 .status-icon {
   width: 50rpx;
   height: 50rpx;
-  border-radius: 50%;
+  border-radius: $radius-full;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.4);
 }
 
 .status-copy {
@@ -1655,38 +1677,45 @@ onLoad((query = {}) => {
 }
 
 .status-title {
-  font-size: 30rpx;
-  font-weight: 700;
+  font-family: $font-family;
+  font-size: $h3-size;
+  font-weight: $h3-weight;
+  line-height: $h3-line;
+  color: inherit;
 }
 
 .status-message {
-  font-size: 24rpx;
-  line-height: 1.45;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $body-md-weight;
+  line-height: $body-md-line;
+  color: inherit;
+  opacity: 0.85;
 }
 
 .tone-info {
-  background: #eaf2ff;
-  color: #1d4ed8;
+  background: rgba($info, 0.1);
+  color: $info;
 }
 
 .tone-success {
-  background: #ecfdf3;
-  color: #166534;
+  background: rgba($success, 0.1);
+  color: $success;
 }
 
 .tone-warning {
-  background: #fff7ed;
-  color: #c2410c;
+  background: rgba($warning, 0.1);
+  color: $warning;
 }
 
 .tone-danger {
-  background: #fef2f2;
-  color: #b91c1c;
+  background: rgba($error, 0.1);
+  color: $error;
 }
 
 .tone-neutral {
-  background: #f8fafc;
-  color: #334155;
+  background: $surface-container-low;
+  color: $text-secondary;
 }
 
 .rewards-card {
