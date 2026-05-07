@@ -687,7 +687,7 @@ async function withdrawAction(targetId: number) {
     title: 'Confirm Withdrawal',
     content: 'You will lose your spot and may not be able to re-register if the activity is full or closed.',
     confirmText: 'Yes, Withdraw',
-    confirmColor: '#dc2626',
+    confirmColor: '#E63946',
   });
 
   if (!confirmed) {
@@ -725,7 +725,7 @@ async function leaveWaitlistAction(targetId: number) {
     title: 'Leave Waitlist',
     content: `You will lose your position #${waitlistPosition.value ?? '?'} on the waitlist.`,
     confirmText: 'Yes, Leave',
-    confirmColor: '#ea580c',
+    confirmColor: '#FF9800',
   });
 
   if (!confirmed) {
@@ -876,21 +876,21 @@ function getDisabledIcon(label: string): string {
 function ctaToneColor(tone: CtaTone): string {
   switch (tone) {
     case 'green':
-      return '#16a34a';
+      return '#4CAF50';
     case 'grey':
-      return '#64748b';
+      return '#666666';
     case 'blueGrey':
-      return '#64748b';
+      return '#999999';
     case 'red':
-      return '#dc2626';
+      return '#F44336';
     case 'orange':
-      return '#ea580c';
+      return '#FF9800';
     case 'amber':
       return '#d97706';
     case 'blue':
-      return '#2563eb';
+      return '#2196F3';
     default:
-      return '#1d4ed8';
+      return '#E63946';
   }
 }
 
@@ -1151,11 +1151,11 @@ function statusIcon(tone: string): string {
 
 function statusColor(tone: string): string {
   switch (tone) {
-    case 'success': return '#166534';
-    case 'warning': return '#c2410c';
-    case 'danger': return '#b91c1c';
-    case 'info': return '#1d4ed8';
-    default: return '#334155';
+    case 'success': return '#4CAF50';
+    case 'warning': return '#FF9800';
+    case 'danger': return '#F44336';
+    case 'info': return '#2196F3';
+    default: return '#666666';
   }
 }
 
