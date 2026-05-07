@@ -60,8 +60,8 @@ onLoad((query = {}) => {
 
 <template>
   <view class="attendance-entry-page">
-    <view v-if="isResolving" class="entry-gradient">
-      <view class="entry-loader">
+    <view class="entry-gradient">
+      <view v-if="isResolving" class="entry-loader">
         <view class="spinner" />
         <text class="entry-title">Checking Attendance</text>
         <text class="entry-subtitle">Processing attendance link...</text>
@@ -69,10 +69,8 @@ onLoad((query = {}) => {
           <view class="shimmer-track" />
         </view>
       </view>
-    </view>
 
-    <view v-else class="entry-gradient">
-      <view class="entry-card error-card">
+      <view v-if="!isResolving && errorMessage" class="entry-card error-card">
         <text class="entry-card-title">Unable to process QR link</text>
         <text class="entry-card-message">{{ errorMessage }}</text>
         <button class="gradient-btn" @click="goToActivities">Open Activities</button>
@@ -174,6 +172,7 @@ onLoad((query = {}) => {
 
 .gradient-btn {
   width: 100%;
+  box-sizing: border-box;
   background: $button-gradient;
   color: $text-on-primary;
   border: none;
