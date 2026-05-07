@@ -341,57 +341,138 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
 
 <template>
   <view class="attendance-confirmation-page">
-    <up-loading-page :loading="isLoading || isSubmitting" :loading-text="isSubmitting ? 'Marking attendance' : 'Checking attendance'" />
-
-    <view v-if="!isLoading && !isSubmitting" class="confirm-card">
-      <view class="heading-row">
-        <up-tag :text="badgeText" type="primary" size="mini" plain />
-        <text class="source-chip">{{ source }}</text>
+    <view v-if="isLoading || isSubmitting" class="overlay-gradient">
+      <view class="overlay-loader">
+        <view class="spinner" />
+        <text class="loader-title">{{ isSubmitting ? 'Marking attendance' : 'Checking Eligibility' }}</text>
+        <text class="loader-subtitle">Please wait...</text>
       </view>
+    </view>
 
-      <up-icon
-        v-if="isCompleted"
-        name="checkmark-circle-fill"
-        color="#16a34a"
-        size="56"
-      />
-      <up-icon
-        v-else-if="isError"
-        name="close-circle-fill"
-        color="#ef4444"
-        size="56"
-      />
-      <up-icon
-        v-else
-        name="clock-fill"
-        color="#0284c7"
-        size="56"
-      />
+    <view v-else class="confirmation-scroll">
+      <!-- === READY STATE === -->
+      <template v-if="isReady">
+        <view class="hero-banner primary-banner">
+          <view class="hero-icon-container">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <polyline points="12 6 12 12 16 14"/>
+            </svg>
+          </view>
+          <text class="hero-title">{{ pageTitle }}</text>
+          <text class="hero-subtitle">{{ infoMessage }}</text>
+          <view class="hero-badge">{{ badgeText }}</view>
+        </view>
 
-      <text class="confirm-title">{{ pageTitle }}</text>
+        <view class="status-card">
+          <view class="activity-row" v-if="activityId">
+            <view class="activity-icon-box">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8" y1="2" x2="8" y2="6"/>
+                <line x1="3" y1="10" x2="21" y2="10"/>
+              </svg>
+            </view>
+            <view class="activity-info">
+              <text class="activity-name">Activity #{{ activityId }}</text>
+              <text class="activity-flow">{{ flowMode }} flow</text>
+            </view>
+          </view>
 
-      <text v-if="isReady" class="confirm-message">{{ infoMessage }}</text>
-      <text v-if="isCompleted" class="confirm-message">{{ successMessage }}</text>
-      <text v-if="isError" class="confirm-message error">{{ errorMessage }}</text>
+          <button class="gradient-btn" @click="onConfirmAttendance">Confirm Attendance</button>
+          <button class="outline-btn" @click="goToActivities">Back to Activities</button>
+        </view>
+      </template>
 
-      <view class="meta-list">
-        <text v-if="activityId" class="meta-item">Activity ID: {{ activityId }}</text>
-        <text class="meta-item">Flow: {{ flowMode }}</text>
-        <text v-if="isCompleted" class="meta-item">Confirmed At: {{ displayMarkedAt }}</text>
-        <text v-if="isCompleted && verifiedBy" class="meta-item">Verified By: {{ verifiedBy }}</text>
-        <text
-          v-if="isCompleted && sessionNumber && windowNumber"
-          class="meta-item"
-        >
-          Session {{ sessionNumber }} • Window {{ windowNumber }}
-        </text>
-      </view>
+      <!-- === COMPLETED STATE === -->
+      <template v-else-if="isCompleted">
+        <view class="hero-banner success-banner">
+          <view class="hero-icon-container">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12" class="checkmark-path"/>
+            </svg>
+          </view>
+          <text class="hero-title">{{ pageTitle }}</text>
+          <text class="hero-subtitle">{{ successMessage }}</text>
+        </view>
 
-      <up-button v-if="isReady" type="primary" @click="onConfirmAttendance">Confirm Attendance</up-button>
-      <up-button v-if="isError" type="primary" @click="retryFlow">Retry</up-button>
-      <up-button v-if="isCompleted" type="primary" @click="goToProgressList">Open My Progress</up-button>
+        <view class="status-card receipt-card">
+          <view class="receipt-divider">
+            <text class="receipt-label">Attendance Receipt</text>
+          </view>
 
-      <up-button plain @click="goToActivities">Back to Activities</up-button>
+          <view class="receipt-rows" v-if="activityId">
+            <view class="receipt-row">
+              <text class="receipt-key">Activity</text>
+              <text class="receipt-value">#{{ activityId }}</text>
+            </view>
+          </view>
+          <view class="receipt-rows">
+            <view class="receipt-row">
+              <text class="receipt-key">Confirmed At</text>
+              <text class="receipt-value">{{ displayMarkedAt }}</text>
+            </view>
+            <view class="receipt-row" v-if="sessionNumber">
+              <text class="receipt-key">Session</text>
+              <text class="receipt-value">{{ sessionNumber }}</text>
+            </view>
+            <view class="receipt-row" v-if="windowNumber">
+              <text class="receipt-key">Window</text>
+              <text class="receipt-value">{{ windowNumber }}</text>
+            </view>
+            <view class="receipt-row" v-if="verifiedBy">
+              <text class="receipt-key">Verified By</text>
+              <view class="receipt-value-verified">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="#4CAF50"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+                <text>{{ verifiedBy }}</text>
+              </view>
+            </view>
+          </view>
+
+          <button class="gradient-btn" @click="goToProgressList">Open My Progress</button>
+          <button class="outline-btn" @click="goToActivities">Back to Activities</button>
+        </view>
+
+        <view class="confetti-container">
+          <view class="confetti-particle cp1" />
+          <view class="confetti-particle cp2" />
+          <view class="confetti-particle cp3" />
+          <view class="confetti-particle cp4" />
+          <view class="confetti-particle cp5" />
+        </view>
+      </template>
+
+      <!-- === ERROR STATE === -->
+      <template v-else-if="isError">
+        <view class="hero-banner error-banner">
+          <view class="hero-icon-container">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="15" y1="9" x2="9" y2="15"/>
+              <line x1="9" y1="9" x2="15" y2="15"/>
+            </svg>
+          </view>
+          <text class="hero-title">{{ pageTitle }}</text>
+          <text class="hero-subtitle">Something went wrong</text>
+        </view>
+
+        <view class="status-card">
+          <view class="error-box">
+            <text class="error-box-label">Error Details</text>
+            <text class="error-box-text">{{ errorMessage }}</text>
+          </view>
+
+          <view class="suggestions-box">
+            <text class="suggestions-label">What You Can Do</text>
+            <text class="suggestion-item">Contact your activity organizer</text>
+            <text class="suggestion-item">Try scanning the QR code again</text>
+          </view>
+
+          <button class="gradient-btn" @click="retryFlow">Retry</button>
+          <button class="outline-btn" @click="goToActivities">Back to Activities</button>
+        </view>
+      </template>
     </view>
   </view>
 </template>
