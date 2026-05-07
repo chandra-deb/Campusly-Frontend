@@ -687,7 +687,7 @@ async function withdrawAction(targetId: number) {
     title: 'Confirm Withdrawal',
     content: 'You will lose your spot and may not be able to re-register if the activity is full or closed.',
     confirmText: 'Yes, Withdraw',
-    confirmColor: '#dc2626',
+    confirmColor: '#E63946',
   });
 
   if (!confirmed) {
@@ -725,7 +725,7 @@ async function leaveWaitlistAction(targetId: number) {
     title: 'Leave Waitlist',
     content: `You will lose your position #${waitlistPosition.value ?? '?'} on the waitlist.`,
     confirmText: 'Yes, Leave',
-    confirmColor: '#ea580c',
+    confirmColor: '#FF9800',
   });
 
   if (!confirmed) {
@@ -876,21 +876,21 @@ function getDisabledIcon(label: string): string {
 function ctaToneColor(tone: CtaTone): string {
   switch (tone) {
     case 'green':
-      return '#16a34a';
+      return '#4CAF50';
     case 'grey':
-      return '#64748b';
+      return '#666666';
     case 'blueGrey':
-      return '#64748b';
+      return '#999999';
     case 'red':
-      return '#dc2626';
+      return '#F44336';
     case 'orange':
-      return '#ea580c';
+      return '#FF9800';
     case 'amber':
       return '#d97706';
     case 'blue':
-      return '#2563eb';
+      return '#2196F3';
     default:
-      return '#1d4ed8';
+      return '#E63946';
   }
 }
 
@@ -1151,11 +1151,11 @@ function statusIcon(tone: string): string {
 
 function statusColor(tone: string): string {
   switch (tone) {
-    case 'success': return '#166534';
-    case 'warning': return '#c2410c';
-    case 'danger': return '#b91c1c';
-    case 'info': return '#1d4ed8';
-    default: return '#334155';
+    case 'success': return '#4CAF50';
+    case 'warning': return '#FF9800';
+    case 'danger': return '#F44336';
+    case 'info': return '#2196F3';
+    default: return '#666666';
   }
 }
 
@@ -1228,7 +1228,7 @@ onLoad((query = {}) => {
         <view class="facts-grid">
           <view class="fact-item">
             <view class="fact-icon">
-              <up-icon name="calendar" size="20" color="#1d4ed8"></up-icon>
+              <up-icon name="calendar" size="20" color="#E63946"></up-icon>
             </view>
             <view class="fact-copy">
               <text class="fact-label">{{ nextSession ? 'Next Session' : 'Date' }}</text>
@@ -1238,7 +1238,7 @@ onLoad((query = {}) => {
 
           <view class="fact-item">
             <view class="fact-icon">
-              <up-icon name="clock" size="20" color="#1d4ed8"></up-icon>
+              <up-icon name="clock" size="20" color="#E63946"></up-icon>
             </view>
             <view class="fact-copy">
               <text class="fact-label">{{ nextSession ? 'Time' : 'Status' }}</text>
@@ -1248,7 +1248,7 @@ onLoad((query = {}) => {
 
           <view class="fact-item">
             <view class="fact-icon">
-              <up-icon name="account" size="20" color="#1d4ed8"></up-icon>
+              <up-icon name="account" size="20" color="#E63946"></up-icon>
             </view>
             <view class="fact-copy">
               <text class="fact-label">Capacity</text>
@@ -1305,7 +1305,7 @@ onLoad((query = {}) => {
         <view class="stamp-list">
           <view v-for="rule in detail.stamp_rules" :key="rule.id" class="stamp-item">
             <view class="stamp-bullet">
-              <up-icon name="checkmark" size="14" color="#c2410c"></up-icon>
+              <up-icon name="checkmark" size="14" color="#FF9800"></up-icon>
             </view>
             <view class="stamp-copy">
               <text class="stamp-name">{{ rule.name }}</text>
@@ -1405,27 +1405,66 @@ onLoad((query = {}) => {
   </view>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
+@import '@/styles/design-tokens.scss';
+
 .detail-page {
   min-height: 100vh;
-  background: #edf1f7;
+  background: $background;
 }
 
 .content-wrap {
-  padding: 24rpx 22rpx 220rpx;
+  padding: $spacing-md $spacing-md 220rpx;
   display: flex;
   flex-direction: column;
-  gap: 18rpx;
+  gap: $spacing-sm;
 }
 
 .hero-card {
   position: relative;
   overflow: hidden;
-  border-radius: 24rpx;
-  padding: 28rpx;
-  background: linear-gradient(138deg, #2451d6 0%, #0e1f4f 62%, #0a1431 100%);
-  color: #ffffff;
-  box-shadow: 0 16rpx 30rpx rgba(18, 41, 116, 0.24);
+  border-radius: $radius-xl;
+  padding: $spacing-lg;
+  background: $primary-gradient;
+  color: $text-on-primary;
+  box-shadow: $shadow-interactive;
+}
+
+.hero-badge {
+  padding: 6rpx 12rpx;
+  border-radius: 8rpx;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.15);
+  color: $text-on-primary;
+  font-family: $font-family;
+  font-size: $label-bold-size;
+  font-weight: $label-bold-weight;
+  line-height: $label-bold-line;
+  letter-spacing: $label-bold-letter;
+}
+
+.share-btn {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  padding: 8rpx 16rpx;
+  border-radius: 30rpx;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $body-md-weight;
+  color: $text-on-primary;
+}
+
+.hero-title {
+  position: relative;
+  z-index: 2;
+  font-family: $font-family;
+  font-size: $h1-size;
+  font-weight: $h1-weight;
+  line-height: $h1-line;
+  text-shadow: 0 3rpx 10rpx rgba(0, 0, 0, 0.32);
 }
 
 .hero-watermark {
@@ -1454,41 +1493,9 @@ onLoad((query = {}) => {
   gap: 10rpx;
 }
 
-.hero-badge {
-  padding: 6rpx 12rpx;
-  border-radius: 8rpx;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(255, 255, 255, 0.15);
-  color: #ffffff;
-  font-size: 19rpx;
-  font-weight: 700;
-  letter-spacing: 0.5rpx;
-}
-
 .hero-badge-status {
   background: rgba(249, 115, 22, 0.92);
   border-color: rgba(255, 196, 150, 0.6);
-}
-
-.share-btn {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-  background: rgba(255, 255, 255, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  padding: 8rpx 16rpx;
-  border-radius: 30rpx;
-  font-size: 22rpx;
-  font-weight: 600;
-}
-
-.hero-title {
-  position: relative;
-  z-index: 2;
-  font-size: 58rpx;
-  font-weight: 700;
-  line-height: 1.2;
-  text-shadow: 0 3rpx 10rpx rgba(0, 0, 0, 0.32);
 }
 
 .invite-banner {
@@ -1518,21 +1525,25 @@ onLoad((query = {}) => {
 }
 
 .invite-title {
-  font-size: 30rpx;
-  font-weight: 700;
+  font-family: $font-family;
+  font-size: $h3-size;
+  font-weight: $h3-weight;
+  color: $text-on-primary;
 }
 
 .invite-text {
-  margin-top: 6rpx;
-  font-size: 24rpx;
+  margin-top: $spacing-base;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $body-md-weight;
   opacity: 0.94;
 }
 
 .section-card {
-  background: #ffffff;
-  border-radius: 22rpx;
-  padding: 24rpx;
-  box-shadow: 0 10rpx 20rpx rgba(15, 23, 42, 0.06);
+  background: $surface;
+  border-radius: $radius-xl;
+  padding: $spacing-md;
+  box-shadow: $shadow-ambient;
 }
 
 .section-head {
@@ -1543,9 +1554,11 @@ onLoad((query = {}) => {
 }
 
 .section-title {
-  font-size: 29rpx;
-  font-weight: 700;
-  color: #0f172a;
+  font-family: $font-family;
+  font-size: $h3-size;
+  font-weight: $h3-weight;
+  color: $text-primary;
+  line-height: $h3-line;
 }
 
 .facts-grid {
@@ -1563,14 +1576,12 @@ onLoad((query = {}) => {
 .fact-icon {
   width: 48rpx;
   height: 48rpx;
-  border-radius: 12rpx;
-  background: rgba(37, 99, 235, 0.1);
-  color: #1d4ed8;
+  border-radius: $radius-md;
+  background: rgba($primary, 0.1);
+  color: $primary;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 22rpx;
-  font-weight: 700;
 }
 
 .fact-copy {
@@ -1579,26 +1590,34 @@ onLoad((query = {}) => {
 }
 
 .fact-label {
-  font-size: 21rpx;
-  color: #475569;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  font-weight: $label-sm-weight;
+  line-height: $label-sm-line;
+  color: $text-secondary;
 }
 
 .fact-value {
-  margin-top: 3rpx;
-  font-size: 25rpx;
-  color: #0f172a;
-  font-weight: 600;
+  margin-top: $spacing-base;
+  font-family: $font-family;
+  font-size: $body-lg-size;
+  font-weight: $body-lg-weight;
+  line-height: $body-lg-line;
+  color: $text-primary;
 }
 
 .fact-sub {
-  margin-top: 2rpx;
-  font-size: 22rpx;
-  color: #64748b;
+  margin-top: $spacing-base;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  font-weight: $label-sm-weight;
+  line-height: $label-sm-line;
+  color: $text-hint;
 }
 
 .priority-card {
-  background: linear-gradient(160deg, #fff8e6 0%, #ffffff 100%);
-  border: 1px solid #fde68a;
+  background: linear-gradient(160deg, rgba($primary, 0.05) 0%, $surface 100%);
+  border: 1px solid rgba($primary, 0.2);
 }
 
 .priority-wrap,
@@ -1615,31 +1634,50 @@ onLoad((query = {}) => {
   gap: 8rpx;
 }
 
-.muted-text,
-.body-text,
-.session-sub,
+.muted-text {
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $body-md-weight;
+  line-height: $body-md-line;
+  color: $text-secondary;
+}
+
+.body-text {
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $body-md-weight;
+  line-height: $body-md-line;
+  color: $text-secondary;
+}
+
+.session-sub {
+  font-family: $font-family;
+  font-size: $body-md-size;
+  color: $text-secondary;
+}
+
 .stamp-desc {
-  font-size: 24rpx;
-  color: #475569;
-  line-height: 1.5;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  color: $text-secondary;
 }
 
 .status-row {
-  border-radius: 14rpx;
-  padding: 16rpx;
+  border-radius: $radius;
+  padding: $spacing-sm;
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
+  gap: $spacing-sm;
 }
 
 .status-icon {
   width: 50rpx;
   height: 50rpx;
-  border-radius: 50%;
+  border-radius: $radius-full;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.4);
 }
 
 .status-copy {
@@ -1648,43 +1686,50 @@ onLoad((query = {}) => {
 }
 
 .status-title {
-  font-size: 30rpx;
-  font-weight: 700;
+  font-family: $font-family;
+  font-size: $h3-size;
+  font-weight: $h3-weight;
+  line-height: $h3-line;
+  color: inherit;
 }
 
 .status-message {
-  font-size: 24rpx;
-  line-height: 1.45;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $body-md-weight;
+  line-height: $body-md-line;
+  color: inherit;
+  opacity: 0.85;
 }
 
 .tone-info {
-  background: #eaf2ff;
-  color: #1d4ed8;
+  background: rgba($info, 0.1);
+  color: $info;
 }
 
 .tone-success {
-  background: #ecfdf3;
-  color: #166534;
+  background: rgba($success, 0.1);
+  color: $success;
 }
 
 .tone-warning {
-  background: #fff7ed;
-  color: #c2410c;
+  background: rgba($warning, 0.1);
+  color: $warning;
 }
 
 .tone-danger {
-  background: #fef2f2;
-  color: #b91c1c;
+  background: rgba($error, 0.1);
+  color: $error;
 }
 
 .tone-neutral {
-  background: #f8fafc;
-  color: #334155;
+  background: $surface-container-low;
+  color: $text-secondary;
 }
 
 .rewards-card {
-  background: linear-gradient(144deg, #fff6e8 0%, #ffffff 100%);
-  border: 1px solid rgba(251, 146, 60, 0.3);
+  background: linear-gradient(144deg, rgba($warning, 0.05) 0%, $surface 100%);
+  border: 1px solid rgba($warning, 0.2);
 }
 
 .stamp-item {
@@ -1699,11 +1744,11 @@ onLoad((query = {}) => {
 .stamp-bullet {
   width: 30rpx;
   height: 30rpx;
-  border-radius: 50%;
+  border-radius: $radius-full;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(251, 146, 60, 0.18);
+  background: rgba($warning, 0.18);
 }
 
 .stamp-copy {
@@ -1711,11 +1756,18 @@ onLoad((query = {}) => {
   min-width: 0;
 }
 
-.stamp-name,
+.stamp-name {
+  font-family: $font-family;
+  font-size: $body-lg-size;
+  font-weight: $body-lg-weight;
+  color: $text-primary;
+}
+
 .session-time {
-  font-size: 26rpx;
-  color: #0f172a;
-  font-weight: 600;
+  font-family: $font-family;
+  font-size: $body-lg-size;
+  font-weight: $body-lg-weight;
+  color: $text-primary;
 }
 
 .section-head-sessions {
@@ -1723,8 +1775,9 @@ onLoad((query = {}) => {
 }
 
 .session-count {
-  font-size: 22rpx;
-  color: #64748b;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  color: $text-secondary;
 }
 
 .timeline-list {
@@ -1749,21 +1802,22 @@ onLoad((query = {}) => {
 .timeline-dot {
   width: 36rpx;
   height: 36rpx;
-  border-radius: 50%;
-  background: rgba(37, 99, 235, 0.1);
-  border: 1px solid rgba(37, 99, 235, 0.3);
-  color: #1d4ed8;
+  border-radius: $radius-full;
+  background: rgba($primary, 0.1);
+  border: 1px solid rgba($primary, 0.3);
+  color: $primary;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 19rpx;
-  font-weight: 700;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  font-weight: $label-bold-weight;
 }
 
 .timeline-line {
   width: 2rpx;
   flex: 1;
-  background: #d9e2f1;
+  background: $divider;
   margin: 6rpx 0;
 }
 
@@ -1782,8 +1836,9 @@ onLoad((query = {}) => {
 }
 
 .session-location {
-  font-size: 23rpx;
-  color: #1d4ed8;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  color: $primary;
   text-decoration: underline;
 }
 
@@ -1799,25 +1854,29 @@ onLoad((query = {}) => {
 }
 
 .progress-card {
-  background: linear-gradient(145deg, rgba(37, 99, 235, 0.12) 0%, #ffffff 64%);
-  border: 1px solid rgba(37, 99, 235, 0.18);
+  background: linear-gradient(145deg, rgba($primary, 0.12) 0%, $surface 64%);
+  border: 1px solid rgba($primary, 0.18);
 }
 
 .trophy-card {
-  background: linear-gradient(145deg, rgba(217, 119, 6, 0.12) 0%, #ffffff 64%);
-  border: 1px solid rgba(217, 119, 6, 0.2);
+  background: linear-gradient(145deg, rgba($accent, 0.12) 0%, $surface 64%);
+  border: 1px solid rgba($accent, 0.2);
 }
 
 .action-title {
-  font-size: 29rpx;
-  font-weight: 700;
-  color: #0f172a;
+  font-family: $font-family;
+  font-size: $h3-size;
+  font-weight: $h3-weight;
+  line-height: $h3-line;
+  color: $text-primary;
 }
 
 .action-sub {
-  margin-top: 3rpx;
-  font-size: 23rpx;
-  color: #64748b;
+  margin-top: $spacing-base;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $body-md-weight;
+  color: $text-secondary;
 }
 
 .cta-sticky-wrap {
@@ -1826,36 +1885,36 @@ onLoad((query = {}) => {
   right: 0;
   bottom: 0;
   z-index: 50;
-  padding: 14rpx 20rpx calc(14rpx + env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, rgba(237, 241, 247, 0) 0%, rgba(237, 241, 247, 0.95) 28%, #edf1f7 100%);
+  padding: $spacing-sm $container-margin calc($spacing-sm + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, rgba($background, 0) 0%, rgba($background, 0.95) 28%, $background 100%);
 }
 
 .cta-panel {
-  background: #ffffff;
-  border-radius: 24rpx;
-  padding: 16rpx;
-  box-shadow: 0 -6rpx 24rpx rgba(15, 23, 42, 0.12);
+  background: $surface;
+  border-radius: $radius-xl;
+  padding: $spacing-sm;
+  box-shadow: $shadow-elevated;
 }
 
 .cta-info {
   display: flex;
   align-items: flex-start;
-  gap: 10rpx;
-  border-radius: 14rpx;
-  padding: 10rpx 12rpx;
-  margin-bottom: 12rpx;
+  gap: $spacing-xs;
+  border-radius: $radius;
+  padding: $spacing-xs $spacing-sm;
+  margin-bottom: $spacing-sm;
 }
 
 .cta-info-blue {
-  background: #2563eb;
+  background: $info;
 }
 
 .cta-info-red {
-  background: #dc2626;
+  background: $error;
 }
 
 .cta-info-orange {
-  background: #ea580c;
+  background: $warning;
 }
 
 .cta-info-copy {
@@ -1866,9 +1925,11 @@ onLoad((query = {}) => {
 }
 
 .cta-info-line {
-  font-size: 22rpx;
-  color: #ffffff;
-  line-height: 1.4;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  font-weight: $label-sm-weight;
+  color: $text-on-primary;
+  line-height: $label-sm-line;
 }
 
 .cta-info-line-sub {
@@ -1888,7 +1949,7 @@ onLoad((query = {}) => {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 20rpx;
-  padding: 28rpx;
+  gap: $spacing-md;
+  padding: $spacing-lg;
 }
 </style>
