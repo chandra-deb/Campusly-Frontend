@@ -1881,36 +1881,36 @@ onLoad((query = {}) => {
   right: 0;
   bottom: 0;
   z-index: 50;
-  padding: 14rpx 20rpx calc(14rpx + env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, rgba(237, 241, 247, 0) 0%, rgba(237, 241, 247, 0.95) 28%, #edf1f7 100%);
+  padding: $spacing-sm $container-margin calc($spacing-sm + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, rgba($background, 0) 0%, rgba($background, 0.95) 28%, $background 100%);
 }
 
 .cta-panel {
-  background: #ffffff;
-  border-radius: 24rpx;
-  padding: 16rpx;
-  box-shadow: 0 -6rpx 24rpx rgba(15, 23, 42, 0.12);
+  background: $surface;
+  border-radius: $radius-xl;
+  padding: $spacing-sm;
+  box-shadow: $shadow-elevated;
 }
 
 .cta-info {
   display: flex;
   align-items: flex-start;
-  gap: 10rpx;
-  border-radius: 14rpx;
-  padding: 10rpx 12rpx;
-  margin-bottom: 12rpx;
+  gap: $spacing-xs;
+  border-radius: $radius;
+  padding: $spacing-xs $spacing-sm;
+  margin-bottom: $spacing-sm;
 }
 
 .cta-info-blue {
-  background: #2563eb;
+  background: $info;
 }
 
 .cta-info-red {
-  background: #dc2626;
+  background: $error;
 }
 
 .cta-info-orange {
-  background: #ea580c;
+  background: $warning;
 }
 
 .cta-info-copy {
@@ -1921,9 +1921,11 @@ onLoad((query = {}) => {
 }
 
 .cta-info-line {
-  font-size: 22rpx;
-  color: #ffffff;
-  line-height: 1.4;
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  font-weight: $label-sm-weight;
+  color: $text-on-primary;
+  line-height: $label-sm-line;
 }
 
 .cta-info-line-sub {
