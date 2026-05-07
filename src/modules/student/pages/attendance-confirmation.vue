@@ -573,8 +573,8 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
 .hero-title {
   display: block;
   color: $text-on-primary;
-  font-size: 20px;
-  font-weight: 700;
+  font-size: $h2-size;
+  font-weight: $h2-weight;
   margin-bottom: 4px;
 }
 
@@ -662,6 +662,11 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
   font-weight: $body-lg-weight;
   box-shadow: $shadow-interactive;
   margin-top: $spacing-md;
+  cursor: pointer;
+}
+.gradient-btn:active {
+  opacity: 0.9;
+  transform: scale(0.98);
 }
 
 .outline-btn {
@@ -671,9 +676,13 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
   color: $text-secondary;
   border: 1px solid $border;
   border-radius: $radius-lg;
-  padding: 14px;
+  padding: $spacing-md;
   font-size: $body-md-size;
   margin-top: $spacing-sm;
+  cursor: pointer;
+}
+.outline-btn:active {
+  opacity: 0.8;
 }
 
 // =============================================================================
