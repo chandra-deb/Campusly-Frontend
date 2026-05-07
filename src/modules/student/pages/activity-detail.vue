@@ -1493,41 +1493,9 @@ onLoad((query = {}) => {
   gap: 10rpx;
 }
 
-.hero-badge {
-  padding: 6rpx 12rpx;
-  border-radius: 8rpx;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(255, 255, 255, 0.15);
-  color: #ffffff;
-  font-size: 19rpx;
-  font-weight: 700;
-  letter-spacing: 0.5rpx;
-}
-
 .hero-badge-status {
   background: rgba(249, 115, 22, 0.92);
   border-color: rgba(255, 196, 150, 0.6);
-}
-
-.share-btn {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-  background: rgba(255, 255, 255, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  padding: 8rpx 16rpx;
-  border-radius: 30rpx;
-  font-size: 22rpx;
-  font-weight: 600;
-}
-
-.hero-title {
-  position: relative;
-  z-index: 2;
-  font-size: 58rpx;
-  font-weight: 700;
-  line-height: 1.2;
-  text-shadow: 0 3rpx 10rpx rgba(0, 0, 0, 0.32);
 }
 
 .invite-banner {
