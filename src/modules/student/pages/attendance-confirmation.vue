@@ -478,65 +478,434 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
 </template>
 
 <style scoped>
+@import '@/styles/design-tokens.scss';
+
+// =============================================================================
+// Page Container
+// =============================================================================
+
 .attendance-confirmation-page {
   min-height: 100vh;
-  padding: 28rpx;
-  background: linear-gradient(180deg, #eef8ff 0%, #f8fafc 50%, #ecfeff 100%);
+  background: linear-gradient(180deg, #fef2f2 0%, $background 50%, #f0fdf4 100%);
 }
 
-.confirm-card {
-  background: #fff;
-  border-radius: 20rpx;
-  padding: 28rpx;
-  display: flex;
-  flex-direction: column;
-  gap: 16rpx;
-  align-items: flex-start;
-  box-shadow: 0 10rpx 30rpx rgba(15, 23, 42, 0.08);
-}
+// =============================================================================
+// Loading / Submitting Fullscreen Overlay
+// =============================================================================
 
-.heading-row {
-  width: 100%;
+.overlay-gradient {
+  min-height: 100vh;
+  background: $primary-gradient;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  padding: $spacing-xl;
 }
 
-.source-chip {
-  font-size: 20rpx;
-  color: #475569;
-  background: #f1f5f9;
-  border-radius: 999rpx;
-  padding: 6rpx 12rpx;
+.overlay-loader {
+  text-align: center;
 }
 
-.confirm-title {
-  font-size: 34rpx;
+.spinner {
+  width: 48px;
+  height: 48px;
+  border: 4px solid rgba(255, 255, 255, 0.25);
+  border-top-color: $text-on-primary;
+  border-radius: 50%;
+  margin: 0 auto $spacing-lg;
+  animation: spin 1s linear infinite;
+}
+
+.loader-title {
+  display: block;
+  color: $text-on-primary;
+  font-size: $h2-size;
+  font-weight: $h2-weight;
+  margin-bottom: $spacing-xs;
+}
+
+.loader-subtitle {
+  display: block;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: $body-md-size;
+}
+
+// =============================================================================
+// Scrollable Content
+// =============================================================================
+
+.confirmation-scroll {
+  min-height: 100vh;
+}
+
+// =============================================================================
+// Hero Banner
+// =============================================================================
+
+.hero-banner {
+  padding: 36px $spacing-lg 52px;
+  text-align: center;
+}
+
+.primary-banner {
+  background: $primary-gradient;
+}
+
+.success-banner {
+  background: linear-gradient(135deg, #16a34a, #22c55e);
+}
+
+.error-banner {
+  background: linear-gradient(135deg, #dc2626, #f87171);
+}
+
+.hero-icon-container {
+  width: 56px;
+  height: 56px;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto $spacing-sm;
+}
+
+.hero-title {
+  display: block;
+  color: $text-on-primary;
+  font-size: 20px;
   font-weight: 700;
-  color: #14532d;
+  margin-bottom: 4px;
 }
 
-.confirm-message {
-  font-size: 25rpx;
-  color: #166534;
+.hero-subtitle {
+  display: block;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: $body-md-size;
+  margin-bottom: 0;
 }
 
-.confirm-message.error {
-  color: #b91c1c;
+.hero-badge {
+  display: inline-block;
+  margin-top: 10px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: $radius-full;
+  padding: 4px 14px;
+  font-size: $label-sm-size;
+  color: $text-on-primary;
+  font-weight: 500;
 }
 
-.meta-list {
+// =============================================================================
+// Status Card
+// =============================================================================
+
+.status-card {
+  background: $surface;
+  border-radius: $radius-xl;
+  padding: $spacing-lg;
+  margin: -28px $spacing-md 0;
+  box-shadow: $shadow-ambient;
+}
+
+.activity-row {
+  display: flex;
+  align-items: center;
+  gap: $spacing-sm;
+  padding: $spacing-sm 0;
+  border-bottom: 1px solid $divider;
+  margin-bottom: $spacing-lg;
+}
+
+.activity-icon-box {
+  width: 40px;
+  height: 40px;
+  background: $primary-gradient;
+  border-radius: $radius-md;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.activity-info {
+  flex: 1;
+}
+
+.activity-name {
+  display: block;
+  font-size: $body-md-size;
+  font-weight: 600;
+  color: $text-primary;
+}
+
+.activity-flow {
+  display: block;
+  font-size: $label-sm-size;
+  color: $text-secondary;
+  margin-top: 2px;
+}
+
+// =============================================================================
+// Buttons
+// =============================================================================
+
+.gradient-btn {
   width: 100%;
+  box-sizing: border-box;
+  background: $button-gradient;
+  color: $text-on-primary;
+  border: none;
+  border-radius: $radius-lg;
+  padding: $spacing-md;
+  font-size: $body-lg-size;
+  font-weight: $body-lg-weight;
+  box-shadow: $shadow-interactive;
+  margin-top: $spacing-md;
+}
+
+.outline-btn {
+  width: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  color: $text-secondary;
+  border: 1px solid $border;
+  border-radius: $radius-lg;
+  padding: 14px;
+  font-size: $body-md-size;
+  margin-top: $spacing-sm;
+}
+
+// =============================================================================
+// Receipt Card (Completed State)
+// =============================================================================
+
+.receipt-card {
+  padding-top: $spacing-lg;
+}
+
+.receipt-divider {
+  text-align: center;
+  border-bottom: 2px dashed $divider;
+  padding-bottom: $spacing-md;
+  margin-bottom: $spacing-sm;
+}
+
+.receipt-label {
+  font-size: $label-bold-size;
+  font-weight: $label-bold-weight;
+  letter-spacing: $label-bold-letter;
+  color: $text-hint;
+  text-transform: uppercase;
+  display: block;
+}
+
+.receipt-rows {
+  padding: 0;
+}
+
+.receipt-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid $divider;
+  animation: fadeInUp 0.4s ease-out both;
+}
+.receipt-row:nth-child(1) { animation-delay: 0.1s; }
+.receipt-row:nth-child(2) { animation-delay: 0.2s; }
+.receipt-row:nth-child(3) { animation-delay: 0.3s; }
+.receipt-row:nth-child(4) { animation-delay: 0.4s; }
+.receipt-row:nth-child(5) { animation-delay: 0.5s; }
+
+.receipt-key {
+  font-size: $body-md-size;
+  color: $text-secondary;
+}
+
+.receipt-value {
+  font-size: $body-md-size;
+  font-weight: 600;
+  color: $text-primary;
+}
+
+.receipt-value-verified {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: $body-md-size;
+  font-weight: 600;
+  color: $success;
+}
+
+// =============================================================================
+// Error State
+// =============================================================================
+
+.error-box {
+  background: #fef2f2;
+  border-radius: $radius-md;
+  padding: $spacing-md;
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
-  background: #f8fafc;
-  border-radius: 14rpx;
-  padding: 16rpx;
+  gap: $spacing-xs;
 }
 
-.meta-item {
-  font-size: 23rpx;
-  color: #334155;
+.error-box-label {
+  font-size: $body-md-size;
+  font-weight: 600;
+  color: #991b1b;
+  display: block;
+}
+
+.error-box-text {
+  font-size: $body-md-size;
+  color: #b91c1c;
+  line-height: 1.4;
+  display: block;
+}
+
+.suggestions-box {
+  margin-top: $spacing-md;
+  padding: $spacing-sm $spacing-md;
+  background: $surface-container-low;
+  border-radius: $radius-md;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.suggestions-label {
+  font-size: $label-bold-size;
+  font-weight: $label-bold-weight;
+  color: $text-secondary;
+  margin-bottom: 4px;
+  display: block;
+}
+
+.suggestion-item {
+  font-size: $body-md-size;
+  color: $text-secondary;
+  display: block;
+  padding-left: 8px;
+}
+.suggestion-item::before {
+  content: '• ';
+  color: $primary;
+}
+
+// =============================================================================
+// Checkmark Animation
+// =============================================================================
+
+.checkmark-path {
+  stroke-dasharray: 30;
+  stroke-dashoffset: 30;
+  animation: drawCheck 0.5s ease-out 0.2s forwards;
+}
+
+@keyframes drawCheck {
+  to { stroke-dashoffset: 0; }
+}
+
+// =============================================================================
+// Confetti
+// =============================================================================
+
+.confetti-container {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 10;
+}
+
+.confetti-particle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  opacity: 0.7;
+  animation: confettiFall 3s ease-in-out infinite;
+}
+
+.cp1 {
+  background: #FFD700;
+  top: 20%;
+  left: 10%;
+  animation-delay: 0s;
+}
+
+.cp2 {
+  background: $primary;
+  top: 25%;
+  left: 30%;
+  width: 6px;
+  height: 6px;
+  animation-delay: 0.5s;
+}
+
+.cp3 {
+  background: #22c55e;
+  top: 15%;
+  left: 55%;
+  width: 10px;
+  height: 10px;
+  animation-delay: 1s;
+}
+
+.cp4 {
+  background: $secondary;
+  top: 30%;
+  left: 75%;
+  width: 7px;
+  height: 7px;
+  animation-delay: 1.5s;
+}
+
+.cp5 {
+  background: $primary;
+  top: 22%;
+  left: 88%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  animation-delay: 0.8s;
+}
+
+@keyframes confettiFall {
+  0% {
+    transform: translateY(0) rotate(0deg) scale(1);
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translateY(100vh) rotate(720deg) scale(0.5);
+    opacity: 0;
+  }
+}
+
+// =============================================================================
+// Shared Animations
+// =============================================================================
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 </style>
