@@ -1759,6 +1759,13 @@ onLoad((query = {}) => {
   color: $text-primary;
 }
 
+.session-time {
+  font-family: $font-family;
+  font-size: $body-lg-size;
+  font-weight: $body-lg-weight;
+  color: $text-primary;
+}
+
 .section-head-sessions {
   margin-bottom: 6rpx;
 }
