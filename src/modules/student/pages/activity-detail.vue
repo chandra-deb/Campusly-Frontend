@@ -1525,13 +1525,17 @@ onLoad((query = {}) => {
 }
 
 .invite-title {
-  font-size: 30rpx;
-  font-weight: 700;
+  font-family: $font-family;
+  font-size: $h3-size;
+  font-weight: $h3-weight;
+  color: $text-on-primary;
 }
 
 .invite-text {
-  margin-top: 6rpx;
-  font-size: 24rpx;
+  margin-top: $spacing-base;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $body-md-weight;
   opacity: 0.94;
 }
 
@@ -1945,7 +1949,7 @@ onLoad((query = {}) => {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 20rpx;
-  padding: 28rpx;
+  gap: $spacing-md;
+  padding: $spacing-lg;
 }
 </style>
