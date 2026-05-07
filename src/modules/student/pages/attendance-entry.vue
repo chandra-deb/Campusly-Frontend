@@ -79,7 +79,7 @@ onLoad((query = {}) => {
   </view>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 
 .attendance-entry-page {

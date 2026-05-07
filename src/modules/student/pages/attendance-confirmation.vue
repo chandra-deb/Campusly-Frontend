@@ -477,7 +477,7 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
   </view>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 
 // =============================================================================
