@@ -100,7 +100,7 @@ function handleTabChange(tabIndex: number | string) {
           <up-tag :text="formatType(activity.type)" type="success" size="mini" plain />
         </view>
         <text class="progress-meta">Progress: {{ activity.completedSteps }}/{{ activity.totalSteps }} ({{ activity.percentage }}%)</text>
-        <up-button size="mini" type="primary">Open Progress</up-button>
+        <up-button size="mini" type="primary" @click.stop="openProgressDetail(activity)">Open Progress</up-button>
       </view>
     </view>
 
