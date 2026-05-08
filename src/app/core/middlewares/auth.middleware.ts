@@ -84,3 +84,39 @@ export function registerAuthNavigationGuards(): void {
     uni.addInterceptor('reLaunch', createGuardInterceptor());
     uni.addInterceptor('switchTab', createGuardInterceptor());
 }
+
+export function checkInitialH5Route(): void {
+    // Only applies to H5 where deep links bypass uni-app interceptors
+    // We check the window hash because we use hash routing
+    if (typeof window === 'undefined') {
+        return;
+    }
+
+    const hash = window.location.hash;
+    const targetPath = hash.replace(/^#\//, '');
+
+    // Ignore empty paths
+    if (!targetPath) {
+        return;
+    }
+
+    const [pathWithoutQuery, queryString] = targetPath.split('?');
+
+    if (isVerifyEmailRoute(pathWithoutQuery) && !hasPendingVerificationSession()) {
+        redirectToRegister();
+        return;
+    }
+
+    const allow = shouldAllowNavigation(pathWithoutQuery);
+
+    if (!allow) {
+        const authStore = useAuthStore();
+        if (isProtectedRoute(pathWithoutQuery) && authStore.isAuthenticated.value) {
+            redirectToVerifyEmail();
+        } else {
+            // Need the full targetPath with '?id=...' for return sequence
+            // Prepend a '/' since targetPath is stripped, e.g. "modules/student..."
+            redirectToLogin(`/${targetPath}`);
+        }
+    }
+}

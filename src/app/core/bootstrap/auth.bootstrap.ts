@@ -1,5 +1,5 @@
 import { useAuthStore } from '@/app/store/auth.store';
-import { registerAuthNavigationGuards } from '@/app/core/middlewares/auth.middleware';
+import { registerAuthNavigationGuards, checkInitialH5Route } from '@/app/core/middlewares/auth.middleware';
 
 let bootstrapped = false;
 
@@ -20,6 +20,7 @@ export function bootstrapAuthCore(options?: BootstrapAuthCoreOptions): void {
     }
 
     registerAuthNavigationGuards();
+    checkInitialH5Route();
 
     bootstrapped = true;
 }
