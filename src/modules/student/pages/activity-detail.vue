@@ -1160,19 +1160,7 @@ function statusColor(tone: string): string {
 }
 
 onLoad((query = {}) => {
-  authStore.hydrateSession();
   const safeQuery = (query ?? {}) as Record<string, unknown>;
-
-  if (!authStore.isAuthenticated.value) {
-    const currentRoute = `${ACTIVITY_DETAIL_PATH}?${new URLSearchParams(
-      safeQuery as Record<string, string>,
-    ).toString()}`;
-
-    uni.redirectTo({
-      url: `${toPageUrl(APP_ROUTES.AUTH_LOGIN)}?returnUrl=${encodeURIComponent(currentRoute)}`,
-    });
-    return;
-  }
 
   const parsedId = parseActivityId(safeQuery);
   const parsedInvite = typeof safeQuery.invite === 'string' ? safeQuery.invite : '';
