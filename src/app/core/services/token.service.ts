@@ -26,18 +26,6 @@ export function saveTokens(tokens: AuthTokens): void {
     setStorageValue(STORAGE_KEYS.AUTH_TOKENS, tokens);
 }
 
-export function saveAccessToken(accessToken: string): void {
-    if (!tokenCache) {
-        return;
-    }
-
-    tokenCache = {
-        ...tokenCache,
-        accessToken,
-    };
-    setStorageValue(STORAGE_KEYS.AUTH_TOKENS, tokenCache);
-}
-
 export function clearTokens(): void {
     tokenCache = null;
     removeStorageValue(STORAGE_KEYS.AUTH_TOKENS);
