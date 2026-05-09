@@ -35,19 +35,19 @@ function shouldAllowNavigation(targetPath: string): boolean {
 
 function redirectToLogin(returnUrl?: string): void {
     const encoded = returnUrl ? `?returnUrl=${encodeURIComponent(returnUrl)}` : '';
-    uni.navigateTo({
+    uni.reLaunch({
         url: `${toPageUrl(APP_ROUTES.AUTH_LOGIN)}${encoded}`,
     });
 }
 
 function redirectToVerifyEmail(): void {
-    uni.navigateTo({
+    uni.reLaunch({
         url: toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL),
     });
 }
 
 function redirectToRegister(): void {
-    uni.navigateTo({
+    uni.reLaunch({
         url: toPageUrl(APP_ROUTES.AUTH_REGISTER),
     });
 }
