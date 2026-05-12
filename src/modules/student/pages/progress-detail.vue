@@ -368,44 +368,43 @@ onUnload(() => {
   </view>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
+@import '@/styles/design-tokens.scss';
+
 .progress-detail-page {
   min-height: 100vh;
-  padding: 22rpx;
+  padding: $spacing-md;
   display: flex;
   flex-direction: column;
-  gap: 18rpx;
-  background:
-    radial-gradient(circle at 12% 8%, rgba(34, 211, 238, 0.22), transparent 35%),
-    radial-gradient(circle at 85% 2%, rgba(45, 212, 191, 0.19), transparent 30%),
-    #f1f7ff;
+  gap: $spacing-sm;
+  background: $background;
 }
 
 .hero-card {
-  border-radius: 24rpx;
-  padding: 24rpx;
+  border-radius: $radius-lg;
+  padding: $spacing-lg;
   display: flex;
   flex-direction: column;
-  gap: 14rpx;
-  background: linear-gradient(135deg, #0f172a 0%, #0f766e 58%, #0e7490 100%);
-  box-shadow: 0 14rpx 30rpx rgba(15, 23, 42, 0.24);
+  gap: $spacing-sm;
+  background: $primary-gradient;
+  box-shadow: $shadow-interactive;
 }
 
 .hero-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12rpx;
+  gap: $spacing-xs;
 }
 
 .hero-title {
-  color: #f8fafc;
+  color: $text-on-primary;
   font-size: 34rpx;
   font-weight: 700;
 }
 
 .hero-subtitle {
-  color: rgba(226, 232, 240, 0.86);
+  color: rgba(255, 255, 255, 0.8);
   font-size: 23rpx;
 }
 
@@ -416,7 +415,7 @@ onUnload(() => {
 }
 
 .progress-text {
-  color: #ccfbf1;
+  color: rgba(255, 255, 255, 0.9);
   font-size: 22rpx;
   font-weight: 600;
 }
@@ -424,337 +423,310 @@ onUnload(() => {
 .hero-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10rpx;
+  gap: $spacing-xs;
 }
 
 .hero-stat {
-  border-radius: 16rpx;
-  background: rgba(255, 255, 255, 0.1);
-  padding: 12rpx;
+  border-radius: $radius;
+  background: rgba(255, 255, 255, 0.12);
+  padding: $spacing-xs;
   display: flex;
   flex-direction: column;
   gap: 6rpx;
 }
 
 .hero-stat-label {
-  color: rgba(226, 232, 240, 0.8);
+  color: rgba(255, 255, 255, 0.7);
   font-size: 20rpx;
 }
 
 .hero-stat-value {
-  color: #ecfeff;
+  color: $text-on-primary;
   font-size: 27rpx;
   font-weight: 700;
 }
 
-.content-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16rpx;
-}
-
 .verification-clock {
-  border-radius: 16rpx;
-  padding: 18rpx 18rpx;
-  border: 2rpx solid #ef4444;
-  background: linear-gradient(180deg, #ffe4e6 0%, #fff1f2 45%, #ffffff 100%);
-  box-shadow:
-    0 0 0 3rpx rgba(239, 68, 68, 0.14),
-    0 12rpx 28rpx rgba(127, 29, 29, 0.18);
-  display: flex;
-  flex-direction: column;
-  gap: 10rpx;
-}
-
-.verification-clock-head {
+  border-radius: $radius;
+  padding: $spacing-sm $spacing-md;
+  border: 2px solid $error;
+  background: $surface;
+  box-shadow: 0 0 0 3rpx rgba($error, 0.14), $shadow-elevated;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10rpx;
+  gap: $spacing-sm;
 }
 
-.verification-clock-title {
-  font-size: 20rpx;
-  font-weight: 700;
-  color: #b91c1c;
-  text-transform: uppercase;
-  letter-spacing: 1rpx;
+.clock-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: $error;
+  flex-shrink: 0;
+  animation: pulse-dot 2s ease-in-out infinite;
 }
 
-.verification-clock-time {
-  font-size: 44rpx;
-  font-weight: 800;
-  color: #7f1d1d;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 1rpx;
-  text-align: center;
-  padding: 10rpx 12rpx;
-  border-radius: 12rpx;
-  border: 1rpx solid #fecaca;
-  background: rgba(255, 255, 255, 0.82);
+@keyframes pulse-dot {
+  0%, 100% { box-shadow: 0 0 0 0 rgba($error, 0.5); }
+  50% { box-shadow: 0 0 0 8rpx rgba($error, 0); }
 }
 
-.identity-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8rpx;
-}
-
-.identity-item {
-  border-radius: 12rpx;
-  border: 1rpx solid #fecdd3;
-  background: rgba(255, 255, 255, 0.8);
-  padding: 8rpx 10rpx;
+.clock-body {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 4rpx;
 }
 
-.identity-label {
-  font-size: 18rpx;
-  color: #9f1239;
-  text-transform: uppercase;
+.clock-header {
+  display: flex;
+  align-items: center;
+  gap: $spacing-xs;
 }
 
-.identity-value {
-  font-size: 22rpx;
-  color: #111827;
+.clock-title {
+  font-size: 20rpx;
   font-weight: 700;
+  color: $error;
+  text-transform: uppercase;
+  letter-spacing: 1rpx;
 }
 
-.identity-item--full {
-  grid-column: 1 / -1;
+.clock-time {
+  display: flex;
+  align-items: baseline;
+  gap: 4rpx;
+}
+
+.clock-time-main {
+  font-size: 26px;
+  font-weight: 800;
+  color: $text-primary;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 1rpx;
+}
+
+.clock-time-ms {
+  font-size: 14px;
+  font-weight: 700;
+  color: $text-hint;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-student {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2rpx;
+}
+
+.clock-student-label {
+  font-size: 18rpx;
+  color: $text-secondary;
+}
+
+.clock-student-value {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: $text-primary;
+}
+
+.content-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+}
+
+.journey-wrap {
+  background: $surface;
+  border-radius: $radius-lg;
+  padding: $spacing-lg;
+  box-shadow: $shadow-ambient;
+}
+
+.journey-header {
+  display: flex;
+  align-items: center;
+  gap: $spacing-xs;
+  margin-bottom: $spacing-lg;
+}
+
+.journey-icon {
+  font-size: 28rpx;
 }
 
 .section-title {
   font-size: 26rpx;
   font-weight: 700;
-  color: #0f172a;
-  margin-bottom: 10rpx;
-}
-
-.active-target-card,
-.journey-wrap {
-  background: #ffffff;
-  border-radius: 20rpx;
-  padding: 18rpx;
-  box-shadow: 0 10rpx 22rpx rgba(15, 23, 42, 0.08);
-}
-
-.active-target-card {
-  border: 2rpx solid #fdba74;
-  background: linear-gradient(180deg, #fffbeb 0%, #fff7ed 100%);
-  display: flex;
-  flex-direction: column;
-  gap: 12rpx;
-}
-
-.active-target-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10rpx;
-}
-
-.active-target-title {
-  font-size: 26rpx;
-  font-weight: 700;
-  color: #9a3412;
-}
-
-.active-target-session {
-  font-size: 24rpx;
-  font-weight: 600;
-  color: #1e293b;
-}
-
-.active-window-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8rpx;
-}
-
-.active-window-item {
-  border-radius: 12rpx;
-  padding: 10rpx 12rpx;
-  background: rgba(255, 255, 255, 0.75);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8rpx;
-}
-
-.active-window-label {
-  font-size: 22rpx;
-  color: #7c2d12;
-  font-weight: 600;
+  color: $text-primary;
 }
 
 .journey-list {
   display: flex;
   flex-direction: column;
-  gap: 12rpx;
+  gap: $spacing-sm;
 }
 
 .session-card {
-  border-radius: 16rpx;
-  padding: 14rpx;
-  border: 2rpx solid #dbeafe;
-  background: #f8fbff;
+  border-radius: $radius;
+  padding: $spacing-sm;
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
+  gap: $spacing-xs;
+}
+
+.session-card--attended {
+  background: #f0fdf4;
+  border-left: 4px solid $success;
+}
+
+.session-card--partial {
+  background: #fff8f0;
+  border-left: 4px solid $warning;
 }
 
 .session-card--live {
-  border-color: #f59e0b;
-  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 100%);
+  background: #fff5f5;
+  border-left: 4px solid $primary;
+  box-shadow: 0 0 0 1rpx rgba($primary, 0.1);
+}
+
+.session-card--missed {
+  background: #fef2f2;
+  border-left: 4px solid $error;
 }
 
 .session-card--upcoming {
-  border-color: #93c5fd;
-  background: #eff6ff;
+  background: #fafafa;
+  border-left: 4px solid $divider;
 }
 
-.session-card--complete {
-  border-color: #86efac;
-  background: #f0fdf4;
-}
-
-.session-card--closed {
-  border-color: #fecaca;
-  background: #fef2f2;
-}
-
-.session-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10rpx;
-}
-
-.session-card-title-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6rpx;
-}
-
-.session-card-title {
-  font-size: 24rpx;
-  color: #0f172a;
-  font-weight: 700;
-}
-
-.session-inline-meta {
-  font-size: 22rpx;
-  color: #64748b;
-}
-
-.live-box {
-  border-radius: 14rpx;
-  padding: 12rpx;
-  background: #fff7ed;
-  border: 1rpx solid #fdba74;
+.session-card-main {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10rpx;
+  gap: $spacing-sm;
 }
 
-.live-label {
-  font-size: 22rpx;
-  color: #9a3412;
-  font-weight: 600;
-}
-
-.window-chip-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8rpx;
-}
-
-.window-chip {
-  border-radius: 12rpx;
-  padding: 10rpx 12rpx;
-  background: #ffffff;
-  border: 1rpx solid #e2e8f0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 8rpx;
-}
-
-.window-chip-head {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8rpx;
-}
-
-.window-status-indicator {
-  width: 40rpx;
-  height: 40rpx;
-  border-radius: 999rpx;
-  background: #f8fafc;
-  border: 1rpx solid #e2e8f0;
+.session-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
-.window-label {
-  font-size: 22rpx;
-  color: #1e293b;
+.session-icon-text {
+  font-size: 16px;
 }
 
-.window-cleared-time {
+.session-icon--attended {
+  background: $success;
+  color: white;
+}
+
+.session-icon--partial {
+  background: $warning;
+  color: white;
+}
+
+.session-icon--live {
+  background: $primary-gradient;
+  color: white;
+  box-shadow: 0 0 12rpx rgba($primary, 0.3);
+}
+
+.session-icon--missed {
+  background: $error;
+  color: white;
+}
+
+.session-icon--upcoming {
+  background: $divider;
+  color: white;
+}
+
+.session-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.session-info-top {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: $spacing-xs;
+}
+
+.session-name {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: $text-primary;
+}
+
+.session-meta {
+  font-size: 20rpx;
+  color: $text-secondary;
+}
+
+.window-chip-list {
+  display: flex;
+  flex-wrap: wrap;
   gap: 6rpx;
+  margin-left: 44px;
+}
+
+.window-chip {
+  border-radius: $radius;
+  padding: 4rpx 10rpx;
   font-size: 18rpx;
-  color: #64748b;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 4rpx;
+}
+
+.window-chip--attended {
+  background: $success;
+  color: white;
+}
+
+.window-chip--missed {
+  background: $error;
+  color: white;
+}
+
+.window-chip--pending {
+  background: $primary;
+  color: white;
 }
 
 .state-card {
-  background: #fff;
-  border-radius: 18rpx;
-  padding: 24rpx;
+  background: $surface;
+  border-radius: $radius-lg;
+  padding: $spacing-lg;
   display: flex;
   flex-direction: column;
-  gap: 12rpx;
-  box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.07);
+  gap: $spacing-sm;
+  box-shadow: $shadow-ambient;
 }
 
 .state-title {
   font-size: 30rpx;
   font-weight: 600;
-  color: #1e293b;
+  color: $text-primary;
 }
 
 .state-message {
   font-size: 24rpx;
-  color: #64748b;
+  color: $text-secondary;
 }
 
 @media (max-width: 420px) {
   .hero-stats {
-    grid-template-columns: repeat(1, minmax(0, 1fr));
-  }
-
-  .session-card-head {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .live-box {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .identity-row {
     grid-template-columns: repeat(1, minmax(0, 1fr));
   }
 }
