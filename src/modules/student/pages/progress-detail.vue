@@ -258,7 +258,7 @@ onUnload(() => {
       <view class="clock-dot" />
       <view class="clock-body">
         <view class="clock-header">
-          <text class="clock-title">Live Verification</text>
+          <text class="clock-title">LIVE VERIFICATION</text>
           <up-tag text="REAL-TIME" type="error" size="mini" />
         </view>
         <view class="clock-time">
