@@ -95,13 +95,20 @@ function stopLiveClock() {
   liveClockTimer = null;
 }
 
-function sessionDate(session: AttendanceSessionProgress): string {
-  const candidate = session.start_time ?? session.session_date;
-  if (!candidate) return '';
-  const ts = Date.parse(candidate);
-  if (Number.isNaN(ts)) return '';
-  const d = new Date(ts);
-  return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
+function sessionTimeRange(session: AttendanceSessionProgress): string {
+  if (!session.start_time) return '';
+  const start = Date.parse(session.start_time);
+  if (Number.isNaN(start)) return '';
+  const startDate = new Date(start);
+  const hh1 = String(startDate.getHours()).padStart(2, '0');
+  const mi1 = String(startDate.getMinutes()).padStart(2, '0');
+  if (!session.end_time) return `${hh1}:${mi1}`;
+  const end = Date.parse(session.end_time);
+  if (Number.isNaN(end)) return `${hh1}:${mi1}`;
+  const endDate = new Date(end);
+  const hh2 = String(endDate.getHours()).padStart(2, '0');
+  const mi2 = String(endDate.getMinutes()).padStart(2, '0');
+  return `${hh1}:${mi1} - ${hh2}:${mi2}`;
 }
 
 function sessionPhase(session: AttendanceSessionProgress): 'live' | 'upcoming' | 'closed' {
@@ -340,7 +347,7 @@ onUnload(() => {
                     size="mini"
                   />
                 </view>
-                <text class="session-meta">{{ session.attended_windows }}/{{ session.total_windows }} windows · {{ sessionDate(session) }}</text>
+                <text class="session-meta">{{ session.attended_windows }}/{{ session.total_windows }} windows · {{ sessionTimeRange(session) }}</text>
               </view>
             </view>
             <view v-if="shouldShowWindows(session)" class="window-chip-list">
