@@ -275,24 +275,6 @@ onUnload(() => {
 
 <template>
   <view class="progress-detail-page">
-    <view class="verification-clock" v-if="hasData">
-      <view class="clock-dot" />
-      <view class="clock-body">
-        <view class="clock-header">
-          <text class="clock-title">LIVE VERIFICATION</text>
-        </view>
-        <view class="clock-time">
-          <text class="clock-time-main">{{ liveClockMain }}</text>
-        </view>
-      </view>
-      <view class="clock-student">
-        <text class="clock-student-label">Student</text>
-        <text class="clock-student-value">{{ studentDisplayName }}</text>
-        <text class="clock-student-label">ID</text>
-        <text class="clock-student-value">{{ studentDisplayId }}</text>
-      </view>
-    </view>
-
     <view class="hero-card">
       <view class="hero-head">
         <text class="hero-title">{{ pageTitle }}</text>
@@ -317,6 +299,24 @@ onUnload(() => {
           <text class="hero-stat-label">Rate</text>
           <text class="hero-stat-value">{{ windowCompletionPercentage }}%</text>
         </view>
+      </view>
+    </view>
+
+    <view class="verification-clock" v-if="hasData">
+      <view class="clock-dot" />
+      <view class="clock-body">
+        <view class="clock-header">
+          <text class="clock-title">LIVE VERIFICATION</text>
+        </view>
+        <view class="clock-time">
+          <text class="clock-time-main">{{ liveClockMain }}</text>
+        </view>
+      </view>
+      <view class="clock-student">
+        <text class="clock-student-label">Student</text>
+        <text class="clock-student-value">{{ studentDisplayName }}</text>
+        <text class="clock-student-label">ID</text>
+        <text class="clock-student-value">{{ studentDisplayId }}</text>
       </view>
     </view>
 
