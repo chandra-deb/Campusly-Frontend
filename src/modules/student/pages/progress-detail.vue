@@ -141,6 +141,28 @@ function shouldShowWindows(session: AttendanceSessionProgress): boolean {
   return state === 'partial' || state === 'live';
 }
 
+function attendanceLabel(session: AttendanceSessionProgress): string {
+  const labels: Record<SessionAttendanceState, string> = {
+    attended: 'Attended',
+    partial: 'Partial',
+    live: 'Active Now',
+    missed: 'Missed',
+    upcoming: 'Upcoming',
+  };
+  return labels[sessionAttendanceState(session)];
+}
+
+function attendanceTagType(session: AttendanceSessionProgress): 'success' | 'warning' | 'error' | 'primary' | 'info' {
+  const types: Record<SessionAttendanceState, 'success' | 'warning' | 'error' | 'primary' | 'info'> = {
+    attended: 'success',
+    partial: 'warning',
+    live: 'error',
+    missed: 'error',
+    upcoming: 'info',
+  };
+  return types[sessionAttendanceState(session)];
+}
+
 function windowClearedAtText(window: AttendanceWindowDetail): string {
   if (!window.attended || !window.scanned_at) {
     return '';
@@ -232,19 +254,35 @@ onUnload(() => {
 
 <template>
   <view class="progress-detail-page">
+    <view class="verification-clock" v-if="hasData">
+      <view class="clock-dot" />
+      <view class="clock-body">
+        <view class="clock-header">
+          <text class="clock-title">Live Verification</text>
+          <up-tag text="REAL-TIME" type="error" size="mini" />
+        </view>
+        <view class="clock-time">
+          <text class="clock-time-main">{{ liveClockMain }}</text>
+          <text class="clock-time-ms">.{{ liveClockFraction }}</text>
+        </view>
+      </view>
+      <view class="clock-student">
+        <text class="clock-student-label">Student ID</text>
+        <text class="clock-student-value">{{ studentDisplayId }}</text>
+      </view>
+    </view>
+
     <view class="hero-card">
       <view class="hero-head">
         <text class="hero-title">{{ pageTitle }}</text>
         <up-tag text="Quest Mode" type="primary" plain size="mini" />
       </view>
       <text class="hero-subtitle">Quest timeline for sessions and attendance windows</text>
-
       <view class="progress-row">
         <text class="progress-text">Quest Completion</text>
         <text class="progress-text">{{ completionPercentage }}%</text>
       </view>
-      <up-line-progress :percentage="completionPercentage" activeColor="#22d3ee" inactiveColor="rgba(255,255,255,0.22)" :showText="false" height="16" />
-
+      <up-line-progress :percentage="completionPercentage" activeColor="#FFD700" inactiveColor="rgba(255,255,255,0.22)" :showText="false" height="16" />
       <view class="hero-stats">
         <view class="hero-stat">
           <text class="hero-stat-label">Sessions</text>
@@ -261,30 +299,6 @@ onUnload(() => {
       </view>
     </view>
 
-    <view class="verification-clock" v-if="hasData">
-      <view class="verification-clock-head">
-        <text class="verification-clock-title">Live Verification Clock</text>
-        <up-tag text="Live" type="error" size="mini" />
-      </view>
-
-      <view class="identity-row">
-        <view class="identity-item">
-          <text class="identity-label">Student Name</text>
-          <text class="identity-value">{{ studentDisplayName }}</text>
-        </view>
-        <view class="identity-item">
-          <text class="identity-label">Student ID</text>
-          <text class="identity-value">{{ studentDisplayId }}</text>
-        </view>
-        <view class="identity-item identity-item--full">
-          <text class="identity-label">Department</text>
-          <text class="identity-value">{{ studentDepartment }}</text>
-        </view>
-      </view>
-
-      <text class="verification-clock-time">{{ liveClockLabel }}</text>
-    </view>
-
     <up-skeleton v-if="isLoading && !hasData" rows="6" title :loading="true" />
 
     <view v-else-if="hasError && !hasData" class="state-card">
@@ -293,40 +307,45 @@ onUnload(() => {
       <up-button type="primary" size="small" @click="loadProgress">Retry</up-button>
     </view>
 
-      <view v-else-if="hasData" class="content-wrap">
+    <view v-else-if="hasData" class="content-wrap">
       <view class="journey-wrap">
-        <text class="section-title">Session Journey</text>
+        <view class="journey-header">
+          <text class="journey-icon">🏆</text>
+          <text class="section-title">Session Journey</text>
+        </view>
         <view class="journey-list">
           <view
             v-for="session in sessions"
             :key="session.session_id"
             class="session-card"
-            :class="sessionCardClass(session)"
+            :class="`session-card--${sessionAttendanceState(session)}`"
           >
-            <view class="session-card-head">
-              <view class="session-card-title-group">
-                <text class="session-card-title">{{ formatSessionName(session) }}</text>
-                <text class="session-inline-meta">{{ session.attended_windows }}/{{ session.total_windows }} windows cleared</text>
+            <view class="session-card-main">
+              <view class="session-icon" :class="`session-icon--${sessionAttendanceState(session)}`">
+                <text class="session-icon-text">
+                  {{ sessionAttendanceState(session) === 'attended' ? '✓' : sessionAttendanceState(session) === 'partial' ? '⚠' : sessionAttendanceState(session) === 'live' ? '⚔️' : sessionAttendanceState(session) === 'missed' ? '✗' : '?' }}
+                </text>
               </view>
-              <up-tag :text="sessionStateLabel(session)" :type="sessionStateTagType(session)" size="mini" plain />
+              <view class="session-info">
+                <view class="session-info-top">
+                  <text class="session-name">{{ formatSessionName(session) }}</text>
+                  <up-tag
+                    :text="attendanceLabel(session)"
+                    :type="attendanceTagType(session)"
+                    size="mini"
+                  />
+                </view>
+                <text class="session-meta">{{ session.attended_windows }}/{{ session.total_windows }} windows</text>
+              </view>
             </view>
-
-            <view class="window-chip-list">
+            <view v-if="shouldShowWindows(session)" class="window-chip-list">
               <view
                 v-for="window in session.windows"
                 :key="`${session.session_id}-${window.window_id}`"
                 class="window-chip"
+                :class="window.attended ? 'window-chip--attended' : sessionAttendanceState(session) === 'live' ? 'window-chip--pending' : 'window-chip--missed'"
               >
-                <view class="window-chip-head">
-                  <text class="window-label">{{ formatWindowLabel(window) }}</text>
-                  <view class="window-status-indicator">
-                    <up-icon :name="windowStatusIcon(window)" size="16" :color="windowStatusColor(window)" />
-                  </view>
-                </view>
-                <view v-if="windowClearedAtText(window)" class="window-cleared-time">
-                  <up-icon name="clock" size="14" color="#64748b" />
-                  <text>{{ windowClearedAtText(window) }}</text>
-                </view>
+                <text>W{{ window.window_number }}: {{ window.attended ? (windowClearedAtText(window) || '✓') : sessionAttendanceState(session) === 'live' ? 'Pending' : 'Missed' }}</text>
               </view>
             </view>
           </view>
