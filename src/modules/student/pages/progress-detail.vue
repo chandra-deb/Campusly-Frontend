@@ -57,10 +57,22 @@ const liveClockFraction = computed(() => {
   return String(liveClockMs.value % 1000).padStart(3, '0');
 });
 
+const studentDisplayName = computed(() => authStore.user.value?.name ?? 'Unknown Student');
+
 const studentDisplayId = computed(() => {
   const nestedId = authStore.user.value?.student_profile?.student_id;
   return authStore.user.value?.student_id ?? nestedId ?? 'Unknown ID';
 });
+
+async function hydrateStudentIdentity(): Promise<void> {
+  if (!authStore.isAuthenticated.value) return;
+  if (authStore.user.value || authStore.isHydratingSession.value) return;
+  try {
+    await authStore.hydrateSessionFromServer();
+  } catch {
+    // Keep fallback identity labels when profile hydration fails.
+  }
+}
 
 function parseActivityId(value: unknown): number | null {
   if (typeof value !== 'string' && typeof value !== 'number') {
@@ -244,6 +256,7 @@ async function loadProgress(stopRefresh = false) {
 
 onLoad((query) => {
   startLiveClock();
+  void hydrateStudentIdentity();
 
   const parsedActivityId = parseActivityId(query?.activityId);
   activityId.value = parsedActivityId;
@@ -279,7 +292,9 @@ onUnload(() => {
         </view>
       </view>
       <view class="clock-student">
-        <text class="clock-student-label">Student ID</text>
+        <text class="clock-student-label">Student</text>
+        <text class="clock-student-value">{{ studentDisplayName }}</text>
+        <text class="clock-student-label">ID</text>
         <text class="clock-student-value">{{ studentDisplayId }}</text>
       </view>
     </view>
