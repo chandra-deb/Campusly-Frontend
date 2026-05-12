@@ -734,9 +734,5 @@ onUnload(() => {
   color: $text-secondary;
 }
 
-@media (max-width: 420px) {
-  .hero-stats {
-    grid-template-columns: repeat(1, minmax(0, 1fr));
-  }
-}
+
 </style>
