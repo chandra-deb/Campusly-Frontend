@@ -1,148 +1,29 @@
-# Progress Detail Page — Quest Board Redesign Implementation Plan
+# Progress Detail Redesign — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use subagent-driven-development (recommended) or executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Redesign the student progress-detail page with a gamified "Quest Board" aesthetic using Prosperity Red design tokens.
+**Goal:** Redesign `src/modules/student/pages/progress-detail.vue` with a quest-board gamified aesthetic using Prosperity Red design tokens.
 
-**Architecture:** Single page component (`progress-detail.vue`) with three sections: script (computed state helpers + data flow), template (quest board layout), styles (SCSS with design tokens). No new files needed.
+**Architecture:** Single page component. Script section updated with new session state machine and live clock (ms precision). Template redesigned with quest board layout. Styles converted from inline CSS to SCSS with design tokens.
 
-**Tech Stack:** Vue 3, TypeScript, uni-app, SCSS, Prosperity Red design tokens
+**Tech Stack:** Vue 3 (Composition API), uni-app, SCSS, Prosperity Red design tokens
 
 ---
 
-### Task 1: Script — Add session state helpers & update live clock
+### Task 1: Update Live Clock & Session State Logic
 
 **Files:**
-- Modify: `src/modules/student/pages/progress-detail.vue` (lines 1-289, `<script>` section)
+- Modify: `src/modules/student/pages/progress-detail.vue` lines 1-289
 
-- [ ] **Step 1: Replace the `sessionStateLabel` function**
+- [ ] **Step 1: Update live clock to include milliseconds**
 
-Replace lines 114-129 with the new state labels:
+Change the interval from 1000ms to 100ms and update label formatting to show `.mmm`:
+
 ```typescript
-function sessionDisplayState(session: AttendanceSessionProgress): 'attended' | 'partial' | 'live' | 'missed' | 'upcoming' {
-  if (session.is_complete && session.attended_windows === session.total_windows) {
-    return 'attended';
-  }
-  if (session.attended_windows > 0) {
-    return 'partial';
-  }
-  const phase = sessionPhase(session);
-  if (phase === 'live') {
-    return 'live';
-  }
-  if (session.attended_windows === 0 && !session.is_complete) {
-    return 'missed';
-  }
-  return 'upcoming';
-}
+const liveClockMs = ref(Date.now());
+let liveClockTimer: ReturnType<typeof setInterval> | null = null;
 
-function sessionStateLabel(session: AttendanceSessionProgress): string {
-  const state = sessionDisplayState(session);
-  const labels: Record<string, string> = {
-    attended: 'Attended',
-    partial: 'Partial',
-    live: 'LIVE',
-    missed: 'Missed',
-    upcoming: 'Upcoming',
-  };
-  return labels[state] ?? 'Unknown';
-}
-
-function shouldShowWindowChips(session: AttendanceSessionProgress): boolean {
-  const state = sessionDisplayState(session);
-  return state === 'partial' || state === 'live';
-}
-
-function sessionLeftBorderColor(session: AttendanceSessionProgress): string {
-  const state = sessionDisplayState(session);
-  const colors: Record<string, string> = {
-    attended: '#4CAF50',
-    partial: '#FF9800',
-    live: '#E63946',
-    missed: '#F44336',
-    upcoming: '#EEEEEE',
-  };
-  return colors[state] ?? '#EEEEEE';
-}
-
-function sessionCircleIcon(session: AttendanceSessionProgress): string {
-  const state = sessionDisplayState(session);
-  const icons: Record<string, string> = {
-    attended: '\u2713',
-    partial: '\u26A0',
-    live: '\u2694\uFE0F',
-    missed: '\u2717',
-    upcoming: '?',
-  };
-  return icons[state] ?? '?';
-}
-```
-
-- [ ] **Step 2: Update `sessionStateTagType`**
-
-Replace lines 131-146:
-```typescript
-function sessionStateTagType(session: AttendanceSessionProgress): 'success' | 'warning' | 'error' | 'primary' {
-  const state = sessionDisplayState(session);
-  const types: Record<string, 'success' | 'warning' | 'error' | 'primary'> = {
-    attended: 'success',
-    partial: 'warning',
-    live: 'error',
-    missed: 'error',
-    upcoming: 'primary',
-  };
-  return types[state] ?? 'primary';
-}
-```
-
-- [ ] **Step 3: Remove old `sessionCardClass` function**
-
-Delete lines 148-163 (the entire `sessionCardClass` function).
-
-- [ ] **Step 4: Add window chip helpers**
-
-After the `formatWindowLabel` function, add:
-```typescript
-function windowChipType(window: AttendanceWindowDetail, sessionLive: boolean): 'attended' | 'missed' | 'pending' {
-  if (window.attended) {
-    return 'attended';
-  }
-  return sessionLive ? 'pending' : 'missed';
-}
-
-function windowChipLabel(window: AttendanceWindowDetail, type: 'attended' | 'missed' | 'pending'): string {
-  const base = `W${window.window_number}`;
-  if (type === 'attended') {
-    const time = windowClearedAtText(window);
-    return `${base}: ${time} \u2713`;
-  }
-  if (type === 'pending') {
-    return `${base}: Pending \u23F3`;
-  }
-  return `${base}: Missed \u2717`;
-}
-```
-
-- [ ] **Step 5: Add session time range helper**
-
-After `formatSessionName`, add:
-```typescript
-function sessionTimeRange(session: AttendanceSessionProgress): string {
-  if (!session.start_time || !session.end_time) {
-    return '';
-  }
-  const start = new Date(session.start_time);
-  const end = new Date(session.end_time);
-  const fmt = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return `${fmt(start)} - ${fmt(end)}`;
-}
-```
-
-- [ ] **Step 6: Update live clock to include milliseconds**
-
-Change `liveClockLabel` (lines 45-54) to include milliseconds:
-```typescript
-const liveClockLabel = computed(() => {
+const liveClockMain = computed(() => {
   const now = new Date(liveClockMs.value);
   const yy = now.getFullYear();
   const mm = String(now.getMonth() + 1).padStart(2, '0');
@@ -150,72 +31,127 @@ const liveClockLabel = computed(() => {
   const hh = String(now.getHours()).padStart(2, '0');
   const mi = String(now.getMinutes()).padStart(2, '0');
   const ss = String(now.getSeconds()).padStart(2, '0');
-  const ms = String(now.getMilliseconds()).padStart(3, '0');
-  return `${yy}-${mm}-${dd} ${hh}:${mi}:${ss}.${ms}`;
+  return `${yy}-${mm}-${dd} ${hh}:${mi}:${ss}`;
 });
-```
 
-Change the interval in `startLiveClock` from 1000ms to 100ms (line 100):
-```typescript
-liveClockTimer = setInterval(() => {
+const liveClockFraction = computed(() => {
+  return String(liveClockMs.value % 1000).padStart(3, '0');
+});
+
+function startLiveClock() {
+  if (liveClockTimer) return;
   liveClockMs.value = Date.now();
-}, 100);
+  liveClockTimer = setInterval(() => {
+    liveClockMs.value = Date.now();
+  }, 100);
+}
+
+function stopLiveClock() {
+  if (!liveClockTimer) return;
+  clearInterval(liveClockTimer);
+  liveClockTimer = null;
+}
 ```
 
-- [ ] **Step 7: Commit**
+Remove the old `liveClockLabel` computed (replace with `liveClockMain` + `liveClockFraction`).
+
+- [ ] **Step 2: Update session phase computation**
+
+The existing `sessionPhase` function stays. Add new state resolver:
+
+```typescript
+type SessionAttendanceState = 'attended' | 'partial' | 'live' | 'missed' | 'upcoming';
+
+function sessionAttendanceState(session: AttendanceSessionProgress): SessionAttendanceState {
+  if (session.is_complete) {
+    return session.attended_windows === session.total_windows ? 'attended' : 'partial';
+  }
+  const phase = sessionPhase(session);
+  if (phase === 'live') return 'live';
+  if (session.attended_windows > 0) return 'partial';
+  if (phase === 'upcoming') return 'upcoming';
+  return 'missed';
+}
+
+function shouldShowWindows(session: AttendanceSessionProgress): boolean {
+  const state = sessionAttendanceState(session);
+  return state === 'partial' || state === 'live';
+}
+```
+
+- [ ] **Step 3: Remove unused computed properties and functions**
+
+Remove these from the script:
+- `completionPercentage` (kept — still used in hero bar)
+- `attendedWindows`, `totalWindows`, `windowCompletionPercentage` (kept — used in hero stats)
+- `sessionStateLabel` → replaced
+- `sessionStateTagType` → replaced
+- `sessionCardClass` → replaced
+- `windowStatusIcon` → replaced by inline icons
+- `windowStatusColor` → replaced by inline colors
+- `formatWindowLabel` → keep (used)
+- `windowClearedAtText` → keep (used)
+- `formatSessionName` → keep (used)
+- `studentDisplayName` → **remove** (no longer shown)
+- `studentDepartment` → **remove** (no longer shown)
+- `studentDisplayId` → keep (shown in clock card)
+
+Remove hydrateStudentIdentity since student name/dept no longer displayed. (The auth store hydration is still called in onLoad but only for student_id.)
+
+- [ ] **Step 4: Commit**
+
 ```bash
 git add src/modules/student/pages/progress-detail.vue
-git commit -m "feat: update progress-detail script with quest board state helpers"
+git commit -m "refactor(progress-detail): update live clock and session state logic"
 ```
 
 ---
 
-### Task 2: Template — Replace with quest board layout
+### Task 2: Rewrite Template
 
 **Files:**
-- Modify: `src/modules/student/pages/progress-detail.vue` (lines 291-403, `<template>` section)
+- Modify: `src/modules/student/pages/progress-detail.vue` lines 291-403
 
-- [ ] **Step 1: Replace the entire `<template>` section**
+Replace the entire `<template>` block with the new quest board layout:
 
-Replace lines 291-403 with:
+- [ ] **Step 1: Write live verification clock section**
+
 ```html
 <template>
   <view class="progress-detail-page">
-    <!-- Live Verification Clock -->
-    <view class="live-clock-card" v-if="hasData">
-      <view class="live-clock-dot"></view>
-      <view class="live-clock-body">
-        <view class="live-clock-head">
-          <text class="live-clock-title">Live Verification</text>
+    <view class="verification-clock" v-if="hasData">
+      <view class="clock-dot" />
+      <view class="clock-body">
+        <view class="clock-header">
+          <text class="clock-title">Live Verification</text>
           <up-tag text="REAL-TIME" type="error" size="mini" />
         </view>
-        <view class="live-clock-display">
-          <text class="live-clock-time">{{ liveClockLabel.split('.').shift() }}</text>
-          <text class="live-clock-ms">.{{ liveClockLabel.split('.').pop() }}</text>
+        <view class="clock-time">
+          <text class="clock-time-main">{{ liveClockMain }}</text>
+          <text class="clock-time-ms">.{{ liveClockFraction }}</text>
         </view>
       </view>
-      <view class="live-clock-student">
-        <text class="live-clock-student-label">Student ID</text>
-        <text class="live-clock-student-value">{{ studentDisplayId }}</text>
+      <view class="clock-student">
+        <text class="clock-student-label">Student ID</text>
+        <text class="clock-student-value">{{ studentDisplayId }}</text>
       </view>
     </view>
+```
 
-    <!-- Hero Quest Card -->
+- [ ] **Step 2: Write hero quest card**
+
+```html
     <view class="hero-card">
       <view class="hero-head">
         <text class="hero-title">{{ pageTitle }}</text>
-        <view class="hero-level-badge">
-          <text class="hero-level-text">Level 3</text>
-        </view>
+        <up-tag text="Quest Mode" type="primary" plain size="mini" />
       </view>
       <text class="hero-subtitle">Quest timeline for sessions and attendance windows</text>
-
       <view class="progress-row">
         <text class="progress-text">Quest Completion</text>
-        <text class="progress-percent">{{ completionPercentage }}%</text>
+        <text class="progress-text">{{ completionPercentage }}%</text>
       </view>
-      <up-line-progress :percentage="completionPercentage" activeColor="#FFD700" inactiveColor="rgba(255,255,255,0.22)" :showText="false" height="8" />
-
+      <up-line-progress :percentage="completionPercentage" activeColor="#FFD700" inactiveColor="rgba(255,255,255,0.22)" :showText="false" height="16" />
       <view class="hero-stats">
         <view class="hero-stat">
           <text class="hero-stat-label">Sessions</text>
@@ -227,227 +163,164 @@ Replace lines 291-403 with:
         </view>
         <view class="hero-stat">
           <text class="hero-stat-label">Rate</text>
-          <text class="hero-stat-value hero-stat-value--accent">{{ windowCompletionPercentage }}%</text>
+          <text class="hero-stat-value">{{ windowCompletionPercentage }}%</text>
         </view>
       </view>
     </view>
+```
 
+- [ ] **Step 3: Write loading / error / empty states**
+
+```html
     <up-skeleton v-if="isLoading && !hasData" rows="6" title :loading="true" />
-
     <view v-else-if="hasError && !hasData" class="state-card">
       <text class="state-title">Could not load detail</text>
       <text class="state-message">{{ errorMessage }}</text>
       <up-button type="primary" size="small" @click="loadProgress">Retry</up-button>
     </view>
+```
 
+- [ ] **Step 4: Write session journey with window chips**
+
+```html
     <view v-else-if="hasData" class="content-wrap">
-      <!-- Session Journey -->
-      <view class="journey-card">
-        <view class="journey-head">
+      <view class="journey-wrap">
+        <view class="journey-header">
           <text class="journey-icon">🏆</text>
           <text class="section-title">Session Journey</text>
         </view>
-
         <view class="journey-list">
           <view
             v-for="session in sessions"
             :key="session.session_id"
             class="session-card"
-            :style="{ borderLeftColor: sessionLeftBorderColor(session) }"
+            :class="`session-card--${sessionAttendanceState(session)}`"
           >
             <view class="session-card-main">
-              <view class="session-circle" :style="{ background: sessionCircleBg(session) }">
-                <text class="session-circle-icon">{{ sessionCircleIcon(session) }}</text>
+              <view class="session-icon" :class="`session-icon--${sessionAttendanceState(session)}`">
+                <text class="session-icon-text">
+                  {{ sessionAttendanceState(session) === 'attended' ? '✓' : sessionAttendanceState(session) === 'partial' ? '⚠' : sessionAttendanceState(session) === 'live' ? '⚔️' : sessionAttendanceState(session) === 'missed' ? '✗' : '?' }}
+                </text>
               </view>
-
-              <view class="session-card-body">
-                <view class="session-card-top">
-                  <view class="session-card-title-group">
-                    <text class="session-card-title">{{ formatSessionName(session) }}</text>
-                    <up-tag
-                      :text="sessionStateLabel(session)"
-                      :type="sessionStateTagType(session)"
-                      size="mini"
-                      plain
-                    />
-                  </view>
-                  <text class="session-meta">{{ session.attended_windows }}/{{ session.total_windows }} windows</text>
+              <view class="session-info">
+                <view class="session-info-top">
+                  <text class="session-name">{{ formatSessionName(session) }}</text>
+                  <up-tag
+                    :text="attendanceLabel(session)"
+                    :type="attendanceTagType(session)"
+                    size="mini"
+                  />
                 </view>
-                <text class="session-time-range" v-if="sessionTimeRange(session)">{{ sessionTimeRange(session) }}</text>
+                <text class="session-meta">{{ session.attended_windows }}/{{ session.total_windows }} windows · {{ sessionDate(session) }}</text>
               </view>
             </view>
-
-            <!-- Window chips: shown only for PARTIAL and LIVE sessions -->
-            <view v-if="shouldShowWindowChips(session)" class="window-chip-row">
+            <view v-if="shouldShowWindows(session)" class="window-chip-list">
               <view
                 v-for="window in session.windows"
                 :key="`${session.session_id}-${window.window_id}`"
                 class="window-chip"
-                :class="windowChipClass(window, sessionDisplayState(session) === 'live')"
+                :class="window.attended ? 'window-chip--attended' : sessionAttendanceState(session) === 'live' && sessionPhase(session) === 'live' && !window.attended ? 'window-chip--pending' : 'window-chip--missed'"
               >
-                <text class="window-chip-text">{{ windowChipLabel(window, windowChipType(window, sessionPhase(session) === 'live')) }}</text>
+                <text>W{{ window.window_number }}</text>
+                <text v-if="window.attended">{{ windowClearedAtText(window) || '✓' }}</text>
+                <text v-else-if="sessionAttendanceState(session) === 'live'">Pending</text>
+                <text v-else>Missed</text>
               </view>
             </view>
           </view>
         </view>
       </view>
-
-      <!-- Inline error (data loaded but refresh failed) -->
       <view v-if="hasError" class="state-card">
         <text class="state-title">Refresh issue</text>
         <text class="state-message">{{ errorMessage }}</text>
         <up-button type="primary" size="small" @click="loadProgress">Try Again</up-button>
       </view>
     </view>
-
     <up-empty v-else mode="list" text="No progress detail available" />
   </view>
 </template>
 ```
 
-- [ ] **Step 2: Add `sessionCircleBg` and `windowChipClass` helpers to script**
+- [ ] **Step 5: Add helper functions for template**
 
-Add these functions to the `<script>` section:
+Add to script:
+
 ```typescript
-function sessionCircleBg(session: AttendanceSessionProgress): string {
-  const state = sessionDisplayState(session);
-  const colors: Record<string, string> = {
-    attended: '#4CAF50',
-    partial: '#FF9800',
-    live: 'linear-gradient(135deg, #E63946, #FF8C42)',
-    missed: '#F44336',
-    upcoming: '#EEEEEE',
+function attendanceLabel(session: AttendanceSessionProgress): string {
+  const labels: Record<SessionAttendanceState, string> = {
+    attended: 'Attended',
+    partial: 'Partial',
+    live: 'Active Now',
+    missed: 'Missed',
+    upcoming: 'Upcoming',
   };
-  return colors[state] ?? '#EEEEEE';
+  return labels[sessionAttendanceState(session)];
 }
 
-function windowChipClass(window: AttendanceWindowDetail, isLive: boolean): string {
-  const type = windowChipType(window, isLive);
-  return `window-chip--${type}`;
+function attendanceTagType(session: AttendanceSessionProgress): 'success' | 'warning' | 'error' | 'primary' | 'info' {
+  const types: Record<SessionAttendanceState, 'success' | 'warning' | 'error' | 'primary' | 'info'> = {
+    attended: 'success',
+    partial: 'warning',
+    live: 'error',
+    missed: 'error',
+    upcoming: 'info',
+  };
+  return types[sessionAttendanceState(session)];
+}
+
+function sessionDate(session: AttendanceSessionProgress): string {
+  const candidate = session.start_time ?? session.session_date;
+  if (!candidate) return '';
+  const ts = Date.parse(candidate);
+  if (Number.isNaN(ts)) return '';
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
 }
 ```
 
-- [ ] **Step 3: Commit**
+- [ ] **Step 6: Commit**
+
 ```bash
 git add src/modules/student/pages/progress-detail.vue
-git commit -m "feat: replace progress-detail template with quest board layout"
+git commit -m "feat(progress-detail): redesign template with quest board layout"
 ```
 
 ---
 
-### Task 3: Styles — SCSS with design tokens
+### Task 3: Rewrite Styles with Design Tokens
 
 **Files:**
-- Modify: `src/modules/student/pages/progress-detail.vue` (lines 405-795, `<style>` section)
+- Modify: `src/modules/student/pages/progress-detail.vue` lines 405-795
 
-- [ ] **Step 1: Replace the `<style>` section**
+Replace inline styles with SCSS using design tokens.
 
-Replace lines 405-795 with:
-```html
+- [ ] **Step 1: Add lang="scss" and import design tokens**
+
+Change `<style scoped>` to `<style scoped lang="scss">` and add import:
+
+```scss
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
+```
 
+- [ ] **Step 2: Write page container and hero card styles**
+
+```scss
 .progress-detail-page {
   min-height: 100vh;
-  padding: 22rpx;
+  padding: $spacing-md;
   display: flex;
   flex-direction: column;
-  gap: 18rpx;
+  gap: $spacing-sm;
   background: $background;
 }
-
-// ── Live Verification Clock ──
-
-.live-clock-card {
-  background: $surface;
-  border-radius: $radius-lg;
-  padding: $spacing-md;
-  border: 2px solid $error;
-  display: flex;
-  align-items: center;
-  gap: $spacing-sm;
-  box-shadow: 0 0 0 3px rgba($error, 0.1);
-}
-
-.live-clock-dot {
-  width: 10px;
-  height: 10px;
-  background: $error;
-  border-radius: 50%;
-  flex-shrink: 0;
-  animation: pulse-dot 1.5s ease-in-out infinite;
-}
-
-@keyframes pulse-dot {
-  0%, 100% { box-shadow: 0 0 0 0 rgba($error, 0.6); }
-  50% { box-shadow: 0 0 0 8px rgba($error, 0); }
-}
-
-.live-clock-body {
-  flex: 1;
-}
-
-.live-clock-head {
-  display: flex;
-  align-items: center;
-  gap: $spacing-xs;
-  margin-bottom: 4px;
-}
-
-.live-clock-title {
-  font-size: $label-bold-size;
-  font-weight: $label-bold-weight;
-  color: $error;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-}
-
-.live-clock-display {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-}
-
-.live-clock-time {
-  font-size: 26px;
-  font-weight: 800;
-  color: $text-primary;
-  font-variant-numeric: tabular-nums;
-}
-
-.live-clock-ms {
-  font-size: 14px;
-  font-weight: 700;
-  color: $text-hint;
-  font-variant-numeric: tabular-nums;
-}
-
-.live-clock-student {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  flex-shrink: 0;
-}
-
-.live-clock-student-label {
-  font-size: $label-sm-size;
-  color: $text-secondary;
-}
-
-.live-clock-student-value {
-  font-size: $body-md-size;
-  font-weight: 700;
-  color: $text-primary;
-}
-
-// ── Hero Quest Card ──
 
 .hero-card {
   border-radius: $radius-lg;
   padding: $spacing-lg;
   display: flex;
   flex-direction: column;
-  gap: $spacing-md;
+  gap: $spacing-sm;
   background: $primary-gradient;
   box-shadow: $shadow-interactive;
 }
@@ -456,34 +329,18 @@ Replace lines 405-795 with:
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: $spacing-sm;
+  gap: $spacing-xs;
 }
 
 .hero-title {
   color: $text-on-primary;
-  font-size: $h2-size;
-  font-weight: $h2-weight;
-}
-
-.hero-level-badge {
-  background: rgba(255, 255, 255, 0.2);
-  color: $text-on-primary;
-  padding: 4px 14px;
-  border-radius: $radius-full;
-  font-size: $label-bold-size;
-  font-weight: $label-bold-weight;
-  backdrop-filter: blur(4px);
-}
-
-.hero-level-text {
-  color: $text-on-primary;
-  font-size: $label-bold-size;
-  font-weight: $label-bold-weight;
+  font-size: 34rpx;
+  font-weight: 700;
 }
 
 .hero-subtitle {
   color: rgba(255, 255, 255, 0.8);
-  font-size: $body-md-size;
+  font-size: 23rpx;
 }
 
 .progress-row {
@@ -494,14 +351,8 @@ Replace lines 405-795 with:
 
 .progress-text {
   color: rgba(255, 255, 255, 0.9);
-  font-size: $label-bold-size;
-  font-weight: $label-bold-weight;
-}
-
-.progress-percent {
-  color: $accent;
-  font-size: $label-bold-size;
-  font-weight: $label-bold-weight;
+  font-size: 22rpx;
+  font-weight: 600;
 }
 
 .hero-stats {
@@ -513,45 +364,130 @@ Replace lines 405-795 with:
 .hero-stat {
   border-radius: $radius;
   background: rgba(255, 255, 255, 0.12);
-  padding: $spacing-sm;
+  padding: $spacing-xs;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 6rpx;
 }
 
 .hero-stat-label {
   color: rgba(255, 255, 255, 0.7);
-  font-size: $label-sm-size;
+  font-size: 20rpx;
 }
 
 .hero-stat-value {
   color: $text-on-primary;
-  font-size: 20px;
+  font-size: 27rpx;
   font-weight: 700;
 }
+```
 
-.hero-stat-value--accent {
-  color: $accent;
+- [ ] **Step 3: Write verification clock styles**
+
+```scss
+.verification-clock {
+  border-radius: $radius;
+  padding: $spacing-sm $spacing-md;
+  border: 2px solid $error;
+  background: $surface;
+  box-shadow: 0 0 0 3rpx rgba($error, 0.14), $shadow-elevated;
+  display: flex;
+  align-items: center;
+  gap: $spacing-sm;
 }
 
-// ── Content Wrap ──
+.clock-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: $error;
+  flex-shrink: 0;
+  animation: pulse-dot 2s ease-in-out infinite;
+}
 
+@keyframes pulse-dot {
+  0%, 100% { box-shadow: 0 0 0 0 rgba($error, 0.5); }
+  50% { box-shadow: 0 0 0 8rpx rgba($error, 0); }
+}
+
+.clock-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.clock-header {
+  display: flex;
+  align-items: center;
+  gap: $spacing-xs;
+}
+
+.clock-title {
+  font-size: 20rpx;
+  font-weight: 700;
+  color: $error;
+  text-transform: uppercase;
+  letter-spacing: 1rpx;
+}
+
+.clock-time {
+  display: flex;
+  align-items: baseline;
+  gap: 4rpx;
+}
+
+.clock-time-main {
+  font-size: 26px;
+  font-weight: 800;
+  color: $text-primary;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 1rpx;
+}
+
+.clock-time-ms {
+  font-size: 14px;
+  font-weight: 700;
+  color: $text-hint;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-student {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2rpx;
+}
+
+.clock-student-label {
+  font-size: 18rpx;
+  color: $text-secondary;
+}
+
+.clock-student-value {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: $text-primary;
+}
+```
+
+- [ ] **Step 4: Write session journey styles**
+
+```scss
 .content-wrap {
   display: flex;
   flex-direction: column;
-  gap: $spacing-md;
+  gap: $spacing-sm;
 }
 
-// ── Journey Card ──
-
-.journey-card {
+.journey-wrap {
   background: $surface;
   border-radius: $radius-lg;
   padding: $spacing-lg;
   box-shadow: $shadow-ambient;
 }
 
-.journey-head {
+.journey-header {
   display: flex;
   align-items: center;
   gap: $spacing-xs;
@@ -559,29 +495,52 @@ Replace lines 405-795 with:
 }
 
 .journey-icon {
-  font-size: 18px;
+  font-size: 28rpx;
 }
 
 .section-title {
-  font-size: $h3-size;
-  font-weight: $h3-weight;
+  font-size: 26rpx;
+  font-weight: 700;
   color: $text-primary;
-  margin: 0;
 }
 
 .journey-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: $spacing-sm;
 }
-
-// ── Session Card ──
 
 .session-card {
   border-radius: $radius;
   padding: $spacing-sm;
-  border: 1px solid $divider;
-  background: $surface;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+}
+
+.session-card--attended {
+  background: #f0fdf4;
+  border-left: 4px solid $success;
+}
+
+.session-card--partial {
+  background: #fff8f0;
+  border-left: 4px solid $warning;
+}
+
+.session-card--live {
+  background: #fff5f5;
+  border-left: 4px solid $primary;
+  box-shadow: 0 0 0 1rpx rgba($primary, 0.1);
+}
+
+.session-card--missed {
+  background: #fef2f2;
+  border-left: 4px solid $error;
+}
+
+.session-card--upcoming {
+  background: #fafafa;
   border-left: 4px solid $divider;
 }
 
@@ -591,7 +550,7 @@ Replace lines 405-795 with:
   gap: $spacing-sm;
 }
 
-.session-circle {
+.session-icon {
   width: 32px;
   height: 32px;
   border-radius: 50%;
@@ -601,87 +560,97 @@ Replace lines 405-795 with:
   flex-shrink: 0;
 }
 
-.session-circle-icon {
+.session-icon-text {
+  font-size: 16px;
+}
+
+.session-icon--attended {
+  background: $success;
   color: white;
-  font-size: 14px;
 }
 
-.session-card-body {
+.session-icon--partial {
+  background: $warning;
+  color: white;
+}
+
+.session-icon--live {
+  background: $primary-gradient;
+  color: white;
+  box-shadow: 0 0 12rpx rgba($primary, 0.3);
+}
+
+.session-icon--missed {
+  background: $error;
+  color: white;
+}
+
+.session-icon--upcoming {
+  background: $divider;
+  color: white;
+}
+
+.session-info {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
 }
 
-.session-card-top {
+.session-info-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: $spacing-xs;
 }
 
-.session-card-title-group {
-  display: flex;
-  align-items: center;
-  gap: $spacing-xs;
-}
-
-.session-card-title {
-  font-size: $body-md-size;
+.session-name {
+  font-size: 24rpx;
   font-weight: 700;
   color: $text-primary;
 }
 
 .session-meta {
-  font-size: $label-bold-size;
+  font-size: 20rpx;
   color: $text-secondary;
-  flex-shrink: 0;
 }
 
-.session-time-range {
-  font-size: $label-sm-size;
-  color: $text-hint;
-  margin-top: 2px;
-}
-
-// ── Window Chips ──
-
-.window-chip-row {
+.window-chip-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: $spacing-xs;
+  gap: 6rpx;
   margin-left: 44px;
 }
 
 .window-chip {
   border-radius: $radius;
-  padding: 4px 10px;
-  font-size: $label-sm-size;
+  padding: 4rpx 10rpx;
+  font-size: 18rpx;
   font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 4rpx;
 }
 
 .window-chip--attended {
   background: $success;
-  color: $text-on-primary;
+  color: white;
 }
 
 .window-chip--missed {
   background: $error;
-  color: $text-on-primary;
+  color: white;
 }
 
 .window-chip--pending {
   background: $primary;
-  color: $text-on-primary;
-  box-shadow: 0 2px 8px rgba($primary, 0.2);
+  color: white;
 }
+```
 
-.window-chip-text {
-  font-size: $label-sm-size;
-  font-weight: 600;
-  color: inherit;
-}
+- [ ] **Step 5: Write remaining utility styles**
 
-// ── State Cards ──
-
+```scss
 .state-card {
   background: $surface;
   border-radius: $radius-lg;
@@ -693,61 +662,55 @@ Replace lines 405-795 with:
 }
 
 .state-title {
-  font-size: $h3-size;
-  font-weight: $h3-weight;
+  font-size: 30rpx;
+  font-weight: 600;
   color: $text-primary;
 }
 
 .state-message {
-  font-size: $body-md-size;
+  font-size: 24rpx;
   color: $text-secondary;
 }
-
-// ── Responsive ──
 
 @media (max-width: 420px) {
   .hero-stats {
     grid-template-columns: repeat(1, minmax(0, 1fr));
   }
-
-  .session-card-top {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .live-clock-card {
-    flex-wrap: wrap;
-  }
 }
-</style>
 ```
 
-Note: Change the opening `<style>` tag on line 405 from `<style scoped>` to `<style scoped lang="scss">`.
+- [ ] **Step 6: Commit**
 
-- [ ] **Step 2: Commit**
 ```bash
 git add src/modules/student/pages/progress-detail.vue
-git commit -m "feat: replace progress-detail styles with SCSS design tokens"
+git commit -m "style(progress-detail): convert to SCSS with design tokens"
 ```
 
 ---
 
-### Task 4: Verify build
+### Task 4: Final Cleanup & Verify
 
-**Files:** None
+- [ ] **Step 1: Review the file for unused code and imports**
 
-- [ ] **Step 1: Check for any lint or typecheck commands in package.json**
+Check that:
+- All removed computed/functions don't have references in template
+- All new computed/functions are used in template
+- Imports are correct (remove unused, add any new)
+- `hydrateStudentIdentity` reference is removed from `onLoad`
 
-Run: `node -e "const p = require('./package.json'); console.log(JSON.stringify(Object.keys(p.scripts || {}), null, 2))"`
-Expected: list of available scripts
+- [ ] **Step 2: Verify build**
 
-- [ ] **Step 2: Run lint and typecheck if available**
+Run the project build to ensure no compilation errors:
 
-Run: Find and run the appropriate verification commands.
-Expected: No errors
-
-- [ ] **Step 3: Commit any fixes**
 ```bash
-git add src/modules/student/pages/progress-detail.vue
-git commit -m "fix: lint/typecheck fixes for quest board redesign"
+npm run build
+```
+
+- [ ] **Step 3: Final commit**
+
+If any fixes were needed during verification:
+
+```bash
+git add -A
+git commit -m "fix(progress-detail): cleanup unused code and fix issues"
 ```
