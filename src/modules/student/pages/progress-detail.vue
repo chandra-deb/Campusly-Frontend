@@ -42,7 +42,7 @@ const windowCompletionPercentage = computed(() => {
 
 const liveClockMs = ref(Date.now());
 let liveClockTimer: ReturnType<typeof setInterval> | null = null;
-const liveClockLabel = computed(() => {
+const liveClockMain = computed(() => {
   const now = new Date(liveClockMs.value);
   const yy = now.getFullYear();
   const mm = String(now.getMonth() + 1).padStart(2, '0');
@@ -52,31 +52,15 @@ const liveClockLabel = computed(() => {
   const ss = String(now.getSeconds()).padStart(2, '0');
   return `${yy}-${mm}-${dd} ${hh}:${mi}:${ss}`;
 });
-const studentDisplayName = computed(() => authStore.user.value?.name ?? 'Unknown Student');
+
+const liveClockFraction = computed(() => {
+  return String(liveClockMs.value % 1000).padStart(3, '0');
+});
+
 const studentDisplayId = computed(() => {
   const nestedId = authStore.user.value?.student_profile?.student_id;
   return authStore.user.value?.student_id ?? nestedId ?? 'Unknown ID';
 });
-const studentDepartment = computed(() => {
-  const nestedDepartment = authStore.user.value?.student_profile?.department;
-  return authStore.user.value?.department ?? nestedDepartment ?? 'Unknown Department';
-});
-
-async function hydrateStudentIdentity(): Promise<void> {
-  if (!authStore.isAuthenticated.value) {
-    return;
-  }
-
-  if (authStore.user.value || authStore.isHydratingSession.value) {
-    return;
-  }
-
-  try {
-    await authStore.hydrateSessionFromServer();
-  } catch {
-    // Keep fallback identity labels when profile hydration fails.
-  }
-}
 
 function parseActivityId(value: unknown): number | null {
   if (typeof value !== 'string' && typeof value !== 'number') {
@@ -99,7 +83,7 @@ function startLiveClock() {
   liveClockMs.value = Date.now();
   liveClockTimer = setInterval(() => {
     liveClockMs.value = Date.now();
-  }, 1000);
+  }, 100);
 }
 
 function stopLiveClock() {
@@ -109,57 +93,6 @@ function stopLiveClock() {
 
   clearInterval(liveClockTimer);
   liveClockTimer = null;
-}
-
-function sessionStateLabel(session: AttendanceSessionProgress): string {
-  if (session.is_complete) {
-    return 'Complete';
-  }
-
-  const phase = sessionPhase(session);
-  if (phase === 'live') {
-    return 'Active Now';
-  }
-
-  if (phase === 'upcoming') {
-    return 'Upcoming';
-  }
-
-  return session.attended_windows > 0 ? 'Incomplete' : 'Closed';
-}
-
-function sessionStateTagType(session: AttendanceSessionProgress): 'success' | 'warning' | 'primary' | 'error' {
-  if (session.is_complete) {
-    return 'success';
-  }
-
-  const phase = sessionPhase(session);
-  if (phase === 'live') {
-    return 'warning';
-  }
-
-  if (phase === 'upcoming') {
-    return 'primary';
-  }
-
-  return 'error';
-}
-
-function sessionCardClass(session: AttendanceSessionProgress): string {
-  if (session.is_complete) {
-    return 'session-card--complete';
-  }
-
-  const phase = sessionPhase(session);
-  if (phase === 'live') {
-    return 'session-card--live';
-  }
-
-  if (phase === 'upcoming') {
-    return 'session-card--upcoming';
-  }
-
-  return 'session-card--closed';
 }
 
 function formatWindowLabel(window: AttendanceWindowDetail): string {
@@ -190,12 +123,22 @@ function sessionPhase(session: AttendanceSessionProgress): 'live' | 'upcoming' |
   return 'closed';
 }
 
-function windowStatusIcon(window: AttendanceWindowDetail): string {
-  return window.attended ? 'checkmark' : 'close';
+type SessionAttendanceState = 'attended' | 'partial' | 'live' | 'missed' | 'upcoming';
+
+function sessionAttendanceState(session: AttendanceSessionProgress): SessionAttendanceState {
+  if (session.is_complete) {
+    return session.attended_windows === session.total_windows ? 'attended' : 'partial';
+  }
+  const phase = sessionPhase(session);
+  if (phase === 'live') return 'live';
+  if (session.attended_windows > 0) return 'partial';
+  if (phase === 'upcoming') return 'upcoming';
+  return 'missed';
 }
 
-function windowStatusColor(window: AttendanceWindowDetail): string {
-  return window.attended ? '#16a34a' : '#ef4444';
+function shouldShowWindows(session: AttendanceSessionProgress): boolean {
+  const state = sessionAttendanceState(session);
+  return state === 'partial' || state === 'live';
 }
 
 function windowClearedAtText(window: AttendanceWindowDetail): string {
@@ -267,7 +210,6 @@ async function loadProgress(stopRefresh = false) {
 
 onLoad((query) => {
   startLiveClock();
-  void hydrateStudentIdentity();
 
   const parsedActivityId = parseActivityId(query?.activityId);
   activityId.value = parsedActivityId;
