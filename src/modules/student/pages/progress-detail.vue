@@ -468,7 +468,7 @@ onUnload(() => {
 
 @keyframes pulse-dot {
   0%, 100% { box-shadow: 0 0 0 0 rgba($error, 0.5); }
-  50% { box-shadow: 0 0 0 8rpx rgba($error, 0); }
+  50% { box-shadow: 0 0 0 8px rgba($error, 0); }
 }
 
 .clock-body {
