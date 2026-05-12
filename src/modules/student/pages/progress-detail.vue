@@ -53,10 +53,6 @@ const liveClockMain = computed(() => {
   return `${yy}-${mm}-${dd} ${hh}:${mi}:${ss}`;
 });
 
-const liveClockFraction = computed(() => {
-  return String(liveClockMs.value % 1000).padStart(3, '0');
-});
-
 const studentDisplayName = computed(() => authStore.user.value?.name ?? 'Unknown Student');
 
 const studentDisplayId = computed(() => {
@@ -95,7 +91,7 @@ function startLiveClock() {
   liveClockMs.value = Date.now();
   liveClockTimer = setInterval(() => {
     liveClockMs.value = Date.now();
-  }, 100);
+  }, 1000);
 }
 
 function stopLiveClock() {
@@ -288,7 +284,6 @@ onUnload(() => {
         </view>
         <view class="clock-time">
           <text class="clock-time-main">{{ liveClockMain }}</text>
-          <text class="clock-time-ms">.{{ liveClockFraction }}</text>
         </view>
       </view>
       <view class="clock-student">
@@ -526,13 +521,6 @@ onUnload(() => {
   color: $text-primary;
   font-variant-numeric: tabular-nums;
   letter-spacing: 1rpx;
-}
-
-.clock-time-ms {
-  font-size: 14px;
-  font-weight: 700;
-  color: $text-hint;
-  font-variant-numeric: tabular-nums;
 }
 
 .clock-student {
