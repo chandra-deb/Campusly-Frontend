@@ -95,8 +95,13 @@ function stopLiveClock() {
   liveClockTimer = null;
 }
 
-function formatWindowLabel(window: AttendanceWindowDetail): string {
-  return `Window ${window.window_number}`;
+function sessionDate(session: AttendanceSessionProgress): string {
+  const candidate = session.start_time ?? session.session_date;
+  if (!candidate) return '';
+  const ts = Date.parse(candidate);
+  if (Number.isNaN(ts)) return '';
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
 }
 
 function sessionPhase(session: AttendanceSessionProgress): 'live' | 'upcoming' | 'closed' {
@@ -335,7 +340,7 @@ onUnload(() => {
                     size="mini"
                   />
                 </view>
-                <text class="session-meta">{{ session.attended_windows }}/{{ session.total_windows }} windows</text>
+                <text class="session-meta">{{ session.attended_windows }}/{{ session.total_windows }} windows · {{ sessionDate(session) }}</text>
               </view>
             </view>
             <view v-if="shouldShowWindows(session)" class="window-chip-list">
