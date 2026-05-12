@@ -515,7 +515,7 @@ onUnload(() => {
 }
 
 .clock-time-main {
-  font-size: 26px;
+  font-size: 20px;
   font-weight: 800;
   color: $text-primary;
   font-variant-numeric: tabular-nums;
@@ -530,12 +530,12 @@ onUnload(() => {
 }
 
 .clock-student-label {
-  font-size: 18rpx;
+  font-size: 20rpx;
   color: $text-secondary;
 }
 
 .clock-student-value {
-  font-size: 26rpx;
+  font-size: 30rpx;
   font-weight: 700;
   color: $text-primary;
 }
