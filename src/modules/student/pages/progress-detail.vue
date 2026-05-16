@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onLoad, onPullDownRefresh, onUnload } from '@dcloudio/uni-app';
-import { getActivityAttendanceProgress, getCompetitionLeaderboard } from '@/app/data/api/activities.api';
+import { getActivityAttendanceProgress, getMyCompetitionResult } from '@/app/data/api/activities.api';
 import { useAuthStore } from '@/app/store/auth.store';
 import type {
   AttendanceProgressResponse,
@@ -224,13 +224,8 @@ async function fetchCompetitionResult() {
   if (!activityId.value) return;
   isCompetitionLoading.value = true;
   try {
-    const currentStudentId = authStore.user.value?.student_profile?.student_id ?? authStore.user.value?.student_id;
-    if (!currentStudentId) return;
-    const leaderboard = await getCompetitionLeaderboard(activityId.value);
-    const mine = leaderboard.results.find(
-      (r) => r.student_id === currentStudentId,
-    );
-    competitionResult.value = mine ?? null;
+    const result = await getMyCompetitionResult(activityId.value);
+    competitionResult.value = result;
   } catch {
     competitionResult.value = null;
   } finally {
@@ -327,6 +322,24 @@ onUnload(() => {
       </view>
     </view>
 
+    <view class="verification-clock" v-if="hasData">
+      <view class="clock-dot" />
+      <view class="clock-body">
+        <view class="clock-header">
+          <text class="clock-title">LIVE VERIFICATION</text>
+        </view>
+        <view class="clock-time">
+          <text class="clock-time-main">{{ liveClockMain }}</text>
+        </view>
+      </view>
+      <view class="clock-student">
+        <text class="clock-student-label">Student</text>
+        <text class="clock-student-value">{{ studentDisplayName }}</text>
+        <text class="clock-student-label">ID</text>
+        <text class="clock-student-value">{{ studentDisplayId }}</text>
+      </view>
+    </view>
+
     <view v-if="progress?.is_competition" class="competition-card">
       <view class="competition-row">
         <text class="competition-label">Platform</text>
@@ -346,24 +359,6 @@ onUnload(() => {
         <text v-if="isCompetitionLoading" class="competition-loading-text">Loading...</text>
         <text v-else-if="competitionResult" class="competition-value competition-score">{{ Number.isInteger(competitionResult.score) ? competitionResult.score : competitionResult.score.toFixed(1) }}</text>
         <text v-else class="competition-value competition-na">N/A</text>
-      </view>
-    </view>
-
-    <view class="verification-clock" v-if="hasData">
-      <view class="clock-dot" />
-      <view class="clock-body">
-        <view class="clock-header">
-          <text class="clock-title">LIVE VERIFICATION</text>
-        </view>
-        <view class="clock-time">
-          <text class="clock-time-main">{{ liveClockMain }}</text>
-        </view>
-      </view>
-      <view class="clock-student">
-        <text class="clock-student-label">Student</text>
-        <text class="clock-student-value">{{ studentDisplayName }}</text>
-        <text class="clock-student-label">ID</text>
-        <text class="clock-student-value">{{ studentDisplayId }}</text>
       </view>
     </view>
 

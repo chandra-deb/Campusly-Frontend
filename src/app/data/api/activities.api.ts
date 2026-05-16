@@ -13,6 +13,7 @@ import type {
     RegistrationResultResponse,
     ActivitySummary,
     WithdrawResponse,
+    CompetitionResult,
 } from '@/app/data/models/activity.models';
 import {
     mapActivityDetailWithStatus,
@@ -28,6 +29,7 @@ import {
     unwrapApiPayload,
     type CompetitionLeaderboardResponse,
     mapCompetitionLeaderboardResponse,
+    mapCompetitionResult,
 } from '@/app/data/models/activity.models';
 
 function toQuery(params?: ActivityListParams): string {
@@ -192,4 +194,34 @@ export async function getCompetitionLeaderboard(activityId: number): Promise<Com
                     : response;
 
     return mapCompetitionLeaderboardResponse(payload);
+}
+
+export async function getMyCompetitionResult(activityId: number): Promise<CompetitionResult | null> {
+    try {
+        const response = await request<unknown>({
+            url: ACTIVITY_ENDPOINTS.MY_COMPETITION_RESULT(activityId),
+            method: 'GET',
+        });
+
+        const source = response as Record<string, unknown>;
+        const payload =
+            'data' in source
+                ? source.data
+                : 'result' in source
+                    ? source.result
+                    : 'item' in source
+                        ? source.item
+                        : response;
+
+        if (!payload || Object.keys(payload as object).length === 0) {
+            return null;
+        }
+
+        return mapCompetitionResult(payload);
+    } catch (e: any) {
+        if (e?.statusCode === 404) {
+            return null;
+        }
+        throw e;
+    }
 }
