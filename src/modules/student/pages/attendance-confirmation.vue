@@ -469,8 +469,7 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
             <text class="suggestion-item">Try scanning the QR code again</text>
           </view>
 
-          <button class="gradient-btn" @click="retryFlow">Retry</button>
-          <button class="outline-btn" @click="goToActivities">Back to Activities</button>
+          <text class="retry-hint">Go back and scan again</text>
         </view>
       </template>
     </view>
@@ -801,6 +800,14 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
 .suggestion-item::before {
   content: '• ';
   color: $primary;
+}
+
+.retry-hint {
+  display: block;
+  text-align: center;
+  margin-top: $spacing-lg;
+  font-size: $body-md-size;
+  color: $text-secondary;
 }
 
 // =============================================================================
