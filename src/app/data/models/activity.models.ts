@@ -189,6 +189,8 @@ export interface AttendanceSessionProgress {
 export interface AttendanceProgressResponse {
     activity_id: number;
     activity_title: string;
+    is_competition: boolean;
+    required_platform: string | null;
     total_sessions: number;
     completed_sessions: number;
     total_windows: number;
@@ -504,6 +506,8 @@ export function mapAttendanceProgressResponse(raw: unknown): AttendanceProgressR
     return {
         activity_id: readNumber(source.activity_id),
         activity_title: readString(source.activity_title, 'Activity Progress'),
+        is_competition: readBoolean(source.is_competition, false),
+        required_platform: readNullableString(source.required_platform),
         total_sessions: readNumber(summary.total_sessions, readNumber(source.total_sessions)),
         completed_sessions: readNumber(summary.completed_sessions, readNumber(source.completed_sessions)),
         total_windows: readNumber(summary.total_windows, readNumber(source.total_windows)),

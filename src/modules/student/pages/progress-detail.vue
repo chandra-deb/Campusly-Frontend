@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onLoad, onPullDownRefresh, onUnload } from '@dcloudio/uni-app';
-import { getActivityAttendanceProgress } from '@/app/data/api/activities.api';
+import { getActivityAttendanceProgress, getCompetitionLeaderboard } from '@/app/data/api/activities.api';
 import { useAuthStore } from '@/app/store/auth.store';
 import type {
   AttendanceProgressResponse,
   AttendanceSessionProgress,
   AttendanceWindowDetail,
+  CompetitionResult,
 } from '@/app/data/models/activity.models';
 
 const activityId = ref<number | null>(null);
@@ -14,6 +15,8 @@ const pageTitle = ref('Activity Progress');
 const isLoading = ref(false);
 const errorMessage = ref('');
 const progress = ref<AttendanceProgressResponse | null>(null);
+const competitionResult = ref<CompetitionResult | null>(null);
+const isCompetitionLoading = ref(false);
 const authStore = useAuthStore();
 
 const hasError = computed(() => Boolean(errorMessage.value));
@@ -217,6 +220,24 @@ function formatSessionName(session: AttendanceSessionProgress): string {
   return `${fallback} - ${formatted}`;
 }
 
+async function fetchCompetitionResult() {
+  if (!activityId.value) return;
+  isCompetitionLoading.value = true;
+  try {
+    const currentStudentId = authStore.user.value?.student_profile?.student_id ?? authStore.user.value?.student_id;
+    if (!currentStudentId) return;
+    const leaderboard = await getCompetitionLeaderboard(activityId.value);
+    const mine = leaderboard.results.find(
+      (r) => r.student_id === currentStudentId,
+    );
+    competitionResult.value = mine ?? null;
+  } catch {
+    competitionResult.value = null;
+  } finally {
+    isCompetitionLoading.value = false;
+  }
+}
+
 async function loadProgress(stopRefresh = false) {
   if (!activityId.value) {
     errorMessage.value = 'Invalid activity ID';
@@ -240,6 +261,10 @@ async function loadProgress(stopRefresh = false) {
     const response = await getActivityAttendanceProgress(activityId.value);
     progress.value = response;
     pageTitle.value = response.activity_title || pageTitle.value;
+
+    if (response.is_competition) {
+      await fetchCompetitionResult();
+    }
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : 'Failed to load progress detail';
   } finally {
@@ -299,6 +324,28 @@ onUnload(() => {
           <text class="hero-stat-label">Rate</text>
           <text class="hero-stat-value">{{ windowCompletionPercentage }}%</text>
         </view>
+      </view>
+    </view>
+
+    <view v-if="progress?.is_competition" class="competition-card">
+      <view class="competition-row">
+        <text class="competition-label">Platform</text>
+        <up-tag v-if="progress?.required_platform" :text="progress.required_platform" type="warning" plain size="mini" />
+        <text v-else class="competition-value">—</text>
+      </view>
+      <view class="competition-divider" />
+      <view class="competition-row">
+        <text class="competition-label">Ranking</text>
+        <text v-if="isCompetitionLoading" class="competition-loading-text">Loading...</text>
+        <text v-else-if="competitionResult" class="competition-value competition-rank">#{{ competitionResult.rank }}</text>
+        <text v-else class="competition-value competition-na">N/A</text>
+      </view>
+      <view class="competition-divider" />
+      <view class="competition-row">
+        <text class="competition-label">Score</text>
+        <text v-if="isCompetitionLoading" class="competition-loading-text">Loading...</text>
+        <text v-else-if="competitionResult" class="competition-value competition-score">{{ Number.isInteger(competitionResult.score) ? competitionResult.score : competitionResult.score.toFixed(1) }}</text>
+        <text v-else class="competition-value competition-na">N/A</text>
       </view>
     </view>
 
@@ -734,5 +781,59 @@ onUnload(() => {
   color: $text-secondary;
 }
 
+.competition-card {
+  background: $surface;
+  border-radius: $radius-lg;
+  padding: $spacing-md;
+  box-shadow: $shadow-ambient;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+  border: 1px solid #fde68a;
+  background: linear-gradient(135deg, #fffbeb 0%, $surface 100%);
+}
+
+.competition-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: $spacing-xs 0;
+}
+
+.competition-label {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: $text-secondary;
+}
+
+.competition-value {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: $text-primary;
+}
+
+.competition-rank {
+  color: #d97706;
+}
+
+.competition-score {
+  color: $text-primary;
+}
+
+.competition-na {
+  color: $text-secondary;
+  font-weight: 400;
+}
+
+.competition-loading-text {
+  font-size: 22rpx;
+  color: $text-secondary;
+  font-weight: 400;
+}
+
+.competition-divider {
+  height: 1px;
+  background: $divider;
+}
 
 </style>
