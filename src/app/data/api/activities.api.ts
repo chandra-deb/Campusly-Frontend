@@ -3,6 +3,7 @@ import { request } from '@/app/data/api/http.client';
 import type {
     ActivityDetailWithStatus,
     ActivityParticipantsResponse,
+    ActivityRegistrationsResponse,
     AttendanceCheckResponse,
     AttendanceMarkRequest,
     AttendanceMarkResponse,
@@ -15,10 +16,13 @@ import type {
     WithdrawResponse,
     CompetitionResult,
     RegistrationApplicationResponse,
+    ReviewRegistrationRequest,
+    ReviewRegistrationResponse,
 } from '@/app/data/models/activity.models';
 import {
     mapActivityDetailWithStatus,
     mapActivityParticipantsResponse,
+    mapActivityRegistrationsResponse,
     mapAttendanceCheckResponse,
     mapAttendanceMarkResponse,
     mapAttendanceProgressResponse,
@@ -27,6 +31,7 @@ import {
     mapLeaveWaitlistResponse,
     mapRegistrationResultResponse,
     mapWithdrawResponse,
+    mapReviewRegistrationResponse,
     unwrapApiPayload,
     type CompetitionLeaderboardResponse,
     mapCompetitionLeaderboardResponse,
@@ -266,4 +271,31 @@ export async function getMyCompetitionResult(activityId: number): Promise<Compet
         }
         throw e;
     }
+}
+
+export async function getActivityRegistrations(
+    activityId: number,
+    status?: string,
+): Promise<ActivityRegistrationsResponse> {
+    let url = ACTIVITY_ENDPOINTS.REGISTRATIONS(activityId);
+    if (status) {
+        url += `?status=${encodeURIComponent(status)}`;
+    }
+    const response = await request<unknown>({ url, method: 'GET' });
+    const payload = unwrapApiPayload<unknown>(response);
+    return mapActivityRegistrationsResponse(payload);
+}
+
+export async function reviewRegistration(
+    activityId: number,
+    registrationId: number,
+    payload: ReviewRegistrationRequest,
+): Promise<ReviewRegistrationResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.REVIEW_REGISTRATION(activityId, registrationId),
+        method: 'POST',
+        data: payload,
+    });
+    const result = unwrapApiPayload<unknown>(response);
+    return mapReviewRegistrationResponse(result);
 }
