@@ -29,6 +29,86 @@ const isFormReadOnly = computed(() => props.readOnly && !isEditing.value);
 
 const questions = computed<QuestionnaireQuestion[]>(() => props.schema?.questions ?? []);
 
+function getFieldValidationError(question: QuestionnaireQuestion): string | null {
+    const val = answers.value[question.id];
+    
+    // Check required
+    if (question.required) {
+        if (val === undefined || val === null || val === '') {
+            return 'This field is required';
+        }
+        if (Array.isArray(val) && val.length === 0) {
+            return 'Please select at least one option';
+        }
+        if (question.type === 'boolean' && val !== 'true' && val !== 'false') {
+            return 'Please select an option';
+        }
+    }
+    
+    // Skip validation if empty and not required
+    if (val === undefined || val === null || val === '' || (Array.isArray(val) && val.length === 0)) {
+        return null;
+    }
+
+    if (question.type === 'text' && question.max_length) {
+        const str = String(val);
+        if (str.length > question.max_length) {
+            return `Maximum ${question.max_length} characters allowed`;
+        }
+    }
+
+    if (question.type === 'url') {
+        const str = String(val).trim();
+        if (!str.startsWith('http://') && !str.startsWith('https://')) {
+            return 'URL must start with http:// or https://';
+        }
+    }
+
+    if (question.type === 'number') {
+        const num = Number(val);
+        if (!Number.isFinite(num)) {
+            return 'Please enter a valid number';
+        }
+        if (question.min !== undefined && num < question.min) {
+            return `Minimum value is ${question.min}`;
+        }
+        if (question.max !== undefined && num > question.max) {
+            return `Maximum value is ${question.max}`;
+        }
+    }
+
+    if (question.type === 'single_choice') {
+        const optionSet = new Set(question.options ?? []);
+        if (!optionSet.has(String(val))) {
+            return 'Please select a valid option';
+        }
+    }
+
+    if (question.type === 'multiple_choice') {
+        if (!Array.isArray(val)) {
+            return 'Please select at least one option';
+        }
+        const optionSet = new Set(question.options ?? []);
+        if (val.some((item) => !optionSet.has(String(item)))) {
+            return 'One or more selections are invalid';
+        }
+    }
+
+    return null;
+}
+
+const fieldErrors = computed(() => {
+    const errors: Record<string, string | null> = {};
+    for (const q of questions.value) {
+        errors[q.id] = getFieldValidationError(q);
+    }
+    return errors;
+});
+
+const hasFieldErrors = computed(() => 
+    Object.values(fieldErrors.value).some(err => err !== null)
+);
+
 const allRequiredFilled = computed(() => {
     return questions.value
         .filter((q) => q.required)
@@ -41,37 +121,7 @@ const allRequiredFilled = computed(() => {
         });
 });
 
-const isValid = computed(() => {
-    if (!allRequiredFilled.value) return false;
-    for (const q of questions.value) {
-        const val = answers.value[q.id];
-        if (val === undefined || val === null || val === '') continue;
-
-        if (q.type === 'url') {
-            const str = String(val).trim();
-            if (!str.startsWith('http://') && !str.startsWith('https://')) return false;
-        }
-
-        if (q.type === 'number') {
-            const num = Number(val);
-            if (!Number.isFinite(num)) return false;
-            if (q.min !== undefined && num < q.min) return false;
-            if (q.max !== undefined && num > q.max) return false;
-        }
-
-        if (q.type === 'single_choice') {
-            const optionSet = new Set(q.options ?? []);
-            if (!optionSet.has(String(val))) return false;
-        }
-
-        if (q.type === 'multiple_choice') {
-            if (!Array.isArray(val)) return false;
-            const optionSet = new Set(q.options ?? []);
-            if (val.some((item) => !optionSet.has(String(item)))) return false;
-        }
-    }
-    return true;
-});
+const isValid = computed(() => !hasFieldErrors.value && allRequiredFilled.value);
 
 function getApiErrorMessage(error: unknown): string {
     if (error instanceof ApiError) {
@@ -218,6 +268,11 @@ async function handleSubmit() {
                     <text class="error-text">{{ submitError }}</text>
                 </view>
 
+                <view v-if="!isFormReadOnly && hasFieldErrors" class="validation-banner">
+                    <up-icon name="warning-circle" size="16" color="#ffffff" />
+                    <text class="validation-text">Please fix the errors above to continue</text>
+                </view>
+
                 <view
                     v-for="q in questions"
                     :key="q.id"
@@ -239,6 +294,13 @@ async function handleSubmit() {
                         border="surround"
                     />
 
+                    <view v-if="q.type === 'text'" class="field-info">
+                        <text v-if="q.max_length" class="constraint-text">
+                            {{ String(answers[q.id] || '').length }}/{{ q.max_length }} characters
+                        </text>
+                        <text v-if="fieldErrors[q.id]" class="error-text">{{ fieldErrors[q.id] }}</text>
+                    </view>
+
                     <up-radio-group
                         v-else-if="q.type === 'single_choice'"
                         v-model="answers[q.id]"
@@ -252,6 +314,10 @@ async function handleSubmit() {
                             :custom-style="{ marginBottom: '12rpx' }"
                         />
                     </up-radio-group>
+
+                    <view v-if="q.type === 'single_choice' && fieldErrors[q.id]" class="field-info">
+                        <text class="error-text">{{ fieldErrors[q.id] }}</text>
+                    </view>
 
                     <up-checkbox-group
                         v-else-if="q.type === 'multiple_choice'"
@@ -268,6 +334,10 @@ async function handleSubmit() {
                         />
                     </up-checkbox-group>
 
+                    <view v-if="q.type === 'multiple_choice' && fieldErrors[q.id]" class="field-info">
+                        <text class="error-text">{{ fieldErrors[q.id] }}</text>
+                    </view>
+
                     <up-radio-group
                         v-else-if="q.type === 'boolean'"
                         v-model="answers[q.id]"
@@ -277,6 +347,10 @@ async function handleSubmit() {
                         <up-radio name="false" label="No" />
                     </up-radio-group>
 
+                    <view v-if="q.type === 'boolean' && fieldErrors[q.id]" class="field-info">
+                        <text class="error-text">{{ fieldErrors[q.id] }}</text>
+                    </view>
+
                     <up-input
                         v-else-if="q.type === 'url'"
                         v-model="answers[q.id]"
@@ -285,6 +359,11 @@ async function handleSubmit() {
                         placeholder="https://..."
                         border="surround"
                     />
+
+                    <view v-if="q.type === 'url'" class="field-info">
+                        <text v-if="fieldErrors[q.id]" class="error-text">{{ fieldErrors[q.id] }}</text>
+                        <text v-else class="constraint-text">Must start with http:// or https://</text>
+                    </view>
 
                     <up-input
                         v-else-if="q.type === 'number'"
@@ -296,6 +375,15 @@ async function handleSubmit() {
                         placeholder="Enter a number"
                         border="surround"
                     />
+
+                    <view v-if="q.type === 'number'" class="field-info">
+                        <text v-if="fieldErrors[q.id]" class="error-text">{{ fieldErrors[q.id] }}</text>
+                        <text v-else-if="q.min !== undefined || q.max !== undefined" class="constraint-text">
+                            <text v-if="q.min !== undefined && q.max !== undefined">{{ q.min }}–{{ q.max }}</text>
+                            <text v-else-if="q.min !== undefined">Min: {{ q.min }}</text>
+                            <text v-else-if="q.max !== undefined">Max: {{ q.max }}</text>
+                        </text>
+                    </view>
                 </view>
             </scroll-view>
 
@@ -398,9 +486,40 @@ async function handleSubmit() {
     border: 1px solid rgba($error, 0.2);
 }
 
+.validation-banner {
+    display: flex;
+    align-items: center;
+    gap: $spacing-sm;
+    padding: $spacing-sm $spacing-md;
+    background: rgba($warning, 0.12);
+    border-radius: 8px;
+    margin-bottom: $spacing-md;
+    border: 1px solid rgba($warning, 0.3);
+}
+
+.validation-text {
+    font-size: 13px;
+    color: $warning;
+    font-weight: 600;
+}
+
 .error-text {
     font-size: 13px;
     color: $error;
+}
+
+.constraint-text {
+    font-size: 12px;
+    color: $text-hint;
+}
+
+.field-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8rpx 0;
+    font-size: 12px;
+    min-height: 20px;
 }
 
 .modal-body {
