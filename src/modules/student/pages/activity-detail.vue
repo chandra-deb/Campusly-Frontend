@@ -733,8 +733,10 @@ async function handleCtaPress() {
       await openApplicationModal(true);
       break;
     case 'review_applications':
-      uni.showToast({ title: 'Review feature coming soon', icon: 'none' });
-      // TODO: Connect this to the actual review applications screen when built
+      uni.navigateTo({
+        url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_REGISTRATIONS) +
+          `?activityId=${activityId.value}`,
+      });
       break;
     default:
       break;
