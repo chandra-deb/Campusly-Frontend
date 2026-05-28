@@ -4,7 +4,7 @@ import type {
     QuestionnaireQuestion,
     QuestionnaireSchema,
 } from '@/app/data/models/activity.models';
-import { registerApplication } from '@/app/data/api/activities.api';
+import { registerApplication, updateRegistrationQuestionnaire } from '@/app/data/api/activities.api';
 import { ApiError } from '@/app/data/api/http.client';
 
 const props = defineProps<{
@@ -23,6 +23,9 @@ const emit = defineEmits<{
 const answers = ref<Record<string, unknown>>({});
 const isSubmitting = ref(false);
 const submitError = ref('');
+const isEditing = ref(false);
+
+const isFormReadOnly = computed(() => props.readOnly && !isEditing.value);
 
 const questions = computed<QuestionnaireQuestion[]>(() => props.schema?.questions ?? []);
 
@@ -122,9 +125,20 @@ watch(
     (show) => {
         if (show) {
             submitError.value = '';
+            isEditing.value = false;
             initAnswers();
         }
     },
+);
+
+watch(
+    () => props.existingAnswers,
+    () => {
+        if (props.visible && !isEditing.value) {
+            initAnswers();
+        }
+    },
+    { deep: true }
 );
 
 function handleClose() {
@@ -157,9 +171,16 @@ async function handleSubmit() {
 
     try {
         const payload = prepareSubmitPayload();
-        await registerApplication(props.activityId, payload);
-        emit('submitted');
-        emit('close');
+        if (props.readOnly && isEditing.value) {
+            await updateRegistrationQuestionnaire(props.activityId, payload);
+            uni.showToast({ title: 'Application updated', icon: 'success' });
+            isEditing.value = false;
+            emit('submitted');
+        } else {
+            await registerApplication(props.activityId, payload);
+            emit('submitted');
+            emit('close');
+        }
     } catch (error) {
         submitError.value = getApiErrorMessage(error);
     } finally {
@@ -179,13 +200,13 @@ async function handleSubmit() {
     >
         <view class="modal-wrap">
             <view class="modal-header">
-                <text class="modal-title">{{ readOnly ? 'Your Application' : 'Apply' }}</text>
+                <text class="modal-title">{{ isFormReadOnly ? 'Your Application' : (isEditing ? 'Edit Application' : 'Apply') }}</text>
                 <text class="modal-close" @click="handleClose">✕</text>
             </view>
 
-            <view v-if="readOnly" class="pending-banner">
+            <view v-if="readOnly && !isEditing" class="pending-banner">
                 <up-icon name="clock" size="16" :color="'#ffffff'" />
-                <text class="pending-text">Your application is under review by the organizers</text>
+                <text class="pending-text">This is your submitted application</text>
             </view>
 
             <scroll-view
@@ -204,7 +225,7 @@ async function handleSubmit() {
                 >
                     <text class="form-label">
                         {{ q.label }}
-                        <text v-if="q.required && !readOnly" class="required-star">*</text>
+                        <text v-if="q.required && !isFormReadOnly" class="required-star">*</text>
                     </text>
 
                     <up-input
@@ -212,8 +233,8 @@ async function handleSubmit() {
                         v-model="answers[q.id]"
                         type="textarea"
                         :maxlength="q.max_length ?? -1"
-                        :disabled="readOnly"
-                        :placeholder="readOnly ? '' : 'Type your answer...'"
+                        :disabled="isFormReadOnly"
+                        :placeholder="isFormReadOnly ? '' : 'Type your answer...'"
                         :auto-height="true"
                         border="surround"
                     />
@@ -221,7 +242,7 @@ async function handleSubmit() {
                     <up-radio-group
                         v-else-if="q.type === 'single_choice'"
                         v-model="answers[q.id]"
-                        :disabled="readOnly"
+                        :disabled="isFormReadOnly"
                     >
                         <up-radio
                             v-for="opt in q.options || []"
@@ -235,7 +256,7 @@ async function handleSubmit() {
                     <up-checkbox-group
                         v-else-if="q.type === 'multiple_choice'"
                         v-model="answers[q.id]"
-                        :disabled="readOnly"
+                        :disabled="isFormReadOnly"
                     >
                         <up-checkbox
                             v-for="opt in q.options || []"
@@ -250,7 +271,7 @@ async function handleSubmit() {
                     <up-radio-group
                         v-else-if="q.type === 'boolean'"
                         v-model="answers[q.id]"
-                        :disabled="readOnly"
+                        :disabled="isFormReadOnly"
                     >
                         <up-radio name="true" label="Yes" :custom-style="{ marginRight: '32rpx' }" />
                         <up-radio name="false" label="No" />
@@ -260,7 +281,7 @@ async function handleSubmit() {
                         v-else-if="q.type === 'url'"
                         v-model="answers[q.id]"
                         type="text"
-                        :disabled="readOnly"
+                        :disabled="isFormReadOnly"
                         placeholder="https://..."
                         border="surround"
                     />
@@ -269,7 +290,7 @@ async function handleSubmit() {
                         v-else-if="q.type === 'number'"
                         v-model="answers[q.id]"
                         type="number"
-                        :disabled="readOnly"
+                        :disabled="isFormReadOnly"
                         :min="q.min"
                         :max="q.max"
                         placeholder="Enter a number"
@@ -279,25 +300,46 @@ async function handleSubmit() {
             </scroll-view>
 
             <view class="modal-footer">
-                <up-button
-                    v-if="!readOnly"
-                    :disabled="!isValid || isSubmitting"
-                    :loading="isSubmitting"
-                    :loading-text="isSubmitting ? 'Submitting...' : 'Submit Application'"
-                    type="primary"
-                    :custom-style="{ width: '100%', height: '88rpx', borderRadius: '20rpx' }"
-                    @click="handleSubmit"
-                >
-                    Submit Application
-                </up-button>
-                <up-button
-                    v-else
-                    type="default"
-                    :custom-style="{ width: '100%', height: '88rpx', borderRadius: '20rpx' }"
-                    @click="handleClose"
-                >
-                    Close
-                </up-button>
+                <template v-if="!isFormReadOnly">
+                    <view class="footer-actions">
+                        <up-button
+                            v-if="isEditing"
+                            @click="isEditing = false; initAnswers()"
+                            :custom-style="{ flex: 1, height: '88rpx', borderRadius: '20rpx', marginRight: '16rpx' }"
+                        >
+                            Cancel
+                        </up-button>
+                        <up-button
+                            :disabled="!isValid || isSubmitting"
+                            :loading="isSubmitting"
+                            :loading-text="isSubmitting ? 'Saving...' : (isEditing ? 'Save Changes' : 'Submit Application')"
+                            type="primary"
+                            :custom-style="{ flex: 2, height: '88rpx', borderRadius: '20rpx' }"
+                            @click="handleSubmit"
+                        >
+                            {{ isEditing ? 'Save Changes' : 'Submit Application' }}
+                        </up-button>
+                    </view>
+                </template>
+                <template v-else>
+                    <view class="footer-actions">
+                        <up-button
+                            type="primary"
+                            plain
+                            :custom-style="{ flex: 1, height: '88rpx', borderRadius: '20rpx', marginRight: '16rpx' }"
+                            @click="isEditing = true"
+                        >
+                            Edit
+                        </up-button>
+                        <up-button
+                            type="default"
+                            :custom-style="{ flex: 1, height: '88rpx', borderRadius: '20rpx' }"
+                            @click="handleClose"
+                        >
+                            Close
+                        </up-button>
+                    </view>
+                </template>
             </view>
         </view>
     </up-popup>
@@ -387,6 +429,14 @@ async function handleSubmit() {
     padding: $spacing-sm $spacing-md calc($spacing-sm + env(safe-area-inset-bottom));
     border-top: 1px solid $divider;
     background: $surface;
+
+    .footer-actions {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+    }
 }
 
 .modal-footer :deep(.u-button--primary) {

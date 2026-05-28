@@ -200,7 +200,7 @@ onLoad((options) => {
   const pending = getPendingVerificationStatus();
 
   if (!pending.state?.email) {
-    email.value = queryEmail;
+    email.value = legacyQueryEmail;
     uni.redirectTo({
       url: toPageUrl(APP_ROUTES.AUTH_REGISTER),
     });

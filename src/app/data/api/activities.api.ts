@@ -193,6 +193,32 @@ export async function registerApplication(
     return mapRegistrationApplicationResponse(payload);
 }
 
+export async function getRegistrationQuestionnaire(
+    activityId: number,
+): Promise<Record<string, unknown>> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.REGISTRATION_QUESTIONNAIRE(activityId),
+        method: 'GET',
+    });
+
+    const payload = unwrapApiPayload<any>(response);
+    return payload?.questionnaire_answers || {};
+}
+
+export async function updateRegistrationQuestionnaire(
+    activityId: number,
+    answers: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.REGISTRATION_QUESTIONNAIRE(activityId),
+        method: 'PUT',
+        data: { questionnaire_answers: answers },
+    });
+
+    const payload = unwrapApiPayload<any>(response);
+    return payload?.questionnaire_answers || {};
+}
+
 export async function getCompetitionLeaderboard(activityId: number): Promise<CompetitionLeaderboardResponse> {
     const response = await request<unknown>({
         url: ACTIVITY_ENDPOINTS.LEADERBOARD(activityId),
