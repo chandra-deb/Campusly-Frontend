@@ -38,6 +38,9 @@ export const ACTIVITY_ENDPOINTS = {
     ATTENDANCE_MARK: '/attendance/mark',
     LEADERBOARD: (activityId: number | string) => `/competitions/activities/${activityId}/results`,
     MY_COMPETITION_RESULT: (activityId: number | string) => `/activities/${activityId}/my-competition-result`,
+    REGISTRATIONS: (activityId: number | string) => `/activities/${activityId}/registrations`,
+    REVIEW_REGISTRATION: (activityId: number | string, registrationId: number | string) =>
+        `/activities/${activityId}/registrations/${registrationId}/review`,
 } as const;
 
 export const COMPETITION_PROFILE_ENDPOINTS = {
