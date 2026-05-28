@@ -259,19 +259,20 @@ async function handleSubmit() {
                 <text class="pending-text">This is your submitted application</text>
             </view>
 
-            <scroll-view
-                class="modal-body"
-                scroll-y
-                :scroll-with-animation="true"
-            >
-                <view v-if="submitError" class="error-banner">
-                    <text class="error-text">{{ submitError }}</text>
-                </view>
+            <view class="modal-body-wrapper">
+                <scroll-view
+                    class="modal-body"
+                    scroll-y
+                    :scroll-with-animation="true"
+                >
+                    <view v-if="submitError" class="error-banner">
+                        <text class="error-text">{{ submitError }}</text>
+                    </view>
 
-                <view v-if="!isFormReadOnly && hasFieldErrors" class="validation-banner">
-                    <up-icon name="warning-circle" size="16" color="#ffffff" />
-                    <text class="validation-text">Please fix the errors above to continue</text>
-                </view>
+                    <view v-if="!isFormReadOnly && hasFieldErrors" class="validation-banner">
+                        <up-icon name="warning-circle" size="16" color="#ffffff" />
+                        <text class="validation-text">Please fix the errors above to continue</text>
+                    </view>
 
                 <view
                     v-for="q in questions"
@@ -386,14 +387,13 @@ async function handleSubmit() {
                     </view>
                 </view>
             </scroll-view>
-
-            <view class="modal-footer">
+            </view>
                 <template v-if="!isFormReadOnly">
                     <view class="footer-actions">
                         <up-button
                             v-if="isEditing"
                             @click="isEditing = false; initAnswers()"
-                            :custom-style="{ flex: 1, height: '88rpx', borderRadius: '20rpx', marginRight: '16rpx' }"
+                            :custom-style="{ flex: 1, height: '88rpx', borderRadius: '20rpx', minWidth: '0' }"
                         >
                             Cancel
                         </up-button>
@@ -402,7 +402,7 @@ async function handleSubmit() {
                             :loading="isSubmitting"
                             :loading-text="isSubmitting ? 'Saving...' : (isEditing ? 'Save Changes' : 'Submit Application')"
                             type="primary"
-                            :custom-style="{ flex: 2, height: '88rpx', borderRadius: '20rpx' }"
+                            :custom-style="{ flex: 2, height: '88rpx', borderRadius: '20rpx', minWidth: '0' }"
                             @click="handleSubmit"
                         >
                             {{ isEditing ? 'Save Changes' : 'Submit Application' }}
@@ -414,14 +414,14 @@ async function handleSubmit() {
                         <up-button
                             type="primary"
                             plain
-                            :custom-style="{ flex: 1, height: '88rpx', borderRadius: '20rpx', marginRight: '16rpx' }"
+                            :custom-style="{ flex: 1, height: '88rpx', borderRadius: '20rpx', minWidth: '0' }"
                             @click="isEditing = true"
                         >
                             Edit
                         </up-button>
                         <up-button
                             type="default"
-                            :custom-style="{ flex: 1, height: '88rpx', borderRadius: '20rpx' }"
+                            :custom-style="{ flex: 1, height: '88rpx', borderRadius: '20rpx', minWidth: '0' }"
                             @click="handleClose"
                         >
                             Close
@@ -442,6 +442,8 @@ async function handleSubmit() {
     width: 100vw;
     height: 100vh;
     background: $surface;
+    box-sizing: border-box;
+    overflow: hidden;
 }
 
 .modal-header {
@@ -526,6 +528,17 @@ async function handleSubmit() {
     flex: 1;
     padding: $spacing-md;
     background: $background;
+    overflow-y: auto;
+    overflow-x: hidden;
+    min-height: 0;
+}
+
+.modal-body-wrapper {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
 }
 
 .form-group {
@@ -545,9 +558,15 @@ async function handleSubmit() {
 }
 
 .modal-footer {
+    position: sticky;
+    bottom: 0;
+    left: 0;
+    right: 0;
     padding: $spacing-sm $spacing-md calc($spacing-sm + env(safe-area-inset-bottom));
     border-top: 1px solid $divider;
     background: $surface;
+    box-sizing: border-box;
+    z-index: 10;
 
     .footer-actions {
         display: flex;
@@ -555,6 +574,12 @@ async function handleSubmit() {
         align-items: center;
         justify-content: space-between;
         width: 100%;
+        gap: $spacing-sm;
+    }
+
+    :deep(.u-button) {
+        min-width: 0;
+        flex-shrink: 1;
     }
 }
 
