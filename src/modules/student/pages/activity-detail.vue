@@ -20,6 +20,7 @@ import type {
 } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
+import { getStoredUserEmail } from '@/app/core/services/token.service';
 import ApplicationFormModal from '../components/application-form-modal.vue';
 
 const authStore = useAuthStore();
@@ -43,6 +44,12 @@ const isRegistrationOpen = computed(() =>
 );
 
 const isRegistered = computed(() => registrationStatus.value?.user_state === 'REGISTERED');
+
+const isReviewer = computed(() => {
+  const email = getStoredUserEmail();
+  if (!email || !detail.value?.reviewer_emails) return false;
+  return detail.value.reviewer_emails.includes(email);
+});
 
 const isWaitlisted = computed(() => registrationStatus.value?.user_state === 'WAITLISTED');
 
@@ -205,7 +212,7 @@ const sortedSessions = computed(() => {
   return [...sessions].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
 });
 
-type CtaActionKind = 'none' | 'register' | 'withdraw' | 'join_waitlist' | 'leave_waitlist' | 'apply' | 'view_application';
+type CtaActionKind = 'none' | 'register' | 'withdraw' | 'join_waitlist' | 'leave_waitlist' | 'apply' | 'view_application' | 'review_applications';
 
 type CtaTone = 'green' | 'grey' | 'blueGrey' | 'red' | 'orange' | 'amber' | 'blue' | 'primary';
 
@@ -235,6 +242,17 @@ const ctaConfig = computed<CtaConfig>(() => {
       tone: 'grey',
       action: 'none',
       disabled: true,
+      info: null,
+    };
+  }
+
+  if (isReviewer.value) {
+    return {
+      text: 'Review Applications',
+      icon: 'list',
+      tone: 'primary',
+      action: 'review_applications',
+      disabled: false,
       info: null,
     };
   }
@@ -713,6 +731,10 @@ async function handleCtaPress() {
       break;
     case 'view_application':
       await openApplicationModal(true);
+      break;
+    case 'review_applications':
+      uni.showToast({ title: 'Review feature coming soon', icon: 'none' });
+      // TODO: Connect this to the actual review applications screen when built
       break;
     default:
       break;

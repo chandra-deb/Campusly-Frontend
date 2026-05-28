@@ -4,6 +4,48 @@ import type { AuthTokens } from '@/app/data/models/auth.models';
 
 let tokenCache: AuthTokens | null = null;
 
+function decodeJwtPayload(token: string) {
+    try {
+        const base64Url = token.split('.')[1];
+        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+        const jsonPayload = decodeURIComponent(atob(base64).split('').map(function (c) {
+            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+        }).join(''));
+        return JSON.parse(jsonPayload);
+    } catch (e) {
+        return null;
+    }
+}
+
+export function getStoredUserEmail(): string | null {
+    const token = getAccessToken();
+    console.log('[getStoredUserEmail] token exists:', !!token);
+    if (!token) return null;
+
+    const payload = decodeJwtPayload(token);
+    console.log('[getStoredUserEmail] decoded payload:', payload);
+
+    if (payload?.student_email) {
+        console.log('[getStoredUserEmail] resolved via student_email:', payload.student_email);
+        return payload.student_email;
+    }
+    if (payload?.email) {
+        console.log('[getStoredUserEmail] resolved via email:', payload.email);
+        return payload.email;
+    }
+    if (payload?.student_id) {
+        console.log('[getStoredUserEmail] resolved via student_id:', payload.student_id);
+        return `${payload.student_id}@nuist.edu.cn`;
+    }
+    if (payload?.sub) {
+        console.log('[getStoredUserEmail] resolved via sub:', payload.sub);
+        return `${payload.sub}@nuist.edu.cn`;
+    }
+
+    console.log('[getStoredUserEmail] could not resolve email from token');
+    return null;
+}
+
 export function hydrateTokensFromStorage(): AuthTokens | null {
     tokenCache = getStorageValue<AuthTokens>(STORAGE_KEYS.AUTH_TOKENS);
     return tokenCache;

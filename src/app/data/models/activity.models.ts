@@ -64,6 +64,7 @@ export interface ActivitySummary {
     start_date?: string | null;
     end_date?: string | null;
     required_platform_for_competition?: string | null;
+    reviewer_emails?: string[];
 }
 
 export interface ActivitySession {
@@ -609,6 +610,7 @@ export function mapActivitySummary(raw: unknown): ActivitySummary {
         start_date: readNullableString(source.start_date),
         end_date: readNullableString(source.end_date),
         required_platform_for_competition: readNullableString(source.required_platform_for_competition),
+        reviewer_emails: readStringArray(source.reviewer_emails),
     };
 }
 
