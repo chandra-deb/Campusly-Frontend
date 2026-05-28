@@ -4,7 +4,7 @@ import type {
     QuestionnaireQuestion,
     QuestionnaireSchema,
 } from '@/app/data/models/activity.models';
-import { registerApplication } from '@/app/data/api/activities.api';
+import { registerApplication, updateRegistrationQuestionnaire } from '@/app/data/api/activities.api';
 import { ApiError } from '@/app/data/api/http.client';
 
 const props = defineProps<{
@@ -23,8 +23,91 @@ const emit = defineEmits<{
 const answers = ref<Record<string, unknown>>({});
 const isSubmitting = ref(false);
 const submitError = ref('');
+const isEditing = ref(false);
+
+const isFormReadOnly = computed(() => props.readOnly && !isEditing.value);
 
 const questions = computed<QuestionnaireQuestion[]>(() => props.schema?.questions ?? []);
+
+function getFieldValidationError(question: QuestionnaireQuestion): string | null {
+    const val = answers.value[question.id];
+    
+    // Check required
+    if (question.required) {
+        if (val === undefined || val === null || val === '') {
+            return 'This field is required';
+        }
+        if (Array.isArray(val) && val.length === 0) {
+            return 'Please select at least one option';
+        }
+        if (question.type === 'boolean' && val !== 'true' && val !== 'false') {
+            return 'Please select an option';
+        }
+    }
+    
+    // Skip validation if empty and not required
+    if (val === undefined || val === null || val === '' || (Array.isArray(val) && val.length === 0)) {
+        return null;
+    }
+
+    if (question.type === 'text' && question.max_length) {
+        const str = String(val);
+        if (str.length > question.max_length) {
+            return `Maximum ${question.max_length} characters allowed`;
+        }
+    }
+
+    if (question.type === 'url') {
+        const str = String(val).trim();
+        if (!str.startsWith('http://') && !str.startsWith('https://')) {
+            return 'URL must start with http:// or https://';
+        }
+    }
+
+    if (question.type === 'number') {
+        const num = Number(val);
+        if (!Number.isFinite(num)) {
+            return 'Please enter a valid number';
+        }
+        if (question.min !== undefined && num < question.min) {
+            return `Minimum value is ${question.min}`;
+        }
+        if (question.max !== undefined && num > question.max) {
+            return `Maximum value is ${question.max}`;
+        }
+    }
+
+    if (question.type === 'single_choice') {
+        const optionSet = new Set(question.options ?? []);
+        if (!optionSet.has(String(val))) {
+            return 'Please select a valid option';
+        }
+    }
+
+    if (question.type === 'multiple_choice') {
+        if (!Array.isArray(val)) {
+            return 'Please select at least one option';
+        }
+        const optionSet = new Set(question.options ?? []);
+        if (val.some((item) => !optionSet.has(String(item)))) {
+            return 'One or more selections are invalid';
+        }
+    }
+
+    return null;
+}
+
+const fieldErrors = computed(() => {
+    const errors: Record<string, string | null> = {};
+    for (const q of questions.value) {
+        errors[q.id] = getFieldValidationError(q);
+    }
+    return errors;
+});
+
+const hasFieldErrors = computed(() => 
+    Object.values(fieldErrors.value).some(err => err !== null)
+);
 
 const allRequiredFilled = computed(() => {
     return questions.value
@@ -38,37 +121,7 @@ const allRequiredFilled = computed(() => {
         });
 });
 
-const isValid = computed(() => {
-    if (!allRequiredFilled.value) return false;
-    for (const q of questions.value) {
-        const val = answers.value[q.id];
-        if (val === undefined || val === null || val === '') continue;
-
-        if (q.type === 'url') {
-            const str = String(val).trim();
-            if (!str.startsWith('http://') && !str.startsWith('https://')) return false;
-        }
-
-        if (q.type === 'number') {
-            const num = Number(val);
-            if (!Number.isFinite(num)) return false;
-            if (q.min !== undefined && num < q.min) return false;
-            if (q.max !== undefined && num > q.max) return false;
-        }
-
-        if (q.type === 'single_choice') {
-            const optionSet = new Set(q.options ?? []);
-            if (!optionSet.has(String(val))) return false;
-        }
-
-        if (q.type === 'multiple_choice') {
-            if (!Array.isArray(val)) return false;
-            const optionSet = new Set(q.options ?? []);
-            if (val.some((item) => !optionSet.has(String(item)))) return false;
-        }
-    }
-    return true;
-});
+const isValid = computed(() => !hasFieldErrors.value && allRequiredFilled.value);
 
 function getApiErrorMessage(error: unknown): string {
     if (error instanceof ApiError) {
@@ -122,9 +175,20 @@ watch(
     (show) => {
         if (show) {
             submitError.value = '';
+            isEditing.value = false;
             initAnswers();
         }
     },
+);
+
+watch(
+    () => props.existingAnswers,
+    () => {
+        if (props.visible && !isEditing.value) {
+            initAnswers();
+        }
+    },
+    { deep: true }
 );
 
 function handleClose() {
@@ -157,9 +221,16 @@ async function handleSubmit() {
 
     try {
         const payload = prepareSubmitPayload();
-        await registerApplication(props.activityId, payload);
-        emit('submitted');
-        emit('close');
+        if (props.readOnly && isEditing.value) {
+            await updateRegistrationQuestionnaire(props.activityId, payload);
+            uni.showToast({ title: 'Application updated', icon: 'success' });
+            isEditing.value = false;
+            emit('submitted');
+        } else {
+            await registerApplication(props.activityId, payload);
+            emit('submitted');
+            emit('close');
+        }
     } catch (error) {
         submitError.value = getApiErrorMessage(error);
     } finally {
@@ -179,23 +250,29 @@ async function handleSubmit() {
     >
         <view class="modal-wrap">
             <view class="modal-header">
-                <text class="modal-title">{{ readOnly ? 'Your Application' : 'Apply' }}</text>
+                <text class="modal-title">{{ isFormReadOnly ? 'Your Application' : (isEditing ? 'Edit Application' : 'Apply') }}</text>
                 <text class="modal-close" @click="handleClose">✕</text>
             </view>
 
-            <view v-if="readOnly" class="pending-banner">
+            <view v-if="readOnly && !isEditing" class="pending-banner">
                 <up-icon name="clock" size="16" :color="'#ffffff'" />
-                <text class="pending-text">Your application is under review by the organizers</text>
+                <text class="pending-text">This is your submitted application</text>
             </view>
 
-            <scroll-view
-                class="modal-body"
-                scroll-y
-                :scroll-with-animation="true"
-            >
-                <view v-if="submitError" class="error-banner">
-                    <text class="error-text">{{ submitError }}</text>
-                </view>
+            <view class="modal-body-wrapper">
+                <scroll-view
+                    class="modal-body"
+                    scroll-y
+                    :scroll-with-animation="true"
+                >
+                    <view v-if="submitError" class="error-banner">
+                        <text class="error-text">{{ submitError }}</text>
+                    </view>
+
+                    <view v-if="!isFormReadOnly && hasFieldErrors" class="validation-banner">
+                        <up-icon name="warning-circle" size="16" color="#ffffff" />
+                        <text class="validation-text">Please fix the errors above to continue</text>
+                    </view>
 
                 <view
                     v-for="q in questions"
@@ -204,7 +281,7 @@ async function handleSubmit() {
                 >
                     <text class="form-label">
                         {{ q.label }}
-                        <text v-if="q.required && !readOnly" class="required-star">*</text>
+                        <text v-if="q.required && !isFormReadOnly" class="required-star">*</text>
                     </text>
 
                     <up-input
@@ -212,16 +289,23 @@ async function handleSubmit() {
                         v-model="answers[q.id]"
                         type="textarea"
                         :maxlength="q.max_length ?? -1"
-                        :disabled="readOnly"
-                        :placeholder="readOnly ? '' : 'Type your answer...'"
+                        :disabled="isFormReadOnly"
+                        :placeholder="isFormReadOnly ? '' : 'Type your answer...'"
                         :auto-height="true"
                         border="surround"
                     />
 
+                    <view v-if="q.type === 'text'" class="field-info">
+                        <text v-if="q.max_length" class="constraint-text">
+                            {{ String(answers[q.id] || '').length }}/{{ q.max_length }} characters
+                        </text>
+                        <text v-if="fieldErrors[q.id]" class="error-text">{{ fieldErrors[q.id] }}</text>
+                    </view>
+
                     <up-radio-group
                         v-else-if="q.type === 'single_choice'"
                         v-model="answers[q.id]"
-                        :disabled="readOnly"
+                        :disabled="isFormReadOnly"
                     >
                         <up-radio
                             v-for="opt in q.options || []"
@@ -232,10 +316,14 @@ async function handleSubmit() {
                         />
                     </up-radio-group>
 
+                    <view v-if="q.type === 'single_choice' && fieldErrors[q.id]" class="field-info">
+                        <text class="error-text">{{ fieldErrors[q.id] }}</text>
+                    </view>
+
                     <up-checkbox-group
                         v-else-if="q.type === 'multiple_choice'"
                         v-model="answers[q.id]"
-                        :disabled="readOnly"
+                        :disabled="isFormReadOnly"
                     >
                         <up-checkbox
                             v-for="opt in q.options || []"
@@ -247,57 +335,101 @@ async function handleSubmit() {
                         />
                     </up-checkbox-group>
 
+                    <view v-if="q.type === 'multiple_choice' && fieldErrors[q.id]" class="field-info">
+                        <text class="error-text">{{ fieldErrors[q.id] }}</text>
+                    </view>
+
                     <up-radio-group
                         v-else-if="q.type === 'boolean'"
                         v-model="answers[q.id]"
-                        :disabled="readOnly"
+                        :disabled="isFormReadOnly"
                     >
                         <up-radio name="true" label="Yes" :custom-style="{ marginRight: '32rpx' }" />
                         <up-radio name="false" label="No" />
                     </up-radio-group>
 
+                    <view v-if="q.type === 'boolean' && fieldErrors[q.id]" class="field-info">
+                        <text class="error-text">{{ fieldErrors[q.id] }}</text>
+                    </view>
+
                     <up-input
                         v-else-if="q.type === 'url'"
                         v-model="answers[q.id]"
                         type="text"
-                        :disabled="readOnly"
+                        :disabled="isFormReadOnly"
                         placeholder="https://..."
                         border="surround"
                     />
+
+                    <view v-if="q.type === 'url'" class="field-info">
+                        <text v-if="fieldErrors[q.id]" class="error-text">{{ fieldErrors[q.id] }}</text>
+                        <text v-else class="constraint-text">Must start with http:// or https://</text>
+                    </view>
 
                     <up-input
                         v-else-if="q.type === 'number'"
                         v-model="answers[q.id]"
                         type="number"
-                        :disabled="readOnly"
+                        :disabled="isFormReadOnly"
                         :min="q.min"
                         :max="q.max"
                         placeholder="Enter a number"
                         border="surround"
                     />
+
+                    <view v-if="q.type === 'number'" class="field-info">
+                        <text v-if="fieldErrors[q.id]" class="error-text">{{ fieldErrors[q.id] }}</text>
+                        <text v-else-if="q.min !== undefined || q.max !== undefined" class="constraint-text">
+                            <text v-if="q.min !== undefined && q.max !== undefined">{{ q.min }}–{{ q.max }}</text>
+                            <text v-else-if="q.min !== undefined">Min: {{ q.min }}</text>
+                            <text v-else-if="q.max !== undefined">Max: {{ q.max }}</text>
+                        </text>
+                    </view>
                 </view>
             </scroll-view>
+            </view>
 
             <view class="modal-footer">
-                <up-button
-                    v-if="!readOnly"
-                    :disabled="!isValid || isSubmitting"
-                    :loading="isSubmitting"
-                    :loading-text="isSubmitting ? 'Submitting...' : 'Submit Application'"
-                    type="primary"
-                    :custom-style="{ width: '100%', height: '88rpx', borderRadius: '20rpx' }"
-                    @click="handleSubmit"
-                >
-                    Submit Application
-                </up-button>
-                <up-button
-                    v-else
-                    type="default"
-                    :custom-style="{ width: '100%', height: '88rpx', borderRadius: '20rpx' }"
-                    @click="handleClose"
-                >
-                    Close
-                </up-button>
+                <template v-if="!isFormReadOnly">
+                    <view class="footer-actions">
+                        <up-button
+                            v-if="isEditing"
+                            @click="isEditing = false; initAnswers()"
+                            :custom-style="{ flex: 1, height: '88rpx', borderRadius: '20rpx', minWidth: '0' }"
+                        >
+                            Cancel
+                        </up-button>
+                        <up-button
+                            :disabled="!isValid || isSubmitting"
+                            :loading="isSubmitting"
+                            :loading-text="isSubmitting ? 'Saving...' : (isEditing ? 'Save Changes' : 'Submit Application')"
+                            type="primary"
+                            :custom-style="{ flex: 2, height: '88rpx', borderRadius: '20rpx', minWidth: '0' }"
+                            @click="handleSubmit"
+                        >
+                            {{ isEditing ? 'Save Changes' : 'Submit Application' }}
+                        </up-button>
+                    </view>
+                </template>
+                <template v-else>
+                    <view class="footer-actions">
+                        <up-button
+                            type="primary"
+                            plain
+                            :custom-style="{ flex: 1, height: '88rpx', borderRadius: '20rpx', minWidth: '0' }"
+                            @click="isEditing = true"
+                        >
+                            Edit
+                        </up-button>
+                        <up-button
+                            type="default"
+                            :custom-style="{ flex: 1, height: '88rpx', borderRadius: '20rpx', minWidth: '0' }"
+                            @click="handleClose"
+                        >
+                            Close
+                        </up-button>
+                    </view>
+                </template>
             </view>
         </view>
     </up-popup>
@@ -312,6 +444,8 @@ async function handleSubmit() {
     width: 100vw;
     height: 100vh;
     background: $surface;
+    box-sizing: border-box;
+    overflow: hidden;
 }
 
 .modal-header {
@@ -356,15 +490,57 @@ async function handleSubmit() {
     border: 1px solid rgba($error, 0.2);
 }
 
+.validation-banner {
+    display: flex;
+    align-items: center;
+    gap: $spacing-sm;
+    padding: $spacing-sm $spacing-md;
+    background: rgba($warning, 0.12);
+    border-radius: 8px;
+    margin-bottom: $spacing-md;
+    border: 1px solid rgba($warning, 0.3);
+}
+
+.validation-text {
+    font-size: 13px;
+    color: $warning;
+    font-weight: 600;
+}
+
 .error-text {
     font-size: 13px;
     color: $error;
+}
+
+.constraint-text {
+    font-size: 12px;
+    color: $text-hint;
+}
+
+.field-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8rpx 0;
+    font-size: 12px;
+    min-height: 20px;
 }
 
 .modal-body {
     flex: 1;
     padding: $spacing-md;
     background: $background;
+    overflow-y: auto;
+    overflow-x: hidden;
+    min-height: 0;
+}
+
+.modal-body-wrapper {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
 }
 
 .form-group {
@@ -384,9 +560,29 @@ async function handleSubmit() {
 }
 
 .modal-footer {
+    position: sticky;
+    bottom: 0;
+    left: 0;
+    right: 0;
     padding: $spacing-sm $spacing-md calc($spacing-sm + env(safe-area-inset-bottom));
     border-top: 1px solid $divider;
     background: $surface;
+    box-sizing: border-box;
+    z-index: 10;
+
+    .footer-actions {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        gap: $spacing-sm;
+    }
+
+    :deep(.u-button) {
+        min-width: 0;
+        flex-shrink: 1;
+    }
 }
 
 .modal-footer :deep(.u-button--primary) {

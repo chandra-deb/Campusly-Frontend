@@ -6,6 +6,7 @@ import {
   leaveWaitlist,
   registerForActivity,
   withdrawFromActivity,
+  getRegistrationQuestionnaire,
 } from '@/app/data/api/activities.api';
 import { ApiError } from '@/app/data/api/http.client';
 import type {
@@ -57,7 +58,7 @@ const canLeaveWaitlist = computed(() => Boolean(registrationStatus.value?.action
 
 const requiresApproval = computed(() => Boolean(detail.value?.requires_approval));
 const questionnaireSchema = computed(() => detail.value?.questionnaire_schema ?? null);
-const existingAnswers = computed(() => detail.value?.questionnaire_answers ?? null);
+const existingAnswers = ref<Record<string, unknown> | null>(null);
 const isApplicationRejected = computed(() => registrationStatus.value?.user_state === 'REJECTED');
 const isApplicationPending = computed(() => registrationStatus.value?.user_state === 'PENDING_APPROVAL');
 const canApply = computed(() =>
@@ -67,6 +68,12 @@ const canApply = computed(() =>
 );
 const canViewApplication = computed(() =>
     requiresApproval.value && isApplicationPending.value,
+);
+
+const hasSubmittedQuestionnaire = computed(() =>
+  registrationStatus.value &&
+  registrationStatus.value.user_state !== 'NOT_REGISTERED' &&
+  (questionnaireSchema.value?.questions?.length ?? 0) > 0
 );
 
 const waitlistPosition = computed(() => registrationStatus.value?.waitlist_position ?? null);
@@ -702,10 +709,10 @@ async function handleCtaPress() {
       await leaveWaitlistAction(activity.id);
       break;
     case 'apply':
-      openApplicationModal(false);
+      await openApplicationModal(false);
       break;
     case 'view_application':
-      openApplicationModal(true);
+      await openApplicationModal(true);
       break;
     default:
       break;
@@ -826,14 +833,37 @@ async function leaveWaitlistAction(targetId: number) {
   }
 }
 
-function openApplicationModal(readOnly: boolean) {
+async function openApplicationModal(readOnly: boolean) {
   isReadOnlyModal.value = readOnly;
+
+  // Let ApplicationFormModal always show existing answers if available
+  // fetch dynamically here for both edit/view if possible, unless applying for the first time
+  if (detail.value && (readOnly || registrationStatus.value?.user_state !== 'NOT_REGISTERED')) {
+    try {
+      uni.showLoading({ title: 'Loading...' });
+      const answers = await getRegistrationQuestionnaire(detail.value.id);
+      existingAnswers.value = answers;
+    } catch (error) {
+      console.warn('Failed to load existing questionnaire answers:', error);
+      existingAnswers.value = null;
+    } finally {
+      uni.hideLoading();
+    }
+  } else {
+    existingAnswers.value = null;
+  }
+
   showApplicationModal.value = true;
 }
 
 function onApplicationSubmitted() {
-  isReadOnlyModal.value = false;
   void loadActivityDetail(activityId.value!, { silent: true });
+  // Also refetch the answers so the modal reflects the edits immediately if it stays open
+  if (detail.value && isReadOnlyModal.value) {
+    getRegistrationQuestionnaire(detail.value.id).then((answers) => {
+      existingAnswers.value = answers;
+    }).catch(console.warn);
+  }
 }
 
 function resolveUserStateFromRegistration(result: RegistrationResultResponse): UserRegistrationState {
@@ -1462,6 +1492,20 @@ onLoad((query = {}) => {
             <text class="cta-info-line">{{ ctaConfig.info.line1 }}</text>
             <text v-if="ctaConfig.info.line2" class="cta-info-line cta-info-line-sub">{{ ctaConfig.info.line2 }}</text>
           </view>
+        </view>
+
+        <view v-if="hasSubmittedQuestionnaire && ctaConfig.action !== 'view_application'" class="secondary-cta-wrap">
+          <up-button
+            plain
+            type="primary"
+            :custom-style="{ height: '88rpx', borderRadius: '20rpx', marginBottom: '16rpx', borderColor: 'rgba(0, 0, 0, 0.1)' }"
+            @click="openApplicationModal(true)"
+          >
+            <view class="cta-btn-inner">
+              <up-icon name="file-text" size="18" />
+              <text>View Application</text>
+            </view>
+          </up-button>
         </view>
 
         <up-button
