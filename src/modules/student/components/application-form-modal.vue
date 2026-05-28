@@ -293,6 +293,7 @@ async function handleSubmit() {
                         :placeholder="isFormReadOnly ? '' : 'Type your answer...'"
                         :auto-height="true"
                         border="surround"
+                        @paste.prevent
                     />
 
                     <view v-if="q.type === 'text'" class="field-info">
@@ -359,6 +360,7 @@ async function handleSubmit() {
                         :disabled="isFormReadOnly"
                         placeholder="https://..."
                         border="surround"
+                        @paste.prevent
                     />
 
                     <view v-if="q.type === 'url'" class="field-info">
@@ -375,6 +377,7 @@ async function handleSubmit() {
                         :max="q.max"
                         placeholder="Enter a number"
                         border="surround"
+                        @paste.prevent
                     />
 
                     <view v-if="q.type === 'number'" class="field-info">
