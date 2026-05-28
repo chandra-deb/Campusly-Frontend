@@ -388,6 +388,8 @@ async function handleSubmit() {
                 </view>
             </scroll-view>
             </view>
+
+            <view class="modal-footer">
                 <template v-if="!isFormReadOnly">
                     <view class="footer-actions">
                         <up-button
