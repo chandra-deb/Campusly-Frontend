@@ -27,6 +27,8 @@ export const ACTIVITY_ENDPOINTS = {
     REGISTER: (activityId: number | string) => `/activities/${activityId}/register`,
     WITHDRAW: (activityId: number | string) => `/activities/${activityId}/withdraw`,
     WAITLIST_LEAVE: (activityId: number | string) => `/activities/${activityId}/waitlist/leave`,
+    REGISTER_APPLICATION: (activityId: number | string) =>
+        `/activities/${activityId}/register-application`,
     PARTICIPANTS: (activityId: number | string) => `/activities/${activityId}/participants`,
     ATTENDANCE_PROGRESS: (activityId: number | string) =>
         `/activities/${activityId}/progress`,

@@ -19,6 +19,7 @@ import type {
 } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
+import ApplicationFormModal from '../components/application-form-modal.vue';
 
 const authStore = useAuthStore();
 const ACTIVITY_DETAIL_PATH = '/modules/student/pages/activity-detail';
@@ -29,6 +30,8 @@ const isLoading = ref(true);
 const isActionLoading = ref(false);
 const errorMessage = ref('');
 const detail = ref<ActivityDetailWithStatus | null>(null);
+const showApplicationModal = ref(false);
+const isReadOnlyModal = ref(false);
 
 const hasInviteToken = computed(() => Boolean(inviteToken.value));
 
@@ -51,6 +54,20 @@ const canWithdraw = computed(() => Boolean(registrationStatus.value?.actions.can
 const canJoinWaitlist = computed(() => Boolean(registrationStatus.value?.actions.can_join_waitlist));
 
 const canLeaveWaitlist = computed(() => Boolean(registrationStatus.value?.actions.can_leave_waitlist));
+
+const requiresApproval = computed(() => Boolean(detail.value?.requires_approval));
+const questionnaireSchema = computed(() => detail.value?.questionnaire_schema ?? null);
+const existingAnswers = computed(() => detail.value?.questionnaire_answers ?? null);
+const isApplicationRejected = computed(() => registrationStatus.value?.user_state === 'REJECTED');
+const isApplicationPending = computed(() => registrationStatus.value?.user_state === 'PENDING_APPROVAL');
+const canApply = computed(() =>
+    requiresApproval.value
+    && registrationStatus.value?.user_state === 'NOT_REGISTERED'
+    && (questionnaireSchema.value?.questions?.length ?? 0) > 0,
+);
+const canViewApplication = computed(() =>
+    requiresApproval.value && isApplicationPending.value,
+);
 
 const waitlistPosition = computed(() => registrationStatus.value?.waitlist_position ?? null);
 
@@ -181,7 +198,7 @@ const sortedSessions = computed(() => {
   return [...sessions].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
 });
 
-type CtaActionKind = 'none' | 'register' | 'withdraw' | 'join_waitlist' | 'leave_waitlist';
+type CtaActionKind = 'none' | 'register' | 'withdraw' | 'join_waitlist' | 'leave_waitlist' | 'apply' | 'view_application';
 
 type CtaTone = 'green' | 'grey' | 'blueGrey' | 'red' | 'orange' | 'amber' | 'blue' | 'primary';
 
@@ -358,6 +375,39 @@ const ctaConfig = computed<CtaConfig>(() => {
     };
   }
 
+  if (requiresApproval.value && canApply.value) {
+    return {
+      text: 'Apply Now',
+      icon: 'edit-pen',
+      tone: 'primary',
+      action: 'apply',
+      disabled: false,
+      info: null,
+    };
+  }
+
+  if (requiresApproval.value && canViewApplication.value) {
+    return {
+      text: 'View Application',
+      icon: 'file-text',
+      tone: 'orange',
+      action: 'view_application',
+      disabled: false,
+      info: null,
+    };
+  }
+
+  if (requiresApproval.value && isApplicationRejected.value) {
+    return {
+      text: 'Not Selected',
+      icon: 'close-circle',
+      tone: 'grey',
+      action: 'none',
+      disabled: true,
+      info: null,
+    };
+  }
+
   if (canJoinWaitlist.value) {
     return {
       text: hasInviteToken.value ? 'Join Waitlist with Priority' : 'Join Waitlist',
@@ -463,6 +513,22 @@ const statusCard = computed(() => {
     return {
       title: 'Previously Left Waitlist',
       message: 'You left the waitlist for this activity and cannot re-register.',
+      tone: 'neutral',
+    };
+  }
+
+  if (userState === 'PENDING_APPROVAL') {
+    return {
+      title: 'Application Submitted',
+      message: 'Your application is under review by the organizers.',
+      tone: 'warning',
+    };
+  }
+
+  if (userState === 'REJECTED') {
+    return {
+      title: 'Not Selected',
+      message: 'Your application was not selected for this activity.',
       tone: 'neutral',
     };
   }
@@ -635,6 +701,12 @@ async function handleCtaPress() {
     case 'leave_waitlist':
       await leaveWaitlistAction(activity.id);
       break;
+    case 'apply':
+      openApplicationModal(false);
+      break;
+    case 'view_application':
+      openApplicationModal(true);
+      break;
     default:
       break;
   }
@@ -752,6 +824,16 @@ async function leaveWaitlistAction(targetId: number) {
   } finally {
     isActionLoading.value = false;
   }
+}
+
+function openApplicationModal(readOnly: boolean) {
+  isReadOnlyModal.value = readOnly;
+  showApplicationModal.value = true;
+}
+
+function onApplicationSubmitted() {
+  isReadOnlyModal.value = false;
+  void loadActivityDetail(activityId.value!, { silent: true });
 }
 
 function resolveUserStateFromRegistration(result: RegistrationResultResponse): UserRegistrationState {
@@ -1360,6 +1442,17 @@ onLoad((query = {}) => {
       </view>
 
     </view>
+
+    <ApplicationFormModal
+      v-if="detail"
+      :visible="showApplicationModal"
+      :activity-id="detail.id"
+      :schema="questionnaireSchema"
+      :existing-answers="existingAnswers"
+      :read-only="isReadOnlyModal"
+      @close="showApplicationModal = false"
+      @submitted="onApplicationSubmitted"
+    />
 
     <view v-if="!isLoading && detail" class="cta-sticky-wrap">
       <view class="cta-panel">
