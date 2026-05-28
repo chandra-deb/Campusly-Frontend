@@ -150,6 +150,18 @@ const isBeforeRegistrationOpen = computed(() => {
   return Date.now() < opensAt;
 });
 
+const registrationCloseTime = computed(() => {
+  const closeAt = detail.value?.registration_close;
+  if (!closeAt) return null;
+  return formatDateTimeMedium(closeAt);
+});
+
+const isRegistrationCloseTimeVisible = computed(() => {
+  const closeAt = detail.value?.registration_close;
+  if (!closeAt) return false;
+  return !activityHasEnded.value && !isCompleted.value;
+});
+
 const activityHasEnded = computed(() => {
   const endAt = detail.value?.end_date;
   if (!endAt) {
@@ -1378,6 +1390,16 @@ onLoad((query = {}) => {
               <text class="fact-label">Capacity</text>
               <text class="fact-value">{{ detail.max_participants ? `Max ${detail.max_participants}` : 'Unlimited' }}</text>
               <text class="fact-sub">{{ detail.has_waitlist ? `Waitlist ${detail.waitlist_max ?? 'Open'}` : 'No waitlist' }}</text>
+            </view>
+          </view>
+
+          <view v-if="registrationCloseTime && isRegistrationCloseTimeVisible" class="fact-item">
+            <view class="fact-icon">
+              <up-icon name="clock" size="20" color="#E63946"></up-icon>
+            </view>
+            <view class="fact-copy">
+              <text class="fact-label">Registration Closes</text>
+              <text class="fact-value">{{ registrationCloseTime }}</text>
             </view>
           </view>
         </view>
