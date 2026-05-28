@@ -170,6 +170,57 @@ export interface ActivityDetailWithStatus extends ActivitySummary {
     registration_status: StudentRegistrationStatus;
 }
 
+export interface ActivityRegistrationInfo {
+    id: number;
+    student_id: number;
+    student_name: string;
+    student_university_id: string | null;
+    student_department: string;
+    status: string;
+    registered_at: string;
+    questionnaire_answers?: Record<string, unknown>;
+    used_member_invite: boolean;
+}
+
+export interface ActivityWaitlistInfo {
+    id: number;
+    student_id: number;
+    student_name: string;
+    student_university_id: string;
+    student_department: string;
+    position: number;
+    status: string;
+    joined_at: string;
+    questionnaire_answers?: Record<string, unknown>;
+}
+
+export interface ActivityRegistrationsResponse {
+    activity_id: number;
+    activity_title: string;
+    max_participants?: number | null;
+    has_waitlist: boolean;
+    waitlist_max?: number | null;
+    questionnaire_schema?: QuestionnaireSchema;
+    registrations: ActivityRegistrationInfo[];
+    waitlist_entries: ActivityWaitlistInfo[];
+    registered_count: number;
+    withdrawn_count: number;
+    cancelled_count: number;
+    waitlist_count: number;
+    available_spots?: number | null;
+}
+
+export interface ReviewRegistrationRequest {
+    is_approved: boolean;
+    review_note?: string;
+}
+
+export interface ReviewRegistrationResponse {
+    success: boolean;
+    message: string;
+    status: string;
+}
+
 export interface ActivityListParams {
     skip?: number;
     limit?: number;
@@ -642,6 +693,64 @@ export function mapActivityParticipantsResponse(raw: unknown): ActivityParticipa
         waitlist_count: readNumber(source.waitlist_count),
         available_spots: readNullableNumber(source.available_spots),
         is_full: readBoolean(source.is_full, false),
+    };
+}
+
+export function mapRegistrationInfo(raw: unknown): ActivityRegistrationInfo {
+    const source = asRecord(raw);
+    return {
+        id: readNumber(source.id),
+        student_id: readNumber(source.student_id),
+        student_name: readString(source.student_name),
+        student_university_id: readNullableString(source.student_university_id),
+        student_department: readString(source.student_department),
+        status: readString(source.status),
+        registered_at: readString(source.registered_at),
+        questionnaire_answers: source.questionnaire_answers as Record<string, unknown> | undefined,
+        used_member_invite: readBoolean(source.used_member_invite, false),
+    };
+}
+
+export function mapWaitlistInfo(raw: unknown): ActivityWaitlistInfo {
+    const source = asRecord(raw);
+    return {
+        id: readNumber(source.id),
+        student_id: readNumber(source.student_id),
+        student_name: readString(source.student_name),
+        student_university_id: readString(source.student_university_id),
+        student_department: readString(source.student_department),
+        position: readNumber(source.position),
+        status: readString(source.status),
+        joined_at: readString(source.joined_at),
+        questionnaire_answers: source.questionnaire_answers as Record<string, unknown> | undefined,
+    };
+}
+
+export function mapActivityRegistrationsResponse(raw: unknown): ActivityRegistrationsResponse {
+    const source = asRecord(raw);
+    return {
+        activity_id: readNumber(source.activity_id),
+        activity_title: readString(source.activity_title, ''),
+        max_participants: readNullableNumber(source.max_participants),
+        has_waitlist: readBoolean(source.has_waitlist, false),
+        waitlist_max: readNullableNumber(source.waitlist_max),
+        questionnaire_schema: source.questionnaire_schema as QuestionnaireSchema | undefined,
+        registrations: asArray(source.registrations).map(mapRegistrationInfo),
+        waitlist_entries: asArray(source.waitlist_entries).map(mapWaitlistInfo),
+        registered_count: readNumber(source.registered_count),
+        withdrawn_count: readNumber(source.withdrawn_count),
+        cancelled_count: readNumber(source.cancelled_count),
+        waitlist_count: readNumber(source.waitlist_count),
+        available_spots: readNullableNumber(source.available_spots),
+    };
+}
+
+export function mapReviewRegistrationResponse(raw: unknown): ReviewRegistrationResponse {
+    const source = asRecord(raw);
+    return {
+        success: readBoolean(source.success, false),
+        message: readString(source.message, ''),
+        status: readString(source.status, ''),
     };
 }
 
