@@ -6,7 +6,9 @@ export type UserRegistrationState =
     | 'REGISTERED'
     | 'WAITLISTED'
     | 'PREVIOUSLY_WITHDRAWN'
-    | 'PREVIOUSLY_LEFT_WAITLIST';
+    | 'PREVIOUSLY_LEFT_WAITLIST'
+    | 'PENDING_APPROVAL'
+    | 'REJECTED';
 
 export type ActivityRegistrationState =
     | 'REGISTRATION_OPEN'
@@ -15,6 +17,29 @@ export type ActivityRegistrationState =
     | 'REGISTRATION_CLOSED'
     | 'ACTIVITY_ENDED'
     | 'NOT_AVAILABLE';
+
+export type QuestionType = 'text' | 'single_choice' | 'multiple_choice' | 'boolean' | 'url' | 'number';
+
+export interface QuestionnaireQuestion {
+    id: string;
+    type: QuestionType;
+    label: string;
+    required: boolean;
+    max_length?: number;
+    options?: string[];
+    min?: number;
+    max?: number;
+}
+
+export interface QuestionnaireSchema {
+    questions: QuestionnaireQuestion[];
+}
+
+export interface RegistrationApplicationResponse {
+    success: boolean;
+    message: string;
+    registration_id: number;
+}
 
 export interface ActivitySummary {
     id: number;
@@ -29,6 +54,9 @@ export interface ActivitySummary {
     current_participants: number;
     has_waitlist: boolean;
     waitlist_max?: number | null;
+    requires_approval?: boolean;
+    questionnaire_schema?: QuestionnaireSchema;
+    questionnaire_answers?: Record<string, unknown>;
     registration_open?: string | null;
     registration_close?: string | null;
     priority_departments?: string[];
@@ -306,6 +334,8 @@ const USER_REGISTRATION_STATES = [
     'WAITLISTED',
     'PREVIOUSLY_WITHDRAWN',
     'PREVIOUSLY_LEFT_WAITLIST',
+    'PENDING_APPROVAL',
+    'REJECTED',
 ] as const;
 const ACTIVITY_REGISTRATION_STATES = [
     'REGISTRATION_OPEN',
@@ -360,6 +390,15 @@ export function mapRegistrationResultResponse(raw: unknown): RegistrationResultR
         is_student_priority: readBoolean(source.is_student_priority, false),
         final_position_at: readNullableString(source.final_position_at),
         used_member_invite: readBoolean(source.used_member_invite, false),
+    };
+}
+
+export function mapRegistrationApplicationResponse(raw: unknown): RegistrationApplicationResponse {
+    const source = asRecord(raw);
+    return {
+        success: readBoolean(source.success, false),
+        message: readString(source.message, 'Application submitted'),
+        registration_id: readNumber(source.registration_id),
     };
 }
 
@@ -560,6 +599,9 @@ export function mapActivitySummary(raw: unknown): ActivitySummary {
         current_participants: readNumber(source.current_participants),
         has_waitlist: readBoolean(source.has_waitlist, false),
         waitlist_max: readNullableNumber(source.waitlist_max),
+        requires_approval: readBoolean(source.requires_approval, false),
+        questionnaire_schema: source.questionnaire_schema as QuestionnaireSchema | undefined,
+        questionnaire_answers: source.questionnaire_answers as Record<string, unknown> | undefined,
         registration_open: readNullableString(source.registration_open),
         registration_close: readNullableString(source.registration_close),
         priority_departments: readStringArray(source.priority_departments),

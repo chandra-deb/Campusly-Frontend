@@ -14,6 +14,7 @@ import type {
     ActivitySummary,
     WithdrawResponse,
     CompetitionResult,
+    RegistrationApplicationResponse,
 } from '@/app/data/models/activity.models';
 import {
     mapActivityDetailWithStatus,
@@ -30,6 +31,7 @@ import {
     type CompetitionLeaderboardResponse,
     mapCompetitionLeaderboardResponse,
     mapCompetitionResult,
+    mapRegistrationApplicationResponse,
 } from '@/app/data/models/activity.models';
 
 function toQuery(params?: ActivityListParams): string {
@@ -175,6 +177,20 @@ export async function joinWaitlist(
     inviteToken?: string,
 ): Promise<RegistrationResultResponse> {
     return registerForActivity(activityId, inviteToken);
+}
+
+export async function registerApplication(
+    activityId: number,
+    answers: Record<string, unknown>,
+): Promise<RegistrationApplicationResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.REGISTER_APPLICATION(activityId),
+        method: 'POST',
+        data: { questionnaire_answers: answers },
+    });
+
+    const payload = unwrapApiPayload<unknown>(response);
+    return mapRegistrationApplicationResponse(payload);
 }
 
 export async function getCompetitionLeaderboard(activityId: number): Promise<CompetitionLeaderboardResponse> {
