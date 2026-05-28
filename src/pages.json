@@ -96,6 +96,12 @@
 			"style": {
 				"navigationBarTitleText": "Attendance Confirmed"
 			}
+		},
+		{
+			"path": "modules/student/pages/activity-registrations",
+			"style": {
+				"navigationBarTitleText": "Review Applications"
+			}
 		}
 	],
 	"globalStyle": {
