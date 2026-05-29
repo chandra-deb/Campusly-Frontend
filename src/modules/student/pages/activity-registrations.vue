@@ -33,6 +33,8 @@ const reviewSubmitting = ref(false);
 const reviewError = ref('');
 const reviewNote = ref('');
 
+const themeGradient = 'linear-gradient(90deg, #E63946, #FF8C42)';
+
 const tabs: { key: TabKey; label: string }[] = [
   { key: 'PENDING_APPROVAL', label: 'Pending' },
   { key: 'REGISTERED', label: 'Registered' },
@@ -384,7 +386,7 @@ onPullDownRefresh(handleRefresh);
     <view v-if="!isLoading && errorMessage && !data" class="state-card">
       <text class="state-title">Failed to load</text>
       <text class="state-message">{{ errorMessage }}</text>
-      <up-button type="primary" size="small" @click="loadRegistrations">Try Again</up-button>
+      <up-button type="primary" size="small" :custom-style="{ background: themeGradient, border: 'none' }" @click="loadRegistrations">Try Again</up-button>
     </view>
 
     <view v-else-if="!isLoading && data" class="content-wrap">
@@ -419,6 +421,7 @@ onPullDownRefresh(handleRefresh);
           type="primary"
           size="small"
           :plain="!hasActiveFilters"
+          :custom-style="hasActiveFilters ? { background: themeGradient, border: 'none' } : {}"
           @click="openFilter"
         >
           {{ hasActiveFilters ? 'Filtered' : 'Filter' }}
@@ -588,7 +591,7 @@ onPullDownRefresh(handleRefresh);
         </scroll-view>
 
         <view class="filter-footer">
-          <up-button type="primary" @click="applyFilters">Apply</up-button>
+          <up-button type="primary" :custom-style="{ background: themeGradient, border: 'none' }" @click="applyFilters">Apply</up-button>
         </view>
       </view>
     </up-popup>
@@ -708,7 +711,7 @@ onPullDownRefresh(handleRefresh);
               type="primary"
               :disabled="reviewSubmitting"
               :loading="reviewSubmitting"
-              :custom-style="{ height: '88rpx', borderRadius: '20rpx', background: 'linear-gradient(90deg, #E63946, #FF8C42)', border: 'none' }"
+              :custom-style="{ height: '88rpx', borderRadius: '20rpx', background: themeGradient, border: 'none' }"
               @click="handleApprove"
             >
               <view class="cta-btn-inner">
