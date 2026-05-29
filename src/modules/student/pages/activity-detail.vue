@@ -70,6 +70,7 @@ const isApplicationRejected = computed(() => registrationStatus.value?.user_stat
 const isApplicationPending = computed(() => registrationStatus.value?.user_state === 'PENDING_APPROVAL');
 const canApply = computed(() =>
     requiresApproval.value
+    && isRegistrationOpen.value
     && registrationStatus.value?.user_state === 'NOT_REGISTERED'
     && (questionnaireSchema.value?.questions?.length ?? 0) > 0,
 );
