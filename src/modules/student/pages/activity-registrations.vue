@@ -972,8 +972,10 @@ onPullDownRefresh(handleRefresh);
 
 .filter-popup {
   max-height: 80vh;
+  height: 80vh;
   display: flex;
   flex-direction: column;
+  min-height: 0;
 }
 
 .filter-header {
@@ -999,6 +1001,8 @@ onPullDownRefresh(handleRefresh);
 
 .filter-body {
   flex: 1;
+  min-height: 0;
+  height: 0;
   padding: $spacing-lg;
   display: flex;
   flex-direction: column;
