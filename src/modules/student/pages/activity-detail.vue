@@ -701,6 +701,12 @@ function buildShareLink(activityIdToShare: number): string {
   }`;
 }
 
+function goHome() {
+  uni.reLaunch({
+    url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
+  });
+}
+
 function copyShareLink() {
   if (!detail.value) {
     return;
@@ -1339,9 +1345,15 @@ onLoad((query = {}) => {
             <view class="hero-badge">{{ formatTypeLabel(detail.type) }}</view>
             <view v-if="detail.status !== 'PUBLISHED'" class="hero-badge hero-badge-status">{{ formatStatusLabel(detail.status) }}</view>
           </view>
-          <view class="share-btn" @click="copyShareLink">
-            <up-icon name="share" color="#ffffff" size="18"></up-icon>
-            <text>Share</text>
+          <view class="hero-actions">
+            <view class="share-btn" @click="goHome">
+              <up-icon name="home" color="#ffffff" size="18"></up-icon>
+              <text>Home</text>
+            </view>
+            <view class="share-btn" @click="copyShareLink">
+              <up-icon name="share" color="#ffffff" size="18"></up-icon>
+              <text>Share</text>
+            </view>
           </view>
         </view>
         <text class="hero-title">{{ detail.title }}</text>
@@ -1657,6 +1669,12 @@ onLoad((query = {}) => {
   margin-bottom: 14rpx;
   position: relative;
   z-index: 2;
+}
+
+.hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
 }
 
 .hero-badges {
