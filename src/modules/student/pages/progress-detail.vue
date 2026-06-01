@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { onLoad, onPullDownRefresh, onUnload } from '@dcloudio/uni-app';
 import { getActivityAttendanceProgress, getMyCompetitionResult } from '@/app/data/api/activities.api';
+import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
 import type {
   AttendanceProgressResponse,
@@ -233,6 +234,12 @@ async function fetchCompetitionResult() {
   }
 }
 
+function goHome() {
+  uni.navigateTo({
+    url: toPageUrl(APP_ROUTES.STUDENT_PROGRESS_LIST),
+  });
+}
+
 async function loadProgress(stopRefresh = false) {
   if (!activityId.value) {
     errorMessage.value = 'Invalid activity ID';
@@ -298,7 +305,12 @@ onUnload(() => {
     <view class="hero-card">
       <view class="hero-head">
         <text class="hero-title">{{ pageTitle }}</text>
-        <up-tag text="Quest Mode" type="primary" plain size="mini" />
+        <view class="hero-actions">
+          <view class="home-btn" @click="goHome">
+            <up-icon name="home" color="#ffffff" size="18"></up-icon>
+            <text>Home</text>
+          </view>
+        </view>
       </view>
       <text class="hero-subtitle">Quest timeline for sessions and attendance windows</text>
       <view class="progress-row">
@@ -453,6 +465,26 @@ onUnload(() => {
   justify-content: space-between;
   align-items: center;
   gap: $spacing-xs;
+}
+
+.hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.home-btn {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  padding: 8rpx 16rpx;
+  border-radius: 30rpx;
+  font-family: $font-family;
+  font-size: $body-md-size;
+  font-weight: $body-md-weight;
+  color: $text-on-primary;
 }
 
 .hero-title {

@@ -702,7 +702,7 @@ function buildShareLink(activityIdToShare: number): string {
 }
 
 function goHome() {
-  uni.reLaunch({
+  uni.navigateTo({
     url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
   });
 }
