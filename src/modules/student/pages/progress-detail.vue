@@ -308,7 +308,7 @@ onUnload(() => {
         <view class="hero-actions">
           <view class="home-btn" @click="goHome">
             <up-icon name="home" color="#ffffff" size="18"></up-icon>
-            <text>Home</text>
+            <text>Progress</text>
           </view>
         </view>
       </view>
