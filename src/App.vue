@@ -133,5 +133,12 @@ onHide(() => {
   console.log("App Hide");
 });
 </script>
-<style></style>
+<style lang="scss">
+@import '@/styles/design-tokens.scss';
+
+/* primary buttons follow the DESIGN.md signature gradient */
+.u-button--primary:not(.u-button--plain) {
+  background: $primary-gradient !important;
+}
+</style>
 
