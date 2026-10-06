@@ -2,6 +2,7 @@
 import { computed, onUnmounted, reactive, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import AuthShell from '../components/auth-shell.vue';
 import { useAuthStore } from '@/app/store/auth.store';
 import {
   clearPendingVerification,
@@ -229,12 +230,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <view class="verify-page">
+  <AuthShell title="Verify your account" :subtitle="`Enter the 6-digit code sent to student ID ${maskedStudentId}@nuist.edu.cn`">
     <up-toast ref="toastRef" />
 
-    <view v-if="!isCheckingState" class="verify-card">
-      <text class="verify-title">Verify your account</text>
-      <text class="verify-subtitle">Enter the 6-digit code sent to student ID {{ maskedStudentId }}@nuist.edu.cn</text>
+    <view v-if="!isCheckingState" class="verify-body">
       <text v-if="hasBlockedState" class="verify-blocked">{{ blockMessage }}</text>
       <text v-if="!hasBlockedState && verificationCountdown > 0" class="verify-countdown">Code expires in {{ verificationCountdown }}s</text>
       <text v-else-if="!hasBlockedState" class="verify-expired">Code expired. Request a new code to continue.</text>
@@ -261,54 +260,30 @@ onUnmounted(() => {
       </up-button>
       <up-button plain @click="goToLogin">Back to login</up-button>
     </view>
-  </view>
+  </AuthShell>
 </template>
 
-<style scoped>
-.verify-page {
-  min-height: 100vh;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 32rpx;
-  background: linear-gradient(180deg, #eef6ff 0%, #f8fbff 60%, #ffffff 100%);
-}
+<style scoped lang="scss">
+@import '@/styles/design-tokens.scss';
 
-.verify-card {
-  width: 100%;
-  max-width: 700rpx;
-  background: #ffffff;
-  border-radius: 28rpx;
-  padding: 36rpx;
-  box-shadow: 0 14rpx 40rpx rgba(15, 23, 42, 0.08);
+.verify-body {
   display: flex;
   flex-direction: column;
   gap: 24rpx;
 }
 
-.verify-title {
-  font-size: 38rpx;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.verify-subtitle {
-  font-size: 24rpx;
-  color: #475569;
-}
-
 .verify-countdown {
   font-size: 24rpx;
-  color: #1d4ed8;
+  color: $primary;
 }
 
 .verify-expired {
   font-size: 24rpx;
-  color: #b91c1c;
+  color: $error;
 }
 
 .verify-blocked {
   font-size: 24rpx;
-  color: #9a3412;
+  color: $warning;
 }
 </style>

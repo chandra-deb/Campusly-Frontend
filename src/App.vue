@@ -133,5 +133,13 @@ onHide(() => {
   console.log("App Hide");
 });
 </script>
-<style></style>
+<style lang="scss">
+@import '@/styles/design-tokens.scss';
+
+/* primary buttons follow the DESIGN.md signature gradient
+   (plain and disabled states keep uview's flat treatment) */
+.u-button--primary:not(.u-button--plain):not(.u-button--disabled) {
+  background: $primary-gradient !important;
+}
+</style>
 

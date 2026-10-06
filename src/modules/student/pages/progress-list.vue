@@ -111,7 +111,7 @@ function handleTabChange(tabIndex: number | string) {
       :fixed="true"
       :placeholder="true"
       :safeAreaInsetBottom="true"
-      activeColor="#1d4ed8"
+      activeColor="#E63946"
       @change="handleTabChange"
     >
       <up-tabbar-item text="Activity" icon="list-dot" :name="0" />

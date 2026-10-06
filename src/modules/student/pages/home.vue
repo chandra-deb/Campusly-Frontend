@@ -157,7 +157,7 @@ onMounted(() => {
           class="competition-item"
         >
           <view class="competition-item-left">
-            <up-icon :name="getPlatformIcon(profile.platform)" size="20" color="#64748b" />
+            <up-icon :name="getPlatformIcon(profile.platform)" size="20" color="#666666" />
             <view class="competition-item-info">
               <text class="competition-item-platform">
                 {{ getPlatformLabel(profile.platform) }}
@@ -204,7 +204,7 @@ onMounted(() => {
       :fixed="true"
       :placeholder="true"
       :safeAreaInsetBottom="true"
-      activeColor="#1d4ed8"
+      activeColor="#E63946"
       @change="handleTabChange"
     >
       <up-tabbar-item text="Activity" icon="list-dot" :name="0" />
@@ -214,14 +214,16 @@ onMounted(() => {
   </view>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
+@import '@/styles/design-tokens.scss';
+
 .student-home {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
   gap: 24rpx;
   padding: 32rpx;
-  background: linear-gradient(180deg, #f6fbff 0%, #eef3f8 100%);
+  background: $background;
   padding-bottom: 160rpx;
 }
 
@@ -230,9 +232,9 @@ onMounted(() => {
   flex-direction: column;
   gap: 28rpx;
   background: #ffffff;
-  border-radius: 20rpx;
+  border-radius: $radius-xl;
   padding: 24rpx;
-  box-shadow: 0 10rpx 30rpx rgba(15, 23, 42, 0.08);
+  box-shadow: $shadow-ambient;
 }
 
 .profile-header {
@@ -250,12 +252,12 @@ onMounted(() => {
 .profile-title {
   font-size: 30rpx;
   font-weight: 700;
-  color: #0f172a;
+  color: $text-primary;
 }
 
 .profile-subtitle {
   font-size: 24rpx;
-  color: #64748b;
+  color: $text-secondary;
 }
 
 .competition-card {
@@ -263,9 +265,9 @@ onMounted(() => {
   flex-direction: column;
   gap: 20rpx;
   background: #ffffff;
-  border-radius: 20rpx;
+  border-radius: $radius-xl;
   padding: 24rpx;
-  box-shadow: 0 10rpx 30rpx rgba(15, 23, 42, 0.08);
+  box-shadow: $shadow-ambient;
 }
 
 .competition-header {
@@ -283,12 +285,12 @@ onMounted(() => {
 .competition-title {
   font-size: 30rpx;
   font-weight: 700;
-  color: #0f172a;
+  color: $text-primary;
 }
 
 .competition-subtitle {
   font-size: 24rpx;
-  color: #64748b;
+  color: $text-secondary;
 }
 
 .competition-loading {
@@ -312,7 +314,7 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 16rpx;
-  background: #f8fafc;
+  background: $surface-container-low;
   border-radius: 12rpx;
 }
 
@@ -331,12 +333,12 @@ onMounted(() => {
 .competition-item-platform {
   font-size: 26rpx;
   font-weight: 600;
-  color: #334155;
+  color: $text-primary;
 }
 
 .competition-item-handle {
   font-size: 24rpx;
-  color: #64748b;
+  color: $text-secondary;
 }
 
 .add-modal {
@@ -349,7 +351,7 @@ onMounted(() => {
 .add-modal-title {
   font-size: 34rpx;
   font-weight: 700;
-  color: #0f172a;
+  color: $text-primary;
   text-align: center;
 }
 
@@ -362,7 +364,7 @@ onMounted(() => {
 .form-label {
   font-size: 26rpx;
   font-weight: 600;
-  color: #334155;
+  color: $text-primary;
 }
 
 </style>
