@@ -2,6 +2,7 @@
 import { computed, onUnmounted, reactive, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import AuthShell from '../components/auth-shell.vue';
 import { useAuthStore } from '@/app/store/auth.store';
 import {
   clearPendingPasswordReset,
@@ -247,12 +248,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <view class="reset-page">
+  <AuthShell title="Reset your password" :subtitle="`Enter the 6-digit code sent to student ID ${maskedStudentId}@nuist.edu.cn`">
     <up-toast ref="toastRef" />
 
-    <view v-if="!isCheckingState" class="reset-card">
-      <text class="reset-title">Reset your password</text>
-      <text class="reset-subtitle">Enter the 6-digit code sent to student ID {{ maskedStudentId }}@nuist.edu.cn</text>
+    <view v-if="!isCheckingState">
       <text v-if="hasBlockedState" class="reset-blocked">{{ blockMessage }}</text>
       <text v-if="!hasBlockedState && resetCountdown > 0" class="reset-countdown">Code expires in {{ resetCountdown }}s</text>
       <text v-else-if="!hasBlockedState" class="reset-expired">Code expired. Request a new code to continue.</text>
@@ -311,60 +310,30 @@ onUnmounted(() => {
       </up-button>
       <up-button plain @click="goToLogin">Back to login</up-button>
     </view>
-  </view>
+  </AuthShell>
 </template>
 
-<style scoped>
-.reset-page {
-  min-height: 100vh;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 32rpx;
-  background: linear-gradient(180deg, #eef6ff 0%, #f8fbff 60%, #ffffff 100%);
-}
-
-.reset-card {
-  width: 100%;
-  max-width: 700rpx;
-  background: #ffffff;
-  border-radius: 28rpx;
-  padding: 36rpx;
-  box-shadow: 0 14rpx 40rpx rgba(15, 23, 42, 0.08);
-  display: flex;
-  flex-direction: column;
-  gap: 24rpx;
-}
-
-.reset-title {
-  font-size: 38rpx;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.reset-subtitle {
-  font-size: 24rpx;
-  color: #475569;
-}
+<style scoped lang="scss">
+@import '@/styles/design-tokens.scss';
 
 .reset-countdown {
   font-size: 24rpx;
-  color: #1d4ed8;
+  color: $primary;
 }
 
 .reset-expired {
   font-size: 24rpx;
-  color: #b91c1c;
+  color: $error;
 }
 
 .reset-blocked {
   font-size: 24rpx;
-  color: #9a3412;
+  color: $warning;
 }
 
 .validation-error {
   font-size: 20rpx;
-  color: #b91c1c;
+  color: $error;
   margin-top: 8rpx;
   display: block;
 }
