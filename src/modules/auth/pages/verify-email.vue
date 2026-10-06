@@ -233,7 +233,7 @@ onUnmounted(() => {
   <AuthShell title="Verify your account" :subtitle="`Enter the 6-digit code sent to student ID ${maskedStudentId}@nuist.edu.cn`">
     <up-toast ref="toastRef" />
 
-    <view v-if="!isCheckingState">
+    <view v-if="!isCheckingState" class="verify-body">
       <text v-if="hasBlockedState" class="verify-blocked">{{ blockMessage }}</text>
       <text v-if="!hasBlockedState && verificationCountdown > 0" class="verify-countdown">Code expires in {{ verificationCountdown }}s</text>
       <text v-else-if="!hasBlockedState" class="verify-expired">Code expired. Request a new code to continue.</text>
@@ -265,6 +265,12 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
+
+.verify-body {
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+}
 
 .verify-countdown {
   font-size: 24rpx;

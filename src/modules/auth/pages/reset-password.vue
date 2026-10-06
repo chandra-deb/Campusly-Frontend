@@ -251,7 +251,7 @@ onUnmounted(() => {
   <AuthShell title="Reset your password" :subtitle="`Enter the 6-digit code sent to student ID ${maskedStudentId}@nuist.edu.cn`">
     <up-toast ref="toastRef" />
 
-    <view v-if="!isCheckingState">
+    <view v-if="!isCheckingState" class="reset-body">
       <text v-if="hasBlockedState" class="reset-blocked">{{ blockMessage }}</text>
       <text v-if="!hasBlockedState && resetCountdown > 0" class="reset-countdown">Code expires in {{ resetCountdown }}s</text>
       <text v-else-if="!hasBlockedState" class="reset-expired">Code expired. Request a new code to continue.</text>
@@ -315,6 +315,12 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
+
+.reset-body {
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+}
 
 .reset-countdown {
   font-size: 24rpx;
