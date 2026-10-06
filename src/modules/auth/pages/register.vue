@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import AuthShell from '../components/auth-shell.vue';
 import { useAuthStore } from '@/app/store/auth.store';
 import { getPendingVerificationStatus, startPendingVerification } from '@/app/core/services/pending-verification.service';
 import { getPendingPasswordResetStatus } from '@/app/core/services/pending-password-reset.service';
@@ -266,24 +267,20 @@ onLoad((options) => {
 </script>
 
 <template>
-  <view class="register-page">
+  <AuthShell title="Student Registration" subtitle="Create your account to join campus activities">
     <up-toast ref="toastRef" />
 
-    <view class="register-card">
-      <text class="register-title">Student Registration</text>
-      <text class="register-subtitle">Create your account first. We will send a verification code to your student email.</text>
+    <view v-if="pendingPasswordResetStudentId" class="password-reset-reminder">
+      <text class="password-reset-reminder-text">Password reset is pending for student ID {{ pendingPasswordResetStudentId }}. Continue resetting your password.</text>
+      <up-button size="small" plain @click="continuePasswordReset">Continue password reset</up-button>
+    </view>
 
-      <view v-if="pendingPasswordResetStudentId" class="password-reset-reminder">
-        <text class="password-reset-reminder-text">Password reset is pending for student ID {{ pendingPasswordResetStudentId }}. Continue resetting your password.</text>
-        <up-button size="small" plain @click="continuePasswordReset">Continue password reset</up-button>
-      </view>
+    <view v-if="hasPendingVerification" class="verify-reminder">
+      <text class="verify-reminder-text">Verification is still pending for student ID {{ pendingVerificationStudentId }}. You can continue from the verify page.</text>
+      <up-button size="small" plain @click="goToVerifyEmail">Go to verify page</up-button>
+    </view>
 
-      <view v-if="hasPendingVerification" class="verify-reminder">
-        <text class="verify-reminder-text">Verification is still pending for student ID {{ pendingVerificationStudentId }}. You can continue from the verify page.</text>
-        <up-button size="small" plain @click="goToVerifyEmail">Go to verify page</up-button>
-      </view>
-
-      <up-form ref="formRef" :model="formData" :rules="rules" errorType="toast" labelPosition="top">
+    <up-form ref="formRef" :model="formData" :rules="rules" labelPosition="top">
         <up-form-item label="Student ID" prop="studentId" required>
           <up-input
             v-model="formData.studentId"
@@ -353,42 +350,11 @@ onLoad((options) => {
 
       <up-button type="primary" :loading="submitting" @click="submitRegister">Create account and continue</up-button>
       <up-button plain :disabled="submitting" @click="goToLogin">Back to login</up-button>
-    </view>
-  </view>
+  </AuthShell>
 </template>
 
-<style scoped>
-.register-page {
-  min-height: 100vh;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 32rpx;
-  background: linear-gradient(180deg, #eef6ff 0%, #f8fbff 60%, #ffffff 100%);
-}
-
-.register-card {
-  width: 100%;
-  max-width: 700rpx;
-  background: #ffffff;
-  border-radius: 28rpx;
-  padding: 36rpx;
-  box-shadow: 0 14rpx 40rpx rgba(15, 23, 42, 0.08);
-  display: flex;
-  flex-direction: column;
-  gap: 24rpx;
-}
-
-.register-title {
-  font-size: 38rpx;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.register-subtitle {
-  font-size: 24rpx;
-  color: #475569;
-}
+<style scoped lang="scss">
+@import '@/styles/design-tokens.scss';
 
 .verify-reminder {
   display: flex;
@@ -396,12 +362,12 @@ onLoad((options) => {
   gap: 16rpx;
   padding: 20rpx;
   border-radius: 20rpx;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
+  background: rgba($info, 0.12);
+  border: 1px solid rgba($info, 0.5);
 }
 
 .verify-reminder-text {
-  color: #1e3a8a;
+  color: $text-primary;
   font-size: 24rpx;
   line-height: 1.4;
 }
@@ -412,12 +378,12 @@ onLoad((options) => {
   gap: 16rpx;
   padding: 20rpx;
   border-radius: 20rpx;
-  background: #fef3c7;
-  border: 1px solid #fcd34d;
+  background: rgba($warning, 0.12);
+  border: 1px solid rgba($warning, 0.5);
 }
 
 .password-reset-reminder-text {
-  color: #92400e;
+  color: $text-primary;
   font-size: 24rpx;
   line-height: 1.4;
 }
