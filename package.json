@@ -53,6 +53,7 @@
     "@dcloudio/uni-mp-weixin": "3.0.0-4080420251103001",
     "@dcloudio/uni-mp-xhs": "3.0.0-4080420251103001",
     "@dcloudio/uni-quickapp-webview": "3.0.0-4080420251103001",
+    "qrcode": "^1.5.4",
     "uview-plus": "^3.7.13",
     "vue": "^3.4.21",
     "vue-i18n": "^9.1.9"
@@ -63,6 +64,7 @@
     "@dcloudio/uni-cli-shared": "3.0.0-4080420251103001",
     "@dcloudio/uni-stacktracey": "3.0.0-4080420251103001",
     "@dcloudio/vite-plugin-uni": "3.0.0-4080420251103001",
+    "@types/qrcode": "^1.5.6",
     "@uni-helper/uni-app-types": "^1.0.0-alpha.7",
     "@uview-plus/types": "^3.2.5",
     "@vue/runtime-core": "^3.4.21",

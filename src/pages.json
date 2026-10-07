@@ -102,6 +102,12 @@
 			"style": {
 				"navigationBarTitleText": "Review Applications"
 			}
+		},
+		{
+			"path": "modules/volunteer/pages/volunteer-shift",
+			"style": {
+				"navigationBarTitleText": "Volunteer Mode"
+			}
 		}
 	],
 	"globalStyle": {

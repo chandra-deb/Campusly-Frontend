@@ -61,7 +61,7 @@ Approach 3 (display-only first) is folded in as the commit order below
 | `src/app/data/api/volunteer.api.ts` | `startShift(sessionId)` (`GET /sessions/{id}/volunteer/start`), `endShift(sessionId)` (`POST …/end`), `getRecentScans(sessionId, windowId, since?)` (`GET …/scans?window_id&since=`), `getMyVolunteerWindow()` (`GET /me/volunteer-window`, fail-silent). Reuses existing `request()` client. |
 | `src/app/core/constants/api.constants.ts` (+) | `VOLUNTEER_ENDPOINTS` mirroring Flutter `ApiConstants` (`camps_app/lib/app/core/constants/api_constants.dart:359`). |
 | `src/app/core/utils/attendance-links.ts` | `buildVolunteerAttendanceLink(windowId, volunteerId, token)`: `VITE_ATTENDANCE_PUBLIC_BASE_URL` override → `window.location.origin` fallback, targeting the existing `attendance-entry` hash route (`?t=v&w&v&k`). Exact hash format confirmed against the built H5 URL during implementation (uni-app H5 hash routing). |
-| `src/modules/volunteer/pages/volunteer-shift.vue` | The screen (see 4.3). QR rendered with `uqrcode` canvas component (new dep, H5-tested). Styled with existing `design-tokens.scss`. |
+| `src/modules/volunteer/pages/volunteer-shift.vue` | The screen (see 4.3). QR rendered with `qrcode` canvas component (new dep, H5-tested). Styled with existing `design-tokens.scss`. |
 | `src/app/routes/app-routes.ts` + `src/pages.json` (+) | `VOLUNTEER_SHIFT` route (protected). |
 
 ### 4.2 Modified files
@@ -71,7 +71,7 @@ Approach 3 (display-only first) is folded in as the commit order below
   volunteer card ("Volunteer Mode — {activity} · Session {n} · Active now /
   Opens in Xm → Open QR") navigating to `VOLUNTEER_SHIFT?sessionId=`. Any
   failure hides the card silently.
-- `package.json`: add `uqrcode` dependency.
+- `package.json`: add `qrcode` dependency.
 
 ### 4.3 Screen states (`volunteer-shift.vue`)
 
@@ -126,7 +126,7 @@ corrected "every 5 seconds" copy (Flutter text wrongly says 10s,
   "enable automatic date/time" steps; `> 60s` → red banner; QR stays visible
   (backend may reject; student sees existing `TOKEN_EXPIRED`/`CLOCK_DRIFT`
   messages on the unchanged confirm page).
-- QR render: empty payload → skeleton ("Generating QR…"); `uqrcode` error →
+- QR render: empty payload → skeleton ("Generating QR…"); `qrcode` error →
   error tile with retry (mirrors Flutter `errorStateBuilder`,
   `volunteer_qr_display.dart:98`).
 - Entry card: `getMyVolunteerWindow` any failure → hide silently.
@@ -141,7 +141,7 @@ No test framework exists in this repo (`package.json` has none):
   `hex(HMAC-SHA256(...))[0:16]` exactly, including the 5s-interval boundary.
   Script is throwaway (not shipped); vectors documented in the plan.
 - `npm run type-check` (`vue-tsc --noEmit`) after each commit.
-- `npm run build:h5` at the end; confirm `uqrcode` compiles for H5.
+- `npm run build:h5` at the end; confirm `qrcode` compiles for H5.
 - Manual pass in the WeChat webview (H5): entry card appears for assigned
   volunteer / hidden otherwise; start shift; QR rotates every 5s with
   countdown; previous QR scans OK within ~10s and rejects after; feed shows
@@ -153,10 +153,10 @@ No test framework exists in this repo (`package.json` has none):
 1. `feat(volunteer): add HMAC token generator + volunteer models and mappers`
 2. `feat(volunteer): add volunteer API client and endpoints`
 3. `feat(volunteer): add attendance link builder with env base-URL override`
-4. `feat(volunteer): add volunteer-shift page with rotating QR (uqrcode)`
+4. `feat(volunteer): add volunteer-shift page with rotating QR (qrcode)`
 5. `feat(volunteer): add scan feed polling and shift lifecycle (end/summary)`
 6. `feat(student): show volunteer entry card on profile via volunteer-window`
-7. `chore: add uqrcode dep / route registration` (folded where natural if trivial)
+7. `chore: add qrcode dep / route registration` (folded where natural if trivial)
 
 ## 8. Risks
 
@@ -164,7 +164,7 @@ No test framework exists in this repo (`package.json` has none):
   Mitigated by vector parity check before any UI work.
 - **QR hash-route format wrong** (student scans land on 404) → confirm
   against built H5 URL + end-to-end scan test in §6 before calling done.
-- **`uqrcode` H5 quirks** (canvas sizing in webview) → verify early in
+- **`qrcode` H5 quirks** (canvas sizing in webview) → verify early in
   commit 4 with a static payload before wiring rotation.
 - **H5 background throttling** pauses intervals when webview hidden →
   countdown/QR stale on return; mitigated by recompute-on-visibility

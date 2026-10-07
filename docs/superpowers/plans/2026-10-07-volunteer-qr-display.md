@@ -4,9 +4,9 @@
 
 **Goal:** Port the Flutter volunteer-device rotating-QR feature to the uni-app (H5 in WeChat webview) with improved UX.
 
-**Architecture:** Local HMAC-SHA256 token generation (5s rotation, ~10s validity, offline-capable) + `uqrcode` canvas display + 1s countdown / 3s feed-poll timers + profile entry via `GET /me/volunteer-window`. No backend changes; student scan flow untouched.
+**Architecture:** Local HMAC-SHA256 token generation (5s rotation, ~10s validity, offline-capable) + `qrcode` canvas display + 1s countdown / 3s feed-poll timers + profile entry via `GET /me/volunteer-window`. No backend changes; student scan flow untouched.
 
-**Tech Stack:** uni-app Vue 3 + TypeScript, `uqrcode` (H5 canvas QR), vendored pure-TS SHA-256 (zero new crypto deps), existing `request()` HTTP client, `design-tokens.scss`.
+**Tech Stack:** uni-app Vue 3 + TypeScript, `qrcode` (H5 canvas QR), vendored pure-TS SHA-256 (zero new crypto deps), existing `request()` HTTP client, `design-tokens.scss`.
 
 **Spec:** `docs/superpowers/specs/2026-10-07-volunteer-qr-display-design.md`
 
@@ -84,15 +84,15 @@
 - Create: `src/modules/volunteer/pages/volunteer-shift.vue`
 - Modify: `src/app/routes/app-routes.ts` (add `VOLUNTEER_SHIFT`, add to `PROTECTED_ROUTES`)
 - Modify: `src/pages.json` (add page entry)
-- Modify: `package.json` (+ `uqrcode` dep via `npm install uqrcode`)
+- Modify: `package.json` (+ `qrcode` dep via `npm install qrcode`)
 
 **Interfaces:**
 - Consumes: Tasks 1–3 (`startShift`, `volunteerToken`, `currentInterval`, `buildVolunteerAttendanceLink`, `resolveQrBaseUrl`, models).
 - Produces (used by Task 5): working shift page with `sessionId` query param, started-shift state (`secretKey`/`studentId` refs, selected window, `currentQrUrl`, `secondsLeft`), 1s rotation loop. Task 5 adds feed/end/banners to this page.
 
-- [ ] **Step 1: Install + register.** `npm install uqrcode`; add route + `pages.json` entry; stub page rendering the pre-shift card (welcome, 3 instruction rows with corrected "rotates every 5 seconds, valid ~10 seconds" copy, `Start Shift` button) in design tokens. Run `npm run type-check` + `npm run dev:h5`, open the page directly — expect pre-shift card, no console errors.
+- [ ] **Step 1: Install + register.** `npm install qrcode`; add route + `pages.json` entry; stub page rendering the pre-shift card (welcome, 3 instruction rows with corrected "rotates every 5 seconds, valid ~10 seconds" copy, `Start Shift` button) in design tokens. Run `npm run type-check` + `npm run dev:h5`, open the page directly — expect pre-shift card, no console errors.
 - [ ] **Step 2: Wire `startShift`.** On tap: loading state → `startShift(sessionId)` → store secret/studentId/serverTime in refs → compute displayable window via `shouldDisplay` → initial `volunteerToken` + `qrUrl` → start 1s interval. Error states inline with retry (`ALREADY_ON_SHIFT`/403 → takeover/not-assigned copy per spec §5). Verify manually against dev backend if reachable; otherwise verify loading/error paths with a temporarily wrong sessionId (expect clean error card, then revert).
-- [ ] **Step 3: Wire rotation.** Each 1s tick recomputes from wall-clock (`currentInterval(Date.now()/1000)`); regenerates QR + resets 5s countdown ring only on interval roll; runs window auto-switch check on roll. Render QR with `uqrcode` canvas at ≥240px on white card + tap-to-enlarge fullscreen variant. Verify: countdown cycles 5→1, QR data changes every 5s, throttling case (hide tab across a boundary → QR refreshes on return).
+- [ ] **Step 3: Wire rotation.** Each 1s tick recomputes from wall-clock (`currentInterval(Date.now()/1000)`); regenerates QR + resets 5s countdown ring only on interval roll; runs window auto-switch check on roll. Render QR with `qrcode` canvas at ≥240px on white card + tap-to-enlarge fullscreen variant. Verify: countdown cycles 5→1, QR data changes every 5s, throttling case (hide tab across a boundary → QR refreshes on return).
 - [ ] **Step 4: Type-check.** Run: `npm run type-check`. Expected: PASS.
 - [ ] **Step 5: Commit.** `git add <page, routes, pages.json, package.json, package-lock.json> && git commit -m "feat(volunteer): add volunteer-shift page with rotating QR"`
 
@@ -107,7 +107,7 @@
 
 - [ ] **Step 1: Feed polling.** 3s interval active only when shift active + online + page visible; `since` cursor from newest `scannedAt`; dedupe by `student+time`; header count animates; `uni.vibrateShort()` on new arrivals; pull-to-refresh forces fetch; empty state ("No check-ins yet"); upcoming-window state (countdown card, QR hidden); all-closed state + End CTA.
 - [ ] **Step 2: End shift.** Confirm modal with live checked-in count → `endShift` → stop timers → clear secret refs + QR → summary modal (duration, total scans) → back. Unmount with active shift attempts best-effort `endShift`. Poll failures stay silent.
-- [ ] **Step 3: Banners.** Offline banner ("QR still works, feed paused") via `uni.onNetworkStatusChange`; drift banner via `detectClockDrift` (>10s amber with fix steps, >60s red); QR render skeleton + `uqrcode` error tile with retry. `wakeLock` request with silent fallback + "max brightness" hint near QR.
+- [ ] **Step 3: Banners.** Offline banner ("QR still works, feed paused") via `uni.onNetworkStatusChange`; drift banner via `detectClockDrift` (>10s amber with fix steps, >60s red); QR render skeleton + `qrcode` error tile with retry. `wakeLock` request with silent fallback + "max brightness" hint near QR.
 - [ ] **Step 4: Manual pass.** Against dev backend: full shift (start → 2+ rotations → 1+ student scan visible in feed → offline toggle → end → summary). `npm run type-check` PASS.
 - [ ] **Step 5: Commit.** `git add src/modules/volunteer/pages/volunteer-shift.vue && git commit -m "feat(volunteer): add scan feed, shift lifecycle and status banners"`
 
@@ -131,6 +131,6 @@
 - Modify: only fixes found by verification.
 
 - [ ] **Step 1: Delete the parity script.** `git rm scripts/verify-volunteer-hmac.mjs`. Grep for leaks: `grep -rn "secret" src/ --include="*.vue" --include="*.ts" | grep -iv "secretKey.*ref\|secret_key.*map" ` — expect only in-memory refs, mappers, and API field names; no `console.log`, no storage.
-- [ ] **Step 2: Full checks.** Run: `npm run type-check` (PASS) then `npm run build:h5` (PASS, `uqrcode` compiles).
+- [ ] **Step 2: Full checks.** Run: `npm run type-check` (PASS) then `npm run build:h5` (PASS, `qrcode` compiles).
 - [ ] **Step 3: End-to-end scan test in WeChat webview.** Generate a real QR on the shift page, scan with a second device as a student: lands on `attendance-entry` → confirm page shows Volunteer flow → attendance marked; a >10s-old QR (previous rotation) rejects with expired copy. Record results in the final commit message body or PR description.
 - [ ] **Step 4: Commit.** `git add -A && git commit -m "chore(volunteer): remove parity script, final verification"` (or `fix(...)` commits per finding, one per issue).
