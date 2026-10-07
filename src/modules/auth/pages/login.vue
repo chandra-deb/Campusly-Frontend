@@ -114,7 +114,7 @@ async function submitLogin() {
       clearable
       border="surround"
     />
-    <text class="field-hint">Your student ID</text>
+    <text class="field-hint">Your ID is your email prefix (@nuist.edu.cn)</text>
     <text v-if="errorMessage && errorField === 'studentId'" class="field-error">{{ errorMessage }}</text>
     <up-input
       v-model="password"
