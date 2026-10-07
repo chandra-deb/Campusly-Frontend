@@ -177,6 +177,26 @@ export function detectClockDrift(
 
 // --- Mappers ---
 
+export function unwrapApiPayload<T>(raw: unknown): T {
+    if (Array.isArray(raw)) {
+        return raw as T;
+    }
+    const source = asRecord(raw);
+    if ('data' in source) {
+        return source.data as T;
+    }
+    if ('result' in source) {
+        return source.result as T;
+    }
+    if ('results' in source) {
+        return source.results as T;
+    }
+    if ('item' in source) {
+        return source.item as T;
+    }
+    return raw as T;
+}
+
 type UnknownRecord = Record<string, unknown>;
 
 function asRecord(value: unknown): UnknownRecord {

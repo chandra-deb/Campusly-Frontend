@@ -47,3 +47,10 @@ export const COMPETITION_PROFILE_ENDPOINTS = {
     LIST: '/me/competition-profiles',
     ADD: '/me/competition-profiles',
 } as const;
+
+export const VOLUNTEER_ENDPOINTS = {
+    START_SHIFT: (sessionId: number | string) => `/sessions/${sessionId}/volunteer/start`,
+    END_SHIFT: (sessionId: number | string) => `/sessions/${sessionId}/volunteer/end`,
+    SCANS: (sessionId: number | string) => `/sessions/${sessionId}/volunteer/scans`,
+    MY_WINDOW: '/me/volunteer-window',
+} as const;
