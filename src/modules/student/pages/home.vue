@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/app/store/auth.store';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { ApiError } from '@/app/data/api/http.client';
@@ -161,6 +162,12 @@ function logout() {
 
 onMounted(() => {
   loadCompetitionProfiles();
+  loadVolunteerWindow();
+});
+
+// navigateBack from the shift page does not remount — refresh on show so the
+// card never goes stale (e.g. "Active now" after the shift ended).
+onShow(() => {
   loadVolunteerWindow();
 });
 </script>

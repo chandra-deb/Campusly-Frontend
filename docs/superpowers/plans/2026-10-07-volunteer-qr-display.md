@@ -24,7 +24,7 @@
 
 - Stale QR after webview hidden (H5 throttles intervals) shows an expired code as current — recompute countdown/token from wall-clock on every tick and on `visibilitychange` return, verified by hiding the page across a rotation boundary and confirming the QR refreshes on return.
 - `assignment_id` used in place of `student_id` in the QR `v` field or HMAC input — every QR rejected by backend; pinned by parity vectors that use distinct `studentId`/`assignmentId` values.
-- QR link 404s because the hash-route format is wrong — pinned by opening a generated QR URL in the built H5 app and landing on `attendance-entry` with parsed params.
+- QR link 404s because the hash-route format is wrong — pinned by opening a generated QR URL in the built H5 app and landing on the attendance-confirmation page with parsed params (App.vue maps public `/a`).
 - Secret leaks via log, storage, or committed fixture — pinned by grep checks for `secret` in non-source files and review of every `console` call in new code.
 - Scan-feed `since` cursor reset duplicates entries or skips check-ins — pinned by polling twice with overlapping windows and asserting dedupe plus total-count consistency.
 
@@ -69,11 +69,11 @@
 
 **Interfaces:**
 - Consumes: Task 2 models; existing `request()` from `@/app/data/api/http.client` (same call shape as `activities.api.ts`: `request<unknown>({ url, method, data })`).
-- Produces (used by Tasks 4–6): `startShift(sessionId: number) => Promise<VolunteerShiftInfo>`; `endShift(sessionId: number) => Promise<ShiftEndResponse>` (`{ message, durationMinutes, totalScans }`); `getRecentScans(sessionId: number, windowId: number, since?: string) => Promise<VolunteerScansResponse>` (`{ scans, totalCount, serverTime }`); `getMyVolunteerWindow() => Promise<VolunteerHomeWindowResponse>`; `buildVolunteerAttendanceLink(baseUrl: string, windowId: number, volunteerId: number, token: string) => string` (`?t=v&w&v&k` onto the `attendance-entry` hash route); `resolveQrBaseUrl() => string` (`VITE_ATTENDANCE_PUBLIC_BASE_URL` override → `window.location.origin` fallback).
+- Produces (used by Tasks 4–6): `startShift(sessionId: number) => Promise<VolunteerShiftInfo>`; `endShift(sessionId: number) => Promise<ShiftEndResponse>` (`{ message, durationMinutes, totalScans }`); `getRecentScans(sessionId: number, windowId: number, since?: string) => Promise<VolunteerScansResponse>` (`{ scans, totalCount, serverTime }`); `getMyVolunteerWindow() => Promise<VolunteerHomeWindowResponse>`; `buildVolunteerAttendanceLink(baseUrl: string, windowId: number, volunteerId: number, token: string) => string` (`?t=v&w&v&k` onto the public `/a` path); `resolveQrBaseUrl() => string` (`VITE_ATTENDANCE_PUBLIC_BASE_URL` override → `window.location.origin` fallback).
 
 - [ ] **Step 1: Add `VOLUNTEER_ENDPOINTS`** with `START_SHIFT = (id) => \`/sessions/${id}/volunteer/start\``, `END_SHIFT`, `SCANS = (id) => \`/sessions/${id}/volunteer/scans\``, `MY_WINDOW = '/me/volunteer-window'`.
 - [ ] **Step 2: Implement `volunteer.api.ts`** mapping responses through Task 2 mappers; `getRecentScans` appends `?window_id=${windowId}` plus `&since=${encodeURIComponent(since)}` when provided. `getMyVolunteerWindow` lets errors propagate (caller hides them).
-- [ ] **Step 3: Implement `attendance-links.ts`.** Confirm the exact H5 hash prefix against a local `npm run dev:h5` URL before coding (e.g. `/#/modules/student/pages/attendance-entry`); encode `t=v&w&v&k` via `URLSearchParams`.
+- [ ] **Step 3: Implement `attendance-links.ts`.** Public path is `/a` (no hash) per `App.vue` + `attendance-public-links.md`; encode `t=v&w&v&k` via `URLSearchParams`.
 - [ ] **Step 4: Verify link parsing round-trip.** Build a link with known values, feed its query string through the same parsing logic as `attendance-confirmation.vue:196` (`t/w/v/k`), assert `window_id`, `volunteer_id`, `token` recover exactly. Throwaway check, then delete.
 - [ ] **Step 5: Type-check.** Run: `npm run type-check`. Expected: PASS.
 - [ ] **Step 6: Commit.** `git add <the three files> && git commit -m "feat(volunteer): add volunteer API client and attendance link builder"`
@@ -132,5 +132,5 @@
 
 - [ ] **Step 1: Delete the parity script.** `git rm scripts/verify-volunteer-hmac.mjs`. Grep for leaks: `grep -rn "secret" src/ --include="*.vue" --include="*.ts" | grep -iv "secretKey.*ref\|secret_key.*map" ` — expect only in-memory refs, mappers, and API field names; no `console.log`, no storage.
 - [ ] **Step 2: Full checks.** Run: `npm run type-check` (PASS) then `npm run build:h5` (PASS, `qrcode` compiles).
-- [ ] **Step 3: End-to-end scan test in WeChat webview.** Generate a real QR on the shift page, scan with a second device as a student: lands on `attendance-entry` → confirm page shows Volunteer flow → attendance marked; a >10s-old QR (previous rotation) rejects with expired copy. Record results in the final commit message body or PR description.
+- [ ] **Step 3: End-to-end scan test in WeChat webview.** Generate a real QR on the shift page, scan with a second device as a student: lands on the attendance-confirmation page showing the Volunteer flow → attendance marked; a >10s-old QR (previous rotation) rejects with expired copy. Record results in the final commit message body or PR description.
 - [ ] **Step 4: Commit.** `git add -A && git commit -m "chore(volunteer): remove parity script, final verification"` (or `fix(...)` commits per finding, one per issue).

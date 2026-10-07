@@ -266,6 +266,23 @@ export function mapVolunteerShiftInfo(raw: unknown): VolunteerShiftInfo {
     };
 }
 
+/**
+ * High-water mark for incremental scan polling.
+ * Uses max(scannedAt) — ISO-8601 UTC strings sort lexicographically —
+ * instead of assuming the backend returns newest-first.
+ */
+export function latestScanTimestamp(scans: VolunteerScan[]): string | null {
+    let latest: string | null = null;
+    for (const scan of scans) {
+        if (typeof scan.scannedAt === 'string' && scan.scannedAt) {
+            if (latest === null || scan.scannedAt > latest) {
+                latest = scan.scannedAt;
+            }
+        }
+    }
+    return latest;
+}
+
 export function mapVolunteerScan(raw: unknown): VolunteerScan {
     const source = asRecord(raw);
     return {

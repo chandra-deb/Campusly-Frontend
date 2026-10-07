@@ -27,6 +27,7 @@ import {
     detectClockDrift,
     isWindowExpired,
     isWindowOpen,
+    latestScanTimestamp,
     shouldDisplayWindow,
 } from '@/app/data/models/volunteer.models';
 
@@ -224,8 +225,15 @@ function reselectWindowIfNeeded(): void {
         return;
     }
     const next = pickDisplayWindow(windows);
+    // Auto-switch if the displayable window changed.
+    // A new window means a new feed: reset cursor + list so early check-ins
+    // in the new window (older than the previous cursor) are not skipped.
     if (next && next.id !== selectedWindowId.value) {
         selectedWindowId.value = next.id;
+        lastScanTimestamp.value = null;
+        scans.value = [];
+        freshScanKeys.value = new Set();
+        void fetchScans();
         void refreshQr();
     }
 }
@@ -305,7 +313,12 @@ async function fetchScans(): Promise<void> {
             lastScanTimestamp.value ?? undefined,
         );
         if (response.scans.length > 0) {
-            lastScanTimestamp.value = response.scans[0].scannedAt;
+            // Backend ordering contract: newest-first is expected but not
+            // guaranteed — cursor is max(scannedAt), never scans[0].
+            const batchLatest = latestScanTimestamp(response.scans);
+            if (batchLatest !== null && (lastScanTimestamp.value === null || batchLatest > lastScanTimestamp.value)) {
+                lastScanTimestamp.value = batchLatest;
+            }
             const fresh = new Set<string>();
             let added = 0;
             for (const scan of response.scans) {

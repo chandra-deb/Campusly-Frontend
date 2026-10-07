@@ -40,7 +40,7 @@ protocol so the backend contract is unchanged:
   previous interval).
 - `payload = "{studentId}:{windowId}:{interval}"`,
   `token = hex(HMAC-SHA256(secretKey, payload))[0:16]`.
-- QR encodes `base + attendance-entry + ?t=v&w={windowId}&v={studentId}&k={token}`
+- QR encodes `base + /a?t=v&w={windowId}&v={studentId}&k={token}` (public path; `App.vue` maps `/a` to the attendance-confirmation page)
   where the `v` field is the volunteer's **student_id** (NOT the
   `assignment_id`), matching `camps_app/lib/app/data/models/volunteer_models.dart:867`.
 - QR generation is fully local → works offline at venues (the property
@@ -60,7 +60,7 @@ Approach 3 (display-only first) is folded in as the commit order below
 | `src/app/data/models/volunteer.models.ts` | `VolunteerShiftInfo`, `ActiveWindow` (with `isOpen`/`isUpcoming`/`shouldDisplay` ported from `volunteer_models.dart:270`), `VolunteerQRPayload` (`toQRUrl()`/`toMarkBody()`), `VolunteerScan`, `VolunteerHomeWindowResponse` (`ready`/`upcoming`/`none`, per `volunteer_home_window_model.dart:8`), `ClockDriftInfo`, mappers. |
 | `src/app/data/api/volunteer.api.ts` | `startShift(sessionId)` (`GET /sessions/{id}/volunteer/start`), `endShift(sessionId)` (`POST …/end`), `getRecentScans(sessionId, windowId, since?)` (`GET …/scans?window_id&since=`), `getMyVolunteerWindow()` (`GET /me/volunteer-window`, fail-silent). Reuses existing `request()` client. |
 | `src/app/core/constants/api.constants.ts` (+) | `VOLUNTEER_ENDPOINTS` mirroring Flutter `ApiConstants` (`camps_app/lib/app/core/constants/api_constants.dart:359`). |
-| `src/app/core/utils/attendance-links.ts` | `buildVolunteerAttendanceLink(windowId, volunteerId, token)`: `VITE_ATTENDANCE_PUBLIC_BASE_URL` override → `window.location.origin` fallback, targeting the existing `attendance-entry` hash route (`?t=v&w&v&k`). Exact hash format confirmed against the built H5 URL during implementation (uni-app H5 hash routing). |
+| `src/app/core/utils/attendance-links.ts` | `buildVolunteerAttendanceLink(windowId, volunteerId, token)`: `VITE_ATTENDANCE_PUBLIC_BASE_URL` override → `window.location.origin` fallback, targeting the public `/a` path (`?t=v&w&v&k`), which `App.vue` maps to the attendance-confirmation page. Confirmed against `App.vue` + `attendance-public-links.md` during implementation. |
 | `src/modules/volunteer/pages/volunteer-shift.vue` | The screen (see 4.3). QR rendered with `qrcode` canvas component (new dep, H5-tested). Styled with existing `design-tokens.scss`. |
 | `src/app/routes/app-routes.ts` + `src/pages.json` (+) | `VOLUNTEER_SHIFT` route (protected). |
 
