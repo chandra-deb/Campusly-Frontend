@@ -106,23 +106,26 @@ async function submitLogin() {
       <up-button size="small" plain @click="goToVerifyEmail">Continue verification</up-button>
     </view>
     -->
-    <up-input
-      v-model="studentId"
-      placeholder="Enter your student ID"
-      type="text"
-      inputType="number"
-      clearable
-      border="surround"
-    />
-    <text class="field-hint">Your ID is your email prefix (@nuist.edu.cn)</text>
+    <view class="gradient-input-shell">
+      <up-input
+        v-model="studentId"
+        placeholder="Enter your student ID"
+        type="text"
+        inputType="number"
+        clearable
+        border="none"
+      />
+    </view>
     <text v-if="errorMessage && errorField === 'studentId'" class="field-error">{{ errorMessage }}</text>
-    <up-input
-      v-model="password"
-      placeholder="Enter your password"
-      type="password"
-      clearable
-      border="surround"
-    />
+    <view class="gradient-input-shell">
+      <up-input
+        v-model="password"
+        placeholder="Enter your password"
+        type="password"
+        clearable
+        border="none"
+      />
+    </view>
     <text v-if="errorMessage && errorField === 'password'" class="field-error">{{ errorMessage }}</text>
     <view class="forgot-password-link">
       <text @click="goToForgotPassword" class="link-text">Forgot your password?</text>
