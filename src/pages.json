@@ -106,7 +106,8 @@
 		{
 			"path": "modules/volunteer/pages/volunteer-shift",
 			"style": {
-				"navigationBarTitleText": "Volunteer Mode"
+				"navigationBarTitleText": "Volunteer Mode",
+				"enablePullDownRefresh": true
 			}
 		}
 	],
