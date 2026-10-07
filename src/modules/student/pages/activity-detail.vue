@@ -1495,7 +1495,7 @@ onLoad((query = {}) => {
           <text class="action-title">Leaderboard</text>
           <text class="action-sub">View competition rankings & scores</text>
         </view>
-        <!-- <up-icon name="" size="24" color="#d97706"></up-icon> -->
+        <up-icon name="arrow-right" size="20" color="#94a3b8"></up-icon>
       </view>
 
       <view v-if="!isRegistrationOpen && (isRegistered || isCompleted)" class="section-card progress-card" @click="openProgress">
@@ -1777,6 +1777,8 @@ onLoad((query = {}) => {
 .fact-copy {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .fact-label {
@@ -1847,6 +1849,7 @@ onLoad((query = {}) => {
 }
 
 .stamp-desc {
+  margin-top: $spacing-base;
   font-family: $font-family;
   font-size: $label-sm-size;
   color: $text-secondary;
@@ -1873,6 +1876,8 @@ onLoad((query = {}) => {
 .status-copy {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .status-title {
@@ -1884,6 +1889,7 @@ onLoad((query = {}) => {
 }
 
 .status-message {
+  margin-top: $spacing-base;
   font-family: $font-family;
   font-size: $body-md-size;
   font-weight: $body-md-weight;
@@ -1944,6 +1950,8 @@ onLoad((query = {}) => {
 .stamp-copy {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .stamp-name {
@@ -2014,6 +2022,8 @@ onLoad((query = {}) => {
 .timeline-content {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
   padding: 0 0 14rpx;
 }
 
@@ -2026,6 +2036,7 @@ onLoad((query = {}) => {
 }
 
 .session-location {
+  margin-top: $spacing-base;
   font-family: $font-family;
   font-size: $body-md-size;
   color: $primary;
