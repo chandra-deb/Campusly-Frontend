@@ -1,0 +1,336 @@
+/**
+ * Volunteer-display models (uni-app port of Flutter `volunteer_models.dart`).
+ *
+ * Style follows `activity.models.ts`: plain interfaces + `map*` functions.
+ * Time-based behavior lives in pure predicate helpers taking an explicit
+ * `nowMs` (default `Date.now()`), which keeps them deterministic and testable.
+ *
+ * ID rule: QR/HMAC always use `studentId` (the volunteer's student id),
+ * never `assignmentId` (the session-volunteer record id).
+ */
+
+export interface ActiveWindow {
+    id: number;
+    windowNumber: number;
+    /** ISO-8601 UTC, as sent by the backend. */
+    opensAt: string;
+    /** ISO-8601 UTC, as sent by the backend. */
+    closesAt: string;
+}
+
+export interface VolunteerShiftInfo {
+    /** DB record id of the assignment — NOT for QR codes. */
+    assignmentId: number;
+    /** Volunteer student id — USE THIS for QR/HMAC. */
+    studentId: number;
+    /** HMAC secret — memory only, never persisted or logged. */
+    secretKey: string;
+    sessionId: number;
+    sessionNumber: number;
+    activityTitle: string;
+    activeWindows: ActiveWindow[];
+    /** ISO-8601 UTC server time at shift start, or null when absent. */
+    serverTime: string | null;
+}
+
+export interface VolunteerQRPayload {
+    windowId: number;
+    /** Actually the volunteer's student_id (backend contract). */
+    volunteerId: number;
+    token: string;
+    /** Unix seconds when generated (informational only). */
+    timestamp: number;
+}
+
+export interface VolunteerScan {
+    studentName: string;
+    universityStudentId: string;
+    /** ISO-8601 UTC. */
+    scannedAt: string;
+    windowNumber: number;
+}
+
+export type VolunteerWindowStatus = 'ready' | 'upcoming' | 'none';
+
+export interface VolunteerWindowInfo {
+    id: number;
+    startsAt: string;
+    endsAt: string;
+}
+
+export interface VolunteerHomeWindowResponse {
+    status: VolunteerWindowStatus;
+    sessionId: number | null;
+    studentId: number | null;
+    activityTitle: string | null;
+    orgName: string | null;
+    sessionNumber: number | null;
+    window: VolunteerWindowInfo | null;
+    message: string | null;
+}
+
+export interface ClockDriftInfo {
+    driftSeconds: number;
+    isSevere: boolean;
+    deviceAhead: boolean;
+}
+
+/** Warn at 10s (token lifetime), severe at 60s — matches Flutter. */
+export const CLOCK_DRIFT_WARN_SECONDS = 10;
+export const CLOCK_DRIFT_SEVERE_SECONDS = 60;
+
+export interface ShiftEndResponse {
+    message: string;
+    durationMinutes: number;
+    totalScans: number;
+}
+
+export interface VolunteerScansResponse {
+    scans: VolunteerScan[];
+    totalCount: number;
+    serverTime: string;
+}
+
+// --- Window predicates ---
+
+function toTime(value: string): number {
+    return Date.parse(value);
+}
+
+export function isWindowOpen(window: ActiveWindow, nowMs: number = Date.now()): boolean {
+    const now = nowMs;
+    return now >= toTime(window.opensAt) && now <= toTime(window.closesAt);
+}
+
+export function isWindowExpired(window: ActiveWindow, nowMs: number = Date.now()): boolean {
+    return nowMs > toTime(window.closesAt);
+}
+
+export function isWindowUpcoming(window: ActiveWindow, nowMs: number = Date.now()): boolean {
+    return nowMs < toTime(window.opensAt);
+}
+
+/**
+ * Display rule (ported from Flutter `ActiveWindow.shouldDisplay`):
+ * show the active window, plus only the earliest upcoming one.
+ */
+export function shouldDisplayWindow(
+    window: ActiveWindow,
+    allWindows: ActiveWindow[],
+    nowMs: number = Date.now(),
+): boolean {
+    if (isWindowOpen(window, nowMs)) {
+        return true;
+    }
+    if (isWindowExpired(window, nowMs)) {
+        return false;
+    }
+    const upcoming = allWindows
+        .filter((w) => isWindowUpcoming(w, nowMs))
+        .sort((a, b) => toTime(a.opensAt) - toTime(b.opensAt));
+    return upcoming.length > 0 && upcoming[0].id === window.id;
+}
+
+// --- Home-window helpers ---
+
+export function isVolunteerWindowReady(response: VolunteerHomeWindowResponse): boolean {
+    return response.status === 'ready';
+}
+
+export function isVolunteerWindowUpcoming(response: VolunteerHomeWindowResponse): boolean {
+    return response.status === 'upcoming';
+}
+
+export function hasActiveVolunteerWindow(response: VolunteerHomeWindowResponse): boolean {
+    return response.status === 'ready' || response.status === 'upcoming';
+}
+
+// --- Clock drift ---
+
+/**
+ * Compare device clock against server time + elapsed local time.
+ * Returns null when drift is within tolerance or server time is unknown.
+ */
+export function detectClockDrift(
+    serverTimeIso: string | null | undefined,
+    localTimeAtSyncMs: number | null | undefined,
+    nowMs: number = Date.now(),
+): ClockDriftInfo | null {
+    if (!serverTimeIso || localTimeAtSyncMs == null) {
+        return null;
+    }
+    const serverTimeMs = Date.parse(serverTimeIso);
+    if (!Number.isFinite(serverTimeMs)) {
+        return null;
+    }
+    const expectedServerNow = serverTimeMs + (nowMs - localTimeAtSyncMs);
+    const driftSeconds = Math.abs(Math.round((nowMs - expectedServerNow) / 1000));
+    if (driftSeconds <= CLOCK_DRIFT_WARN_SECONDS) {
+        return null;
+    }
+    return {
+        driftSeconds,
+        isSevere: driftSeconds > CLOCK_DRIFT_SEVERE_SECONDS,
+        deviceAhead: nowMs > expectedServerNow,
+    };
+}
+
+// --- Mappers ---
+
+export function unwrapApiPayload<T>(raw: unknown): T {
+    if (Array.isArray(raw)) {
+        return raw as T;
+    }
+    const source = asRecord(raw);
+    if ('data' in source) {
+        return source.data as T;
+    }
+    if ('result' in source) {
+        return source.result as T;
+    }
+    if ('results' in source) {
+        return source.results as T;
+    }
+    if ('item' in source) {
+        return source.item as T;
+    }
+    return raw as T;
+}
+
+type UnknownRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): UnknownRecord {
+    if (typeof value === 'object' && value !== null) {
+        return value as UnknownRecord;
+    }
+    return {};
+}
+
+function readString(value: unknown, fallback = ''): string {
+    return typeof value === 'string' ? value : fallback;
+}
+
+function readNullableString(value: unknown): string | null {
+    return typeof value === 'string' ? value : null;
+}
+
+function readNumber(value: unknown, fallback = 0): number {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+        return value;
+    }
+    if (typeof value === 'string') {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed)) {
+            return parsed;
+        }
+    }
+    return fallback;
+}
+
+function readNullableNumber(value: unknown): number | null {
+    if (value === null || value === undefined) {
+        return null;
+    }
+    return readNumber(value);
+}
+
+export function mapActiveWindow(raw: unknown): ActiveWindow {
+    const source = asRecord(raw);
+    return {
+        id: readNumber(source.id),
+        windowNumber: readNumber(source.window_number),
+        opensAt: readString(source.opens_at),
+        closesAt: readString(source.closes_at),
+    };
+}
+
+export function mapVolunteerShiftInfo(raw: unknown): VolunteerShiftInfo {
+    const source = asRecord(raw);
+    const windows = Array.isArray(source.active_windows)
+        ? source.active_windows.map(mapActiveWindow)
+        : [];
+    const serverTime = source.server_time;
+    return {
+        // Backend has used both `assignment_id` and legacy `volunteer_id` here.
+        assignmentId: readNumber(source.assignment_id ?? source.volunteer_id),
+        studentId: readNumber(source.student_id),
+        secretKey: readString(source.secret_key),
+        sessionId: readNumber(source.session_id),
+        sessionNumber: readNumber(source.session_number),
+        activityTitle: readString(source.activity_title, 'Activity'),
+        activeWindows: windows,
+        serverTime:
+            typeof serverTime === 'number'
+                ? new Date(serverTime * 1000).toISOString()
+                : readNullableString(serverTime),
+    };
+}
+
+/**
+ * High-water mark for incremental scan polling.
+ * Uses max(scannedAt) — ISO-8601 UTC strings sort lexicographically —
+ * instead of assuming the backend returns newest-first.
+ */
+export function latestScanTimestamp(scans: VolunteerScan[]): string | null {
+    let latest: string | null = null;
+    for (const scan of scans) {
+        if (typeof scan.scannedAt === 'string' && scan.scannedAt) {
+            if (latest === null || scan.scannedAt > latest) {
+                latest = scan.scannedAt;
+            }
+        }
+    }
+    return latest;
+}
+
+export function mapVolunteerScan(raw: unknown): VolunteerScan {
+    const source = asRecord(raw);
+    return {
+        studentName: readString(source.student_name, 'Unknown'),
+        universityStudentId: readString(source.university_student_id, 'N/A'),
+        scannedAt: readString(source.scanned_at),
+        windowNumber: readNumber(source.window_number),
+    };
+}
+
+export function mapVolunteerHomeWindowResponse(raw: unknown): VolunteerHomeWindowResponse {
+    const source = asRecord(raw);
+    const status = readString(source.status);
+    const windowRaw = asRecord(source.window);
+    return {
+        status: status === 'ready' || status === 'upcoming' ? status : 'none',
+        sessionId: readNullableNumber(source.session_id),
+        studentId: readNullableNumber(source.student_id),
+        activityTitle: readNullableString(source.activity_title),
+        orgName: readNullableString(source.org_name),
+        sessionNumber: readNullableNumber(source.session_number),
+        window:
+            source.window == null
+                ? null
+                : {
+                    id: readNumber(windowRaw.id),
+                    startsAt: readString(windowRaw.starts_at),
+                    endsAt: readString(windowRaw.ends_at),
+                },
+        message: readNullableString(source.message),
+    };
+}
+
+export function mapShiftEndResponse(raw: unknown): ShiftEndResponse {
+    const source = asRecord(raw);
+    const stats = asRecord(source.stats);
+    return {
+        message: readString(source.message),
+        durationMinutes: readNumber(stats.duration_minutes),
+        totalScans: readNumber(stats.total_scans),
+    };
+}
+
+export function mapVolunteerScansResponse(raw: unknown): VolunteerScansResponse {
+    const source = asRecord(raw);
+    return {
+        scans: Array.isArray(source.scans) ? source.scans.map(mapVolunteerScan) : [],
+        totalCount: readNumber(source.total_count),
+        serverTime: readString(source.server_time),
+    };
+}

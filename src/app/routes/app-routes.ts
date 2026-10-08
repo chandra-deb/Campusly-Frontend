@@ -16,6 +16,7 @@ export const APP_ROUTES = {
     STUDENT_ATTENDANCE_ENTRY: 'modules/student/pages/attendance-entry',
     STUDENT_ATTENDANCE_CONFIRMATION: 'modules/student/pages/attendance-confirmation',
     STUDENT_ACTIVITY_REGISTRATIONS: 'modules/student/pages/activity-registrations',
+    VOLUNTEER_SHIFT: 'modules/volunteer/pages/volunteer-shift',
 } as const;
 
 const PROTECTED_ROUTES = new Set<string>([
@@ -30,6 +31,7 @@ const PROTECTED_ROUTES = new Set<string>([
     APP_ROUTES.STUDENT_ATTENDANCE_ENTRY,
     APP_ROUTES.STUDENT_ATTENDANCE_CONFIRMATION,
     APP_ROUTES.STUDENT_ACTIVITY_REGISTRATIONS,
+    APP_ROUTES.VOLUNTEER_SHIFT,
 ]);
 
 export function normalizeRoutePath(urlOrPath: string): string {

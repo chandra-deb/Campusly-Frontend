@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/app/store/auth.store';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { ApiError } from '@/app/data/api/http.client';
@@ -8,6 +9,60 @@ import {
   fetchStudentCompetitionProfiles,
   linkCompetitionProfile,
 } from '@/app/data/repositories/competition-profiles.repository';
+import { getMyVolunteerWindow } from '@/app/data/api/volunteer.api';
+import type { VolunteerHomeWindowResponse } from '@/app/data/models/volunteer.models';
+import {
+  hasActiveVolunteerWindow,
+  isVolunteerWindowReady,
+} from '@/app/data/models/volunteer.models';
+
+const volunteerWindow = ref<VolunteerHomeWindowResponse | null>(null);
+
+const showVolunteerCard = computed(() =>
+  hasActiveVolunteerWindow(
+    volunteerWindow.value ?? ({ status: 'none' } as VolunteerHomeWindowResponse),
+  ),
+);
+
+const volunteerCardTitle = computed(() => {
+  const window = volunteerWindow.value;
+  const activity = window?.activityTitle ? `${window.activityTitle}` : '';
+  const session = window?.sessionNumber ? `Session ${window.sessionNumber}` : '';
+  const state = window && isVolunteerWindowReady(window) ? 'Active now' : volunteerCountdown.value;
+  return [activity, session, state].filter(Boolean).join(' · ');
+});
+
+const volunteerCountdown = computed(() => {
+  const startsAt = volunteerWindow.value?.window?.startsAt;
+  if (!startsAt) {
+    return 'Opens soon';
+  }
+  const mins = Math.max(0, Math.round((Date.parse(startsAt) - Date.now()) / 60000));
+  if (mins < 1) {
+    return 'Opens in under a minute';
+  }
+  return `Opens in ${mins}m`;
+});
+
+async function loadVolunteerWindow() {
+  try {
+    const response = await getMyVolunteerWindow();
+    volunteerWindow.value = hasActiveVolunteerWindow(response) ? response : null;
+  } catch {
+    // Background entry check — any failure hides the card silently.
+    volunteerWindow.value = null;
+  }
+}
+
+function openVolunteerShift() {
+  const sessionId = volunteerWindow.value?.sessionId;
+  if (!sessionId) {
+    return;
+  }
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${sessionId}`,
+  });
+}
 
 const authStore = useAuthStore();
 
@@ -107,6 +162,13 @@ function logout() {
 
 onMounted(() => {
   loadCompetitionProfiles();
+  loadVolunteerWindow();
+});
+
+// navigateBack from the shift page does not remount — refresh on show so the
+// card never goes stale (e.g. "Active now" after the shift ended).
+onShow(() => {
+  loadVolunteerWindow();
 });
 </script>
 
@@ -121,6 +183,15 @@ onMounted(() => {
         </view>
       </view>
       <up-button type="error" :plain="true" @click="logout">Logout</up-button>
+    </view>
+
+    <view v-if="showVolunteerCard" class="volunteer-card">
+      <view class="volunteer-info">
+        <text class="volunteer-kicker">Volunteer duty · Attendance checking</text>
+        <text class="volunteer-title">{{ volunteerCardTitle }}</text>
+        <text class="volunteer-hint">Show your QR — students scan it to check in.</text>
+      </view>
+      <button class="volunteer-open-btn" @click="openVolunteerShift">Show attendance QR</button>
     </view>
 
     <view class="competition-card">
@@ -268,6 +339,56 @@ onMounted(() => {
   border-radius: $radius-xl;
   padding: 24rpx;
   box-shadow: $shadow-ambient;
+}
+
+.volunteer-card {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  background: $primary-gradient;
+  border-radius: $radius-xl;
+  padding: 24rpx;
+  box-shadow: $shadow-ambient;
+}
+
+.volunteer-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.volunteer-kicker {
+  font-size: 22rpx;
+  font-weight: 700;
+  letter-spacing: 2rpx;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.volunteer-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #ffffff;
+  line-height: 1.4;
+}
+
+.volunteer-hint {
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.85);
+  line-height: 1.4;
+}
+
+.volunteer-open-btn {
+  flex-shrink: 0;
+  background: #ffffff;
+  color: $primary;
+  border: none;
+  border-radius: $radius-md;
+  padding: 12rpx 28rpx;
+  font-size: 26rpx;
+  font-weight: 700;
+  margin: 0;
 }
 
 .competition-header {
