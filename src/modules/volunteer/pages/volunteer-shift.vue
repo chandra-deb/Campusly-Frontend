@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
-import QRCode from 'qrcode';
+import UQRCode from 'uqrcodejs';
 import { ApiError } from '@/app/data/api/http.client';
 import {
     endVolunteerShift,
@@ -33,8 +33,7 @@ import {
 
 type ShiftPhase = 'pre' | 'starting' | 'active' | 'error';
 
-const QR_CANVAS_SIZE = 248;
-const QR_CANVAS_SIZE_LARGE = 320;
+const QR_SIZE = 248;
 
 const sessionId = ref<number | null>(null);
 const phase = ref<ShiftPhase>('pre');
@@ -50,6 +49,7 @@ const selectedWindowId = ref(0);
 const currentQrUrl = ref('');
 const secondsLeft = ref(ROTATION_INTERVAL_SECONDS);
 const qrRenderError = ref(false);
+const qrModules = ref<UQRCodeModule[][]>([]);
 const enlarged = ref(false);
 
 // Live scan feed (Task 5).
@@ -67,9 +67,6 @@ const showSummary = ref(false);
 const summaryDuration = ref(0);
 const summaryScans = ref(0);
 const endedCleanly = ref(false);
-
-const qrCanvas = ref<HTMLCanvasElement | null>(null);
-const qrCanvasLarge = ref<HTMLCanvasElement | null>(null);
 
 let rotationTimer: ReturnType<typeof setInterval> | null = null;
 let feedTimer: ReturnType<typeof setInterval> | null = null;
@@ -172,30 +169,23 @@ function pickDisplayWindow(windows: ActiveWindow[]): ActiveWindow | null {
     return displayable.find((w) => isWindowOpen(w)) ?? displayable[0] ?? null;
 }
 
-async function renderQrCanvases(): Promise<void> {
+function renderQrCode(): void {
     if (!currentQrUrl.value) {
         return;
     }
-    await nextTick();
-    qrRenderError.value = false;
-    const targets: Array<{ el: HTMLCanvasElement | null; size: number }> = [
-        { el: qrCanvas.value, size: QR_CANVAS_SIZE },
-        ...(enlarged.value ? [{ el: qrCanvasLarge.value, size: QR_CANVAS_SIZE_LARGE }] : []),
-    ];
-    for (const target of targets) {
-        if (!target.el) {
-            continue;
-        }
-        try {
-            await QRCode.toCanvas(target.el, currentQrUrl.value, {
-                width: target.size,
-                margin: 2,
-                errorCorrectionLevel: 'M',
-                color: { dark: '#1A1A2E', light: '#FFFFFF' },
-            });
-        } catch {
-            qrRenderError.value = true;
-        }
+    try {
+        const qr = new UQRCode();
+        qr.data = currentQrUrl.value;
+        qr.size = QR_SIZE;
+        qr.margin = 2;
+        qr.foregroundColor = '#1A1A2E';
+        qr.backgroundColor = '#FFFFFF';
+        qr.make();
+        qrModules.value = qr.modules;
+        qrRenderError.value = false;
+    } catch {
+        qrModules.value = [];
+        qrRenderError.value = true;
     }
 }
 
@@ -212,7 +202,7 @@ async function refreshQr(): Promise<void> {
         token,
     );
     lastInterval = interval;
-    await renderQrCanvases();
+    renderQrCode();
 }
 
 function reselectWindowIfNeeded(): void {
@@ -386,7 +376,7 @@ async function releaseWakeLock(): Promise<void> {
 
 watch(enlarged, (isOpen) => {
     if (isOpen && currentQrUrl.value) {
-        void renderQrCanvases();
+        renderQrCode();
     }
 });
 
@@ -621,13 +611,16 @@ onUnmounted(() => {
             <!-- QR DISPLAY -->
             <view v-else class="qr-section" @click="enlarged = true">
                 <view class="qr-card">
-                    <canvas
-                        v-show="!qrRenderError"
-                        ref="qrCanvas"
-                        :width="QR_CANVAS_SIZE"
-                        :height="QR_CANVAS_SIZE"
-                        class="qr-canvas"
-                    />
+                    <view v-if="qrModules.length && !qrRenderError" class="qr-grid">
+                        <view v-for="(row, rowIndex) in qrModules" :key="rowIndex" class="qr-row">
+                            <view
+                                v-for="(module, moduleIndex) in row"
+                                :key="`${rowIndex}-${moduleIndex}`"
+                                class="qr-cell"
+                                :class="{ 'qr-cell-dark': module.isBlack }"
+                            />
+                        </view>
+                    </view>
                     <view v-if="qrRenderError" class="qr-error">
                         <text class="qr-error-text">QR failed to render — retrying on next rotation…</text>
                     </view>
@@ -670,12 +663,16 @@ onUnmounted(() => {
 
             <view v-if="enlarged && displayState === 'qr'" class="qr-overlay" @click="enlarged = false">
                 <view class="qr-overlay-card" @click.stop>
-                    <canvas
-                        ref="qrCanvasLarge"
-                        :width="QR_CANVAS_SIZE_LARGE"
-                        :height="QR_CANVAS_SIZE_LARGE"
-                        class="qr-canvas-large"
-                    />
+                    <view v-if="qrModules.length && !qrRenderError" class="qr-grid qr-grid-large">
+                        <view v-for="(row, rowIndex) in qrModules" :key="rowIndex" class="qr-row">
+                            <view
+                                v-for="(module, moduleIndex) in row"
+                                :key="`${rowIndex}-${moduleIndex}`"
+                                class="qr-cell"
+                                :class="{ 'qr-cell-dark': module.isBlack }"
+                            />
+                        </view>
+                    </view>
                     <text class="qr-overlay-hint">Tap outside to close</text>
                 </view>
             </view>
@@ -884,9 +881,33 @@ onUnmounted(() => {
     box-shadow: $shadow-ambient;
 }
 
-.qr-canvas {
+.qr-grid {
     width: 240px;
     height: 240px;
+    display: flex;
+    flex-direction: column;
+    background: #ffffff;
+    padding: 6px;
+    box-sizing: border-box;
+}
+
+.qr-grid-large {
+    width: 300px;
+    height: 300px;
+}
+
+.qr-row {
+    display: flex;
+    flex: 1;
+}
+
+.qr-cell {
+    flex: 1;
+    background: #ffffff;
+}
+
+.qr-cell-dark {
+    background: #1a1a2e;
 }
 
 .qr-error {
@@ -950,11 +971,6 @@ onUnmounted(() => {
     border-radius: 20px;
     padding: 20px;
     text-align: center;
-}
-
-.qr-canvas-large {
-    width: 300px;
-    height: 300px;
 }
 
 .qr-overlay-hint {
