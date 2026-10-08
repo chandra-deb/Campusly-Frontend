@@ -90,24 +90,4 @@ const BRAND_TAGLINE = 'Your campus life, one tap away';
   line-height: $body-md-line;
   color: $text-secondary;
 }
-
-.gradient-input-shell {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 2px;
-  border-radius: $radius-md;
-  background: $primary-gradient;
-}
-
-:deep(.gradient-input-shell .u-input) {
-  border: 0 !important;
-  border-radius: calc(#{$radius-md} - 2px);
-  background: $surface;
-}
-
-:deep(.gradient-input-shell .u-input__content) {
-  border: 0 !important;
-  border-radius: calc(#{$radius-md} - 2px);
-  background: $surface;
-}
 </style>

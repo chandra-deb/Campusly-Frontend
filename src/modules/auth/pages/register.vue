@@ -282,81 +282,69 @@ onLoad((options) => {
 
     <up-form ref="formRef" :model="formData" :rules="rules" labelPosition="top">
         <up-form-item label="Student ID" prop="studentId" required>
-          <view class="gradient-input-shell">
-            <up-input
-              v-model="formData.studentId"
-              type="number"
-              clearable
-              placeholder="e.g. 2023123456"
-              border="none"
-            />
-          </view>
+          <up-input
+            v-model="formData.studentId"
+            type="number"
+            clearable
+            placeholder="e.g. 2023123456"
+            border="surround"
+          />
         </up-form-item>
 
         <up-form-item label="Full Name" prop="name" required>
-          <view class="gradient-input-shell">
-            <up-input
-              v-model="formData.name"
-              type="text"
-              clearable
-              placeholder="Your full name"
-              border="none"
-            />
-          </view>
+          <up-input
+            v-model="formData.name"
+            type="text"
+            clearable
+            placeholder="Your full name"
+            border="surround"
+          />
         </up-form-item>
 
         <up-form-item label="Department" prop="department" required>
-          <view class="gradient-input-shell">
-            <up-picker
-              v-model="departmentPickerValue"
-              hasInput
-              :columns="departmentColumns"
-              keyName="text"
-              valueName="value"
-              title="Select Department"
-              placeholder="Select your department"
-              :inputProps="{ readonly: true, border: 'none' }"
-            />
-          </view>
+          <up-picker
+            v-model="departmentPickerValue"
+            hasInput
+            :columns="departmentColumns"
+            keyName="text"
+            valueName="value"
+            title="Select Department"
+            placeholder="Select your department"
+            :inputProps="{ readonly: true, border: 'surround' }"
+          />
         </up-form-item>
 
         <up-form-item label="Academic Year (1-4)" prop="year" required>
-          <view class="gradient-input-shell">
-            <up-picker
-              v-model="yearPickerValue"
-              hasInput
-              :columns="yearColumns"
-              keyName="text"
-              valueName="value"
-              title="Select Academic Year"
-              placeholder="Select your year"
-              :inputProps="{ readonly: true, border: 'none' }"
-            />
-          </view>
+          <up-picker
+            v-model="yearPickerValue"
+            hasInput
+            :columns="yearColumns"
+            keyName="text"
+            valueName="value"
+            title="Select Academic Year"
+            placeholder="Select your year"
+            :inputProps="{ readonly: true, border: 'surround' }"
+          />
         </up-form-item>
 
         <up-form-item label="Password" prop="password" required>
-          <view class="gradient-input-shell">
-            <up-input
-              v-model="formData.password"
-              type="password"
-              clearable
-              placeholder="At least 8 chars with letters and numbers"
-              border="none"
-            />
-          </view>
+          <up-input
+            v-model="formData.password"
+            type="password"
+            clearable
+            placeholder="At least 8 chars with letters and numbers"
+            border="surround"
+          />
         </up-form-item>
 
         <up-form-item label="Confirm Password" prop="confirmPassword" required>
-          <view class="gradient-input-shell">
-            <up-input
-              v-model="formData.confirmPassword"
-              type="password"
-              clearable
-              placeholder="Re-enter password"
-              border="none"
-            />
-          </view>
+          <up-input
+            v-model="formData.confirmPassword"
+            type="password"
+            clearable
+            placeholder="Re-enter password"
+            border="surround"
+          />
         </up-form-item>
       </up-form>
 
