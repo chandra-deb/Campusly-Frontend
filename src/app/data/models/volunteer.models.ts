@@ -99,7 +99,7 @@ function toTime(value: string): number {
 
 export function isWindowOpen(window: ActiveWindow, nowMs: number = Date.now()): boolean {
     const now = nowMs;
-    return now > toTime(window.opensAt) && now < toTime(window.closesAt);
+    return now >= toTime(window.opensAt) && now <= toTime(window.closesAt);
 }
 
 export function isWindowExpired(window: ActiveWindow, nowMs: number = Date.now()): boolean {
@@ -308,10 +308,10 @@ export function mapVolunteerHomeWindowResponse(raw: unknown): VolunteerHomeWindo
             source.window == null
                 ? null
                 : {
-                      id: readNumber(windowRaw.id),
-                      startsAt: readString(windowRaw.starts_at),
-                      endsAt: readString(windowRaw.ends_at),
-                  },
+                    id: readNumber(windowRaw.id),
+                    startsAt: readString(windowRaw.starts_at),
+                    endsAt: readString(windowRaw.ends_at),
+                },
         message: readNullableString(source.message),
     };
 }
