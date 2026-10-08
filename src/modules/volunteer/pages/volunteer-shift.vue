@@ -77,6 +77,9 @@ let wakeLock: { release: () => Promise<void> } | null = null;
 const activityTitle = computed(() => shiftInfo.value?.activityTitle ?? 'Activity');
 const sessionNumber = computed(() => shiftInfo.value?.sessionNumber ?? 1);
 
+/** Feed shows latest 10 only — container scrolls internally, page stays put. */
+const visibleScans = computed((): VolunteerScan[] => scans.value.slice(0, 10));
+
 const selectedWindow = computed((): ActiveWindow | null => {
     const windows = shiftInfo.value?.activeWindows ?? [];
     return windows.find((w) => w.id === selectedWindowId.value) ?? null;
@@ -593,70 +596,71 @@ onUnmounted(() => {
                 </button>
             </view>
 
-            <!-- UPCOMING WINDOW -->
-            <view v-if="displayState === 'upcoming'" class="state-card upcoming-card">
-                <text class="state-emoji">⏳</text>
-                <text class="state-title">Shift Starts Soon</text>
-                <text class="state-subtitle">{{ upcomingHint }}</text>
-            </view>
+            <!-- UPCOMING + QR + FEED: side-by-side on desktop (>=900px), stacked on mobile -->
+            <view class="shift-body">
+                <view class="shift-main">
+                    <!-- UPCOMING WINDOW -->
+                    <view v-if="displayState === 'upcoming'" class="state-card upcoming-card">
+                        <text class="state-emoji">⏳</text>
+                        <text class="state-title">Shift Starts Soon</text>
+                        <text class="state-subtitle">{{ upcomingHint }}</text>
+                    </view>
 
-            <!-- ALL WINDOWS CLOSED -->
-            <view v-else-if="displayState === 'closed'" class="state-card closed-card">
-                <text class="state-emoji">🏁</text>
-                <text class="state-title">All Windows Closed</text>
-                <text class="state-subtitle">All attendance windows for this session have ended. You can end your shift now.</text>
-                <button class="gradient-btn" :disabled="isEndingShift" @click="requestEndShift">End Shift</button>
-            </view>
+                    <!-- ALL WINDOWS CLOSED -->
+                    <view v-else-if="displayState === 'closed'" class="state-card closed-card">
+                        <text class="state-emoji">🏁</text>
+                        <text class="state-title">All Windows Closed</text>
+                        <text class="state-subtitle">All attendance windows for this session have ended. You can end your shift now.</text>
+                        <button class="gradient-btn" :disabled="isEndingShift" @click="requestEndShift">End Shift</button>
+                    </view>
 
-            <!-- QR DISPLAY -->
-            <view v-else class="qr-section" @click="enlarged = true">
-                <view class="qr-card">
-                    <view v-if="qrModules.length && !qrRenderError" class="qr-grid">
-                        <view v-for="(row, rowIndex) in qrModules" :key="rowIndex" class="qr-row">
-                            <view
-                                v-for="(module, moduleIndex) in row"
-                                :key="`${rowIndex}-${moduleIndex}`"
-                                class="qr-cell"
-                                :class="{ 'qr-cell-dark': module.isBlack }"
-                            />
+                    <!-- QR DISPLAY -->
+                    <view v-else class="qr-section" @click="enlarged = true">
+                        <view class="qr-card">
+                            <view v-if="qrModules.length && !qrRenderError" class="qr-grid">
+                                <view v-for="(row, rowIndex) in qrModules" :key="rowIndex" class="qr-row">
+                                    <view
+                                        v-for="(module, moduleIndex) in row"
+                                        :key="`${rowIndex}-${moduleIndex}`"
+                                        class="qr-cell"
+                                        :class="{ 'qr-cell-dark': module.isBlack }"
+                                    />
+                                </view>
+                            </view>
+                            <view v-if="qrRenderError" class="qr-error">
+                                <text class="qr-error-text">QR failed to render — retrying on next rotation…</text>
+                            </view>
                         </view>
-                    </view>
-                    <view v-if="qrRenderError" class="qr-error">
-                        <text class="qr-error-text">QR failed to render — retrying on next rotation…</text>
+                        <view class="countdown-row">
+                            <text class="countdown-label">tap QR to enlarge</text>
+                        </view>
+                        <text class="brightness-hint">Tip: set screen brightness to max for easy scanning</text>
                     </view>
                 </view>
-                <view class="countdown-row">
-                    <view class="countdown-ring">
-                        <text class="countdown-number">{{ secondsLeft }}</text>
-                    </view>
-                    <text class="countdown-label">New code in {{ secondsLeft }}s · tap QR to enlarge</text>
-                </view>
-                <text class="brightness-hint">Tip: set screen brightness to max for easy scanning</text>
-            </view>
 
-            <!-- SCAN FEED -->
-            <view class="feed-section">
-                <view class="feed-header">
-                    <text class="feed-title">Recent Check-ins</text>
-                    <view class="feed-count">
-                        <text class="feed-count-text">{{ totalScanCount }}</text>
+                <!-- SCAN FEED -->
+                <view class="feed-section">
+                    <view class="feed-header">
+                        <text class="feed-title">Recent Check-ins</text>
+                        <view class="feed-count">
+                            <text class="feed-count-text">{{ totalScanCount }}</text>
+                        </view>
+                        <button class="feed-refresh" @click="manualRefresh">Refresh</button>
                     </view>
-                    <button class="feed-refresh" @click="manualRefresh">Refresh</button>
-                </view>
-                <view v-if="!scans.length" class="feed-empty">
-                    <text class="feed-empty-title">No check-ins yet</text>
-                    <text class="feed-empty-subtitle">Students will appear here when they scan your QR</text>
-                </view>
-                <view v-for="scan in scans" :key="`${scan.universityStudentId}|${scan.scannedAt}`" class="feed-item">
-                    <view class="feed-avatar">
-                        <text class="feed-check">✓</text>
-                    </view>
-                    <view class="feed-meta">
-                        <text class="feed-name">{{ scan.studentName }}</text>
-                        <text class="feed-id">{{ scan.universityStudentId }}</text>
-                    </view>
-                    <view v-if="isFreshScan(scan)" class="feed-new">
-                        <text class="feed-new-text">NEW</text>
+                    <view class="feed-list">
+                        <view v-if="!scans.length" class="feed-empty">
+                            <text class="feed-empty-title">No check-ins yet</text>
+                            <text class="feed-empty-subtitle">Students will appear here when they scan your QR</text>
+                        </view>
+                        <view v-for="scan in visibleScans" :key="`${scan.universityStudentId}|${scan.scannedAt}`" class="feed-item">
+                            <view class="feed-avatar">
+                                <text class="feed-check">✓</text>
+                            </view>
+                            <view class="feed-meta">
+                                <text class="feed-name">{{ scan.studentName }}</text>
+                                <text class="feed-id">{{ scan.universityStudentId }}</text>
+                            </view>
+                        </view>
                     </view>
                 </view>
             </view>
@@ -837,6 +841,20 @@ onUnmounted(() => {
 
 .shift-header {
     padding: $spacing-lg $spacing-md $spacing-sm;
+}
+
+.shift-title-block {
+    min-width: 0;
+}
+
+// Mobile-first wrapper: stacked below 900px, side-by-side on desktop.
+.shift-body {
+    display: block;
+}
+
+.shift-main {
+    display: block;
+    min-width: 0;
 }
 
 .shift-activity {
@@ -1082,6 +1100,15 @@ onUnmounted(() => {
     margin: $spacing-md;
     padding: $spacing-md;
     box-shadow: $shadow-ambient;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.feed-list {
+    min-height: 0;
+    overflow-y: auto;
+    max-height: 300px;
 }
 
 .feed-header {
@@ -1234,6 +1261,111 @@ onUnmounted(() => {
 @keyframes spin {
     to {
         transform: rotate(360deg);
+    }
+}
+
+// Big screens (>=900px): mirror Flutter volunteer_qr_view desktop layout —
+// QR left (flex 5, up to ~380px), scan feed right (flex 4, scrollable).
+@media (min-width: 900px) {
+    .volunteer-shift-page {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .status-card {
+        max-width: 560px;
+        margin-left: auto;
+        margin-right: auto;
+    }
+
+    .banner {
+        max-width: 1120px;
+        margin-left: auto;
+        margin-right: auto;
+    }
+
+    .shift-header {
+        max-width: 1120px;
+        margin: 0 auto;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        gap: $spacing-md;
+    }
+
+    .shift-title-block {
+        flex: 1;
+    }
+
+    .window-pill {
+        margin-top: 0;
+        flex-shrink: 0;
+    }
+
+    .end-shift-btn {
+        margin-top: 0;
+        flex-shrink: 0;
+    }
+
+    .shift-body {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: $spacing-md;
+        max-width: 1120px;
+        width: 100%;
+        margin: 0 auto;
+        padding: $spacing-md $spacing-md $spacing-lg;
+        box-sizing: border-box;
+    }
+
+    .shift-main {
+        flex: 5;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-width: 0;
+    }
+
+    .shift-main .qr-section,
+    .shift-main .state-card {
+        width: 100%;
+    }
+
+    .shift-main .state-card {
+        margin: 0;
+        align-self: center;
+        max-width: 480px;
+    }
+
+    .qr-section {
+        padding: $spacing-md;
+        justify-content: center;
+    }
+
+    .qr-grid,
+    .qr-error {
+        width: clamp(240px, 30vw, 380px);
+        height: clamp(240px, 30vw, 380px);
+    }
+
+    .qr-grid-large {
+        width: 360px;
+        height: 360px;
+    }
+
+    .feed-section {
+        flex: 4;
+        min-width: 0;
+        margin: 0;
+        align-self: center;
+        height: 560px;
+        max-height: calc(100vh - 220px);
+    }
+
+    .feed-list {
+        flex: 1;
+        max-height: none;
     }
 }
 </style>
