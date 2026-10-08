@@ -9,7 +9,6 @@ import {
     startVolunteerShift,
 } from '@/app/data/api/volunteer.api';
 import {
-    ROTATION_INTERVAL_SECONDS,
     currentInterval,
     volunteerToken,
 } from '@/app/core/crypto/hmac';
@@ -47,7 +46,6 @@ const localSyncMs = ref(0);
 const shiftInfo = ref<VolunteerShiftInfo | null>(null);
 const selectedWindowId = ref(0);
 const currentQrUrl = ref('');
-const secondsLeft = ref(ROTATION_INTERVAL_SECONDS);
 const qrRenderError = ref(false);
 const qrModules = ref<UQRCodeModule[][]>([]);
 const enlarged = ref(false);
@@ -55,7 +53,6 @@ const enlarged = ref(false);
 // Live scan feed (Task 5).
 const scans = ref<VolunteerScan[]>([]);
 const totalScanCount = ref(0);
-const freshScanKeys = ref<Set<string>>(new Set());
 const lastScanTimestamp = ref<string | null>(null);
 const isOnline = ref(true);
 const driftInfo = ref<ClockDriftInfo | null>(null);
@@ -124,10 +121,6 @@ const upcomingHint = computed(() => {
 
 function scanKey(scan: VolunteerScan): string {
     return `${scan.universityStudentId}|${scan.scannedAt}`;
-}
-
-function isFreshScan(scan: VolunteerScan): boolean {
-    return freshScanKeys.value.has(scanKey(scan));
 }
 
 function readErrorCode(error: unknown): string {
@@ -225,7 +218,6 @@ function reselectWindowIfNeeded(): void {
         selectedWindowId.value = next.id;
         lastScanTimestamp.value = null;
         scans.value = [];
-        freshScanKeys.value = new Set();
         void fetchScans();
         void refreshQr();
     }
@@ -233,7 +225,6 @@ function reselectWindowIfNeeded(): void {
 
 async function onTick(): Promise<void> {
     const nowSec = Date.now() / 1000;
-    secondsLeft.value = ROTATION_INTERVAL_SECONDS - Math.floor(nowSec % ROTATION_INTERVAL_SECONDS);
     if (currentInterval(nowSec) !== lastInterval) {
         reselectWindowIfNeeded();
         await refreshQr();
@@ -312,11 +303,9 @@ async function fetchScans(): Promise<void> {
             if (batchLatest !== null && (lastScanTimestamp.value === null || batchLatest > lastScanTimestamp.value)) {
                 lastScanTimestamp.value = batchLatest;
             }
-            const fresh = new Set<string>();
             let added = 0;
             for (const scan of response.scans) {
                 const key = scanKey(scan);
-                fresh.add(key);
                 const exists = scans.value.some((s) => scanKey(s) === key);
                 if (!exists) {
                     scans.value.unshift(scan);
@@ -325,7 +314,6 @@ async function fetchScans(): Promise<void> {
             }
             // Keep newest-first order.
             scans.value.sort((a, b) => (a.scannedAt < b.scannedAt ? 1 : -1));
-            freshScanKeys.value = fresh;
             if (added > 0) {
                 try {
                     uni.vibrateShort({});
@@ -949,23 +937,6 @@ onUnmounted(() => {
     margin-top: $spacing-md;
 }
 
-.countdown-ring {
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    border: 3px solid $primary;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: $surface;
-}
-
-.countdown-number {
-    font-size: $body-md-size;
-    font-weight: 700;
-    color: $primary;
-}
-
 .countdown-label {
     font-size: $body-md-size;
     color: $text-secondary;
@@ -1206,18 +1177,6 @@ onUnmounted(() => {
     display: block;
     font-size: $label-sm-size;
     color: $text-secondary;
-}
-
-.feed-new {
-    background: rgba(22, 163, 74, 0.15);
-    border-radius: 4px;
-    padding: 2px 6px;
-}
-
-.feed-new-text {
-    color: #16a34a;
-    font-size: 10px;
-    font-weight: 700;
 }
 
 .modal-overlay {
