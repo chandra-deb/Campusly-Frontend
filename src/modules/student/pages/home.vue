@@ -26,10 +26,10 @@ const showVolunteerCard = computed(() =>
 
 const volunteerCardTitle = computed(() => {
   const window = volunteerWindow.value;
-  const activity = window?.activityTitle ? ` — ${window.activityTitle}` : '';
-  const session = window?.sessionNumber ? ` · Session ${window.sessionNumber}` : '';
+  const activity = window?.activityTitle ? `${window.activityTitle}` : '';
+  const session = window?.sessionNumber ? `Session ${window.sessionNumber}` : '';
   const state = window && isVolunteerWindowReady(window) ? 'Active now' : volunteerCountdown.value;
-  return `Volunteer Mode${activity}${session} · ${state}`;
+  return [activity, session, state].filter(Boolean).join(' · ');
 });
 
 const volunteerCountdown = computed(() => {
@@ -187,10 +187,11 @@ onShow(() => {
 
     <view v-if="showVolunteerCard" class="volunteer-card">
       <view class="volunteer-info">
-        <text class="volunteer-kicker">Volunteer duty</text>
+        <text class="volunteer-kicker">Volunteer duty · Attendance checking</text>
         <text class="volunteer-title">{{ volunteerCardTitle }}</text>
+        <text class="volunteer-hint">Show your QR — students scan it to check in.</text>
       </view>
-      <button class="volunteer-open-btn" @click="openVolunteerShift">Open QR</button>
+      <button class="volunteer-open-btn" @click="openVolunteerShift">Show attendance QR</button>
     </view>
 
     <view class="competition-card">
@@ -369,6 +370,12 @@ onShow(() => {
   font-size: 26rpx;
   font-weight: 600;
   color: #ffffff;
+  line-height: 1.4;
+}
+
+.volunteer-hint {
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.85);
   line-height: 1.4;
 }
 
