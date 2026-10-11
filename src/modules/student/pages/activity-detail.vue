@@ -68,12 +68,7 @@ const questionnaireSchema = computed(() => detail.value?.questionnaire_schema ??
 const existingAnswers = ref<Record<string, unknown> | null>(null);
 const isApplicationRejected = computed(() => registrationStatus.value?.user_state === 'REJECTED');
 const isApplicationPending = computed(() => registrationStatus.value?.user_state === 'PENDING_APPROVAL');
-const canApply = computed(() =>
-    requiresApproval.value
-    && isRegistrationOpen.value
-    && registrationStatus.value?.user_state === 'NOT_REGISTERED'
-    && (questionnaireSchema.value?.questions?.length ?? 0) > 0,
-);
+const canApply = computed(() => Boolean(registrationStatus.value?.actions.can_apply));
 const canViewApplication = computed(() =>
     requiresApproval.value && isApplicationPending.value,
 );
@@ -292,7 +287,7 @@ const ctaConfig = computed<CtaConfig>(() => {
     };
   }
 
-  if (isBeforeRegistrationOpen.value) {
+  if (isBeforeRegistrationOpen.value && !canApply.value) {
     return {
       text: 'Registration Opens Soon',
       icon: 'clock',
@@ -413,7 +408,7 @@ const ctaConfig = computed<CtaConfig>(() => {
     };
   }
 
-  if (requiresApproval.value && canApply.value) {
+  if (canApply.value) {
     return {
       text: 'Apply Now',
       icon: 'edit-pen',
@@ -576,6 +571,12 @@ const statusCard = computed(() => {
       return {
         title: 'Registration Open',
         message: 'Review details below before registration.',
+        tone: 'info',
+      };
+    case 'PENDING_APPROVAL':
+      return {
+        title: 'Application Required',
+        message: 'Submit an application to request a place in this activity.',
         tone: 'info',
       };
     case 'CAPACITY_FULL':
@@ -961,6 +962,7 @@ function disableAllActions(actions: RegistrationStatusActions): RegistrationStat
   return {
     ...actions,
     can_register: false,
+    can_apply: false,
     can_withdraw: false,
     can_join_waitlist: false,
     can_leave_waitlist: false,

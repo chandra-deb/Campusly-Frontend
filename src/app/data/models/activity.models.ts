@@ -12,6 +12,7 @@ export type UserRegistrationState =
 
 export type ActivityRegistrationState =
     | 'REGISTRATION_OPEN'
+    | 'PENDING_APPROVAL'
     | 'CAPACITY_FULL'
     | 'WAITLIST_FULL'
     | 'REGISTRATION_CLOSED'
@@ -83,6 +84,7 @@ export interface StampRule {
 
 export interface RegistrationStatusActions {
     can_register: boolean;
+    can_apply: boolean;
     can_withdraw: boolean;
     can_join_waitlist: boolean;
     can_leave_waitlist: boolean;
@@ -391,6 +393,7 @@ const USER_REGISTRATION_STATES = [
 ] as const;
 const ACTIVITY_REGISTRATION_STATES = [
     'REGISTRATION_OPEN',
+    'PENDING_APPROVAL',
     'CAPACITY_FULL',
     'WAITLIST_FULL',
     'REGISTRATION_CLOSED',
@@ -413,6 +416,7 @@ function mapRegistrationStatusActions(raw: unknown): RegistrationStatusActions {
 
     return {
         can_register: readBoolean(source.can_register, false),
+        can_apply: readBoolean(source.can_apply, false),
         can_withdraw: readBoolean(source.can_withdraw, false),
         can_join_waitlist: readBoolean(source.can_join_waitlist, false),
         can_leave_waitlist: readBoolean(source.can_leave_waitlist, false),
