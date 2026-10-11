@@ -54,3 +54,27 @@ export const VOLUNTEER_ENDPOINTS = {
     SCANS: (sessionId: number | string) => `/sessions/${sessionId}/volunteer/scans`,
     MY_WINDOW: '/me/volunteer-window',
 } as const;
+
+export const PRESIDENT_ENDPOINTS = {
+    CREATE_ACTIVITY: '/activities',
+    DETAIL: (activityId: number | string) => `/activities/${activityId}`,
+    PUBLISH: (activityId: number | string) => `/activities/${activityId}/publish`,
+    SESSIONS: (activityId: number | string) => `/activities/${activityId}/sessions`,
+    SESSION: (activityId: number | string, sessionId: number | string) =>
+        `/activities/${activityId}/sessions/${sessionId}`,
+    CANCEL_REGISTRATION: (activityId: number | string, studentId: number | string) =>
+        `/activities/${activityId}/registrations/${studentId}/cancel`,
+    ROSTER_SUMMARY: (activityId: number | string) => `/activities/${activityId}/attendance-roster/summary`,
+    ROSTER: (activityId: number | string) => `/activities/${activityId}/attendance-roster`,
+    SESSION_STATS: (activityId: number | string, sessionId: number | string) =>
+        `/attendance/activities/${activityId}/sessions/${sessionId}/stats`,
+    WINDOW_STATS: (activityId: number | string, windowId: number | string) =>
+        `/attendance/activities/${activityId}/windows/${windowId}/stats`,
+    SESSION_WINDOWS: (sessionId: number | string) => `/attendance/sessions/${sessionId}/windows`,
+    WINDOW: (windowId: number | string) => `/attendance/windows/${windowId}`,
+    WINDOW_ACTIVATE: (windowId: number | string) => `/attendance/windows/${windowId}/activate`,
+    WINDOW_DEACTIVATE: (windowId: number | string) => `/attendance/windows/${windowId}/deactivate`,
+    WINDOW_EXTEND: (windowId: number | string) => `/attendance/windows/${windowId}/extend`,
+    STUDENT_SEARCH: (query: string, limit = 20) =>
+        `/students/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+} as const;

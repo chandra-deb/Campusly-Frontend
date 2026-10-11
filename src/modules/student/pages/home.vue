@@ -15,8 +15,22 @@ import {
   hasActiveVolunteerWindow,
   isVolunteerWindowReady,
 } from '@/app/data/models/volunteer.models';
+import { meRequest } from '@/app/data/api/auth.api';
+import { getActivePresidentRole, type OrgRoleSummary } from '@/app/data/models/president.models';
 
 const volunteerWindow = ref<VolunteerHomeWindowResponse | null>(null);
+const presidentRole = ref<OrgRoleSummary | null>(null);
+const showPresidentCard = computed(() => presidentRole.value !== null);
+async function loadPresidentRole() {
+  try {
+    presidentRole.value = getActivePresidentRole((await meRequest()).organization_roles);
+  } catch {
+    presidentRole.value = null;
+  }
+}
+function openPresidentArea() {
+  uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST) });
+}
 
 const showVolunteerCard = computed(() =>
   hasActiveVolunteerWindow(
@@ -163,12 +177,14 @@ function logout() {
 onMounted(() => {
   loadCompetitionProfiles();
   loadVolunteerWindow();
+  loadPresidentRole();
 });
 
 // navigateBack from the shift page does not remount — refresh on show so the
 // card never goes stale (e.g. "Active now" after the shift ended).
 onShow(() => {
   loadVolunteerWindow();
+  loadPresidentRole();
 });
 </script>
 
@@ -192,6 +208,15 @@ onShow(() => {
         <text class="volunteer-hint">Show your QR — students scan it to check in.</text>
       </view>
       <button class="volunteer-open-btn" @click="openVolunteerShift">Show attendance QR</button>
+    </view>
+
+    <view v-if="showPresidentCard" class="volunteer-card president-card">
+      <view class="volunteer-info">
+        <text class="volunteer-kicker">Manage organization · President</text>
+        <text class="volunteer-title">{{ presidentRole?.org_name }}</text>
+        <text class="volunteer-hint">Manage activities, sessions, attendance, and registrations.</text>
+      </view>
+      <button class="volunteer-open-btn" @click="openPresidentArea">Manage</button>
     </view>
 
     <view class="competition-card">

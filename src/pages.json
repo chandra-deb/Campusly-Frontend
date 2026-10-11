@@ -46,7 +46,7 @@
 		{
 			"path": "modules/student/pages/home",
 			"style": {
-				"navigationBarTitleText": "Student Home"
+				"navigationBarTitleText": "Me"
 			}
 		},
 		{
@@ -109,6 +109,38 @@
 				"navigationBarTitleText": "Volunteer Mode",
 				"enablePullDownRefresh": true
 			}
+		},
+		{
+			"path": "modules/president/pages/president-activity-list",
+			"style": { "navigationBarTitleText": "My Activities", "enablePullDownRefresh": true }
+		},
+		{
+			"path": "modules/president/pages/create-activity",
+			"style": { "navigationBarTitleText": "Create Activity" }
+		},
+		{
+			"path": "modules/president/pages/president-activity-detail",
+			"style": { "navigationBarTitleText": "Manage Activity" }
+		},
+		{
+			"path": "modules/president/pages/president-session-detail",
+			"style": { "navigationBarTitleText": "Session" }
+		},
+		{
+			"path": "modules/president/pages/president-roster",
+			"style": { "navigationBarTitleText": "Attendance Roster" }
+		},
+		{
+			"path": "modules/president/pages/president-session-stats",
+			"style": { "navigationBarTitleText": "Session Stats" }
+		},
+		{
+			"path": "modules/president/pages/president-registrations",
+			"style": { "navigationBarTitleText": "Registrations" }
+		},
+		{
+			"path": "modules/president/pages/president-application-review",
+			"style": { "navigationBarTitleText": "Review Applications" }
 		}
 	],
 	"globalStyle": {

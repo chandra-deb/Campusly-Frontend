@@ -49,3 +49,7 @@ export function buildVolunteerAttendanceLink(
     params.set('k', token);
     return `${stripTrailingSlash(baseUrl)}${VOLUNTEER_ATTENDANCE_PATH}?${params.toString()}`;
 }
+
+export function buildStandardAttendanceLink(baseUrl: string, token: string): string {
+    return `${stripTrailingSlash(baseUrl)}/attendance?token=${encodeURIComponent(token)}`;
+}
