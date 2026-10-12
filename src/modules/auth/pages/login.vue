@@ -100,12 +100,10 @@ async function submitLogin() {
       <text class="password-reset-reminder-text">Password reset is pending for student ID {{ pendingPasswordResetStudentId }}. Continue resetting your password.</text>
       <up-button size="small" plain @click="continuePasswordReset">Continue password reset</up-button>
     </view>
-    <!-- TODO: Temporarily hidden verification reminder (re-enable later when verification is required)
     <view v-if="pendingStudentId" class="verify-reminder">
       <text class="verify-reminder-text">Verification is pending for student ID {{ pendingStudentId }}. Continue on the verify page.</text>
       <up-button size="small" plain @click="goToVerifyEmail">Continue verification</up-button>
     </view>
-    -->
     <up-input
       v-model="studentId"
       placeholder="Enter your student ID"
