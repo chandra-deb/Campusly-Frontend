@@ -74,8 +74,8 @@ const rules = {
       trigger: ['blur', 'change'],
     },
     {
-      validator: (_rule: unknown, value: string) => /^\d+$/.test((value ?? '').trim()),
-      message: 'Student ID must contain numbers only',
+      validator: (_rule: unknown, value: string) => /^\d{12}$/.test((value ?? '').trim()),
+      message: 'Student ID must be exactly 12 digits',
       trigger: ['blur', 'change'],
     },
   ],
@@ -195,8 +195,8 @@ async function submitRegister() {
   }
 
   const studentId = formData.studentId.trim();
-  if (!/^\d+$/.test(studentId)) {
-    showToast('Student ID must contain numbers only', 'error');
+  if (!/^\d{12}$/.test(studentId)) {
+    showToast('Student ID must be exactly 12 digits', 'error');
     return;
   }
   const email = toStudentEmail(studentId);
@@ -313,9 +313,11 @@ onLoad((options) => {
         <up-form-item label="Student ID" prop="studentId" required>
           <up-input
             v-model="formData.studentId"
-            type="number"
+            type="text"
+            inputType="number"
+            maxlength="12"
             clearable
-            placeholder="e.g. 2023123456"
+            placeholder="Enter your student ID"
             border="surround"
           />
         </up-form-item>

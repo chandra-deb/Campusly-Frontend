@@ -101,7 +101,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <AuthShell title="Forgot Your Password?" subtitle="Enter your student ID and we'll send you a code to reset your password">
+  <AuthShell title="Forgot Your Password?" subtitle="Enter your student ID and we'll send you a code to to your email (studentID+@nuist.edu.cn) reset your password">
     <up-toast ref="toastRef" />
 
     <up-form labelPosition="top">
