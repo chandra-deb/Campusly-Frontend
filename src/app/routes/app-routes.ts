@@ -17,6 +17,14 @@ export const APP_ROUTES = {
     STUDENT_ATTENDANCE_CONFIRMATION: 'modules/student/pages/attendance-confirmation',
     STUDENT_ACTIVITY_REGISTRATIONS: 'modules/student/pages/activity-registrations',
     VOLUNTEER_SHIFT: 'modules/volunteer/pages/volunteer-shift',
+    PRESIDENT_ACTIVITY_LIST: 'modules/president/pages/president-activity-list',
+    PRESIDENT_ACTIVITY_DETAIL: 'modules/president/pages/president-activity-detail',
+    PRESIDENT_CREATE_ACTIVITY: 'modules/president/pages/create-activity',
+    PRESIDENT_SESSION_DETAIL: 'modules/president/pages/president-session-detail',
+    PRESIDENT_ROSTER: 'modules/president/pages/president-roster',
+    PRESIDENT_SESSION_STATS: 'modules/president/pages/president-session-stats',
+    PRESIDENT_REGISTRATIONS: 'modules/president/pages/president-registrations',
+    PRESIDENT_APPLICATION_REVIEW: 'modules/president/pages/president-application-review',
 } as const;
 
 const PROTECTED_ROUTES = new Set<string>([
@@ -32,6 +40,14 @@ const PROTECTED_ROUTES = new Set<string>([
     APP_ROUTES.STUDENT_ATTENDANCE_CONFIRMATION,
     APP_ROUTES.STUDENT_ACTIVITY_REGISTRATIONS,
     APP_ROUTES.VOLUNTEER_SHIFT,
+    APP_ROUTES.PRESIDENT_ACTIVITY_LIST,
+    APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL,
+    APP_ROUTES.PRESIDENT_CREATE_ACTIVITY,
+    APP_ROUTES.PRESIDENT_SESSION_DETAIL,
+    APP_ROUTES.PRESIDENT_ROSTER,
+    APP_ROUTES.PRESIDENT_SESSION_STATS,
+    APP_ROUTES.PRESIDENT_REGISTRATIONS,
+    APP_ROUTES.PRESIDENT_APPLICATION_REVIEW,
 ]);
 
 export function normalizeRoutePath(urlOrPath: string): string {
