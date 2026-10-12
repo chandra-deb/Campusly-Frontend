@@ -26,6 +26,7 @@ export interface RefreshTokenRequest {
 export interface AuthMeResponse {
     id?: number;
     email?: string;
+    email_verified?: boolean;
     name?: string;
     role?: string;
     student_id?: string;
@@ -65,5 +66,4 @@ export interface ResetPasswordRequest {
     code: string;
     new_password: string;
 }
-
 
