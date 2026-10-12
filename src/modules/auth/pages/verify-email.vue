@@ -259,7 +259,14 @@ onUnmounted(() => {
         color="#FFFFFF"
       />
 
-      <up-button type="primary" :loading="submitting" :disabled="verificationCountdown <= 0 || hasBlockedState" @click="verifyAndFinish">Verify account</up-button>
+      <up-button
+        type="primary"
+        :loading="submitting"
+        :disabled="verificationCountdown <= 0 || hasBlockedState || !/^\d{6}$/.test(formData.verifyCode.trim())"
+        @click="verifyAndFinish"
+      >
+        Verify account
+      </up-button>
       <up-button plain :disabled="!canResendCode()" :loading="sendingCode" @click="resendCode">
         {{ countdown > 0 ? `Resend code in ${countdown}s` : 'Resend code' }}
       </up-button>
