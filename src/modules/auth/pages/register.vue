@@ -14,6 +14,7 @@ const authStore = useAuthStore();
 const formRef = ref<any | null>(null);
 const toastRef = ref<any | null>(null);
 const submitting = ref(false);
+const accountAlreadyExists = ref(false);
 const pendingVerificationStudentId = ref('');
 const pendingPasswordResetStudentId = ref('');
 
@@ -162,6 +163,11 @@ function toStudentEmail(id: string): string {
   return `${id.trim()}@nuist.edu.cn`;
 }
 
+function isExistingAccountError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : '';
+  return /database error|database operation failed/i.test(message);
+}
+
 function buildVerifyEmailUrl(studentId: string): string {
   const route = toPageUrl(APP_ROUTES.AUTH_VERIFY_EMAIL);
   const params = `studentId=${encodeURIComponent(studentId)}`;
@@ -179,6 +185,8 @@ async function submitRegister() {
   if (submitting.value) {
     return;
   }
+
+  accountAlreadyExists.value = false;
 
   // Form validation (if form validation disabled, fallback to basic checks)
   const isValid = await formRef.value?.validate?.();
@@ -223,6 +231,11 @@ async function submitRegister() {
       });
     }, 500);
   } catch (error) {
+    if (isExistingAccountError(error)) {
+      accountAlreadyExists.value = true;
+      return;
+    }
+
     const message = error instanceof Error ? error.message : 'Registration failed, please try again';
     showToast(message, 'error');
   } finally {
@@ -245,6 +258,14 @@ function goToVerifyEmail() {
 function continuePasswordReset() {
   uni.navigateTo({
     url: toPageUrl(APP_ROUTES.AUTH_RESET_PASSWORD),
+  });
+}
+
+function goToForgotPassword() {
+  const studentId = formData.studentId.trim();
+  const query = studentId ? `?studentId=${encodeURIComponent(studentId)}` : '';
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.AUTH_FORGOT_PASSWORD)}${query}`,
   });
 }
 
@@ -274,6 +295,14 @@ onLoad((options) => {
       <text class="password-reset-reminder-text">Password reset is pending for student ID {{ pendingPasswordResetStudentId }}. Continue resetting your password.</text>
       <up-button size="small" plain @click="continuePasswordReset">Continue password reset</up-button>
     </view>
+
+    <up-popup v-model:show="accountAlreadyExists" mode="center" round="16" closeable>
+      <view class="account-exists-reminder">
+        <text class="account-exists-reminder-text">You already have an account with this student ID. Sign in or reset your password to continue.</text>
+        <up-button size="small" type="primary" @click="goToLogin">Sign in</up-button>
+        <up-button size="small" plain @click="goToForgotPassword">Forgot your password?</up-button>
+      </view>
+    </up-popup>
 
     <view v-if="hasPendingVerification" class="verify-reminder">
       <text class="verify-reminder-text">Verification is still pending for student ID {{ pendingVerificationStudentId }}. You can continue from the verify page.</text>
@@ -386,5 +415,26 @@ onLoad((options) => {
   color: $text-primary;
   font-size: 24rpx;
   line-height: 1.4;
+}
+
+.account-exists-reminder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16rpx;
+  width: 620rpx;
+  max-width: calc(100vw - 80rpx);
+  padding: 20rpx;
+  box-sizing: border-box;
+  border-radius: 20rpx;
+  background: rgba($warning, 0.12);
+  border: 1px solid rgba($warning, 0.5);
+}
+
+.account-exists-reminder-text {
+  color: $text-primary;
+  font-size: 24rpx;
+  line-height: 1.4;
+  text-align: center;
 }
 </style>
