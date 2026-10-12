@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
 import { computed, ref } from 'vue';
-import UQRCode from 'uqrcodejs';
 import { getActivities } from '@/app/data/api/activities.api';
 import { activateAttendanceWindow, createAttendanceWindow, deactivateAttendanceWindow, extendAttendanceWindow, getActivityDetailForPresident, getSessionWindows } from '@/app/data/api/president.api';
-import { buildStandardAttendanceLink, resolveQrBaseUrl } from '@/app/core/utils/attendance-links';
 import type { ActivitySummary } from '@/app/data/models/activity.models';
 import type { ActivityDetailWithSessions, AttendanceWindow, PresidentActivitySession } from '@/app/data/models/president.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
@@ -21,11 +19,7 @@ const detailError = ref(false);
 const priorityDetail = ref<ActivityDetailWithSessions | null>(null);
 const priorityWindows = ref<AttendanceWindow[]>([]);
 const attendanceDuration = ref('30');
-const attendanceMode = ref<'STATIC_QR' | 'VOLUNTEER'>('STATIC_QR');
 const attendanceBusy = ref(false);
-const qrModules = ref<UQRCodeModule[][]>([]);
-const qrUrl = ref('');
-const qrVisible = ref(false);
 const more = ref(true);
 let skip = 0;
 
@@ -108,29 +102,6 @@ async function fetchPriorityDetail() {
   }
 }
 
-function publicBaseUrl(): string {
-  const configured = (import.meta.env.VITE_ATTENDANCE_PUBLIC_BASE_URL as string | undefined) ?? '';
-  return resolveQrBaseUrl(configured, typeof window === 'undefined' ? '' : window.location.origin);
-}
-
-function renderQr(windowItem: AttendanceWindow) {
-  qrUrl.value = buildStandardAttendanceLink(publicBaseUrl(), windowItem.qr_token);
-  try {
-    const qr = new UQRCode();
-    qr.data = qrUrl.value;
-    qr.size = 240;
-    qr.margin = 2;
-    qr.foregroundColor = '#1A1A2E';
-    qr.backgroundColor = '#FFFFFF';
-    qr.make();
-    qrModules.value = qr.modules;
-    qrVisible.value = true;
-  } catch {
-    qrModules.value = [];
-    uni.showToast({ title: 'QR failed to render', icon: 'none' });
-  }
-}
-
 async function refreshPriorityWindows() {
   if (!prioritySession.value) return;
   priorityWindows.value = await getSessionWindows(prioritySession.value.id);
@@ -164,7 +135,7 @@ async function createPriorityWindow() {
       duration_minutes: duration,
       opens_at: opensAt.toISOString(),
       closes_at: closesAt.toISOString(),
-      attendance_mode: attendanceMode.value,
+      attendance_mode: 'VOLUNTEER',
     });
     await refreshPriorityWindows();
     uni.showToast({ title: 'Attendance window created', icon: 'success' });
@@ -235,6 +206,10 @@ function openPrioritySession() {
   uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.PRESIDENT_SESSION_DETAIL)}?activityId=${priorityActivity.value.id}&sessionId=${prioritySession.value.id}` });
 }
 function createActivity() { uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_CREATE_ACTIVITY) }); }
+function showShiftQr() {
+  if (!prioritySession.value) return;
+  uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${prioritySession.value.id}` });
+}
 async function init() { if (!await load()) return bounceOutOfPresidentArea(); await fetchActivities(true); }
 function selectTab(nextTab: ActivityTab) { tab.value = nextTab; void fetchActivities(true); }
 
@@ -271,10 +246,10 @@ onPullDownRefresh(() => fetchActivities(true));
               <view class="panel-heading"><view><text class="panel-title">Attendance window</text><text class="muted">{{ displayedPriorityWindow ? (displayedPriorityWindow.is_active ? 'Students can attend now' : 'Window is ready to activate') : 'Create a window for this session' }}</text></view><text v-if="displayedPriorityWindow" class="window-status" :class="{ live: displayedPriorityWindow.is_active }">{{ displayedPriorityWindow.is_active ? 'Active' : 'Inactive' }}</text></view>
               <template v-if="displayedPriorityWindow">
                 <view class="window-details"><text>Window {{ displayedPriorityWindow.window_number }}</text><text>{{ displayedPriorityWindow.opens_at }} → {{ displayedPriorityWindow.closes_at || 'Open ended' }}</text></view>
-                <view class="window-actions"><up-button size="small" type="primary" :loading="attendanceBusy" @click="togglePriorityWindow(displayedPriorityWindow)">{{ displayedPriorityWindow.is_active ? 'Deactivate' : 'Activate' }}</up-button><up-button size="small" :plain="true" :disabled="attendanceBusy" @click="extendPriorityWindow(displayedPriorityWindow)">Extend</up-button><up-button size="small" :plain="true" :disabled="attendanceBusy" @click="renderQr(displayedPriorityWindow)">Show QR</up-button></view>
+                <view class="window-actions"><up-button size="small" type="primary" :loading="attendanceBusy" @click="togglePriorityWindow(displayedPriorityWindow)">{{ displayedPriorityWindow.is_active ? 'Deactivate' : 'Activate' }}</up-button><up-button size="small" :plain="true" :disabled="attendanceBusy" @click="extendPriorityWindow(displayedPriorityWindow)">Extend</up-button><up-button size="small" :plain="true" :disabled="attendanceBusy" @click="showShiftQr">Show QR</up-button></view>
               </template>
               <template v-else>
-                <view class="window-form"><view class="duration-field"><text class="field-label">Duration</text><up-input v-model="attendanceDuration" type="number" border="surround" /></view><view class="mode-field"><text class="field-label">Mode</text><view class="mode-options"><view class="mode-option" :class="{ selected: attendanceMode === 'STATIC_QR' }" @click="attendanceMode = 'STATIC_QR'"><up-icon name="scan" size="18" color="#E63946" /><text>Static QR</text></view><view class="mode-option" :class="{ selected: attendanceMode === 'VOLUNTEER' }" @click="attendanceMode = 'VOLUNTEER'"><up-icon name="account" size="18" color="#E63946" /><text>Volunteer</text></view></view></view></view>
+                <view class="window-form"><view class="duration-field"><text class="field-label">Duration</text><up-input v-model="attendanceDuration" type="number" border="surround" /></view></view>
                 <up-button type="primary" :loading="attendanceBusy" @click="createPriorityWindow">Create attendance window</up-button>
               </template>
             </view>
@@ -294,13 +269,6 @@ onPullDownRefresh(() => fetchActivities(true));
         <up-loading-icon v-if="loading && activities.length" mode="circle" />
       </view>
     </template>
-    <view v-if="qrVisible && qrModules.length" class="qr-overlay" @click="qrVisible = false">
-      <view class="qr-overlay-card" @click.stop>
-        <view class="qr-grid qr-grid-large"><view v-for="(row, rowIndex) in qrModules" :key="rowIndex" class="qr-row"><view v-for="(module, moduleIndex) in row" :key="`${rowIndex}-${moduleIndex}`" class="qr-cell" :class="{ 'qr-cell-dark': module.isBlack }" /></view></view>
-        <text class="qr-url">{{ qrUrl }}</text>
-        <text class="muted">Tap outside to close</text>
-      </view>
-    </view>
   </view>
 </template>
 
@@ -310,5 +278,5 @@ onPullDownRefresh(() => fetchActivities(true));
 .head, .priority-card-head, .row-top, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
 .head { align-items: flex-start; }.eyebrow, .muted, .section-count { display: block; color: $text-secondary; font-size: 22rpx; }.title { display: block; margin-top: 6rpx; color: $text-primary; font-size: 40rpx; font-weight: 800; }.section-heading { align-items: flex-end; }.section-kicker { display: block; color: $primary; font-size: 22rpx; font-weight: 700; text-transform: uppercase; letter-spacing: 1rpx; }.section-title { display: block; margin-top: 4rpx; color: $text-primary; font-size: 30rpx; font-weight: 800; }
 .priority-card { padding: 26rpx; background: #fff; border: 2rpx solid rgba(230, 57, 70, .12); border-radius: 26rpx; box-shadow: 0 12rpx 28rpx rgba(230, 57, 70, .1); }.priority-title { display: block; max-width: 460rpx; color: $text-primary; font-size: 32rpx; font-weight: 800; }.status-badge { flex-shrink: 0; padding: 8rpx 14rpx; border-radius: 999rpx; background: #fff1db; color: #a45d00; font-size: 20rpx; font-weight: 700; }.status-badge.published { background: #e9f7ec; color: #2e7d32; }.status-badge.completed { background: #f0f0f0; color: $text-secondary; }.status-badge.draft { background: #fff1db; color: #a45d00; }.status-badge.small { padding: 5rpx 10rpx; font-size: 18rpx; }.session-highlight { display: flex; align-items: center; gap: 16rpx; margin: 24rpx 0 18rpx; padding: 18rpx; border-radius: 18rpx; background: linear-gradient(135deg, #fff4f3, #fff9f0); }.session-icon { width: 58rpx; height: 58rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 16rpx; background: $primary-gradient; }.session-copy { min-width: 0; }.session-label, .session-time { display: block; color: $text-primary; }.session-label { font-size: 23rpx; font-weight: 700; }.session-time { margin: 4rpx 0; font-size: 27rpx; font-weight: 800; }.live-note { display: flex; align-items: center; gap: 10rpx; margin-bottom: 18rpx; color: #2e7d32; font-size: 22rpx; font-weight: 700; }.live-dot { width: 14rpx; height: 14rpx; border-radius: 50%; background: $success; box-shadow: 0 0 0 6rpx rgba(76,175,80,.14); }.no-session { display: flex; flex-direction: column; gap: 6rpx; margin: 24rpx 0; }.priority-actions { display: flex; gap: 14rpx; }.priority-actions > * { flex: 1; }.priority-loading, .priority-error { display: flex; align-items: center; gap: 12rpx; margin: 24rpx 0; color: $text-secondary; font-size: 22rpx; }.priority-error { justify-content: space-between; }.activity-section { display: flex; flex-direction: column; gap: 18rpx; }.tabs { width: 100%; white-space: nowrap; }.tab { display: inline-flex; margin-right: 12rpx; padding: 14rpx 24rpx; border-radius: 999rpx; background: #ececec; color: $text-secondary; font-size: 23rpx; }.tab.active { background: $primary-gradient; color: #fff; font-weight: 700; }.activity-row { display: flex; align-items: center; gap: 18rpx; padding: 22rpx 4rpx; border-bottom: 1rpx solid $divider; }.activity-row-main { min-width: 0; flex: 1; }.row-title { max-width: 470rpx; overflow: hidden; color: $text-primary; font-size: 27rpx; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }.row-top { align-items: flex-start; margin-bottom: 8rpx; }.activity-row .muted { overflow: hidden; margin-top: 5rpx; text-overflow: ellipsis; white-space: nowrap; }
-.attendance-panel { padding: 20rpx; border: 2rpx solid #f3d6d4; border-radius: 20rpx; background: #fffafa; }.panel-heading, .window-details, .window-actions, .window-form { display: flex; gap: 12rpx; }.panel-heading, .window-details { align-items: center; justify-content: space-between; }.panel-title { display: block; color: $text-primary; font-size: 27rpx; font-weight: 800; }.window-status { padding: 6rpx 12rpx; border-radius: 999rpx; background: #f0f0f0; color: $text-secondary; font-size: 19rpx; font-weight: 700; }.window-status.live { background: #e9f7ec; color: #2e7d32; }.window-details { margin: 18rpx 0; color: $text-secondary; font-size: 21rpx; }.window-actions > * { flex: 1; }.window-form { align-items: flex-end; margin: 20rpx 0; }.duration-field { width: 150rpx; flex-shrink: 0; }.mode-field { min-width: 0; flex: 1; }.field-label { display: block; margin-bottom: 8rpx; color: $text-primary; font-size: 21rpx; font-weight: 700; }.mode-options { display: flex; gap: 8rpx; }.mode-option { display: flex; align-items: center; gap: 6rpx; min-width: 0; flex: 1; padding: 16rpx 10rpx; border: 2rpx solid #eee; border-radius: 14rpx; color: $text-secondary; font-size: 19rpx; }.mode-option.selected { border-color: $primary; background: #fff0ef; color: $primary; font-weight: 700; }.qr-overlay { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .82); }.qr-overlay-card { max-width: 86vw; padding: 28rpx; border-radius: 24rpx; background: #fff; display: flex; flex-direction: column; align-items: center; gap: 16rpx; }.qr-grid { display: flex; flex-direction: column; padding: 12rpx; background: #fff; }.qr-row { display: flex; height: 8rpx; }.qr-cell { width: 8rpx; height: 8rpx; background: #fff; }.qr-cell-dark { background: #1a1a2e; }.qr-grid-large .qr-row { height: 14rpx; }.qr-grid-large .qr-cell { width: 14rpx; height: 14rpx; }.qr-url { max-width: 70vw; overflow: hidden; color: $text-secondary; font-size: 18rpx; text-overflow: ellipsis; white-space: nowrap; }
+.attendance-panel { padding: 20rpx; border: 2rpx solid #f3d6d4; border-radius: 20rpx; background: #fffafa; }.panel-heading, .window-details, .window-actions, .window-form { display: flex; gap: 12rpx; }.panel-heading, .window-details { align-items: center; justify-content: space-between; }.panel-title { display: block; color: $text-primary; font-size: 27rpx; font-weight: 800; }.window-status { padding: 6rpx 12rpx; border-radius: 999rpx; background: #f0f0f0; color: $text-secondary; font-size: 19rpx; font-weight: 700; }.window-status.live { background: #e9f7ec; color: #2e7d32; }.window-details { margin: 18rpx 0; color: $text-secondary; font-size: 21rpx; }.window-actions > * { flex: 1; }.window-form { align-items: flex-end; margin: 20rpx 0; }.duration-field { width: 150rpx; flex-shrink: 0; }.field-label { display: block; margin-bottom: 8rpx; color: $text-primary; font-size: 21rpx; font-weight: 700; }
 </style>
