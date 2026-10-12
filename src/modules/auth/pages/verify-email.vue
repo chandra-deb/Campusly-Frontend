@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref } from 'vue';
-import { onLoad } from '@dcloudio/uni-app';
+import { onLoad, onShow } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import AuthShell from '../components/auth-shell.vue';
 import { useAuthStore } from '@/app/store/auth.store';
@@ -71,6 +71,10 @@ function openMailbox() {
   mailboxOpening.value = true;
   window.open('https://mail.nuist.edu.cn', '_blank', 'noopener,noreferrer');
 }
+
+onShow(() => {
+  mailboxOpening.value = false;
+});
 
 function syncPendingState() {
   const pending = getPendingVerificationStatus();
