@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onLoad } from '@dcloudio/uni-app';
 import { ref } from 'vue';
-import UQRCode from 'uqrcodejs';
 import {
     activateAttendanceWindow,
     createAttendanceWindow,
@@ -11,10 +10,6 @@ import {
     getSessionWindows,
 } from '@/app/data/api/president.api';
 import type { AttendanceWindow } from '@/app/data/models/president.models';
-import {
-    buildStandardAttendanceLink,
-    resolveQrBaseUrl,
-} from '@/app/core/utils/attendance-links';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import {
     bounceOutOfPresidentArea,
@@ -22,13 +17,8 @@ import {
     usePresidentOrg,
 } from '../composables/use-president-org';
 
-const QR_SIZE = 260;
-
 const { load } = usePresidentOrg();
 const windows = ref<AttendanceWindow[]>([]);
-const qrModules = ref<UQRCodeModule[][]>([]);
-const qrUrl = ref('');
-const enlarged = ref(false);
 
 let sessionId = 0;
 let activityId = 0;
@@ -54,37 +44,12 @@ async function mutate(action: () => Promise<void>) {
     }
 }
 
-function publicBaseUrl(): string {
-    const configured = (import.meta.env.VITE_ATTENDANCE_PUBLIC_BASE_URL as string | undefined) ?? '';
-    return resolveQrBaseUrl(
-        configured,
-        typeof window === 'undefined' ? '' : window.location.origin,
-    );
-}
-
-function renderQr(window: AttendanceWindow) {
-    qrUrl.value = buildStandardAttendanceLink(publicBaseUrl(), window.qr_token);
-    try {
-        const qr = new UQRCode();
-        qr.data = qrUrl.value;
-        qr.size = QR_SIZE;
-        qr.margin = 2;
-        qr.foregroundColor = '#1A1A2E';
-        qr.backgroundColor = '#FFFFFF';
-        qr.make();
-        qrModules.value = qr.modules;
-    } catch {
-        qrModules.value = [];
-        uni.showToast({ title: 'QR failed to render', icon: 'none' });
-    }
-}
-
 function addWindow() {
     void mutate(async () => {
         await createAttendanceWindow(sessionId, {
             is_live: true,
             duration_minutes: 30,
-            attendance_mode: 'STATIC_QR',
+            attendance_mode: 'VOLUNTEER',
         });
     });
 }
@@ -131,6 +96,10 @@ function goStats() {
     });
 }
 
+function goShift() {
+    uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${sessionId}` });
+}
+
 onLoad(async (query) => {
     sessionId = Number(query?.sessionId);
     activityId = Number(query?.activityId);
@@ -175,7 +144,7 @@ onLoad(async (query) => {
                 <up-button size="small" :plain="true" @click="extendWindow(windowItem)">
                     Extend
                 </up-button>
-                <up-button size="small" :plain="true" @click="renderQr(windowItem)">
+                <up-button size="small" :plain="true" @click="goShift">
                     Show QR
                 </up-button>
                 <up-button size="small" type="error" :plain="true" @click="confirmDelete(windowItem)">
@@ -184,35 +153,6 @@ onLoad(async (query) => {
             </view>
         </view>
 
-        <view v-if="qrModules.length" class="qr-card" @click="enlarged = true">
-            <view class="qr-grid">
-                <view v-for="(row, rowIndex) in qrModules" :key="rowIndex" class="qr-row">
-                    <view
-                        v-for="(module, moduleIndex) in row"
-                        :key="`${rowIndex}-${moduleIndex}`"
-                        class="qr-cell"
-                        :class="{ 'qr-cell-dark': module.isBlack }"
-                    />
-                </view>
-            </view>
-            <text class="muted">Tap to enlarge · public attendance link</text>
-        </view>
-
-        <view v-if="enlarged && qrModules.length" class="qr-overlay" @click="enlarged = false">
-            <view class="qr-overlay-card" @click.stop>
-                <view class="qr-grid qr-grid-large">
-                    <view v-for="(row, rowIndex) in qrModules" :key="rowIndex" class="qr-row">
-                        <view
-                            v-for="(module, moduleIndex) in row"
-                            :key="`${rowIndex}-${moduleIndex}`"
-                            class="qr-cell"
-                            :class="{ 'qr-cell-dark': module.isBlack }"
-                        />
-                    </view>
-                </view>
-                <text class="muted">Tap outside to close</text>
-            </view>
-        </view>
     </view>
 </template>
 
@@ -222,18 +162,9 @@ onLoad(async (query) => {
 .page { min-height: 100vh; background: $background; padding: 32rpx; display: flex; flex-direction: column; gap: 20rpx; }
 .title { font-size: 38rpx; font-weight: 800; }
 .links, .actions, .row { display: flex; gap: 12rpx; align-items: center; }
-.card, .qr-card { background: #fff; border-radius: $radius-xl; padding: 24rpx; display: flex; flex-direction: column; gap: 14rpx; }
+.card { background: #fff; border-radius: $radius-xl; padding: 24rpx; display: flex; flex-direction: column; gap: 14rpx; }
 .row { justify-content: space-between; }
 .section { font-weight: 700; font-size: 30rpx; }
 .tag { color: $primary; }
 .muted { color: $text-secondary; font-size: 22rpx; }
-.qr-card { align-items: center; }
-.qr-grid { display: flex; flex-direction: column; background: #fff; padding: 12rpx; }
-.qr-row { display: flex; height: 8rpx; }
-.qr-cell { width: 8rpx; height: 8rpx; background: #fff; }
-.qr-cell-dark { background: #1a1a2e; }
-.qr-overlay { position: fixed; inset: 0; z-index: 10; background: rgba(0, 0, 0, .82); display: flex; align-items: center; justify-content: center; }
-.qr-overlay-card { background: #fff; padding: 30rpx; border-radius: 24rpx; display: flex; flex-direction: column; align-items: center; gap: 18rpx; }
-.qr-grid-large .qr-row { height: 16rpx; }
-.qr-grid-large .qr-cell { width: 16rpx; height: 16rpx; }
 </style>
