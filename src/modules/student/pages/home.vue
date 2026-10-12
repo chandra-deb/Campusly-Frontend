@@ -23,12 +23,37 @@ import type { AuthMeResponse } from '@/app/data/models/auth.models';
 const volunteerWindow = ref<VolunteerHomeWindowResponse | null>(null);
 const presidentRole = ref<OrgRoleSummary | null>(null);
 const account = ref<AuthMeResponse | null>(null);
+const isLoadingAccount = ref(false);
 const isSendingVerification = ref(false);
 const showPresidentCard = computed(() => presidentRole.value !== null);
 
 const needsEmailVerification = computed(() => account.value?.email_verified === false);
+const accountName = computed(() => {
+  const name = account.value?.name?.trim();
+  return name && name.toLowerCase() !== 'unknown' ? name : 'Student';
+});
+const accountInitials = computed(() => {
+  const initials = accountName.value
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('');
+  return initials || 'S';
+});
+const studentId = computed(
+  () => account.value?.student_id || account.value?.student_profile?.student_id || 'Not provided',
+);
+const department = computed(
+  () => account.value?.department || account.value?.student_profile?.department || 'Not provided',
+);
+const academicYear = computed(() => {
+  const year = account.value?.student_profile?.year;
+  return year ? `Year ${year}` : 'Not provided';
+});
 
 async function loadAccount() {
+  isLoadingAccount.value = true;
   try {
     const response = await meRequest();
     account.value = response;
@@ -36,6 +61,8 @@ async function loadAccount() {
   } catch {
     account.value = null;
     presidentRole.value = null;
+  } finally {
+    isLoadingAccount.value = false;
   }
 }
 
@@ -232,28 +259,62 @@ onShow(() => {
 <template>
   <view class="student-home">
     <view class="profile-card">
-      <view class="profile-header">
-        <up-avatar icon="account-fill" size="44" randomBgColor />
+      <view class="profile-hero">
+        <view class="profile-avatar">{{ accountInitials }}</view>
         <view class="profile-meta">
-          <text class="profile-title">Profile</text>
-          <text class="profile-subtitle">Manage your account session</text>
+          <text class="profile-eyebrow">STUDENT PROFILE</text>
+          <text class="profile-title">{{ accountName }}</text>
+          <text class="profile-subtitle">{{ account?.email || 'Loading account details...' }}</text>
+        </view>
+        <view v-if="account && !needsEmailVerification" class="status-pill status-pill-success">
+          <text>Verified</text>
+        </view>
+      </view>
+      <view v-if="isLoadingAccount" class="account-loading">
+        <up-loading-icon mode="circle" />
+        <text>Loading your details...</text>
+      </view>
+      <view v-else class="account-details">
+        <view class="detail-item">
+          <text class="detail-label">Student ID</text>
+          <text class="detail-value">{{ studentId }}</text>
+        </view>
+        <view class="detail-item">
+          <text class="detail-label">Department</text>
+          <text class="detail-value">{{ department }}</text>
+        </view>
+        <view class="detail-item">
+          <text class="detail-label">Academic year</text>
+          <text class="detail-value">{{ academicYear }}</text>
+        </view>
+        <view class="detail-item">
+          <text class="detail-label">Email</text>
+          <text class="detail-value detail-email">{{ account?.email || 'Not provided' }}</text>
         </view>
       </view>
       <view v-if="needsEmailVerification" class="verification-banner">
-        <view class="verification-copy">
-          <text class="verification-title">Email not verified</text>
-          <text class="verification-hint">Verify your student email to secure your account.</text>
+        <view class="verification-main">
+          <view class="verification-icon">
+            <up-icon name="email" color="#B7791F" size="20" />
+          </view>
+          <view class="verification-copy">
+            <view class="verification-heading">
+              <text class="verification-title">Verify your email</text>
+              <view class="status-pill status-pill-warning">
+                <text>Action needed</text>
+              </view>
+            </view>
+            <text class="verification-hint">Secure your account and unlock all student features.</text>
+          </view>
         </view>
-        <up-button
-          type="warning"
-          size="small"
-          :loading="isSendingVerification"
+        <button
+          class="verify-btn"
+          :disabled="isSendingVerification"
           @click="startEmailVerification"
         >
-          Verify email
-        </up-button>
+          {{ isSendingVerification ? 'Sending...' : 'Verify email' }}
+        </button>
       </view>
-      <up-button type="error" :plain="true" @click="logout">Logout</up-button>
     </view>
 
     <view v-if="showVolunteerCard" class="volunteer-card">
@@ -278,15 +339,10 @@ onShow(() => {
       <view class="competition-header">
         <view class="competition-title-row">
           <text class="competition-title">Competition Profiles</text>
-          <up-button
-            type="primary"
-            size="small"
-            :plain="true"
-            icon="plus"
-            @click="openAddModal"
-          >
-            Add
-          </up-button>
+          <button class="add-profile-btn" @click="openAddModal">
+            <text class="add-profile-plus">+</text>
+            <text>Add</text>
+          </button>
         </view>
         <text class="competition-subtitle">
           Link your handles for activity verification
@@ -319,6 +375,10 @@ onShow(() => {
         </view>
       </view>
     </view>
+
+    <button class="sign-out-btn" @click="logout">
+      <text>Sign out</text>
+    </button>
 
     <up-popup
       v-model:show="showAddModal"
@@ -372,53 +432,164 @@ onShow(() => {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  gap: 24rpx;
-  padding: 32rpx;
-  background: $background;
+  gap: 20rpx;
+  padding: 24rpx 24rpx 160rpx;
+  background: #f7f7f8;
   padding-bottom: 160rpx;
 }
 
 .profile-card {
   display: flex;
   flex-direction: column;
-  gap: 28rpx;
+  gap: 20rpx;
   background: #ffffff;
-  border-radius: $radius-xl;
-  padding: 24rpx;
-  box-shadow: $shadow-ambient;
+  border: 1rpx solid #eeeeef;
+  border-radius: 28rpx;
+  padding: 28rpx;
+  box-shadow: 0 12rpx 32rpx rgba(24, 24, 27, 0.06);
 }
 
-.profile-header {
+.profile-hero {
   display: flex;
   align-items: center;
   gap: 16rpx;
+  padding: 4rpx 0;
+}
+
+.profile-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #e63946 0%, #ff9f43 100%);
+  color: #ffffff;
+  font-size: 32rpx;
+  font-weight: 800;
+  letter-spacing: 1rpx;
 }
 
 .profile-meta {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 8rpx;
 }
 
+.profile-eyebrow {
+  font-size: 20rpx;
+  font-weight: 700;
+  letter-spacing: 2rpx;
+  color: #e63946;
+}
+
 .profile-title {
-  font-size: 30rpx;
+  font-size: 36rpx;
   font-weight: 700;
   color: $text-primary;
 }
 
 .profile-subtitle {
+  max-width: 430rpx;
+  overflow: hidden;
   font-size: 24rpx;
   color: $text-secondary;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-pill {
+  flex-shrink: 0;
+  padding: 8rpx 14rpx;
+  border-radius: 999rpx;
+  font-size: 19rpx;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-pill-success {
+  color: #16794a;
+  background: #e8f7ef;
+}
+
+.status-pill-warning {
+  color: #9a6617;
+  background: #ffedc2;
+}
+
+.account-details {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16rpx;
+  padding: 20rpx;
+  background: #f7f7f8;
+  border: 1rpx solid $divider;
+  border-radius: $radius-md;
+}
+
+.detail-item {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.detail-label {
+  font-size: 20rpx;
+  color: $text-secondary;
+}
+
+.detail-value {
+  overflow: hidden;
+  color: $text-primary;
+  font-size: 24rpx;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-email {
+  font-size: 21rpx;
+}
+
+.account-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+  min-height: 120rpx;
+  color: $text-secondary;
+  font-size: 22rpx;
 }
 
 .verification-banner {
   display: flex;
-  align-items: center;
-  gap: 16rpx;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 18rpx;
   padding: 20rpx;
-  background: #fff8e6;
+  background: #fff8e8;
   border: 1rpx solid #f7d98b;
   border-radius: $radius-md;
+}
+
+.verification-main {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.verification-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 52rpx;
+  height: 52rpx;
+  border-radius: 50%;
+  background: #ffedc2;
 }
 
 .verification-copy {
@@ -428,6 +599,12 @@ onShow(() => {
   gap: 6rpx;
 }
 
+.verification-heading {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
 .verification-title {
   font-size: 26rpx;
   font-weight: 700;
@@ -435,9 +612,78 @@ onShow(() => {
 }
 
 .verification-hint {
-  font-size: 22rpx;
+  font-size: 21rpx;
   line-height: 1.4;
   color: $text-secondary;
+}
+
+.verify-btn {
+  width: 100%;
+  height: 64rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 0;
+  border-radius: 10rpx;
+  background: #f6ad35;
+  color: #ffffff;
+  font-size: 21rpx;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.verify-btn::after {
+  border: 0;
+}
+
+.verify-btn[disabled] {
+  opacity: 0.65;
+}
+
+.sign-out-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 72rpx;
+  margin: 4rpx 0 12rpx;
+  border: 1rpx solid #f0b7bc;
+  border-radius: 12rpx;
+  background: #ffffff;
+  color: #c1121f;
+  font-size: 24rpx;
+  font-weight: 700;
+}
+
+.sign-out-btn::after {
+  border: 0;
+}
+
+.add-profile-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 8rpx;
+  min-width: 144rpx;
+  height: 56rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 1rpx solid #e63946;
+  border-radius: 10rpx;
+  background: #ffffff;
+  color: #c1121f;
+  font-size: 22rpx;
+  font-weight: 700;
+}
+
+.add-profile-btn::after {
+  border: 0;
+}
+
+.add-profile-plus {
+  font-size: 30rpx;
+  font-weight: 400;
+  line-height: 1;
 }
 
 .competition-card {
@@ -445,9 +691,10 @@ onShow(() => {
   flex-direction: column;
   gap: 20rpx;
   background: #ffffff;
-  border-radius: $radius-xl;
-  padding: 24rpx;
-  box-shadow: $shadow-ambient;
+  border: 1rpx solid #eeeeef;
+  border-radius: 28rpx;
+  padding: 28rpx;
+  box-shadow: 0 12rpx 32rpx rgba(24, 24, 27, 0.05);
 }
 
 .volunteer-card {
@@ -510,9 +757,12 @@ onShow(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16rpx;
 }
 
 .competition-title {
+  flex: 1;
+  min-width: 0;
   font-size: 30rpx;
   font-weight: 700;
   color: $text-primary;
@@ -530,7 +780,10 @@ onShow(() => {
 }
 
 .competition-empty {
-  padding: 20rpx 0;
+  display: flex;
+  justify-content: center;
+  min-height: 220rpx;
+  padding: 0;
 }
 
 .competition-list {
