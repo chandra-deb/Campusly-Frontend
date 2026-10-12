@@ -251,6 +251,14 @@ onUnmounted(() => {
         </up-form-item>
       </up-form>
 
+      <up-link
+        v-if="!hasBlockedState"
+        class="mailbox-link"
+        href="https://mail.nuist.edu.cn"
+        text="Open NUIST mailbox to get your code"
+        color="#FFFFFF"
+      />
+
       <up-button type="primary" :loading="submitting" :disabled="verificationCountdown <= 0 || hasBlockedState" @click="verifyAndFinish">Verify account</up-button>
       <up-button plain :disabled="!canResendCode()" :loading="sendingCode" @click="resendCode">
         {{ countdown > 0 ? `Resend code in ${countdown}s` : 'Resend code' }}
@@ -285,5 +293,20 @@ onUnmounted(() => {
 .verify-blocked {
   font-size: 24rpx;
   color: $warning;
+}
+
+.mailbox-link {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 24rpx 32rpx;
+  border-radius: 16rpx;
+  background: $button-gradient;
+  color: #fff !important;
+  font-size: 28rpx;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  box-shadow: $shadow-interactive;
 }
 </style>
