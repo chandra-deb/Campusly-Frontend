@@ -18,6 +18,7 @@ const toastRef = ref<any>(null);
 const email = ref('');
 const submitting = ref(false);
 const sendingCode = ref(false);
+const mailboxOpening = ref(false);
 const countdown = ref(0);
 const verificationCountdown = ref(0);
 const accessState = ref<'checking' | 'ready' | 'tampered' | 'missing'>('checking');
@@ -60,6 +61,15 @@ function showToast(message: string, type: ToastType = 'default') {
     type,
     message,
   });
+}
+
+function openMailbox() {
+  if (mailboxOpening.value) {
+    return;
+  }
+
+  mailboxOpening.value = true;
+  window.open('https://mail.nuist.edu.cn', '_blank', 'noopener,noreferrer');
 }
 
 function syncPendingState() {
@@ -238,6 +248,18 @@ onUnmounted(() => {
       <text v-if="!hasBlockedState && verificationCountdown > 0" class="verify-countdown">Code expires in {{ verificationCountdown }}s</text>
       <text v-else-if="!hasBlockedState" class="verify-expired">Code expired. Request a new code to continue.</text>
 
+      <up-button
+        v-if="!hasBlockedState"
+        class="mailbox-link"
+        type="primary"
+        :loading="mailboxOpening"
+        loadingText="Opening mailbox..."
+        :disabled="mailboxOpening"
+        @click="openMailbox"
+      >
+        <view class="mailbox-label">Open NUIST Mailbox to Get Your Verification Code</view>
+      </up-button>
+
       <up-form :model="formData" labelPosition="top">
         <up-form-item label="Verification Code" required>
           <up-input
@@ -250,14 +272,6 @@ onUnmounted(() => {
           />
         </up-form-item>
       </up-form>
-
-      <up-link
-        v-if="!hasBlockedState"
-        class="mailbox-link"
-        href="https://mail.nuist.edu.cn"
-        text="Open NUIST mailbox to get your code"
-        color="#FFFFFF"
-      />
 
       <up-button
         type="primary"
@@ -306,6 +320,8 @@ onUnmounted(() => {
   display: block;
   width: 100%;
   box-sizing: border-box;
+  min-height: 80rpx;
+  height: auto;
   padding: 24rpx 32rpx;
   border-radius: 16rpx;
   background: $button-gradient;
@@ -315,5 +331,20 @@ onUnmounted(() => {
   line-height: 1.4;
   text-align: center;
   box-shadow: $shadow-interactive;
+}
+
+.mailbox-label {
+  display: block;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.mailbox-link :deep(.u-button__loading-text) {
+  white-space: normal;
+  line-height: 1.4;
+  text-align: center;
 }
 </style>
