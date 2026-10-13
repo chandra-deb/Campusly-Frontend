@@ -6,6 +6,8 @@ import { ApiError } from '@/app/data/api/http.client';
 import {
     endVolunteerShift,
     getVolunteerRecentScans,
+    markManualAttendance,
+    searchRegisteredStudents,
     startVolunteerShift,
 } from '@/app/data/api/volunteer.api';
 import {
@@ -19,11 +21,15 @@ import {
 import type {
     ActiveWindow,
     ClockDriftInfo,
+    ManualMarkResponse,
+    RegisteredStudent,
     VolunteerScan,
     VolunteerShiftInfo,
 } from '@/app/data/models/volunteer.models';
 import {
     detectClockDrift,
+    extractErrorCode,
+    extractErrorDetails,
     isWindowExpired,
     isWindowOpen,
     latestScanTimestamp,
@@ -70,6 +76,25 @@ let feedTimer: ReturnType<typeof setInterval> | null = null;
 const FEED_POLL_MS = 3000;
 let lastInterval = -1;
 let wakeLock: { release: () => Promise<void> } | null = null;
+
+// Manual attendance entry — volunteer marks on a student's behalf.
+const MANUAL_SEARCH_DEBOUNCE_MS = 300;
+const MANUAL_SEARCH_MIN_CHARS = 2;
+const MANUAL_SEARCH_LIMIT = 20;
+
+const manualQuery = ref('');
+const manualResults = ref<RegisteredStudent[]>([]);
+const manualSearching = ref(false);
+const manualSearchError = ref('');
+const manualTarget = ref<RegisteredStudent | null>(null);
+const showMarkConfirm = ref(false);
+const isMarking = ref(false);
+const markError = ref('');
+const alreadyMarkedAt = ref('');
+
+let manualDebounce: ReturnType<typeof setTimeout> | null = null;
+/** Monotonic guard so a slow search response cannot overwrite a newer one. */
+let manualSearchSeq = 0;
 
 const activityTitle = computed(() => shiftInfo.value?.activityTitle ?? 'Activity');
 const sessionNumber = computed(() => shiftInfo.value?.sessionNumber ?? 1);
@@ -119,16 +144,52 @@ const upcomingHint = computed(() => {
     return `Attendance starts in ${mins} minute${mins === 1 ? '' : 's'}`;
 });
 
+// --- Manual attendance entry ---
+
+/** True while the volunteer is searching registered students. */
+const manualActive = computed((): boolean => manualQuery.value.trim().length >= MANUAL_SEARCH_MIN_CHARS);
+
+/** Marking is only possible while a window is open, online, in an active shift. */
+const canManualMark = computed(
+    (): boolean =>
+        phase.value === 'active' &&
+        isOnline.value &&
+        sessionId.value != null &&
+        displayState.value === 'qr',
+);
+
+const selectedWindowNumber = computed((): number | null => selectedWindow.value?.windowNumber ?? null);
+
+const manualSearchPlaceholder = computed((): string => {
+    if (!isOnline.value) {
+        return 'Offline — manual entry unavailable';
+    }
+    if (displayState.value !== 'qr') {
+        return 'No open window to mark';
+    }
+    return 'Search by student number or name';
+});
+
+const manualSearchHint = computed((): string => {
+    if (!isOnline.value) {
+        return 'You are offline. Manual attendance needs a connection.';
+    }
+    if (displayState.value !== 'qr') {
+        return 'Manual entry works only while an attendance window is open.';
+    }
+    return '';
+});
+
 function scanKey(scan: VolunteerScan): string {
     return `${scan.universityStudentId}|${scan.scannedAt}`;
 }
 
 function readErrorCode(error: unknown): string {
-    if (error instanceof ApiError && typeof error.data === 'object' && error.data !== null) {
-        const code = (error.data as { error_code?: unknown }).error_code;
-        return typeof code === 'string' ? code : '';
-    }
-    return '';
+    return error instanceof ApiError ? extractErrorCode(error.data) : '';
+}
+
+function readErrorDetails(error: unknown): Record<string, unknown> {
+    return error instanceof ApiError ? extractErrorDetails(error.data) : {};
 }
 
 function readErrorMessage(error: unknown): string {
@@ -152,6 +213,155 @@ function readErrorMessage(error: unknown): string {
         return error.message;
     }
     return 'Something went wrong. Please try again.';
+}
+
+// --- Manual-entry helpers & actions ---
+
+function studentSubtitle(student: RegisteredStudent): string {
+    const parts = [student.universityId];
+    if (student.department) {
+        parts.push(student.department);
+    }
+    if (student.year > 0) {
+        parts.push(`Year ${student.year}`);
+    }
+    return parts.join(' · ');
+}
+
+function formatMarkedAt(value: string): string {
+    if (!value) {
+        return '';
+    }
+    const parsed = Date.parse(value);
+    if (!Number.isFinite(parsed)) {
+        return value;
+    }
+    return new Date(parsed).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+/** Reset the search box and drop any in-flight result. */
+function closeManualSearch(): void {
+    if (manualDebounce !== null) {
+        clearTimeout(manualDebounce);
+        manualDebounce = null;
+    }
+    manualQuery.value = '';
+    manualResults.value = [];
+    manualSearchError.value = '';
+    manualSearching.value = false;
+    // Invalidate any in-flight request so its response is ignored.
+    manualSearchSeq += 1;
+}
+
+async function runManualSearch(rawQuery: string): Promise<void> {
+    const query = rawQuery.trim();
+    if (sessionId.value == null || query.length < MANUAL_SEARCH_MIN_CHARS) {
+        return;
+    }
+    manualSearchSeq += 1;
+    const seq = manualSearchSeq;
+    manualSearching.value = true;
+    manualSearchError.value = '';
+    try {
+        const response = await searchRegisteredStudents(
+            sessionId.value,
+            query,
+            MANUAL_SEARCH_LIMIT,
+        );
+        if (seq !== manualSearchSeq) {
+            return;
+        }
+        manualResults.value = response.results;
+    } catch (error) {
+        if (seq !== manualSearchSeq) {
+            return;
+        }
+        manualResults.value = [];
+        manualSearchError.value = readErrorMessage(error);
+    } finally {
+        if (seq === manualSearchSeq) {
+            manualSearching.value = false;
+        }
+    }
+}
+
+watch(manualQuery, (value) => {
+    if (manualDebounce !== null) {
+        clearTimeout(manualDebounce);
+        manualDebounce = null;
+    }
+    const query = value.trim();
+    if (query.length < MANUAL_SEARCH_MIN_CHARS) {
+        // Back to the scan feed — drop stale results and invalidate in-flight.
+        manualSearchSeq += 1;
+        manualResults.value = [];
+        manualSearchError.value = '';
+        manualSearching.value = false;
+        return;
+    }
+    manualDebounce = setTimeout(() => {
+        manualDebounce = null;
+        void runManualSearch(query);
+    }, MANUAL_SEARCH_DEBOUNCE_MS);
+});
+
+function selectStudent(student: RegisteredStudent): void {
+    manualTarget.value = student;
+    markError.value = '';
+    alreadyMarkedAt.value = '';
+    showMarkConfirm.value = true;
+}
+
+function cancelManualMark(): void {
+    if (isMarking.value) {
+        return;
+    }
+    showMarkConfirm.value = false;
+    manualTarget.value = null;
+    markError.value = '';
+    alreadyMarkedAt.value = '';
+}
+
+async function confirmManualMark(): Promise<void> {
+    const student = manualTarget.value;
+    const window = selectedWindow.value;
+    if (!student || !window || sessionId.value == null || isMarking.value) {
+        return;
+    }
+    isMarking.value = true;
+    markError.value = '';
+    alreadyMarkedAt.value = '';
+    try {
+        const result = await markManualAttendance(sessionId.value, window.id, student.universityId);
+        applyMarkSuccess(result);
+    } catch (error) {
+        applyMarkError(error);
+    } finally {
+        isMarking.value = false;
+    }
+}
+
+function applyMarkSuccess(result: ManualMarkResponse): void {
+    showMarkConfirm.value = false;
+    manualTarget.value = null;
+    closeManualSearch();
+    uni.showToast({ title: result.message || 'Attendance marked', icon: 'success' });
+    // Manual entries are stored like a QR scan; refresh so it can appear.
+    void fetchScans();
+}
+
+function applyMarkError(error: unknown): void {
+    const code = readErrorCode(error);
+    if (code === 'ALREADY_MARKED') {
+        const details = readErrorDetails(error);
+        alreadyMarkedAt.value = typeof details.marked_at === 'string' ? details.marked_at : '';
+        return;
+    }
+    if (code === 'WINDOW_CLOSED' || code === 'WINDOW_NOT_OPEN' || code === 'WINDOW_EXPIRED') {
+        // Local time may still consider it open; let the window predicates resync.
+        reselectWindowIfNeeded();
+    }
+    markError.value = readErrorMessage(error) || 'Could not mark attendance. Please try again.';
 }
 
 function currentBaseUrl(): string {
@@ -218,6 +428,8 @@ function reselectWindowIfNeeded(): void {
         selectedWindowId.value = next.id;
         lastScanTimestamp.value = null;
         scans.value = [];
+        // A new window invalidates any manual-search context.
+        closeManualSearch();
         void fetchScans();
         void refreshQr();
     }
@@ -443,6 +655,9 @@ async function confirmEndShift(): Promise<void> {
         await releaseWakeLock();
         secretKey.value = '';
         currentQrUrl.value = '';
+        closeManualSearch();
+        showMarkConfirm.value = false;
+        manualTarget.value = null;
         summaryDuration.value = result.durationMinutes;
         summaryScans.value = result.totalScans;
         showSummary.value = true;
@@ -496,6 +711,10 @@ onPullDownRefresh(() => {
 onUnmounted(() => {
     stopRotationTimer();
     stopFeedPolling();
+    if (manualDebounce !== null) {
+        clearTimeout(manualDebounce);
+        manualDebounce = null;
+    }
     if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);
     }
@@ -626,16 +845,63 @@ onUnmounted(() => {
                     </view>
                 </view>
 
-                <!-- SCAN FEED -->
+                <!-- SCAN FEED + MANUAL ENTRY -->
                 <view class="feed-section">
+                    <!-- Manual-entry search sits on top of the scanned-student list -->
+                    <view class="manual-search" :class="{ 'manual-search-disabled': !canManualMark }">
+                        <text class="manual-search-icon">🔎</text>
+                        <input
+                            v-model="manualQuery"
+                            class="manual-search-input"
+                            type="text"
+                            :disabled="!canManualMark"
+                            :placeholder="manualSearchPlaceholder"
+                            confirm-type="search"
+                        />
+                        <text v-if="manualActive" class="manual-search-clear" @click="closeManualSearch">✕</text>
+                    </view>
+                    <text v-if="!canManualMark && manualSearchHint" class="manual-search-hint">{{ manualSearchHint }}</text>
+
                     <view class="feed-header">
-                        <text class="feed-title">Recent Check-ins</text>
-                        <view class="feed-count">
+                        <text class="feed-title">{{ manualActive ? 'Registered Students' : 'Recent Check-ins' }}</text>
+                        <view v-if="!manualActive" class="feed-count">
                             <text class="feed-count-text">{{ totalScanCount }}</text>
                         </view>
-                        <button class="feed-refresh" @click="manualRefresh">Refresh</button>
+                        <button v-if="!manualActive" class="feed-refresh" @click="manualRefresh">Refresh</button>
                     </view>
-                    <view class="feed-list">
+
+                    <!-- SEARCH RESULTS: replaces the scan feed while searching -->
+                    <view v-if="manualActive" class="feed-list">
+                        <view v-if="manualSearching" class="feed-empty">
+                            <text class="feed-empty-subtitle">Searching…</text>
+                        </view>
+                        <view v-else-if="manualSearchError" class="feed-empty">
+                            <text class="feed-empty-title">Search failed</text>
+                            <text class="feed-empty-subtitle">{{ manualSearchError }}</text>
+                        </view>
+                        <view v-else-if="!manualResults.length" class="feed-empty">
+                            <text class="feed-empty-title">No registered student found</text>
+                            <text class="feed-empty-subtitle">Only students registered for this activity can be marked.</text>
+                        </view>
+                        <view
+                            v-for="student in manualResults"
+                            :key="student.studentId"
+                            class="feed-item manual-result"
+                            @click="selectStudent(student)"
+                        >
+                            <view class="feed-avatar manual-avatar">
+                                <text class="feed-check">＋</text>
+                            </view>
+                            <view class="feed-meta">
+                                <text class="feed-name">{{ student.name }}</text>
+                                <text class="feed-id">{{ studentSubtitle(student) }}</text>
+                            </view>
+                            <text class="manual-mark-cta">Mark</text>
+                        </view>
+                    </view>
+
+                    <!-- SCAN FEED -->
+                    <view v-else class="feed-list">
                         <view v-if="!scans.length" class="feed-empty">
                             <text class="feed-empty-title">No check-ins yet</text>
                             <text class="feed-empty-subtitle">Students will appear here when they scan your QR</text>
@@ -666,6 +932,34 @@ onUnmounted(() => {
                         </view>
                     </view>
                     <text class="qr-overlay-hint">Tap outside to close</text>
+                </view>
+            </view>
+
+            <!-- MANUAL MARK CONFIRM -->
+            <view v-if="showMarkConfirm && manualTarget" class="modal-overlay">
+                <view class="modal-card">
+                    <text class="modal-title">Mark Attendance?</text>
+                    <text class="modal-body">
+                        {{ manualTarget.name }} ({{ manualTarget.universityId }})
+                        for Window {{ selectedWindowNumber ?? '' }} — counts as a QR scan.
+                    </text>
+                    <view v-if="alreadyMarkedAt" class="mark-info-box">
+                        <text class="mark-info-text">Already marked at {{ formatMarkedAt(alreadyMarkedAt) }}.</text>
+                    </view>
+                    <view v-else-if="markError" class="error-box">
+                        <text class="error-box-text">{{ markError }}</text>
+                    </view>
+                    <button
+                        v-if="!alreadyMarkedAt"
+                        class="gradient-btn"
+                        :disabled="isMarking || !canManualMark"
+                        @click="confirmManualMark"
+                    >
+                        {{ isMarking ? 'Marking…' : 'Mark Attendance' }}
+                    </button>
+                    <button class="outline-btn" :disabled="isMarking" @click="cancelManualMark">
+                        {{ alreadyMarkedAt ? 'Close' : 'Cancel' }}
+                    </button>
                 </view>
             </view>
 
@@ -1117,6 +1411,71 @@ onUnmounted(() => {
     font-size: $label-sm-size;
     padding: 4px 10px;
     margin: 0;
+}
+
+.manual-search {
+    display: flex;
+    align-items: center;
+    gap: $spacing-sm;
+    background: $background;
+    border: 1px solid $border;
+    border-radius: $radius-md;
+    padding: 4px $spacing-sm;
+    margin-bottom: $spacing-sm;
+}
+
+.manual-search-disabled {
+    opacity: 0.6;
+}
+
+.manual-search-icon {
+    font-size: 16px;
+}
+
+.manual-search-input {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    font-size: $body-md-size;
+    color: $text-primary;
+    background: transparent;
+    border: none;
+}
+
+.manual-search-clear {
+    color: $text-secondary;
+    font-size: 16px;
+    padding: 0 4px;
+}
+
+.manual-search-hint {
+    display: block;
+    font-size: $label-sm-size;
+    color: $text-hint;
+    margin-bottom: $spacing-sm;
+}
+
+.manual-avatar {
+    background: $primary;
+}
+
+.manual-mark-cta {
+    font-size: $label-sm-size;
+    font-weight: 700;
+    color: $primary;
+}
+
+.mark-info-box {
+    background: #eff6ff;
+    border-radius: $radius-md;
+    padding: $spacing-md;
+    margin-top: $spacing-md;
+}
+
+.mark-info-text {
+    font-size: $body-md-size;
+    color: #1d4ed8;
+    line-height: 1.4;
 }
 
 .feed-empty {

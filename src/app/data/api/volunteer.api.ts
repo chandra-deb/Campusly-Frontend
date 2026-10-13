@@ -1,12 +1,16 @@
 import { VOLUNTEER_ENDPOINTS } from '@/app/core/constants/api.constants';
 import { request } from '@/app/data/api/http.client';
 import type {
+    ManualMarkResponse,
+    RegisteredStudentsResponse,
     ShiftEndResponse,
     VolunteerHomeWindowResponse,
     VolunteerScansResponse,
     VolunteerShiftInfo,
 } from '@/app/data/models/volunteer.models';
 import {
+    mapManualMarkResponse,
+    mapRegisteredStudentsResponse,
     mapShiftEndResponse,
     mapVolunteerHomeWindowResponse,
     mapVolunteerScansResponse,
@@ -61,4 +65,39 @@ export async function getMyVolunteerWindow(): Promise<VolunteerHomeWindowRespons
         method: 'GET',
     });
     return mapVolunteerHomeWindowResponse(unwrapApiPayload<unknown>(response));
+}
+
+/**
+ * GET /sessions/{id}/volunteer/registered-students?q=&limit=
+ * Students registered for the session's activity, matched by university
+ * student number or name (min 2 chars).
+ */
+export async function searchRegisteredStudents(
+    sessionId: number,
+    query: string,
+    limit?: number,
+): Promise<RegisteredStudentsResponse> {
+    const response = await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.REGISTERED_STUDENTS(sessionId, query, limit),
+        method: 'GET',
+    });
+    return mapRegisteredStudentsResponse(unwrapApiPayload<unknown>(response));
+}
+
+/**
+ * POST /sessions/{id}/volunteer/windows/{windowId}/mark-manual
+ * Marks a registered student's attendance on their behalf. Not idempotent:
+ * re-marking the same student returns 409 ALREADY_MARKED.
+ */
+export async function markManualAttendance(
+    sessionId: number,
+    windowId: number,
+    studentNumber: string,
+): Promise<ManualMarkResponse> {
+    const response = await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.MARK_MANUAL(sessionId, windowId),
+        method: 'POST',
+        data: { student_number: studentNumber },
+    });
+    return mapManualMarkResponse(unwrapApiPayload<unknown>(response));
 }
