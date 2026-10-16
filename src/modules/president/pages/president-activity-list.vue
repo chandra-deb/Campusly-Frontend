@@ -2,7 +2,7 @@
 import { onLoad, onPullDownRefresh, onReachBottom, onUnload } from '@dcloudio/uni-app';
 import { computed, ref, watch } from 'vue';
 import { getActivities } from '@/app/data/api/activities.api';
-import { activateAttendanceWindow, createAttendanceWindow, deactivateAttendanceWindow, extendAttendanceWindow, getActivityDetailForPresident, getSessionWindows } from '@/app/data/api/president.api';
+import { activateAttendanceWindow, createAttendanceWindow, extendAttendanceWindow, getActivityDetailForPresident, getSessionWindows } from '@/app/data/api/president.api';
 import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.models';
 import type { ActivityDetailWithSessions, AttendanceWindow, PresidentActivitySession } from '@/app/data/models/president.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
@@ -10,6 +10,7 @@ import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } fr
 
 type ActivityTab = 'ALL' | 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
 type WindowPhase = 'live' | 'scheduled' | 'stopped' | 'past';
+type WindowAction = 'create' | 'activate' | 'extend-5' | 'extend-10';
 
 const activityTabs: Array<{ value: ActivityTab; label: string }> = [
   { value: 'ALL', label: 'All' },
@@ -33,7 +34,7 @@ const detailError = ref(false);
 const priorityDetail = ref<ActivityDetailWithSessions | null>(null);
 const priorityWindows = ref<AttendanceWindow[]>([]);
 const attendanceDuration = ref('30');
-const attendanceBusy = ref(false);
+const windowAction = ref<WindowAction | null>(null);
 const createFormOpen = ref(false);
 const more = ref(true);
 const now = ref(Date.now());
@@ -203,6 +204,14 @@ function syncCountdownTimer() {
 
 watch(shouldTickClock, syncCountdownTimer, { immediate: true });
 
+function windowActionLoading(action: WindowAction): boolean {
+  return windowAction.value === action;
+}
+
+function windowActionBlocked(action: WindowAction): boolean {
+  return windowAction.value !== null && windowAction.value !== action;
+}
+
 async function fetchPriorityDetail() {
   if (!priorityActivity.value) return;
   detailLoading.value = true;
@@ -249,7 +258,7 @@ async function createPriorityWindow() {
     uni.showToast({ title: 'This session has already ended', icon: 'none' });
     return;
   }
-  attendanceBusy.value = true;
+  windowAction.value = 'create';
   try {
     // Backend enforces exclusive modes: live sends duration only, scheduled sends times only.
     await createAttendanceWindow(prioritySession.value.id, sessionIsInProgress
@@ -261,33 +270,32 @@ async function createPriorityWindow() {
   } catch (error) {
     if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not create window', icon: 'none' });
   } finally {
-    attendanceBusy.value = false;
+    windowAction.value = null;
   }
 }
 
-async function togglePriorityWindow(windowItem: AttendanceWindow) {
-  attendanceBusy.value = true;
+async function activatePriorityWindow(windowItem: AttendanceWindow) {
+  windowAction.value = 'activate';
   try {
-    if (windowItem.is_active) await deactivateAttendanceWindow(windowItem.id);
-    else await activateAttendanceWindow(windowItem.id);
+    await activateAttendanceWindow(windowItem.id);
     await refreshPriorityWindows();
   } catch (error) {
     if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not update window', icon: 'none' });
   } finally {
-    attendanceBusy.value = false;
+    windowAction.value = null;
   }
 }
 
-async function extendPriorityWindow(windowItem: AttendanceWindow) {
-  attendanceBusy.value = true;
+async function extendPriorityWindow(windowItem: AttendanceWindow, minutes: 5 | 10) {
+  windowAction.value = `extend-${minutes}`;
   try {
-    await extendAttendanceWindow(windowItem.id, 5);
+    await extendAttendanceWindow(windowItem.id, minutes);
     await refreshPriorityWindows();
-    uni.showToast({ title: 'Added 5 minutes', icon: 'success' });
+    uni.showToast({ title: `Added ${minutes} minutes`, icon: 'success' });
   } catch (error) {
     if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not extend window', icon: 'none' });
   } finally {
-    attendanceBusy.value = false;
+    windowAction.value = null;
   }
 }
 
@@ -389,8 +397,8 @@ onUnload(() => { if (countdownTimer) { clearInterval(countdownTimer); countdownT
               </view>
               <view class="window-actions">
                 <up-button size="small" type="primary" @click="showShiftQr">Show QR</up-button>
-                <up-button size="small" :plain="true" :loading="attendanceBusy" @click="extendPriorityWindow(livePriorityWindow)">＋5 min</up-button>
-                <up-button size="small" :plain="true" :disabled="attendanceBusy" @click="togglePriorityWindow(livePriorityWindow)">Deactivate</up-button>
+                <up-button size="small" :plain="true" :loading="windowActionLoading('extend-5')" :disabled="windowActionBlocked('extend-5')" @click="extendPriorityWindow(livePriorityWindow, 5)">＋5 min</up-button>
+                <up-button size="small" :plain="true" :loading="windowActionLoading('extend-10')" :disabled="windowActionBlocked('extend-10')" @click="extendPriorityWindow(livePriorityWindow, 10)">＋10 min</up-button>
               </view>
             </view>
 
@@ -422,7 +430,7 @@ onUnload(() => { if (countdownTimer) { clearInterval(countdownTimer); countdownT
                     <text class="window-time">{{ formatWindowRange(queuedPriorityWindow) }}</text>
                   </view>
                   <view v-if="queuedWindowPhase === 'stopped'" class="window-actions">
-                    <up-button type="primary" size="small" :loading="attendanceBusy" @click="togglePriorityWindow(queuedPriorityWindow)">Activate to resume</up-button>
+                    <up-button type="primary" size="small" :loading="windowActionLoading('activate')" :disabled="windowActionBlocked('activate')" @click="activatePriorityWindow(queuedPriorityWindow)">Activate to resume</up-button>
                   </view>
                   <view class="create-toggle" hover-class="create-toggle-hover" @click="createFormOpen = !createFormOpen">{{ createFormOpen ? 'Cancel new window' : '＋ Create another window' }}</view>
                 </template>
@@ -433,7 +441,7 @@ onUnload(() => { if (countdownTimer) { clearInterval(countdownTimer); countdownT
                     <view v-for="preset in durationPresets" :key="preset" class="duration-chip" :class="{ selected: Number(attendanceDuration) === preset }" @click="pickDuration(preset)">{{ preset }} min</view>
                   </view>
                   <up-input v-model="attendanceDuration" type="number" border="surround" placeholder="Custom minutes (1–60)" />
-                  <up-button type="primary" :loading="attendanceBusy" @click="createPriorityWindow">Create attendance window</up-button>
+                  <up-button type="primary" :loading="windowActionLoading('create')" :disabled="windowActionBlocked('create')" @click="createPriorityWindow">Create attendance window</up-button>
                 </template>
               </view>
             </template>
