@@ -91,6 +91,30 @@ export interface VolunteerScansResponse {
     serverTime: string;
 }
 
+export interface RegisteredStudent {
+    /** Internal Student id — display/selection only. */
+    studentId: number;
+    /** University student number — this is what the mark endpoint takes. */
+    universityId: string;
+    name: string;
+    department: string;
+    year: number;
+}
+
+export interface RegisteredStudentsResponse {
+    query: string;
+    results: RegisteredStudent[];
+    total: number;
+}
+
+export interface ManualMarkResponse {
+    success: boolean;
+    markedAt: string;
+    message: string;
+    /** Name of the volunteer who marked it, or null. */
+    verifiedBy: string | null;
+}
+
 // --- Window predicates ---
 
 function toTime(value: string): number {
@@ -204,6 +228,26 @@ function asRecord(value: unknown): UnknownRecord {
         return value as UnknownRecord;
     }
     return {};
+}
+
+/**
+ * Stable machine-readable error code from an API error body.
+ * The backend has used both a nested `{ details: { error_code } }` envelope
+ * and a flat `{ error_code }`; accept either, preferring the nested form.
+ */
+export function extractErrorCode(data: unknown): string {
+    const source = asRecord(data);
+    const nested = asRecord(source.details).error_code;
+    if (typeof nested === 'string' && nested) {
+        return nested;
+    }
+    const flat = source.error_code;
+    return typeof flat === 'string' ? flat : '';
+}
+
+/** Error `details` object from an API error body, or an empty object. */
+export function extractErrorDetails(data: unknown): Record<string, unknown> {
+    return asRecord(asRecord(data).details);
 }
 
 function readString(value: unknown, fallback = ''): string {
@@ -332,5 +376,45 @@ export function mapVolunteerScansResponse(raw: unknown): VolunteerScansResponse 
         scans: Array.isArray(source.scans) ? source.scans.map(mapVolunteerScan) : [],
         totalCount: readNumber(source.total_count),
         serverTime: readString(source.server_time),
+    };
+}
+
+export function mapRegisteredStudent(raw: unknown): RegisteredStudent {
+    const source = asRecord(raw);
+    return {
+        studentId: readNumber(source.student_id),
+        universityId: readString(source.university_id),
+        name: readString(source.name, 'Unknown'),
+        department: readString(source.department),
+        year: readNumber(source.year),
+    };
+}
+
+export function mapRegisteredStudentsResponse(raw: unknown): RegisteredStudentsResponse {
+    // Unwrap only a genuine `{ data: ... }` envelope here. The shared
+    // `unwrapApiPayload` also treats a top-level `results` key as an envelope,
+    // which would discard this endpoint's own `{ query, results, total }` body
+    // and leave `query`/`total` unrecoverable.
+    if (Array.isArray(raw)) {
+        const bare = raw.map(mapRegisteredStudent);
+        return { query: '', results: bare, total: bare.length };
+    }
+    const envelope = asRecord(raw);
+    const source = asRecord(envelope.data ?? raw);
+    const results = Array.isArray(source.results) ? source.results.map(mapRegisteredStudent) : [];
+    return {
+        query: readString(source.query),
+        results,
+        total: readNumber(source.total, results.length),
+    };
+}
+
+export function mapManualMarkResponse(raw: unknown): ManualMarkResponse {
+    const source = asRecord(raw);
+    return {
+        success: source.success === true,
+        markedAt: readString(source.marked_at),
+        message: readString(source.message),
+        verifiedBy: readNullableString(source.verified_by),
     };
 }
