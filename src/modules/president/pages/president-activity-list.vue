@@ -1,14 +1,27 @@
 <script setup lang="ts">
-import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
-import { computed, ref } from 'vue';
+import { onLoad, onPullDownRefresh, onReachBottom, onUnload } from '@dcloudio/uni-app';
+import { computed, ref, watch } from 'vue';
 import { getActivities } from '@/app/data/api/activities.api';
 import { activateAttendanceWindow, createAttendanceWindow, deactivateAttendanceWindow, extendAttendanceWindow, getActivityDetailForPresident, getSessionWindows } from '@/app/data/api/president.api';
-import type { ActivitySummary } from '@/app/data/models/activity.models';
+import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.models';
 import type { ActivityDetailWithSessions, AttendanceWindow, PresidentActivitySession } from '@/app/data/models/president.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
 
 type ActivityTab = 'ALL' | 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
+
+const activityTabs: Array<{ value: ActivityTab; label: string }> = [
+  { value: 'ALL', label: 'All' },
+  { value: 'DRAFT', label: 'Draft' },
+  { value: 'PUBLISHED', label: 'Published' },
+  { value: 'COMPLETED', label: 'Past' },
+];
+const durationPresets = [15, 30, 60];
+const ACTIVITY_TYPE_META: Record<ActivityType, { icon: string; tint: string; color: string }> = {
+  GENERAL: { icon: 'list-dot', tint: '#e3f2fd', color: '#1565c0' },
+  WORKSHOP: { icon: 'setting', tint: '#fce4cc', color: '#672c00' },
+  COMPETITION: { icon: 'star-fill', tint: '#fff3d6', color: '#5b4300' },
+};
 
 const { org, load } = usePresidentOrg();
 const activities = ref<ActivitySummary[]>([]);
@@ -21,9 +34,13 @@ const priorityWindows = ref<AttendanceWindow[]>([]);
 const attendanceDuration = ref('30');
 const attendanceBusy = ref(false);
 const more = ref(true);
+const now = ref(Date.now());
 let skip = 0;
+let countdownTimer: ReturnType<typeof setInterval> | null = null;
 
 const today = computed(() => startOfDay(new Date()));
+const todayLabel = computed(() => new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }));
+const activeTabLabel = computed(() => activityTabs.find((item) => item.value === tab.value)?.label ?? '');
 const priorityActivity = computed(() => choosePriorityActivity(activities.value));
 const prioritySession = computed(() => choosePrioritySession(priorityDetail.value?.sessions ?? []));
 const prioritySessionIsToday = computed(() => Boolean(prioritySession.value && isSameDay(new Date(prioritySession.value.start_time), new Date())));
@@ -34,6 +51,17 @@ const priorityAction = computed(() => {
   if (prioritySession.value.status === 'COMPLETED') return 'View attendance';
   if (activePriorityWindow.value) return 'Manage attendance';
   return prioritySessionIsToday.value ? 'Open attendance' : 'Prepare attendance';
+});
+const windowCountdownLabel = computed(() => {
+  const windowItem = activePriorityWindow.value;
+  if (!windowItem) return '';
+  if (!windowItem.closes_at) return 'Open ended';
+  const closesAt = new Date(windowItem.closes_at).getTime();
+  if (Number.isNaN(closesAt)) return 'Open ended';
+  const remaining = closesAt - now.value;
+  if (remaining <= 0) return 'Closing now';
+  const minutes = Math.ceil(remaining / 60000);
+  return minutes <= 1 ? 'Closes in under a minute' : `Closes in ${minutes} min`;
 });
 
 function startOfDay(value: Date): number {
@@ -85,6 +113,59 @@ function statusLabel(status: string): string {
   return status === 'COMPLETED' ? 'Past' : status.charAt(0) + status.slice(1).toLowerCase();
 }
 
+function sessionStateLabel(status: string): string {
+  if (status === 'IN_PROGRESS') return 'In progress';
+  if (status === 'COMPLETED') return 'Completed';
+  if (status === 'CANCELLED') return 'Cancelled';
+  return 'Scheduled';
+}
+
+function sessionStateClass(status: string): string {
+  if (status === 'IN_PROGRESS') return 'live';
+  if (status === 'COMPLETED') return 'done';
+  if (status === 'CANCELLED') return 'cancelled';
+  return 'scheduled';
+}
+
+function participantsLabel(activity: ActivitySummary): string {
+  return activity.max_participants
+    ? `${activity.current_participants} / ${activity.max_participants} participants`
+    : `${activity.current_participants} participants`;
+}
+
+function formatTimeOfDay(value?: string | null): string {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatWindowRange(windowItem: AttendanceWindow): string {
+  const opens = new Date(windowItem.opens_at);
+  if (Number.isNaN(opens.getTime())) return 'Times to be announced';
+  const dayPrefix = isSameDay(opens, new Date()) ? '' : `${opens.toLocaleDateString([], { month: 'short', day: 'numeric' })}, `;
+  return `${dayPrefix}${formatTimeOfDay(windowItem.opens_at)} → ${formatTimeOfDay(windowItem.closes_at) || 'Open ended'}`;
+}
+
+function activityTypeMeta(type: ActivityType): { icon: string; tint: string; color: string } {
+  return ACTIVITY_TYPE_META[type] ?? ACTIVITY_TYPE_META.GENERAL;
+}
+
+function pickDuration(minutes: number) {
+  attendanceDuration.value = String(minutes);
+}
+
+function syncCountdownTimer() {
+  const shouldRun = Boolean(activePriorityWindow.value?.closes_at);
+  if (shouldRun && !countdownTimer) {
+    countdownTimer = setInterval(() => { now.value = Date.now(); }, 30000);
+  } else if (!shouldRun && countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = null;
+  }
+}
+
+watch(activePriorityWindow, syncCountdownTimer, { immediate: true });
+
 async function fetchPriorityDetail() {
   if (!priorityActivity.value) return;
   detailLoading.value = true;
@@ -120,9 +201,9 @@ async function createPriorityWindow() {
     uni.showToast({ title: 'This session has invalid times', icon: 'none' });
     return;
   }
-  const now = Date.now();
-  const sessionIsInProgress = now >= sessionStart.getTime() && now < sessionEnd.getTime();
-  const opensAt = sessionIsInProgress ? new Date(now) : sessionStart;
+  const nowMs = Date.now();
+  const sessionIsInProgress = nowMs >= sessionStart.getTime() && nowMs < sessionEnd.getTime();
+  const opensAt = sessionIsInProgress ? new Date(nowMs) : sessionStart;
   const closesAt = new Date(Math.min(opensAt.getTime() + duration * 60 * 1000, sessionEnd.getTime()));
   if (closesAt <= opensAt) {
     uni.showToast({ title: 'This session has already ended', icon: 'none' });
@@ -212,58 +293,177 @@ function selectTab(nextTab: ActivityTab) { tab.value = nextTab; void fetchActivi
 
 onLoad(init);
 onPullDownRefresh(() => fetchActivities(true));
+onReachBottom(() => fetchActivities());
+onUnload(() => { if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; } });
 </script>
 
 <template>
   <view class="page">
     <view class="head">
-      <view>
+      <view class="head-copy">
         <text class="eyebrow">{{ org?.orgName || 'Organization' }}</text>
         <text class="title">President dashboard</text>
+        <text class="head-date">{{ todayLabel }}</text>
       </view>
       <up-button type="primary" size="small" icon="plus" @click="createActivity">Create</up-button>
     </view>
 
-    <up-loading-icon v-if="loading && !activities.length" mode="circle" />
+    <template v-if="loading && !activities.length">
+      <view class="skeleton hero-skeleton"><view class="skeleton-shine" /></view>
+      <view class="activity-section">
+        <view v-for="n in 3" :key="n" class="skeleton row-skeleton"><view class="skeleton-shine" /></view>
+      </view>
+    </template>
 
     <template v-else>
       <view v-if="priorityActivity" class="priority-section">
         <view class="section-heading">
-          <view><text class="section-kicker">Today’s management</text><text class="section-title">{{ prioritySessionIsToday ? 'Happening today' : 'Next up' }}</text></view>
-          <text class="section-count">{{ activities.length }} activities</text>
+          <view>
+            <text class="section-kicker">Today’s management</text>
+            <text class="section-title">{{ prioritySessionIsToday ? 'Happening today' : 'Next up' }}</text>
+          </view>
         </view>
-        <view class="priority-card">
-          <view class="priority-card-head"><view><text class="priority-title">{{ priorityActivity.title }}</text><text class="muted">{{ priorityActivity.category || priorityActivity.type }} · {{ priorityActivity.current_participants }}{{ priorityActivity.max_participants ? ` / ${priorityActivity.max_participants}` : '' }} participants</text></view><text class="status-badge" :class="priorityActivity.status.toLowerCase()">{{ statusLabel(priorityActivity.status) }}</text></view>
-          <view v-if="detailLoading" class="priority-loading"><up-loading-icon mode="circle" /><text>Loading session controls...</text></view>
-          <view v-else-if="detailError" class="priority-error"><text>Session controls are unavailable right now.</text><up-button size="mini" :plain="true" @click="fetchPriorityDetail">Retry</up-button></view>
+
+        <view class="hero">
+          <view class="hero-top">
+            <view class="hero-copy">
+              <text class="hero-title">{{ priorityActivity.title }}</text>
+              <text class="hero-meta">{{ priorityActivity.category || priorityActivity.type }} · {{ participantsLabel(priorityActivity) }}</text>
+            </view>
+            <text class="hero-status">{{ statusLabel(priorityActivity.status) }}</text>
+          </view>
+
+          <view v-if="detailLoading" class="hero-loading">
+            <up-loading-icon mode="circle" color="#ffffff" />
+            <text>Loading session controls…</text>
+          </view>
+          <view v-else-if="detailError" class="hero-error">
+            <text>Session controls are unavailable right now.</text>
+            <view class="hero-retry" hover-class="hero-btn-hover" @click="fetchPriorityDetail">Retry</view>
+          </view>
+
           <template v-else-if="prioritySession">
-            <view class="session-highlight"><view class="session-icon"><up-icon name="calendar" color="#fff" size="24" /></view><view class="session-copy"><text class="session-label">Session {{ prioritySession.session_number }} · {{ prioritySession.status === 'IN_PROGRESS' ? 'In progress' : prioritySession.status === 'COMPLETED' ? 'Completed' : 'Scheduled' }}</text><text class="session-time">{{ formatSessionTime(prioritySession) }}</text><text class="muted">{{ prioritySession.location || 'Location to be announced' }}</text></view></view>
-            <view v-if="activePriorityWindow" class="live-note"><view class="live-dot" /><text>Attendance window is live</text></view>
-            <view v-if="prioritySession.status !== 'COMPLETED'" class="attendance-panel">
-              <view class="panel-heading"><view><text class="panel-title">Attendance window</text><text class="muted">{{ displayedPriorityWindow ? (displayedPriorityWindow.is_active ? 'Students can attend now' : 'Window is ready to activate') : 'Create a window for this session' }}</text></view><text v-if="displayedPriorityWindow" class="window-status" :class="{ live: displayedPriorityWindow.is_active }">{{ displayedPriorityWindow.is_active ? 'Active' : 'Inactive' }}</text></view>
+            <view class="session-tile">
+              <view class="session-icon"><up-icon name="calendar" color="#fff" size="24" /></view>
+              <view class="session-copy">
+                <view class="session-top">
+                  <text class="session-label">Session {{ prioritySession.session_number }}</text>
+                  <text class="session-state" :class="sessionStateClass(prioritySession.status)">{{ sessionStateLabel(prioritySession.status) }}</text>
+                </view>
+                <text class="session-time">{{ formatSessionTime(prioritySession) }}</text>
+                <text class="session-location">{{ prioritySession.location || 'Location to be announced' }}</text>
+              </view>
+            </view>
+
+            <view v-if="prioritySession.status !== 'COMPLETED'" class="attendance-card">
+              <view class="attendance-head">
+                <view class="attendance-copy">
+                  <text class="attendance-title">Attendance window</text>
+                  <text class="attendance-sub">{{ displayedPriorityWindow ? (displayedPriorityWindow.is_active ? 'Students can attend now' : 'Window is ready to activate') : 'Set up a window so students can attend' }}</text>
+                </view>
+                <text v-if="displayedPriorityWindow" class="window-status" :class="{ live: displayedPriorityWindow.is_active }">{{ displayedPriorityWindow.is_active ? 'Live' : 'Ready' }}</text>
+              </view>
+
               <template v-if="displayedPriorityWindow">
-                <view class="window-details"><text>Window {{ displayedPriorityWindow.window_number }}</text><text>{{ displayedPriorityWindow.opens_at }} → {{ displayedPriorityWindow.closes_at || 'Open ended' }}</text></view>
-                <view class="window-actions"><up-button size="small" type="primary" :loading="attendanceBusy" @click="togglePriorityWindow(displayedPriorityWindow)">{{ displayedPriorityWindow.is_active ? 'Deactivate' : 'Activate' }}</up-button><up-button size="small" :plain="true" :disabled="attendanceBusy" @click="extendPriorityWindow(displayedPriorityWindow)">Extend</up-button><up-button size="small" :plain="true" :disabled="attendanceBusy" @click="showShiftQr">Show QR</up-button></view>
+                <view class="window-details">
+                  <text class="window-number">Window {{ displayedPriorityWindow.window_number }}</text>
+                  <text class="window-time">{{ formatWindowRange(displayedPriorityWindow) }}</text>
+                </view>
+                <view v-if="activePriorityWindow" class="live-note">
+                  <view class="live-dot" />
+                  <text>Live now · {{ windowCountdownLabel }}</text>
+                </view>
+                <view class="window-actions">
+                  <up-button size="small" type="primary" :loading="attendanceBusy" @click="togglePriorityWindow(displayedPriorityWindow)">{{ displayedPriorityWindow.is_active ? 'Deactivate' : 'Activate' }}</up-button>
+                  <up-button size="small" :plain="true" :disabled="attendanceBusy" @click="extendPriorityWindow(displayedPriorityWindow)">Extend</up-button>
+                  <up-button size="small" :plain="true" :disabled="attendanceBusy" @click="showShiftQr">Show QR</up-button>
+                </view>
               </template>
+
               <template v-else>
-                <view class="window-form"><view class="duration-field"><text class="field-label">Duration</text><up-input v-model="attendanceDuration" type="number" border="surround" /></view></view>
+                <text class="field-label">Window duration</text>
+                <view class="duration-chips">
+                  <view v-for="preset in durationPresets" :key="preset" class="duration-chip" :class="{ selected: Number(attendanceDuration) === preset }" @click="pickDuration(preset)">{{ preset }} min</view>
+                </view>
+                <up-input v-model="attendanceDuration" type="number" border="surround" placeholder="Custom minutes (1–60)" />
                 <up-button type="primary" :loading="attendanceBusy" @click="createPriorityWindow">Create attendance window</up-button>
               </template>
             </view>
           </template>
-          <view v-else class="no-session"><text>No sessions scheduled yet.</text><text class="muted">Add a session before publishing this activity.</text></view>
-          <view class="priority-actions"><up-button type="primary" @click="openPrioritySession">{{ priorityAction }}</up-button><up-button :plain="true" @click="openActivity(priorityActivity.id)">Manage activity</up-button></view>
+
+          <view v-else class="no-session">
+            <text>No sessions scheduled yet.</text>
+            <text class="muted">Add a session before publishing this activity.</text>
+          </view>
+
+          <view class="hero-actions">
+            <view class="hero-btn hero-btn-solid" hover-class="hero-btn-hover" @click="openPrioritySession">{{ priorityAction }}</view>
+            <view class="hero-btn hero-btn-ghost" hover-class="hero-btn-hover" @click="openActivity(priorityActivity.id)">Manage activity</view>
+          </view>
         </view>
       </view>
 
       <view class="activity-section">
-        <view class="section-heading"><view><text class="section-kicker">Your activities</text><text class="section-title">All activities</text></view><text class="section-count">{{ activities.length }}</text></view>
-        <scroll-view scroll-x class="tabs"><view v-for="item in [['ALL','All'],['DRAFT','Draft'],['PUBLISHED','Published'],['COMPLETED','Past']]" :key="item[0]" class="tab" :class="{ active: tab === item[0] }" @click="selectTab(item[0] as ActivityTab)">{{ item[1] }}</view></scroll-view>
-        <up-empty v-if="!activities.length" mode="list" text="No activities in this view" />
-        <view v-for="item in activities" v-else :key="item.id" class="activity-row" @click="openActivity(item.id)">
-          <view class="activity-row-main"><view class="row-top"><text class="row-title">{{ item.title }}</text><text class="status-badge small" :class="item.status.toLowerCase()">{{ statusLabel(item.status) }}</text></view><text class="muted">{{ formatDate(item.start_date || item.registration_open) }} · {{ item.category || item.type }}</text><text class="muted">{{ item.current_participants }}{{ item.max_participants ? ` / ${item.max_participants}` : '' }} participants{{ item.location ? ` · ${item.location}` : '' }}</text></view><up-icon name="arrow-right" color="#999" />
+        <view class="section-heading">
+          <view>
+            <text class="section-kicker">Your activities</text>
+            <text class="section-title">All activities</text>
+          </view>
+          <text class="section-count">{{ activities.length }}</text>
         </view>
-        <up-loading-icon v-if="loading && activities.length" mode="circle" />
+
+        <scroll-view scroll-x class="tabs">
+          <view v-for="item in activityTabs" :key="item.value" class="tab" :class="{ active: tab === item.value }" @click="selectTab(item.value)">{{ item.label }}</view>
+        </scroll-view>
+
+        <view v-if="!activities.length && !loading" class="empty-state">
+          <template v-if="tab === 'ALL'">
+            <text class="empty-emoji">📋</text>
+            <text class="empty-title">No activities yet</text>
+            <text class="empty-hint">Create your first activity and manage its attendance from here.</text>
+            <up-button type="primary" size="small" icon="plus" @click="createActivity">Create activity</up-button>
+          </template>
+          <template v-else>
+            <text class="empty-emoji">🔍</text>
+            <text class="empty-title">No {{ activeTabLabel.toLowerCase() }} activities</text>
+            <text class="empty-hint">Try another filter or create a new activity.</text>
+          </template>
+        </view>
+
+        <template v-else>
+          <view v-for="item in activities" :key="item.id" class="activity-card" hover-class="activity-card-hover" @click="openActivity(item.id)">
+            <view class="type-tile" :style="{ background: activityTypeMeta(item.type).tint }">
+              <up-icon :name="activityTypeMeta(item.type).icon" :color="activityTypeMeta(item.type).color" size="24" />
+            </view>
+            <view class="activity-main">
+              <view class="row-top">
+                <text class="row-title">{{ item.title }}</text>
+                <text class="status-badge small" :class="item.status.toLowerCase()">{{ statusLabel(item.status) }}</text>
+              </view>
+              <view class="meta-row">
+                <up-icon name="calendar" size="14" color="#999999" />
+                <text>{{ formatDate(item.start_date || item.registration_open) }}</text>
+                <text class="meta-dot">·</text>
+                <text>{{ item.category || item.type }}</text>
+              </view>
+              <view class="meta-row">
+                <up-icon name="account" size="14" color="#999999" />
+                <text>{{ participantsLabel(item) }}</text>
+                <template v-if="item.location">
+                  <text class="meta-dot">·</text>
+                  <up-icon name="map" size="14" color="#999999" />
+                  <text class="ellipsis">{{ item.location }}</text>
+                </template>
+              </view>
+            </view>
+            <up-icon name="arrow-right" color="#c8c9cc" />
+          </view>
+
+          <up-loading-icon v-if="loading" class="list-footer" mode="circle" />
+          <view v-else-if="!more && activities.length" class="list-end">
+            <text>That’s all {{ activities.length }} activit{{ activities.length === 1 ? 'y' : 'ies' }}</text>
+          </view>
+        </template>
       </view>
     </template>
   </view>
@@ -271,9 +471,111 @@ onPullDownRefresh(() => fetchActivities(true));
 
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
-.page { min-height: 100vh; background: $background; padding: 30rpx 32rpx 48rpx; display: flex; flex-direction: column; gap: 28rpx; }
-.head, .priority-card-head, .row-top, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.head { align-items: flex-start; }.eyebrow, .muted, .section-count { display: block; color: $text-secondary; font-size: 22rpx; }.title { display: block; margin-top: 6rpx; color: $text-primary; font-size: 40rpx; font-weight: 800; }.section-heading { align-items: flex-end; }.section-kicker { display: block; color: $primary; font-size: 22rpx; font-weight: 700; text-transform: uppercase; letter-spacing: 1rpx; }.section-title { display: block; margin-top: 4rpx; color: $text-primary; font-size: 30rpx; font-weight: 800; }
-.priority-card { padding: 26rpx; background: #fff; border: 2rpx solid rgba(230, 57, 70, .12); border-radius: 26rpx; box-shadow: 0 12rpx 28rpx rgba(230, 57, 70, .1); }.priority-title { display: block; max-width: 460rpx; color: $text-primary; font-size: 32rpx; font-weight: 800; }.status-badge { flex-shrink: 0; padding: 8rpx 14rpx; border-radius: 999rpx; background: #fff1db; color: #a45d00; font-size: 20rpx; font-weight: 700; }.status-badge.published { background: #e9f7ec; color: #2e7d32; }.status-badge.completed { background: #f0f0f0; color: $text-secondary; }.status-badge.draft { background: #fff1db; color: #a45d00; }.status-badge.small { padding: 5rpx 10rpx; font-size: 18rpx; }.session-highlight { display: flex; align-items: center; gap: 16rpx; margin: 24rpx 0 18rpx; padding: 18rpx; border-radius: 18rpx; background: linear-gradient(135deg, #fff4f3, #fff9f0); }.session-icon { width: 58rpx; height: 58rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 16rpx; background: $primary-gradient; }.session-copy { min-width: 0; }.session-label, .session-time { display: block; color: $text-primary; }.session-label { font-size: 23rpx; font-weight: 700; }.session-time { margin: 4rpx 0; font-size: 27rpx; font-weight: 800; }.live-note { display: flex; align-items: center; gap: 10rpx; margin-bottom: 18rpx; color: #2e7d32; font-size: 22rpx; font-weight: 700; }.live-dot { width: 14rpx; height: 14rpx; border-radius: 50%; background: $success; box-shadow: 0 0 0 6rpx rgba(76,175,80,.14); }.no-session { display: flex; flex-direction: column; gap: 6rpx; margin: 24rpx 0; }.priority-actions { display: flex; gap: 14rpx; }.priority-actions > * { flex: 1; }.priority-loading, .priority-error { display: flex; align-items: center; gap: 12rpx; margin: 24rpx 0; color: $text-secondary; font-size: 22rpx; }.priority-error { justify-content: space-between; }.activity-section { display: flex; flex-direction: column; gap: 18rpx; }.tabs { width: 100%; white-space: nowrap; }.tab { display: inline-flex; margin-right: 12rpx; padding: 14rpx 24rpx; border-radius: 999rpx; background: #ececec; color: $text-secondary; font-size: 23rpx; }.tab.active { background: $primary-gradient; color: #fff; font-weight: 700; }.activity-row { display: flex; align-items: center; gap: 18rpx; padding: 22rpx 4rpx; border-bottom: 1rpx solid $divider; }.activity-row-main { min-width: 0; flex: 1; }.row-title { max-width: 470rpx; overflow: hidden; color: $text-primary; font-size: 27rpx; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }.row-top { align-items: flex-start; margin-bottom: 8rpx; }.activity-row .muted { overflow: hidden; margin-top: 5rpx; text-overflow: ellipsis; white-space: nowrap; }
-.attendance-panel { padding: 20rpx; border: 2rpx solid #f3d6d4; border-radius: 20rpx; background: #fffafa; }.panel-heading, .window-details, .window-actions, .window-form { display: flex; gap: 12rpx; }.panel-heading, .window-details { align-items: center; justify-content: space-between; }.panel-title { display: block; color: $text-primary; font-size: 27rpx; font-weight: 800; }.window-status { padding: 6rpx 12rpx; border-radius: 999rpx; background: #f0f0f0; color: $text-secondary; font-size: 19rpx; font-weight: 700; }.window-status.live { background: #e9f7ec; color: #2e7d32; }.window-details { margin: 18rpx 0; color: $text-secondary; font-size: 21rpx; }.window-actions > * { flex: 1; }.window-form { align-items: flex-end; margin: 20rpx 0; }.duration-field { width: 150rpx; flex-shrink: 0; }.field-label { display: block; margin-bottom: 8rpx; color: $text-primary; font-size: 21rpx; font-weight: 700; }
+
+.page { min-height: 100vh; background: $background; padding: 30rpx 32rpx calc(48rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 28rpx; }
+
+/* Header */
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
+.head-copy { display: flex; flex-direction: column; gap: 6rpx; }
+.eyebrow { color: $text-secondary; font-size: 22rpx; font-weight: 700; letter-spacing: 1rpx; text-transform: uppercase; }
+.title { color: $text-primary; font-size: 40rpx; font-weight: 800; }
+.head-date { color: $text-hint; font-size: 22rpx; }
+.muted { color: $text-secondary; font-size: 22rpx; }
+
+/* Skeletons */
+.skeleton { position: relative; overflow: hidden; background: #ececec; border-radius: 26rpx; }
+.hero-skeleton { height: 360rpx; }
+.row-skeleton { height: 150rpx; }
+.skeleton-shine { position: absolute; top: 0; bottom: 0; left: -60%; width: 50%; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .6), rgba(255, 255, 255, 0)); animation: skeleton-shimmer 1.3s ease-in-out infinite; }
+@keyframes skeleton-shimmer { from { transform: translateX(0); } to { transform: translateX(340%); } }
+
+/* Section headings */
+.section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16rpx; }
+.section-kicker { display: block; color: $primary; font-size: 22rpx; font-weight: 700; letter-spacing: 1rpx; text-transform: uppercase; }
+.section-title { display: block; margin-top: 4rpx; color: $text-primary; font-size: 30rpx; font-weight: 800; }
+.section-count { color: $text-secondary; font-size: 22rpx; }
+
+/* Priority hero card */
+.hero { display: flex; flex-direction: column; margin-top: 18rpx; padding: 28rpx; border-radius: 28rpx; background: $primary-gradient; box-shadow: 0 16rpx 36rpx rgba(230, 57, 70, .22); }
+.hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
+.hero-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8rpx; }
+.hero-title { color: #fff; font-size: 34rpx; font-weight: 800; }
+.hero-meta { color: rgba(255, 255, 255, .85); font-size: 22rpx; }
+.hero-status { flex-shrink: 0; padding: 8rpx 16rpx; border-radius: 999rpx; background: rgba(255, 255, 255, .22); border: 1rpx solid rgba(255, 255, 255, .4); color: #fff; font-size: 20rpx; font-weight: 700; }
+.hero-loading, .hero-error { display: flex; align-items: center; gap: 12rpx; margin-top: 22rpx; padding: 20rpx; border-radius: 18rpx; background: rgba(255, 255, 255, .14); color: rgba(255, 255, 255, .92); font-size: 22rpx; }
+.hero-error { justify-content: space-between; }
+.hero-retry { flex-shrink: 0; padding: 10rpx 24rpx; border-radius: 999rpx; background: rgba(255, 255, 255, .92); color: $primary; font-size: 21rpx; font-weight: 700; }
+
+/* Session tile */
+.session-tile { display: flex; align-items: center; gap: 18rpx; margin-top: 24rpx; padding: 20rpx; border-radius: 20rpx; background: #fff; }
+.session-icon { width: 64rpx; height: 64rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 18rpx; background: $primary-gradient; box-shadow: 0 8rpx 16rpx rgba(230, 57, 70, .25); }
+.session-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
+.session-top { display: flex; align-items: center; gap: 12rpx; }
+.session-label { color: $text-primary; font-size: 23rpx; font-weight: 700; }
+.session-state { padding: 4rpx 12rpx; border-radius: 999rpx; font-size: 19rpx; font-weight: 700; }
+.session-state.live { background: #e9f7ec; color: #2e7d32; }
+.session-state.scheduled { background: #e8f1fd; color: #1565c0; }
+.session-state.done { background: #f0f0f0; color: $text-secondary; }
+.session-state.cancelled { background: #fdecea; color: #c62828; }
+.session-time { color: $text-primary; font-size: 28rpx; font-weight: 800; }
+.session-location { color: $text-secondary; font-size: 22rpx; }
+
+/* Attendance window */
+.attendance-card { display: flex; flex-direction: column; gap: 16rpx; margin-top: 18rpx; padding: 22rpx; border-radius: 20rpx; background: #fff; }
+.attendance-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
+.attendance-copy { display: flex; flex-direction: column; gap: 4rpx; }
+.attendance-title { color: $text-primary; font-size: 27rpx; font-weight: 800; }
+.attendance-sub { color: $text-secondary; font-size: 21rpx; }
+.window-status { flex-shrink: 0; padding: 6rpx 14rpx; border-radius: 999rpx; background: #f0f0f0; color: $text-secondary; font-size: 19rpx; font-weight: 700; }
+.window-status.live { background: #e9f7ec; color: #2e7d32; }
+.window-details { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.window-number { flex-shrink: 0; padding: 6rpx 12rpx; border-radius: 10rpx; background: #fff0ef; color: $primary; font-size: 20rpx; font-weight: 700; }
+.window-time { color: $text-primary; font-size: 23rpx; font-weight: 700; }
+.live-note { display: flex; align-items: center; gap: 10rpx; color: #2e7d32; font-size: 22rpx; font-weight: 700; }
+.live-dot { width: 14rpx; height: 14rpx; border-radius: 50%; background: $success; animation: live-pulse 1.6s ease-in-out infinite; }
+@keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 6rpx rgba(76, 175, 80, .14); } 50% { box-shadow: 0 0 0 12rpx rgba(76, 175, 80, .06); } }
+.window-actions { display: flex; gap: 12rpx; }
+.window-actions > * { flex: 1; }
+.field-label { color: $text-primary; font-size: 22rpx; font-weight: 700; }
+.duration-chips { display: flex; flex-wrap: wrap; gap: 12rpx; }
+.duration-chip { flex-shrink: 0; padding: 12rpx 24rpx; border-radius: 999rpx; background: #f4f4f5; color: $text-secondary; font-size: 22rpx; font-weight: 700; }
+.duration-chip.selected { background: $primary-gradient; color: #fff; box-shadow: 0 6rpx 12rpx rgba(230, 57, 70, .18); }
+
+/* Hero states and actions */
+.no-session { display: flex; flex-direction: column; gap: 6rpx; margin: 24rpx 0 6rpx; color: #fff; font-size: 26rpx; font-weight: 700; }
+.no-session .muted { color: rgba(255, 255, 255, .85); font-weight: 400; }
+.hero-actions { display: flex; gap: 14rpx; margin-top: 24rpx; }
+.hero-btn { flex: 1; height: 84rpx; display: flex; align-items: center; justify-content: center; border-radius: 18rpx; font-size: 27rpx; font-weight: 800; }
+.hero-btn-solid { background: #fff; color: $primary; box-shadow: 0 8rpx 18rpx rgba(0, 0, 0, .12); }
+.hero-btn-ghost { background: rgba(255, 255, 255, .16); border: 1rpx solid rgba(255, 255, 255, .55); color: #fff; }
+.hero-btn-hover { opacity: .85; }
+
+/* Activity list */
+.activity-section { display: flex; flex-direction: column; gap: 18rpx; }
+.tabs { width: 100%; white-space: nowrap; }
+.tab { display: inline-flex; margin-right: 12rpx; padding: 14rpx 28rpx; border-radius: 999rpx; background: #ececec; color: $text-secondary; font-size: 23rpx; font-weight: 600; }
+.tab.active { background: $primary-gradient; color: #fff; font-weight: 800; box-shadow: 0 8rpx 16rpx rgba(230, 57, 70, .25); }
+.activity-card { display: flex; align-items: center; gap: 20rpx; padding: 24rpx; border-radius: 24rpx; background: #fff; border: 1rpx solid #f0f0f0; box-shadow: 0 10rpx 24rpx rgba(24, 24, 27, .05); }
+.activity-card-hover { background: #fafafa; }
+.type-tile { width: 84rpx; height: 84rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 20rpx; }
+.activity-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8rpx; }
+.row-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
+.row-title { flex: 1; min-width: 0; overflow: hidden; color: $text-primary; font-size: 28rpx; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.meta-row { display: flex; align-items: center; gap: 8rpx; min-width: 0; color: $text-secondary; font-size: 22rpx; }
+.meta-row .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta-dot { color: $text-hint; }
+.status-badge { flex-shrink: 0; padding: 8rpx 14rpx; border-radius: 999rpx; background: #fff1db; color: #a45d00; font-size: 20rpx; font-weight: 700; }
+.status-badge.published { background: #e9f7ec; color: #2e7d32; }
+.status-badge.completed { background: #f0f0f0; color: $text-secondary; }
+.status-badge.draft { background: #fff1db; color: #a45d00; }
+.status-badge.cancelled { background: #fdecea; color: #c62828; }
+.status-badge.small { padding: 5rpx 12rpx; font-size: 18rpx; }
+.list-footer { align-self: center; }
+.list-end { padding: 8rpx 0 4rpx; color: $text-hint; font-size: 21rpx; text-align: center; }
+
+/* Empty states */
+.empty-state { display: flex; flex-direction: column; align-items: center; gap: 12rpx; padding: 56rpx 32rpx; border-radius: 24rpx; background: #fff; border: 1rpx dashed #e5e5e5; text-align: center; }
+.empty-emoji { font-size: 56rpx; }
+.empty-title { color: $text-primary; font-size: 28rpx; font-weight: 800; }
+.empty-hint { color: $text-secondary; font-size: 22rpx; line-height: 1.5; }
 </style>
