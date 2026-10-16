@@ -2,9 +2,10 @@
 import { onLoad, onPullDownRefresh, onReachBottom, onUnload } from '@dcloudio/uni-app';
 import { computed, ref, watch } from 'vue';
 import { getActivities } from '@/app/data/api/activities.api';
-import { activateAttendanceWindow, createAttendanceWindow, extendAttendanceWindow, getActivityDetailForPresident, getSessionWindows } from '@/app/data/api/president.api';
+import { activateAttendanceWindow, createAttendanceWindow, extendAttendanceWindow, getActivityDetailForPresident, getSessionWindows, searchStudents } from '@/app/data/api/president.api';
+import { assignVolunteers, getSessionVolunteers } from '@/app/data/api/volunteer.api';
 import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.models';
-import type { ActivityDetailWithSessions, AttendanceWindow, PresidentActivitySession } from '@/app/data/models/president.models';
+import type { ActivityDetailWithSessions, AttendanceWindow, PresidentActivitySession, StudentSearchResult } from '@/app/data/models/president.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
 
@@ -40,6 +41,17 @@ const more = ref(true);
 const now = ref(Date.now());
 let skip = 0;
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
+
+const showVolunteerSheet = ref(false);
+const volunteerQuery = ref('');
+const volunteerResults = ref<StudentSearchResult[]>([]);
+const volunteerSearching = ref(false);
+const volunteerSearchError = ref('');
+const volunteerFeedback = ref('');
+const volunteerStudentIds = ref(new Set<number>());
+const addingVolunteerId = ref<number | null>(null);
+let volunteerSessionId = 0;
+let volunteerSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
 const today = computed(() => startOfDay(new Date()));
 const todayLabel = computed(() => new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }));
@@ -328,13 +340,86 @@ function showShiftQr() {
   if (!prioritySession.value) return;
   uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${prioritySession.value.id}` });
 }
+
+function isStudentVolunteer(studentId: number): boolean {
+  return volunteerStudentIds.value.has(studentId);
+}
+
+async function loadVolunteerIds() {
+  try {
+    const volunteers = await getSessionVolunteers(volunteerSessionId);
+    volunteerStudentIds.value = new Set(volunteers.map((volunteer) => volunteer.studentId));
+  } catch (error) {
+    if (!handlePresidentApiError(error)) {
+      uni.showToast({ title: 'Could not load current volunteers', icon: 'none' });
+    }
+  }
+}
+
+function openVolunteerSheet() {
+  if (!prioritySession.value) return;
+  volunteerSessionId = prioritySession.value.id;
+  volunteerQuery.value = '';
+  volunteerResults.value = [];
+  volunteerSearchError.value = '';
+  volunteerFeedback.value = '';
+  addingVolunteerId.value = null;
+  volunteerStudentIds.value = new Set();
+  showVolunteerSheet.value = true;
+  void loadVolunteerIds();
+}
+
+async function searchVolunteers(query: string) {
+  volunteerSearchError.value = '';
+  volunteerResults.value = [];
+  if (volunteerSearchTimer) clearTimeout(volunteerSearchTimer);
+  if (query.trim().length < 2) return;
+  volunteerSearchTimer = setTimeout(async () => {
+    volunteerSearching.value = true;
+    try {
+      volunteerResults.value = await searchStudents(query.trim());
+    } catch (error) {
+      if (!handlePresidentApiError(error)) volunteerSearchError.value = 'Search failed. Try again.';
+    } finally {
+      volunteerSearching.value = false;
+    }
+  }, 350);
+}
+
+watch(volunteerQuery, (query) => {
+  void searchVolunteers(query);
+});
+
+async function addVolunteer(student: StudentSearchResult) {
+  if (addingVolunteerId.value !== null || isStudentVolunteer(student.student_id)) return;
+  addingVolunteerId.value = student.student_id;
+  try {
+    await assignVolunteers(volunteerSessionId, [student.student_id]);
+    volunteerStudentIds.value.add(student.student_id);
+    volunteerFeedback.value = `${student.name} added as volunteer`;
+  } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode === 409) {
+      // Server says they were already assigned — a stale local list. Reflect it.
+      volunteerStudentIds.value.add(student.student_id);
+      volunteerFeedback.value = `${student.name} is already a volunteer`;
+    } else if (!handlePresidentApiError(error)) {
+      uni.showToast({ title: 'Could not add volunteer', icon: 'none' });
+    }
+  } finally {
+    addingVolunteerId.value = null;
+  }
+}
+
 async function init() { if (!await load()) return bounceOutOfPresidentArea(); await fetchActivities(true); }
 function selectTab(nextTab: ActivityTab) { tab.value = nextTab; void fetchActivities(true); }
 
 onLoad(init);
 onPullDownRefresh(() => fetchActivities(true));
 onReachBottom(() => fetchActivities());
-onUnload(() => { if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; } });
+onUnload(() => {
+  if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+  if (volunteerSearchTimer) { clearTimeout(volunteerSearchTimer); volunteerSearchTimer = null; }
+});
 </script>
 
 <template>
@@ -412,6 +497,9 @@ onUnload(() => { if (countdownTimer) { clearInterval(countdownTimer); countdownT
                   </view>
                   <text class="session-time">{{ formatSessionTime(prioritySession) }}</text>
                   <text class="session-location">{{ prioritySession.location || 'Location to be announced' }}</text>
+                </view>
+                <view class="tile-volunteer-button" hover-class="tile-volunteer-hover" @click="openVolunteerSheet">
+                  <up-icon name="plus-people-fill" color="#E63946" size="24" />
                 </view>
               </view>
 
@@ -522,6 +610,63 @@ onUnload(() => { if (countdownTimer) { clearInterval(countdownTimer); countdownT
         </template>
       </view>
     </template>
+
+    <up-popup v-model:show="showVolunteerSheet" mode="bottom" round="24">
+      <view class="volunteer-sheet">
+        <view class="sheet-handle" />
+        <view class="sheet-title-row">
+          <text class="sheet-title">Find a volunteer</text>
+          <up-icon name="close" @click="showVolunteerSheet = false" />
+        </view>
+        <view v-if="volunteerFeedback" class="volunteer-feedback">
+          <up-icon name="checkmark-circle" color="#2e7d32" size="18" />
+          <text>{{ volunteerFeedback }}</text>
+        </view>
+        <up-input
+          v-model="volunteerQuery"
+          placeholder="Search by name or student ID..."
+          prefixIcon="search"
+          border="surround"
+          clearable
+        />
+        <view v-if="volunteerSearching" class="search-state">
+          <up-loading-icon mode="circle" />
+          <text>Searching...</text>
+        </view>
+        <view v-else-if="volunteerSearchError" class="search-state">
+          <text>{{ volunteerSearchError }}</text>
+        </view>
+        <view v-else-if="volunteerQuery.length < 2" class="search-state">
+          <text class="search-emoji">🔎</text>
+          <text>Enter at least 2 characters to search students.</text>
+        </view>
+        <view v-else-if="!volunteerResults.length" class="search-state">
+          <text class="search-emoji">😕</text>
+          <text>No students found.</text>
+        </view>
+        <scroll-view v-else scroll-y class="volunteer-results">
+          <view
+            v-for="student in volunteerResults"
+            :key="student.student_id"
+            class="volunteer-result"
+            :class="{ added: isStudentVolunteer(student.student_id) }"
+            @click="addVolunteer(student)"
+          >
+            <view class="student-avatar">{{ student.name.slice(0, 1).toUpperCase() }}</view>
+            <view class="student-copy">
+              <text class="student-name">{{ student.name }}</text>
+              <text class="field-hint">
+                {{ student.university_id }} · {{ student.department || 'Department not set' }}
+                <text v-if="student.year"> · Year {{ student.year }}</text>
+              </text>
+            </view>
+            <up-loading-icon v-if="addingVolunteerId === student.student_id" mode="circle" />
+            <view v-else-if="isStudentVolunteer(student.student_id)" class="added-badge">Already Added</view>
+            <up-icon v-else name="plus-circle" color="#E63946" />
+          </view>
+        </scroll-view>
+      </view>
+    </up-popup>
   </view>
 </template>
 
@@ -642,4 +787,24 @@ onUnload(() => { if (countdownTimer) { clearInterval(countdownTimer); countdownT
 .empty-emoji { font-size: 56rpx; }
 .empty-title { color: $text-primary; font-size: 28rpx; font-weight: 800; }
 .empty-hint { color: $text-secondary; font-size: 22rpx; line-height: 1.5; }
+
+/* Volunteer sheet (mirrors the reviewer sheet in create-activity) */
+.tile-volunteer-button { flex-shrink: 0; width: 64rpx; height: 64rpx; display: flex; align-items: center; justify-content: center; border-radius: 18rpx; background: #fff0ef; }
+.tile-volunteer-hover { opacity: .65; }
+.volunteer-sheet { min-height: 60vh; max-height: 78vh; background: #fff; padding: 28rpx 32rpx calc(34rpx + env(safe-area-inset-bottom)); }
+.sheet-handle { width: 70rpx; height: 8rpx; border-radius: 99rpx; background: #ddd; margin: 0 auto 22rpx; }
+.sheet-title-row { display: flex; align-items: center; justify-content: space-between; }
+.sheet-title { display: block; font-size: 34rpx; font-weight: 800; margin-bottom: 18rpx; }
+.volunteer-feedback { display: flex; align-items: center; gap: 8rpx; margin: 12rpx 0; padding: 12rpx 16rpx; border-radius: 14rpx; background: #edf7ee; color: #2e7d32; font-size: 22rpx; }
+.search-state { min-height: 360rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16rpx; color: $text-secondary; text-align: center; }
+.search-emoji { font-size: 56rpx; }
+.volunteer-results { height: 520rpx; margin-top: 18rpx; }
+.volunteer-result { display: flex; align-items: center; gap: 16rpx; padding: 20rpx 4rpx; border-bottom: 1rpx solid #eee; }
+.volunteer-result.added .student-avatar { background: #e0e0e0; color: #9e9e9e; }
+.volunteer-result.added .student-name { color: #9e9e9e; }
+.student-avatar { width: 68rpx; height: 68rpx; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: $primary-gradient; color: #fff; font-size: 30rpx; font-weight: 800; }
+.student-copy { flex: 1; min-width: 0; }
+.student-name { display: block; font-weight: 800; font-size: 26rpx; }
+.field-hint { display: block; margin: 8rpx 0 4rpx 12rpx; color: $text-secondary; font-size: 22rpx; }
+.added-badge { flex-shrink: 0; padding: 8rpx 14rpx; border-radius: 8rpx; background: #e0e0e0; color: #757575; font-size: 19rpx; }
 </style>
