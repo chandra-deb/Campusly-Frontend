@@ -468,6 +468,21 @@ onUnload(() => {
           </view>
 
           <template v-else-if="prioritySession">
+            <view class="session-tile">
+              <view class="session-icon"><up-icon name="calendar" color="#fff" size="24" /></view>
+              <view class="session-copy">
+                <view class="session-top">
+                  <text class="session-label">Session {{ prioritySession.session_number }}</text>
+                  <text class="session-state" :class="sessionStateClass(prioritySessionDisplayStatus)">{{ sessionStateLabel(prioritySessionDisplayStatus) }}</text>
+                </view>
+                <text class="session-time">{{ formatSessionTime(prioritySession) }}</text>
+                <text class="session-location">{{ prioritySession.location || 'Location to be announced' }}</text>
+              </view>
+              <view class="tile-volunteer-button" hover-class="tile-volunteer-hover" @click="openVolunteerSheet">
+                <up-icon name="plus-people-fill" color="#E63946" size="24" />
+              </view>
+            </view>
+
             <view v-if="livePriorityWindow" class="live-window-card">
               <view class="live-window-head">
                 <view class="live-note">
@@ -487,52 +502,35 @@ onUnload(() => {
               </view>
             </view>
 
-            <template v-else>
-              <view class="session-tile">
-                <view class="session-icon"><up-icon name="calendar" color="#fff" size="24" /></view>
-                <view class="session-copy">
-                  <view class="session-top">
-                    <text class="session-label">Session {{ prioritySession.session_number }}</text>
-                    <text class="session-state" :class="sessionStateClass(prioritySessionDisplayStatus)">{{ sessionStateLabel(prioritySessionDisplayStatus) }}</text>
-                  </view>
-                  <text class="session-time">{{ formatSessionTime(prioritySession) }}</text>
-                  <text class="session-location">{{ prioritySession.location || 'Location to be announced' }}</text>
+            <view v-else-if="prioritySessionDisplayStatus !== 'COMPLETED'" class="attendance-card">
+              <view class="attendance-head">
+                <view class="attendance-copy">
+                  <text class="attendance-title">Attendance window</text>
+                  <text class="attendance-sub">{{ attendanceSubLabel }}</text>
                 </view>
-                <view class="tile-volunteer-button" hover-class="tile-volunteer-hover" @click="openVolunteerSheet">
-                  <up-icon name="plus-people-fill" color="#E63946" size="24" />
-                </view>
+                <text v-if="queuedPriorityWindow" class="window-status" :class="queuedWindowPhase">{{ queuedWindowLabel }}</text>
               </view>
 
-              <view v-if="prioritySessionDisplayStatus !== 'COMPLETED'" class="attendance-card">
-                <view class="attendance-head">
-                  <view class="attendance-copy">
-                    <text class="attendance-title">Attendance window</text>
-                    <text class="attendance-sub">{{ attendanceSubLabel }}</text>
-                  </view>
-                  <text v-if="queuedPriorityWindow" class="window-status" :class="queuedWindowPhase">{{ queuedWindowLabel }}</text>
+              <template v-if="queuedPriorityWindow">
+                <view class="window-details">
+                  <text class="window-number">Window {{ queuedPriorityWindow.window_number }}</text>
+                  <text class="window-time">{{ formatWindowRange(queuedPriorityWindow) }}</text>
                 </view>
+                <view v-if="queuedWindowPhase === 'stopped'" class="window-actions">
+                  <up-button type="primary" size="small" :loading="windowActionLoading('activate')" :disabled="windowActionBlocked('activate')" @click="activatePriorityWindow(queuedPriorityWindow)">Activate to resume</up-button>
+                </view>
+                <view class="create-toggle" hover-class="create-toggle-hover" @click="createFormOpen = !createFormOpen">{{ createFormOpen ? 'Cancel new window' : '＋ Create another window' }}</view>
+              </template>
 
-                <template v-if="queuedPriorityWindow">
-                  <view class="window-details">
-                    <text class="window-number">Window {{ queuedPriorityWindow.window_number }}</text>
-                    <text class="window-time">{{ formatWindowRange(queuedPriorityWindow) }}</text>
-                  </view>
-                  <view v-if="queuedWindowPhase === 'stopped'" class="window-actions">
-                    <up-button type="primary" size="small" :loading="windowActionLoading('activate')" :disabled="windowActionBlocked('activate')" @click="activatePriorityWindow(queuedPriorityWindow)">Activate to resume</up-button>
-                  </view>
-                  <view class="create-toggle" hover-class="create-toggle-hover" @click="createFormOpen = !createFormOpen">{{ createFormOpen ? 'Cancel new window' : '＋ Create another window' }}</view>
-                </template>
-
-                <template v-if="!queuedPriorityWindow || createFormOpen">
-                  <text class="field-label">{{ queuedPriorityWindow ? 'New window duration' : 'Window duration' }}</text>
-                  <view class="duration-chips">
-                    <view v-for="preset in durationPresets" :key="preset" class="duration-chip" :class="{ selected: Number(attendanceDuration) === preset }" @click="pickDuration(preset)">{{ preset }} min</view>
-                  </view>
-                  <up-input v-model="attendanceDuration" type="number" border="surround" placeholder="Custom minutes (1–60)" />
-                  <up-button type="primary" :loading="windowActionLoading('create')" :disabled="windowActionBlocked('create')" @click="createPriorityWindow">Create attendance window</up-button>
-                </template>
-              </view>
-            </template>
+              <template v-if="!queuedPriorityWindow || createFormOpen">
+                <text class="field-label">{{ queuedPriorityWindow ? 'New window duration' : 'Window duration' }}</text>
+                <view class="duration-chips">
+                  <view v-for="preset in durationPresets" :key="preset" class="duration-chip" :class="{ selected: Number(attendanceDuration) === preset }" @click="pickDuration(preset)">{{ preset }} min</view>
+                </view>
+                <up-input v-model="attendanceDuration" type="number" border="surround" placeholder="Custom minutes (1–60)" />
+                <up-button type="primary" :loading="windowActionLoading('create')" :disabled="windowActionBlocked('create')" @click="createPriorityWindow">Create attendance window</up-button>
+              </template>
+            </view>
           </template>
 
           <view v-else class="no-session">
