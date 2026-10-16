@@ -155,6 +155,24 @@ export function shouldDisplayWindow(
     return upcoming.length > 0 && upcoming[0].id === window.id;
 }
 
+/**
+ * Close-countdown copy for a live window — same wording/rounding as the
+ * president dashboard's `windowCountdownLabel`. Returns '' when `closesAt`
+ * is unparseable so callers can hide the label.
+ */
+export function windowCloseCountdownLabel(closesAt: string, nowMs: number = Date.now()): string {
+    const closesMs = Date.parse(closesAt);
+    if (!Number.isFinite(closesMs)) {
+        return '';
+    }
+    const remaining = closesMs - nowMs;
+    if (remaining <= 0) {
+        return 'Closing now';
+    }
+    const minutes = Math.ceil(remaining / 60000);
+    return minutes <= 1 ? 'Closes in under a minute' : `Closes in ${minutes} min`;
+}
+
 // --- Home-window helpers ---
 
 export function isVolunteerWindowReady(response: VolunteerHomeWindowResponse): boolean {
