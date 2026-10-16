@@ -4,6 +4,7 @@ import type {
     ManualMarkResponse,
     RegisteredStudentsResponse,
     ShiftEndResponse,
+    VolunteerAssignment,
     VolunteerHomeWindowResponse,
     VolunteerScansResponse,
     VolunteerShiftInfo,
@@ -11,6 +12,7 @@ import type {
 import {
     mapManualMarkResponse,
     mapRegisteredStudentsResponse,
+    mapSessionVolunteers,
     mapShiftEndResponse,
     mapVolunteerHomeWindowResponse,
     mapVolunteerScansResponse,
@@ -84,6 +86,29 @@ export async function searchRegisteredStudents(
     // Deliberately NOT unwrapApiPayload: this body has its own top-level
     // `results` key, which that helper would strip to a bare array.
     return mapRegisteredStudentsResponse(response);
+}
+
+/** GET /sessions/{id}/volunteers — volunteers assigned to the session. */
+export async function getSessionVolunteers(sessionId: number): Promise<VolunteerAssignment[]> {
+    const response = await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.SESSION_VOLUNTEERS(sessionId),
+        method: 'GET',
+    });
+    // Same envelope caveat as searchRegisteredStudents: the body has its own
+    // top-level `volunteers` key, so the mapper handles unwrapping itself.
+    return mapSessionVolunteers(response);
+}
+
+/**
+ * POST /sessions/{id}/volunteers — assign students to the session (expects 201).
+ * Not idempotent: re-assigning an existing volunteer returns 409.
+ */
+export async function assignVolunteers(sessionId: number, studentIds: number[]): Promise<void> {
+    await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.SESSION_VOLUNTEERS(sessionId),
+        method: 'POST',
+        data: { student_ids: studentIds },
+    });
 }
 
 /**

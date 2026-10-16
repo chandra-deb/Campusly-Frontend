@@ -115,6 +115,21 @@ export interface ManualMarkResponse {
     verifiedBy: string | null;
 }
 
+/** A volunteer assigned to a session (president management view). */
+export interface VolunteerAssignment {
+    /** DB record id of the assignment — NOT used by QR codes. */
+    volunteerId: number;
+    /** Volunteer's student id — the id assign/remove endpoints take. */
+    studentId: number;
+    universityStudentId: string;
+    name: string;
+    isActive: boolean;
+    isOnShift: boolean;
+    /** ISO-8601 UTC, or null when the volunteer never started a shift. */
+    shiftStartedAt: string | null;
+    totalScans: number;
+}
+
 // --- Window predicates ---
 
 function toTime(value: string): number {
@@ -425,6 +440,34 @@ export function mapRegisteredStudentsResponse(raw: unknown): RegisteredStudentsR
         results,
         total: readNumber(source.total, results.length),
     };
+}
+
+export function mapVolunteerAssignment(raw: unknown): VolunteerAssignment {
+    const source = asRecord(raw);
+    return {
+        volunteerId: readNumber(source.volunteer_id),
+        studentId: readNumber(source.student_id),
+        universityStudentId: readString(source.university_student_id),
+        name: readString(source.name, 'Unknown'),
+        isActive: source.is_active !== false,
+        isOnShift: source.is_on_shift === true,
+        shiftStartedAt: readNullableString(source.shift_started_at),
+        totalScans: readNumber(source.total_scans),
+    };
+}
+
+export function mapSessionVolunteers(raw: unknown): VolunteerAssignment[] {
+    // Same envelope caveat as mapRegisteredStudentsResponse: unwrap only a
+    // genuine `{ data: ... }` wrapper, since the endpoint body has its own
+    // top-level `volunteers` key (and `session_id`/`activity_title` siblings).
+    if (Array.isArray(raw)) {
+        return raw.map(mapVolunteerAssignment);
+    }
+    const envelope = asRecord(raw);
+    const source = asRecord(envelope.data ?? raw);
+    return Array.isArray(source.volunteers)
+        ? source.volunteers.map(mapVolunteerAssignment)
+        : [];
 }
 
 export function mapManualMarkResponse(raw: unknown): ManualMarkResponse {
