@@ -139,8 +139,8 @@ async function refreshPriorityWindows() {
 async function createPriorityWindow() {
   if (!prioritySession.value) return;
   const duration = Number(attendanceDuration.value);
-  if (!Number.isInteger(duration) || duration < 1 || duration > 120) {
-    uni.showToast({ title: 'Enter a duration from 1 to 120 minutes', icon: 'none' });
+  if (!Number.isInteger(duration) || duration < 1 || duration > 60) {
+    uni.showToast({ title: 'Enter a duration from 1 to 60 minutes', icon: 'none' });
     return;
   }
   const sessionStart = new Date(prioritySession.value.start_time);
@@ -159,13 +159,10 @@ async function createPriorityWindow() {
   }
   attendanceBusy.value = true;
   try {
-    await createAttendanceWindow(prioritySession.value.id, {
-      is_live: sessionIsInProgress,
-      duration_minutes: duration,
-      opens_at: opensAt.toISOString(),
-      closes_at: closesAt.toISOString(),
-      attendance_mode: attendanceMode.value,
-    });
+    // Backend enforces exclusive modes: live sends duration only, scheduled sends times only.
+    await createAttendanceWindow(prioritySession.value.id, sessionIsInProgress
+      ? { is_live: true, duration_minutes: duration, attendance_mode: attendanceMode.value }
+      : { is_live: false, opens_at: opensAt.toISOString(), closes_at: closesAt.toISOString(), attendance_mode: attendanceMode.value });
     await refreshPriorityWindows();
     uni.showToast({ title: 'Attendance window created', icon: 'success' });
   } catch (error) {
