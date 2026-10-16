@@ -60,7 +60,7 @@ export function mapWindowAttendanceStats(raw: unknown): WindowAttendanceStats {
     return { window_id: Number(p.window_id ?? 0), window_number: Number(p.window_number ?? 0), opens_at: String(p.opens_at ?? ''), closes_at: p.closes_at == null ? undefined : String(p.closes_at), is_active: Boolean(p.is_active), is_expired: Boolean(p.is_expired), activity_id: Number(p.activity_id ?? 0), activity_name: String(p.activity_name ?? ''), session_number: Number(p.session_number ?? 0), total_registered: Number(p.total_registered ?? students.length), total_scanned: Number(p.total_scanned ?? 0), students };
 }
 export interface AttendanceWindow { id: number; session_id: number; window_number: number; qr_token: string; opens_at: string; closes_at?: string; is_active: boolean; attendance_mode?: string }
-export interface CreateAttendanceWindowPayload { is_live: boolean; duration_minutes?: number; opens_at?: string; closes_at?: string; attendance_mode: 'STATIC_QR' | 'VOLUNTEER' }
+export interface CreateAttendanceWindowPayload { is_live: boolean; duration_minutes?: number; opens_at?: string; closes_at?: string; attendance_mode: 'VOLUNTEER' }
 export function mapAttendanceWindows(raw: unknown): AttendanceWindow[] {
     const p = unwrapApiPayload<unknown>(raw); return (Array.isArray(p) ? p : []).map((v) => { const x = v as Record<string, unknown>; return { id: Number(x.id ?? 0), session_id: Number(x.session_id ?? 0), window_number: Number(x.window_number ?? 0), qr_token: String(x.qr_token ?? ''), opens_at: String(x.opens_at ?? ''), closes_at: x.closes_at == null ? undefined : String(x.closes_at), is_active: Boolean(x.is_active), attendance_mode: x.attendance_mode == null ? undefined : String(x.attendance_mode) }; });
 }
