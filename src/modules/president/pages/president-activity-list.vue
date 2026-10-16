@@ -9,6 +9,7 @@ import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
 
 type ActivityTab = 'ALL' | 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
+type WindowPhase = 'live' | 'scheduled' | 'stopped' | 'past';
 
 const activityTabs: Array<{ value: ActivityTab; label: string }> = [
   { value: 'ALL', label: 'All' },
@@ -33,6 +34,7 @@ const priorityDetail = ref<ActivityDetailWithSessions | null>(null);
 const priorityWindows = ref<AttendanceWindow[]>([]);
 const attendanceDuration = ref('30');
 const attendanceBusy = ref(false);
+const createFormOpen = ref(false);
 const more = ref(true);
 const now = ref(Date.now());
 let skip = 0;
@@ -44,16 +46,29 @@ const activeTabLabel = computed(() => activityTabs.find((item) => item.value ===
 const priorityActivity = computed(() => choosePriorityActivity(activities.value));
 const prioritySession = computed(() => choosePrioritySession(priorityDetail.value?.sessions ?? []));
 const prioritySessionIsToday = computed(() => Boolean(prioritySession.value && isSameDay(new Date(prioritySession.value.start_time), new Date())));
-const activePriorityWindow = computed(() => priorityWindows.value.find((item: AttendanceWindow) => item.is_active));
-const displayedPriorityWindow = computed(() => activePriorityWindow.value ?? priorityWindows.value[0] ?? null);
+const prioritySessionDisplayStatus = computed(() => (prioritySession.value ? sessionDisplayStatus(prioritySession.value) : ''));
+const prioritySessionIsLive = computed(() => prioritySessionDisplayStatus.value === 'IN_PROGRESS');
+const livePriorityWindow = computed(() => priorityWindows.value.find((item) => windowPhase(item) === 'live') ?? null);
+const stoppedPriorityWindow = computed(() => priorityWindows.value.find((item) => windowPhase(item) === 'stopped') ?? null);
+const scheduledPriorityWindow = computed(() => priorityWindows.value
+  .filter((item) => windowPhase(item) === 'scheduled')
+  .sort((first, second) => new Date(first.opens_at).getTime() - new Date(second.opens_at).getTime())[0] ?? null);
+const queuedPriorityWindow = computed(() => stoppedPriorityWindow.value ?? scheduledPriorityWindow.value);
+const queuedWindowPhase = computed(() => (queuedPriorityWindow.value ? windowPhase(queuedPriorityWindow.value) : null));
+const queuedWindowLabel = computed(() => (queuedWindowPhase.value === 'stopped' ? 'Deactivated' : 'Scheduled'));
+const hasRunningWindows = computed(() => priorityWindows.value.some((item) => windowPhase(item) !== 'past'));
+const shouldTickClock = computed(() => hasRunningWindows.value || prioritySessionIsLive.value);
+const attendanceSubLabel = computed(() => {
+  if (!queuedPriorityWindow.value) return 'Set up a window so students can attend';
+  return queuedWindowPhase.value === 'stopped' ? 'Attendance is stopped' : 'Will open automatically';
+});
 const priorityAction = computed(() => {
   if (!prioritySession.value) return priorityActivity.value?.status === 'DRAFT' ? 'Continue setup' : 'Open management';
-  if (prioritySession.value.status === 'COMPLETED') return 'View attendance';
-  if (activePriorityWindow.value) return 'Manage attendance';
-  return prioritySessionIsToday.value ? 'Open attendance' : 'Prepare attendance';
+  if (prioritySessionDisplayStatus.value === 'COMPLETED') return 'View attendance';
+  return 'Session details';
 });
 const windowCountdownLabel = computed(() => {
-  const windowItem = activePriorityWindow.value;
+  const windowItem = livePriorityWindow.value;
   if (!windowItem) return '';
   if (!windowItem.closes_at) return 'Open ended';
   const closesAt = new Date(windowItem.closes_at).getTime();
@@ -72,6 +87,25 @@ function isSameDay(first: Date, second: Date): boolean {
   return startOfDay(first) === startOfDay(second);
 }
 
+function windowPhase(windowItem: AttendanceWindow): WindowPhase {
+  const opensAt = new Date(windowItem.opens_at).getTime();
+  const closesRaw = windowItem.closes_at ? new Date(windowItem.closes_at).getTime() : null;
+  const closesAt = closesRaw !== null && !Number.isNaN(closesRaw) ? closesRaw : null;
+  if (closesAt !== null && now.value >= closesAt) return 'past';
+  if (!windowItem.is_active) return 'stopped';
+  return !Number.isNaN(opensAt) && now.value < opensAt ? 'scheduled' : 'live';
+}
+
+// The backend stores a static session status (created as SCHEDULED and never updated),
+// so live/completed state has to be derived from the clock instead.
+function sessionDisplayStatus(session: PresidentActivitySession): string {
+  const start = new Date(session.start_time).getTime();
+  const end = new Date(session.end_time).getTime();
+  if (!Number.isNaN(end) && now.value >= end) return 'COMPLETED';
+  if (!Number.isNaN(start) && !Number.isNaN(end) && now.value >= start) return 'IN_PROGRESS';
+  return session.status;
+}
+
 function choosePriorityActivity(items: ActivitySummary[]): ActivitySummary | null {
   const todayItems = items.filter((item) => item.status !== 'COMPLETED' && item.status !== 'CANCELLED'
     && item.start_date && item.end_date
@@ -88,10 +122,13 @@ function choosePriorityActivity(items: ActivitySummary[]): ActivitySummary | nul
 }
 
 function choosePrioritySession(sessions: PresidentActivitySession[]): PresidentActivitySession | null {
-  const active = sessions.find((session) => session.status === 'IN_PROGRESS');
+  const active = sessions.find((session) => sessionDisplayStatus(session) === 'IN_PROGRESS');
   if (active) return active;
   const upcoming = sessions
-    .filter((session) => session.status !== 'COMPLETED' && session.status !== 'CANCELLED')
+    .filter((session) => {
+      const display = sessionDisplayStatus(session);
+      return display !== 'COMPLETED' && display !== 'CANCELLED';
+    })
     .sort((first, second) => new Date(first.start_time).getTime() - new Date(second.start_time).getTime());
   return upcoming[0] ?? sessions[sessions.length - 1] ?? null;
 }
@@ -155,7 +192,7 @@ function pickDuration(minutes: number) {
 }
 
 function syncCountdownTimer() {
-  const shouldRun = Boolean(activePriorityWindow.value?.closes_at);
+  const shouldRun = shouldTickClock.value;
   if (shouldRun && !countdownTimer) {
     countdownTimer = setInterval(() => { now.value = Date.now(); }, 30000);
   } else if (!shouldRun && countdownTimer) {
@@ -164,7 +201,7 @@ function syncCountdownTimer() {
   }
 }
 
-watch(activePriorityWindow, syncCountdownTimer, { immediate: true });
+watch(shouldTickClock, syncCountdownTimer, { immediate: true });
 
 async function fetchPriorityDetail() {
   if (!priorityActivity.value) return;
@@ -172,9 +209,11 @@ async function fetchPriorityDetail() {
   detailError.value = false;
   priorityDetail.value = null;
   priorityWindows.value = [];
+  createFormOpen.value = false;
   try {
     priorityDetail.value = await getActivityDetailForPresident(priorityActivity.value.id);
     if (prioritySession.value) priorityWindows.value = await getSessionWindows(prioritySession.value.id);
+    now.value = Date.now();
   } catch (error) {
     detailError.value = true;
     handlePresidentApiError(error);
@@ -186,6 +225,7 @@ async function fetchPriorityDetail() {
 async function refreshPriorityWindows() {
   if (!prioritySession.value) return;
   priorityWindows.value = await getSessionWindows(prioritySession.value.id);
+  now.value = Date.now();
 }
 
 async function createPriorityWindow() {
@@ -216,6 +256,7 @@ async function createPriorityWindow() {
       ? { is_live: true, duration_minutes: duration, attendance_mode: 'VOLUNTEER' }
       : { is_live: false, opens_at: opensAt.toISOString(), closes_at: closesAt.toISOString(), attendance_mode: 'VOLUNTEER' });
     await refreshPriorityWindows();
+    createFormOpen.value = false;
     uni.showToast({ title: 'Attendance window created', icon: 'success' });
   } catch (error) {
     if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not create window', icon: 'none' });
@@ -237,26 +278,17 @@ async function togglePriorityWindow(windowItem: AttendanceWindow) {
   }
 }
 
-function extendPriorityWindow(windowItem: AttendanceWindow) {
-  uni.showModal({
-    title: 'Extend attendance window',
-    editable: true,
-    placeholderText: 'Additional minutes (1-120)',
-    content: '30',
-    success: (result) => {
-      if (!result.confirm) return;
-      const minutes = Number(result.content);
-      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 120) {
-        uni.showToast({ title: 'Enter 1-120 minutes', icon: 'none' });
-        return;
-      }
-      attendanceBusy.value = true;
-      void extendAttendanceWindow(windowItem.id, minutes)
-        .then(refreshPriorityWindows)
-        .catch((error) => { if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not extend window', icon: 'none' }); })
-        .finally(() => { attendanceBusy.value = false; });
-    },
-  });
+async function extendPriorityWindow(windowItem: AttendanceWindow) {
+  attendanceBusy.value = true;
+  try {
+    await extendAttendanceWindow(windowItem.id, 5);
+    await refreshPriorityWindows();
+    uni.showToast({ title: 'Added 5 minutes', icon: 'success' });
+  } catch (error) {
+    if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not extend window', icon: 'none' });
+  } finally {
+    attendanceBusy.value = false;
+  }
 }
 
 async function fetchActivities(reset = false) {
@@ -343,52 +375,68 @@ onUnload(() => { if (countdownTimer) { clearInterval(countdownTimer); countdownT
           </view>
 
           <template v-else-if="prioritySession">
-            <view class="session-tile">
-              <view class="session-icon"><up-icon name="calendar" color="#fff" size="24" /></view>
-              <view class="session-copy">
-                <view class="session-top">
-                  <text class="session-label">Session {{ prioritySession.session_number }}</text>
-                  <text class="session-state" :class="sessionStateClass(prioritySession.status)">{{ sessionStateLabel(prioritySession.status) }}</text>
-                </view>
-                <text class="session-time">{{ formatSessionTime(prioritySession) }}</text>
-                <text class="session-location">{{ prioritySession.location || 'Location to be announced' }}</text>
-              </view>
-            </view>
-
-            <view v-if="prioritySession.status !== 'COMPLETED'" class="attendance-card">
-              <view class="attendance-head">
-                <view class="attendance-copy">
-                  <text class="attendance-title">Attendance window</text>
-                  <text class="attendance-sub">{{ displayedPriorityWindow ? (displayedPriorityWindow.is_active ? 'Students can attend now' : 'Window is ready to activate') : 'Set up a window so students can attend' }}</text>
-                </view>
-                <text v-if="displayedPriorityWindow" class="window-status" :class="{ live: displayedPriorityWindow.is_active }">{{ displayedPriorityWindow.is_active ? 'Live' : 'Ready' }}</text>
-              </view>
-
-              <template v-if="displayedPriorityWindow">
-                <view class="window-details">
-                  <text class="window-number">Window {{ displayedPriorityWindow.window_number }}</text>
-                  <text class="window-time">{{ formatWindowRange(displayedPriorityWindow) }}</text>
-                </view>
-                <view v-if="activePriorityWindow" class="live-note">
+            <view v-if="livePriorityWindow" class="live-window-card">
+              <view class="live-window-head">
+                <view class="live-note">
                   <view class="live-dot" />
-                  <text>Live now · {{ windowCountdownLabel }}</text>
+                  <text>Attendance is live</text>
                 </view>
-                <view class="window-actions">
-                  <up-button size="small" type="primary" :loading="attendanceBusy" @click="togglePriorityWindow(displayedPriorityWindow)">{{ displayedPriorityWindow.is_active ? 'Deactivate' : 'Activate' }}</up-button>
-                  <up-button size="small" :plain="true" :disabled="attendanceBusy" @click="extendPriorityWindow(displayedPriorityWindow)">Extend</up-button>
-                  <up-button size="small" :plain="true" :disabled="attendanceBusy" @click="showShiftQr">Show QR</up-button>
-                </view>
-              </template>
-
-              <template v-else>
-                <text class="field-label">Window duration</text>
-                <view class="duration-chips">
-                  <view v-for="preset in durationPresets" :key="preset" class="duration-chip" :class="{ selected: Number(attendanceDuration) === preset }" @click="pickDuration(preset)">{{ preset }} min</view>
-                </view>
-                <up-input v-model="attendanceDuration" type="number" border="surround" placeholder="Custom minutes (1–60)" />
-                <up-button type="primary" :loading="attendanceBusy" @click="createPriorityWindow">Create attendance window</up-button>
-              </template>
+                <text class="live-countdown">{{ windowCountdownLabel }}</text>
+              </view>
+              <view class="window-details">
+                <text class="window-number">Window {{ livePriorityWindow.window_number }}</text>
+                <text class="window-time">{{ formatWindowRange(livePriorityWindow) }}</text>
+              </view>
+              <view class="window-actions">
+                <up-button size="small" type="primary" @click="showShiftQr">Show QR</up-button>
+                <up-button size="small" :plain="true" :loading="attendanceBusy" @click="extendPriorityWindow(livePriorityWindow)">＋5 min</up-button>
+                <up-button size="small" :plain="true" :disabled="attendanceBusy" @click="togglePriorityWindow(livePriorityWindow)">Deactivate</up-button>
+              </view>
             </view>
+
+            <template v-else>
+              <view class="session-tile">
+                <view class="session-icon"><up-icon name="calendar" color="#fff" size="24" /></view>
+                <view class="session-copy">
+                  <view class="session-top">
+                    <text class="session-label">Session {{ prioritySession.session_number }}</text>
+                    <text class="session-state" :class="sessionStateClass(prioritySessionDisplayStatus)">{{ sessionStateLabel(prioritySessionDisplayStatus) }}</text>
+                  </view>
+                  <text class="session-time">{{ formatSessionTime(prioritySession) }}</text>
+                  <text class="session-location">{{ prioritySession.location || 'Location to be announced' }}</text>
+                </view>
+              </view>
+
+              <view v-if="prioritySessionDisplayStatus !== 'COMPLETED'" class="attendance-card">
+                <view class="attendance-head">
+                  <view class="attendance-copy">
+                    <text class="attendance-title">Attendance window</text>
+                    <text class="attendance-sub">{{ attendanceSubLabel }}</text>
+                  </view>
+                  <text v-if="queuedPriorityWindow" class="window-status" :class="queuedWindowPhase">{{ queuedWindowLabel }}</text>
+                </view>
+
+                <template v-if="queuedPriorityWindow">
+                  <view class="window-details">
+                    <text class="window-number">Window {{ queuedPriorityWindow.window_number }}</text>
+                    <text class="window-time">{{ formatWindowRange(queuedPriorityWindow) }}</text>
+                  </view>
+                  <view v-if="queuedWindowPhase === 'stopped'" class="window-actions">
+                    <up-button type="primary" size="small" :loading="attendanceBusy" @click="togglePriorityWindow(queuedPriorityWindow)">Activate to resume</up-button>
+                  </view>
+                  <view class="create-toggle" hover-class="create-toggle-hover" @click="createFormOpen = !createFormOpen">{{ createFormOpen ? 'Cancel new window' : '＋ Create another window' }}</view>
+                </template>
+
+                <template v-if="!queuedPriorityWindow || createFormOpen">
+                  <text class="field-label">{{ queuedPriorityWindow ? 'New window duration' : 'Window duration' }}</text>
+                  <view class="duration-chips">
+                    <view v-for="preset in durationPresets" :key="preset" class="duration-chip" :class="{ selected: Number(attendanceDuration) === preset }" @click="pickDuration(preset)">{{ preset }} min</view>
+                  </view>
+                  <up-input v-model="attendanceDuration" type="number" border="surround" placeholder="Custom minutes (1–60)" />
+                  <up-button type="primary" :loading="attendanceBusy" @click="createPriorityWindow">Create attendance window</up-button>
+                </template>
+              </view>
+            </template>
           </template>
 
           <view v-else class="no-session">
@@ -472,7 +520,7 @@ onUnload(() => { if (countdownTimer) { clearInterval(countdownTimer); countdownT
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 
-.page { min-height: 100vh; background: $background; padding: 30rpx 32rpx calc(48rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 28rpx; }
+.page { min-height: 100vh; background: $background; padding: 24rpx 20rpx calc(48rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 28rpx; }
 
 /* Header */
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
@@ -483,63 +531,71 @@ onUnload(() => { if (countdownTimer) { clearInterval(countdownTimer); countdownT
 .muted { color: $text-secondary; font-size: 22rpx; }
 
 /* Skeletons */
-.skeleton { position: relative; overflow: hidden; background: #ececec; border-radius: 26rpx; }
+.skeleton { position: relative; overflow: hidden; background: $surface-container; border-radius: 26rpx; }
 .hero-skeleton { height: 360rpx; }
 .row-skeleton { height: 150rpx; }
 .skeleton-shine { position: absolute; top: 0; bottom: 0; left: -60%; width: 50%; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .6), rgba(255, 255, 255, 0)); animation: skeleton-shimmer 1.3s ease-in-out infinite; }
 @keyframes skeleton-shimmer { from { transform: translateX(0); } to { transform: translateX(340%); } }
 
 /* Section headings */
-.section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16rpx; }
+.section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
 .section-kicker { display: block; color: $primary; font-size: 22rpx; font-weight: 700; letter-spacing: 1rpx; text-transform: uppercase; }
 .section-title { display: block; margin-top: 4rpx; color: $text-primary; font-size: 30rpx; font-weight: 800; }
 .section-count { color: $text-secondary; font-size: 22rpx; }
 
 /* Priority hero card */
-.hero { display: flex; flex-direction: column; margin-top: 18rpx; padding: 28rpx; border-radius: 28rpx; background: $primary-gradient; box-shadow: 0 16rpx 36rpx rgba(230, 57, 70, .22); }
+.hero { display: flex; flex-direction: column; margin-top: 18rpx; padding: 28rpx; border-radius: 28rpx; background: $primary-gradient; box-shadow: 0 16rpx 36rpx rgba($primary, .22); }
 .hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
 .hero-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8rpx; }
-.hero-title { color: #fff; font-size: 34rpx; font-weight: 800; }
+.hero-title { color: $text-on-primary; font-size: 34rpx; font-weight: 800; }
 .hero-meta { color: rgba(255, 255, 255, .85); font-size: 22rpx; }
-.hero-status { flex-shrink: 0; padding: 8rpx 16rpx; border-radius: 999rpx; background: rgba(255, 255, 255, .22); border: 1rpx solid rgba(255, 255, 255, .4); color: #fff; font-size: 20rpx; font-weight: 700; }
+.hero-status { flex-shrink: 0; padding: 8rpx 16rpx; border-radius: 999rpx; background: rgba(255, 255, 255, .22); border: 1rpx solid rgba(255, 255, 255, .4); color: $text-on-primary; font-size: 20rpx; font-weight: 700; }
 .hero-loading, .hero-error { display: flex; align-items: center; gap: 12rpx; margin-top: 22rpx; padding: 20rpx; border-radius: 18rpx; background: rgba(255, 255, 255, .14); color: rgba(255, 255, 255, .92); font-size: 22rpx; }
 .hero-error { justify-content: space-between; }
 .hero-retry { flex-shrink: 0; padding: 10rpx 24rpx; border-radius: 999rpx; background: rgba(255, 255, 255, .92); color: $primary; font-size: 21rpx; font-weight: 700; }
 
 /* Session tile */
-.session-tile { display: flex; align-items: center; gap: 18rpx; margin-top: 24rpx; padding: 20rpx; border-radius: 20rpx; background: #fff; }
-.session-icon { width: 64rpx; height: 64rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 18rpx; background: $primary-gradient; box-shadow: 0 8rpx 16rpx rgba(230, 57, 70, .25); }
+.session-tile { display: flex; align-items: center; gap: 18rpx; margin-top: 24rpx; padding: 20rpx; border-radius: 20rpx; background: $surface; }
+.session-icon { width: 64rpx; height: 64rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 18rpx; background: $primary-gradient; box-shadow: 0 8rpx 16rpx rgba($primary, .25); }
 .session-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
 .session-top { display: flex; align-items: center; gap: 12rpx; }
 .session-label { color: $text-primary; font-size: 23rpx; font-weight: 700; }
 .session-state { padding: 4rpx 12rpx; border-radius: 999rpx; font-size: 19rpx; font-weight: 700; }
 .session-state.live { background: #e9f7ec; color: #2e7d32; }
 .session-state.scheduled { background: #e8f1fd; color: #1565c0; }
-.session-state.done { background: #f0f0f0; color: $text-secondary; }
+.session-state.done { background: $surface-dim; color: $text-secondary; }
 .session-state.cancelled { background: #fdecea; color: #c62828; }
 .session-time { color: $text-primary; font-size: 28rpx; font-weight: 800; }
 .session-location { color: $text-secondary; font-size: 22rpx; }
 
 /* Attendance window */
-.attendance-card { display: flex; flex-direction: column; gap: 16rpx; margin-top: 18rpx; padding: 22rpx; border-radius: 20rpx; background: #fff; }
+.attendance-card { display: flex; flex-direction: column; gap: 16rpx; margin-top: 18rpx; padding: 22rpx; border-radius: 20rpx; background: $surface; }
 .attendance-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
 .attendance-copy { display: flex; flex-direction: column; gap: 4rpx; }
 .attendance-title { color: $text-primary; font-size: 27rpx; font-weight: 800; }
 .attendance-sub { color: $text-secondary; font-size: 21rpx; }
-.window-status { flex-shrink: 0; padding: 6rpx 14rpx; border-radius: 999rpx; background: #f0f0f0; color: $text-secondary; font-size: 19rpx; font-weight: 700; }
-.window-status.live { background: #e9f7ec; color: #2e7d32; }
+.window-status { flex-shrink: 0; padding: 6rpx 14rpx; border-radius: 999rpx; background: $surface-dim; color: $text-secondary; font-size: 19rpx; font-weight: 700; }
+.window-status.scheduled { background: #e8f1fd; color: #1565c0; }
+.window-status.stopped { background: #fff1db; color: #a45d00; }
 .window-details { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
 .window-number { flex-shrink: 0; padding: 6rpx 12rpx; border-radius: 10rpx; background: #fff0ef; color: $primary; font-size: 20rpx; font-weight: 700; }
 .window-time { color: $text-primary; font-size: 23rpx; font-weight: 700; }
-.live-note { display: flex; align-items: center; gap: 10rpx; color: #2e7d32; font-size: 22rpx; font-weight: 700; }
+.live-note { display: flex; align-items: center; gap: 10rpx; color: $success; font-size: 22rpx; font-weight: 700; }
 .live-dot { width: 14rpx; height: 14rpx; border-radius: 50%; background: $success; animation: live-pulse 1.6s ease-in-out infinite; }
-@keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 6rpx rgba(76, 175, 80, .14); } 50% { box-shadow: 0 0 0 12rpx rgba(76, 175, 80, .06); } }
+@keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 6rpx rgba($success, .14); } 50% { box-shadow: 0 0 0 12rpx rgba($success, .06); } }
+
+/* Live window card */
+.live-window-card { display: flex; flex-direction: column; gap: 16rpx; margin-top: 24rpx; padding: 22rpx; border-radius: 20rpx; background: #fff; border: 2rpx solid rgba($success, .4); box-shadow: 0 10rpx 24rpx rgba($success, .14); }
+.live-window-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.live-countdown { flex-shrink: 0; color: $success; font-size: 22rpx; font-weight: 700; }
 .window-actions { display: flex; gap: 12rpx; }
 .window-actions > * { flex: 1; }
 .field-label { color: $text-primary; font-size: 22rpx; font-weight: 700; }
 .duration-chips { display: flex; flex-wrap: wrap; gap: 12rpx; }
-.duration-chip { flex-shrink: 0; padding: 12rpx 24rpx; border-radius: 999rpx; background: #f4f4f5; color: $text-secondary; font-size: 22rpx; font-weight: 700; }
-.duration-chip.selected { background: $primary-gradient; color: #fff; box-shadow: 0 6rpx 12rpx rgba(230, 57, 70, .18); }
+.duration-chip { flex-shrink: 0; padding: 12rpx 24rpx; border-radius: 999rpx; background: $surface-container; color: $text-secondary; font-size: 22rpx; font-weight: 700; }
+.duration-chip.selected { background: $primary-gradient; color: $text-on-primary; box-shadow: 0 6rpx 12rpx rgba($primary, .18); }
+.create-toggle { align-self: flex-start; color: $primary; font-size: 22rpx; font-weight: 700; }
+.create-toggle-hover { opacity: .7; }
 
 /* Hero states and actions */
 .no-session { display: flex; flex-direction: column; gap: 6rpx; margin: 24rpx 0 6rpx; color: #fff; font-size: 26rpx; font-weight: 700; }
@@ -553,9 +609,9 @@ onUnload(() => { if (countdownTimer) { clearInterval(countdownTimer); countdownT
 /* Activity list */
 .activity-section { display: flex; flex-direction: column; gap: 18rpx; }
 .tabs { width: 100%; white-space: nowrap; }
-.tab { display: inline-flex; margin-right: 12rpx; padding: 14rpx 28rpx; border-radius: 999rpx; background: #ececec; color: $text-secondary; font-size: 23rpx; font-weight: 600; }
-.tab.active { background: $primary-gradient; color: #fff; font-weight: 800; box-shadow: 0 8rpx 16rpx rgba(230, 57, 70, .25); }
-.activity-card { display: flex; align-items: center; gap: 20rpx; padding: 24rpx; border-radius: 24rpx; background: #fff; border: 1rpx solid #f0f0f0; box-shadow: 0 10rpx 24rpx rgba(24, 24, 27, .05); }
+.tab { display: inline-flex; margin-right: 12rpx; padding: 14rpx 28rpx; border-radius: 999rpx; background: $surface-container; color: $text-secondary; font-size: 23rpx; font-weight: 600; }
+.tab.active { background: $primary-gradient; color: $text-on-primary; font-weight: 800; box-shadow: 0 8rpx 16rpx rgba($primary, .25); }
+.activity-card { display: flex; align-items: center; gap: 20rpx; padding: 24rpx; border-radius: 24rpx; background: $surface; border: 1rpx solid $surface-dim; box-shadow: $shadow-ambient; }
 .activity-card-hover { background: #fafafa; }
 .type-tile { width: 84rpx; height: 84rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 20rpx; }
 .activity-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8rpx; }
@@ -574,7 +630,7 @@ onUnload(() => { if (countdownTimer) { clearInterval(countdownTimer); countdownT
 .list-end { padding: 8rpx 0 4rpx; color: $text-hint; font-size: 21rpx; text-align: center; }
 
 /* Empty states */
-.empty-state { display: flex; flex-direction: column; align-items: center; gap: 12rpx; padding: 56rpx 32rpx; border-radius: 24rpx; background: #fff; border: 1rpx dashed #e5e5e5; text-align: center; }
+.empty-state { display: flex; flex-direction: column; align-items: center; gap: 12rpx; padding: 56rpx 32rpx; border-radius: 24rpx; background: #fff; border: 1rpx dashed $border; text-align: center; }
 .empty-emoji { font-size: 56rpx; }
 .empty-title { color: $text-primary; font-size: 28rpx; font-weight: 800; }
 .empty-hint { color: $text-secondary; font-size: 22rpx; line-height: 1.5; }
