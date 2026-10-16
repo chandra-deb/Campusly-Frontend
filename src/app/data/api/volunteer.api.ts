@@ -81,7 +81,9 @@ export async function searchRegisteredStudents(
         url: VOLUNTEER_ENDPOINTS.REGISTERED_STUDENTS(sessionId, query, limit),
         method: 'GET',
     });
-    return mapRegisteredStudentsResponse(unwrapApiPayload<unknown>(response));
+    // Deliberately NOT unwrapApiPayload: this body has its own top-level
+    // `results` key, which that helper would strip to a bare array.
+    return mapRegisteredStudentsResponse(response);
 }
 
 /**

@@ -391,11 +391,21 @@ export function mapRegisteredStudent(raw: unknown): RegisteredStudent {
 }
 
 export function mapRegisteredStudentsResponse(raw: unknown): RegisteredStudentsResponse {
-    const source = asRecord(raw);
+    // Unwrap only a genuine `{ data: ... }` envelope here. The shared
+    // `unwrapApiPayload` also treats a top-level `results` key as an envelope,
+    // which would discard this endpoint's own `{ query, results, total }` body
+    // and leave `query`/`total` unrecoverable.
+    if (Array.isArray(raw)) {
+        const bare = raw.map(mapRegisteredStudent);
+        return { query: '', results: bare, total: bare.length };
+    }
+    const envelope = asRecord(raw);
+    const source = asRecord(envelope.data ?? raw);
+    const results = Array.isArray(source.results) ? source.results.map(mapRegisteredStudent) : [];
     return {
         query: readString(source.query),
-        results: Array.isArray(source.results) ? source.results.map(mapRegisteredStudent) : [],
-        total: readNumber(source.total),
+        results,
+        total: readNumber(source.total, results.length),
     };
 }
 
