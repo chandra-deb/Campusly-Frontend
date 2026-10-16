@@ -34,6 +34,7 @@ import {
     isWindowOpen,
     latestScanTimestamp,
     shouldDisplayWindow,
+    windowCloseCountdownLabel,
 } from '@/app/data/models/volunteer.models';
 
 type ShiftPhase = 'pre' | 'starting' | 'active' | 'error';
@@ -49,6 +50,9 @@ const canTakeOver = ref(false);
 const secretKey = ref('');
 const studentId = ref(0);
 const localSyncMs = ref(0);
+/** Reactive clock — the 1s rotation timer advances it so time-based
+ *  computeds (window open/closed) flip without any other state change. */
+const nowMs = ref(Date.now());
 const shiftInfo = ref<VolunteerShiftInfo | null>(null);
 const selectedWindowId = ref(0);
 const currentQrUrl = ref('');
@@ -118,14 +122,15 @@ const windowBadge = computed(() => {
 /** QR vs upcoming vs closed sub-state of an active shift. */
 const displayState = computed((): 'qr' | 'upcoming' | 'closed' => {
     const windows = shiftInfo.value?.activeWindows ?? [];
+    const now = nowMs.value;
     if (!windows.length) {
         return 'qr';
     }
-    if (windows.length > 0 && windows.every((w) => isWindowExpired(w))) {
+    if (windows.length > 0 && windows.every((w) => isWindowExpired(w, now))) {
         return 'closed';
     }
     const window = selectedWindow.value;
-    if (window && !isWindowOpen(window)) {
+    if (window && !isWindowOpen(window, now)) {
         return 'upcoming';
     }
     return 'qr';
@@ -136,12 +141,21 @@ const upcomingHint = computed(() => {
     if (!window) {
         return 'Window will open soon';
     }
-    const ms = Date.parse(window.opensAt) - Date.now();
+    const ms = Date.parse(window.opensAt) - nowMs.value;
     const mins = Math.max(0, Math.round(ms / 60000));
     if (mins < 1) {
         return 'Attendance starts in under a minute';
     }
     return `Attendance starts in ${mins} minute${mins === 1 ? '' : 's'}`;
+});
+
+/** Live close countdown in the shift header; hidden unless the QR is up. */
+const windowCountdownLabel = computed((): string => {
+    const window = selectedWindow.value;
+    if (!window || displayState.value !== 'qr') {
+        return '';
+    }
+    return windowCloseCountdownLabel(window.closesAt, nowMs.value);
 });
 
 // --- Manual attendance entry ---
@@ -370,9 +384,9 @@ function currentBaseUrl(): string {
     return resolveQrBaseUrl(configured, origin);
 }
 
-function pickDisplayWindow(windows: ActiveWindow[]): ActiveWindow | null {
-    const displayable = windows.filter((w) => shouldDisplayWindow(w, windows));
-    return displayable.find((w) => isWindowOpen(w)) ?? displayable[0] ?? null;
+function pickDisplayWindow(windows: ActiveWindow[], now: number): ActiveWindow | null {
+    const displayable = windows.filter((w) => shouldDisplayWindow(w, windows, now));
+    return displayable.find((w) => isWindowOpen(w, now)) ?? displayable[0] ?? null;
 }
 
 function renderQrCode(): void {
@@ -417,10 +431,10 @@ function reselectWindowIfNeeded(): void {
         return;
     }
     const current = windows.find((w) => w.id === selectedWindowId.value);
-    if (current && shouldDisplayWindow(current, windows)) {
+    if (current && shouldDisplayWindow(current, windows, nowMs.value)) {
         return;
     }
-    const next = pickDisplayWindow(windows);
+    const next = pickDisplayWindow(windows, nowMs.value);
     // Auto-switch if the displayable window changed.
     // A new window means a new feed: reset cursor + list so early check-ins
     // in the new window (older than the previous cursor) are not skipped.
@@ -436,7 +450,12 @@ function reselectWindowIfNeeded(): void {
 }
 
 async function onTick(): Promise<void> {
-    const nowSec = Date.now() / 1000;
+    const now = Date.now();
+    // Advance the reactive clock first: displayState and upcomingHint
+    // re-evaluate on every tick, so a window closing (or opening) flips
+    // the screen immediately instead of waiting for unrelated updates.
+    nowMs.value = now;
+    const nowSec = now / 1000;
     if (currentInterval(nowSec) !== lastInterval) {
         reselectWindowIfNeeded();
         await refreshQr();
@@ -598,9 +617,11 @@ async function startShift(): Promise<void> {
         // Memory only: secret + ids never leave these refs except into HMAC/QR.
         secretKey.value = info.secretKey;
         studentId.value = info.studentId;
-        localSyncMs.value = Date.now();
+        const now = Date.now();
+        localSyncMs.value = now;
+        nowMs.value = now;
         shiftInfo.value = info;
-        const window = pickDisplayWindow(info.activeWindows);
+        const window = pickDisplayWindow(info.activeWindows, now);
         if (!window) {
             phase.value = 'error';
             errorMessage.value = 'No attendance window is available for this session right now.';
@@ -795,8 +816,13 @@ onUnmounted(() => {
                     <text class="shift-activity">{{ activityTitle }}</text>
                     <text class="shift-session">Session {{ sessionNumber }} · {{ totalScanCount }} checked in</text>
                 </view>
-                <view v-if="windowBadge && displayState === 'qr'" class="window-pill">
-                    <text class="window-pill-text">{{ windowBadge }}</text>
+                <view class="shift-meta">
+                    <view v-if="windowBadge && displayState === 'qr'" class="window-pill">
+                        <text class="window-pill-text">{{ windowBadge }}</text>
+                    </view>
+                    <view v-if="windowCountdownLabel" class="countdown-pill">
+                        <text class="countdown-text">{{ windowCountdownLabel }}</text>
+                    </view>
                 </view>
                 <button class="end-shift-btn" :disabled="isEndingShift" @click="requestEndShift">
                     {{ isEndingShift ? 'Ending…' : 'End Shift' }}
@@ -1153,9 +1179,15 @@ onUnmounted(() => {
     margin-top: 2px;
 }
 
-.window-pill {
-    display: inline-block;
+.shift-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: $spacing-sm;
     margin-top: $spacing-sm;
+}
+
+.window-pill {
     background: rgba(22, 163, 74, 0.12);
     border-radius: $radius-full;
     padding: 4px 14px;
@@ -1165,6 +1197,19 @@ onUnmounted(() => {
     font-size: $label-sm-size;
     color: $success;
     font-weight: 600;
+}
+
+.countdown-pill {
+    background: rgba(22, 163, 74, 0.12);
+    border-radius: $radius-full;
+    padding: 4px 14px;
+}
+
+.countdown-text {
+    font-size: $label-sm-size;
+    color: $success;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
 }
 
 .qr-section {
@@ -1615,7 +1660,7 @@ onUnmounted(() => {
         flex: 1;
     }
 
-    .window-pill {
+    .shift-meta {
         margin-top: 0;
         flex-shrink: 0;
     }
