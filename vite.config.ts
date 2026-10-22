@@ -1,9 +1,37 @@
 import { defineConfig } from "vite";
 import uni from "@dcloudio/vite-plugin-uni";
+import { VitePWA } from "vite-plugin-pwa";
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [uni()],
+  plugins: [
+    uni(),
+    VitePWA({
+      registerType: "autoUpdate",
+      injectRegister: "auto",
+      workbox: {
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
+        navigateFallback: "/index.html",
+        navigateFallbackDenylist: [/^\/api\//],
+        cleanupOutdatedCaches: true,
+        skipWaiting: true,
+        clientsClaim: true,
+      },
+      manifest: {
+        name: "CAMS",
+        short_name: "CAMS",
+        description: "CAMS H5 App",
+        start_url: "/",
+        display: "standalone",
+        background_color: "#ffffff",
+        theme_color: "#ffffff",
+        icons: [
+          { src: "/static/logo.png", sizes: "192x192", type: "image/png" },
+          { src: "/static/logo.png", sizes: "512x512", type: "image/png" },
+        ],
+      },
+    }),
+  ],
   server: {
     watch: {
       ignored: ["**/node_modules/**", "**/dist/**", "**/camps_app/**", "**/.git/**"],

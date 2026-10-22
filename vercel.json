@@ -33,6 +33,19 @@
             ]
         },
         {
+            "source": "/(sw\\.js|workbox-.*\\.js|manifest\\.webmanifest|registerSW\\.js)",
+            "headers": [
+                {
+                    "key": "Cache-Control",
+                    "value": "no-cache"
+                },
+                {
+                    "key": "X-Content-Type-Options",
+                    "value": "nosniff"
+                }
+            ]
+        },
+        {
             "source": "/((?!assets/|static/).*)",
             "headers": [
                 {
