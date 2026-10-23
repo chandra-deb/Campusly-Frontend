@@ -72,6 +72,14 @@ function clearSearchTimer() {
 
 function onSearchQueryInput() {
   clearSearchTimer();
+  if (selectedStudent.value) {
+    progressRequestSequence += 1;
+    selectedStudent.value = null;
+    progress.value = null;
+    progressError.value = '';
+    isProgressLoading.value = false;
+    selectedStudentNoLongerRegistered.value = false;
+  }
   hasSearched.value = false;
   activeSearchQuery.value = '';
   const query = searchQuery.value.trim();
@@ -325,8 +333,7 @@ onUnload(() => {
 
 <template>
   <view class="page">
-    <template v-if="!selectedStudent">
-      <view class="hero-card">
+    <view v-if="!selectedStudent" class="hero-card">
         <view class="hero-head">
           <view class="hero-heading-copy">
             <text class="hero-kicker">{{ activityTitle || 'ACTIVITY ATTENDANCE' }}</text>
@@ -357,14 +364,15 @@ onUnload(() => {
             <text class="hero-stat-value">On this list</text>
           </view>
         </view>
-      </view>
+    </view>
 
-      <view class="search-card">
-        <text class="search-title">Find a student</text>
-        <up-input v-model="searchQuery" placeholder="Name or university student ID" border="surround" clearable @confirm="searchNow" />
-        <text class="search-note">Enter at least 2 characters. Results update after a short pause.</text>
-      </view>
+    <view class="search-card">
+      <text class="search-title">Find a student</text>
+      <up-input v-model="searchQuery" placeholder="Name or university student ID" border="surround" clearable @confirm="searchNow" />
+      <text class="search-note">Enter at least 2 characters. Results update after a short pause.</text>
+    </view>
 
+    <template v-if="!selectedStudent">
       <view v-if="isLoading && !hasLoadedRegistrations" class="state-card">
         <up-loading-icon mode="circle" />
         <text class="state-copy">Loading registered students…</text>
