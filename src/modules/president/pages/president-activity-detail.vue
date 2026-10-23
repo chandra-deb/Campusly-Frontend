@@ -320,6 +320,12 @@ function remove(session: PresidentActivitySession) {
 
 function go(route: string, query: string) { uni.navigateTo({ url: `${toPageUrl(route)}?${query}` }); }
 
+function openAttendanceRoster() {
+  const activityId = activity.value?.id;
+  if (!activityId || !Number.isInteger(activityId)) return;
+  go(APP_ROUTES.PRESIDENT_ROSTER, `activityId=${activityId}`);
+}
+
 async function publish() {
   if (!activity.value || !activity.value.sessions.length) {
     uni.showToast({ title: 'Add at least one session before publishing', icon: 'none' });
@@ -411,7 +417,7 @@ onUnload(() => {
 
     <view class="links">
       <up-button :plain="true" @click="go(APP_ROUTES.PRESIDENT_REGISTRATIONS, `activityId=${id}`)">Registrations</up-button>
-      <up-button :plain="true" @click="go(APP_ROUTES.PRESIDENT_ROSTER, `activityId=${id}`)">Attendance roster</up-button>
+      <up-button :plain="true" :disabled="!activity" @click="openAttendanceRoster">Attendance roster</up-button>
     </view>
 
     <view class="section-head"><view><text class="section">Sessions</text><text class="section-hint">Attendance and stats stay with each session</text></view><up-button size="small" type="primary" @click="edit()">+ Add</up-button></view>

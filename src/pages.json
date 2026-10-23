@@ -129,7 +129,7 @@
 		},
 		{
 			"path": "modules/president/pages/president-roster",
-			"style": { "navigationBarTitleText": "Attendance Roster" }
+			"style": { "navigationBarTitleText": "Attendance Roster", "enablePullDownRefresh": true }
 		},
 		{
 			"path": "modules/president/pages/president-student-lookup",
