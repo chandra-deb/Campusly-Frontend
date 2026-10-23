@@ -301,6 +301,21 @@ function formatPercent(completedSessions: number): string {
   return Math.min(100, Math.max(0, Number.isFinite(rate) ? rate : 0)) + '%';
 }
 
+function avatarInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  if (parts.length >= 2) {
+    return `${parts[0]?.[0] ?? ''}${parts[parts.length - 1]?.[0] ?? ''}`.toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase();
+}
+
+function avatarColor(name: string): string {
+  const palette = ['#E63946', '#FF8C42', '#FFD700', '#4CAF50', '#2196F3', '#722ED1', '#13C2C2'];
+  const code = Array.from(name).reduce((sum, char) => sum + char.charCodeAt(0), 0);
+  return palette[code % palette.length] ?? '#E63946';
+}
+
 onLoad(async (query = {}) => {
   if (!await load()) return bounceOutOfPresidentArea();
   activityId.value = parseActivityId(query.activityId ?? query.id);
@@ -388,13 +403,29 @@ onUnload(() => {
               class="student-card"
               @click="selectStudent(student)"
             >
-              <view class="avatar">{{ student.student_name.trim().slice(0, 1).toUpperCase() || '?' }}</view>
+              <view
+                class="avatar"
+                :style="{
+                  color: avatarColor(student.student_name),
+                  borderColor: avatarColor(student.student_name),
+                  backgroundColor: `${avatarColor(student.student_name)}22`,
+                }"
+              >
+                <text>{{ avatarInitials(student.student_name) }}</text>
+              </view>
               <view class="student-copy">
-                <text class="student-name">{{ student.student_name || 'Unknown student' }}</text>
-                <text class="student-meta">
-                  {{ student.student_university_id || 'Student ID unavailable' }}
-                  <template v-if="student.student_department"> · {{ student.student_department }}</template>
-                </text>
+                <view class="student-name-row">
+                  <text class="student-name">{{ student.student_name || 'Unknown student' }}</text>
+                  <view class="student-status-badge"><text>Registered</text></view>
+                </view>
+                <view class="student-meta-row">
+                  <text class="student-id-label">ID</text>
+                  <text class="student-meta">{{ student.student_university_id || 'Student ID unavailable' }}</text>
+                </view>
+                <view v-if="student.student_department" class="student-meta-row">
+                  <up-icon name="grid" size="14" color="#666666" />
+                  <text class="student-meta">{{ student.student_department }}</text>
+                </view>
               </view>
               <view class="student-open">
                 <text>VIEW</text>
@@ -543,12 +574,16 @@ onUnload(() => {
 .count-badge { flex-shrink: 0; margin-left: auto; padding: 6rpx 12rpx; border-radius: $radius-full; color: $primary-dark; background: rgba($primary, .1); font-size: 19rpx; font-weight: 700; }
 .journey-list { display: flex; flex-direction: column; gap: $spacing-sm; }
 .student-list { display: grid; grid-template-columns: minmax(0, 1fr); }
-.student-card { min-width: 0; min-height: 78px; padding: $spacing-sm; border-left: 4px solid $primary; border-radius: $radius; display: flex; align-items: center; gap: $spacing-sm; background: #fff7f4; }
-.student-card:active { background: #fff0eb; }
-.avatar { width: 42px; height: 42px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: $primary-gradient; color: #fff; font-size: 18px; font-weight: 800; }
-.student-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4rpx; }
-.student-name { overflow: hidden; color: $text-primary; font-size: 23rpx; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-.student-meta { overflow: hidden; font-size: 19rpx; text-overflow: ellipsis; white-space: nowrap; }
+.student-card { min-width: 0; padding: $spacing-md; border: 1px solid $border; border-radius: $radius-lg; display: flex; align-items: center; gap: $spacing-sm; background: $surface; box-shadow: $shadow-ambient; }
+.student-card:active { background: rgba($primary, .04); }
+.avatar { width: 72rpx; height: 72rpx; flex: none; border: 2px solid $primary; border-radius: $radius-full; display: flex; align-items: center; justify-content: center; font-size: $body-md-size; font-weight: $h3-weight; }
+.student-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: $spacing-xs; }
+.student-name-row { min-width: 0; display: flex; align-items: center; gap: $spacing-xs; }
+.student-name { min-width: 0; flex: 1; overflow: hidden; color: $text-primary; font-size: $h3-size; font-weight: $h3-weight; text-overflow: ellipsis; white-space: nowrap; }
+.student-meta-row { min-width: 0; display: flex; align-items: center; gap: $spacing-xs; color: $text-secondary; font-size: $label-sm-size; }
+.student-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.student-id-label { flex: none; padding: 2rpx 8rpx; border-radius: $radius-sm; color: $text-secondary; background: rgba($primary, .08); font-size: $label-sm-size; font-weight: $label-bold-weight; }
+.student-status-badge { flex-shrink: 0; padding: 4rpx 12rpx; border-radius: $radius-full; color: #166534; background: #ecfdf3; font-size: $label-sm-size; font-weight: $label-bold-weight; }
 .student-open { flex-shrink: 0; display: flex; align-items: center; gap: 4rpx; color: $text-secondary; font-size: 16rpx; font-weight: 700; letter-spacing: .5rpx; }
 .state-card { min-height: 180px; padding: $spacing-lg; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: $spacing-sm; text-align: center; }
 .empty-state,.searching-state { min-height: 140px; padding: $spacing-md; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: $spacing-xs; text-align: center; }
@@ -599,10 +634,11 @@ onUnload(() => {
   .summary-stat-value { font-size: 14px; }
   .summary-stat-label { font-size: 12px; }
   .journey-wrap { border-radius: 16px; }
-  .student-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .student-card { min-width: 0; padding: 16px; }
-  .student-name,.session-title { font-size: 16px; }
-  .avatar { width: 46px; height: 46px; font-size: 18px; }
+.student-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.student-card { min-width: 0; padding: 16px; }
+.student-name,.session-title { font-size: 16px; }
+.avatar { width: 46px; height: 46px; font-size: 18px; }
+.student-status-badge { font-size: 11px; }
   .session-status { font-size: 12px; }
 }
 
