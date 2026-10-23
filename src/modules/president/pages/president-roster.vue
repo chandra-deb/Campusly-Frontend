@@ -263,25 +263,43 @@ onUnload(() => {
 </script>
 
 <template>
-  <view class="page-shell">
-    <view v-if="!selectedStudent" class="page">
-      <view class="page-heading">
-        <view class="heading-copy">
-          <text class="eyebrow">{{ activityTitle || 'ACTIVITY ATTENDANCE' }}</text>
-          <text class="title">Attendance roster</text>
-          <text class="description">Search registered students to view their session-by-session attendance progress.</text>
+  <view class="page">
+    <template v-if="!selectedStudent">
+      <view class="hero-card">
+        <view class="hero-head">
+          <view class="hero-heading-copy">
+            <text class="hero-kicker">{{ activityTitle || 'ACTIVITY ATTENDANCE' }}</text>
+            <text class="hero-title">Attendance roster</text>
+          </view>
+          <up-button
+            class="hero-action"
+            size="small"
+            :plain="true"
+            :loading="isRefreshing"
+            :disabled="isLoading || isRefreshing || !activityId"
+            :custom-style="{ width: 'auto', color: '#fff', backgroundColor: 'rgba(255,255,255,0.15)', borderColor: 'rgba(255,255,255,0.3)', borderRadius: '30rpx' }"
+            @click="refreshRegistrations"
+          >Refresh</up-button>
         </view>
-        <up-button
-          class="refresh-button"
-          size="small"
-          :plain="true"
-          :loading="isRefreshing"
-          :disabled="isLoading || isRefreshing || !activityId"
-          @click="refreshRegistrations"
-        >Refresh</up-button>
+        <text class="hero-subtitle">Search registered students and review their session-by-session attendance.</text>
+        <view class="hero-stats">
+          <view class="hero-stat">
+            <text class="hero-stat-label">Registered</text>
+            <text class="hero-stat-value">{{ registrations.length }}</text>
+          </view>
+          <view class="hero-stat">
+            <text class="hero-stat-label">Showing</text>
+            <text class="hero-stat-value">{{ matchingStudents.length }}</text>
+          </view>
+          <view class="hero-stat">
+            <text class="hero-stat-label">Search</text>
+            <text class="hero-stat-value">On this list</text>
+          </view>
+        </view>
       </view>
 
-      <view class="search-box">
+      <view class="search-card">
+        <text class="search-title">Find a student</text>
         <up-input v-model="searchQuery" placeholder="Search name or university student ID" border="surround" clearable />
         <text class="search-note">Search happens on this list; it won’t send a request for each keystroke.</text>
       </view>
@@ -297,60 +315,104 @@ onUnload(() => {
       </view>
       <template v-else>
         <view v-if="registrationsError" class="inline-error">Could not refresh the student list: {{ registrationsError }}</view>
-        <view v-if="registrations.length" class="list-heading">
-          <text class="section-title">Registered students</text>
-          <text class="result-count">{{ matchingStudents.length }} shown</text>
+
+        <view v-if="registrations.length" class="journey-wrap">
+          <view class="journey-header">
+            <text class="journey-icon">👥</text>
+            <text class="section-title">Registered students</text>
+            <text class="count-badge">{{ matchingStudents.length }} shown</text>
+          </view>
+          <view v-if="!matchingStudents.length" class="empty-state">
+            <text class="empty-icon">⌕</text>
+            <text class="state-title">No student matches “{{ searchQuery.trim() }}”</text>
+            <text class="state-copy">Search by the student’s name or university ID.</text>
+          </view>
+          <view v-else class="journey-list student-list">
+            <view
+              v-for="student in matchingStudents"
+              :key="student.student_id"
+              class="student-card"
+              @click="selectStudent(student)"
+            >
+              <view class="avatar">{{ student.student_name.trim().slice(0, 1).toUpperCase() || '?' }}</view>
+              <view class="student-copy">
+                <text class="student-name">{{ student.student_name || 'Unknown student' }}</text>
+                <text class="student-meta">
+                  {{ student.student_university_id || 'Student ID unavailable' }}
+                  <template v-if="student.student_department"> · {{ student.student_department }}</template>
+                </text>
+              </view>
+              <view class="student-open">
+                <text>VIEW</text>
+                <up-icon name="arrow-right" color="#9aa0a6" size="16" />
+              </view>
+            </view>
+          </view>
         </view>
 
-        <view v-if="!registrations.length" class="state-card">
-          <text class="state-icon">▢</text>
-          <text class="state-title">No registered students</text>
-          <text class="state-copy">The attendance roster will appear once students register for this activity.</text>
-        </view>
-        <view v-else-if="!matchingStudents.length" class="state-card">
-          <text class="state-icon">⌕</text>
-          <text class="state-title">No student matches “{{ searchQuery.trim() }}”</text>
-          <text class="state-copy">Search by the student’s name or university ID.</text>
-        </view>
-        <view v-else class="student-list">
-          <view
-            v-for="student in matchingStudents"
-            :key="student.student_id"
-            class="student-card"
-            @click="selectStudent(student)"
-          >
-            <view class="avatar">{{ student.student_name.trim().slice(0, 1).toUpperCase() || '?' }}</view>
-            <view class="student-copy">
-              <text class="student-name">{{ student.student_name || 'Unknown student' }}</text>
-              <text class="student-meta">
-                {{ student.student_university_id || 'Student ID unavailable' }}
-                <template v-if="student.student_department"> · {{ student.student_department }}</template>
-              </text>
-            </view>
-            <up-icon name="arrow-right" color="#9aa0a6" size="18" />
+        <view v-else class="journey-wrap empty-roster">
+          <view class="journey-header">
+            <text class="journey-icon">👥</text>
+            <text class="section-title">Registered students</text>
+          </view>
+          <view class="empty-state">
+            <text class="empty-icon">▢</text>
+            <text class="state-title">No registered students</text>
+            <text class="state-copy">The attendance roster will appear once students register for this activity.</text>
           </view>
         </view>
       </template>
-    </view>
+    </template>
 
-    <view v-else class="page detail-page">
-      <view class="detail-toolbar">
-        <view class="back-link" @click="returnToStudents">
-          <up-icon name="arrow-left" color="#3976e8" size="18" />
-          <text>Attendance roster</text>
+    <template v-else>
+      <view class="hero-card detail-hero">
+        <view class="hero-head">
+          <view class="hero-heading-copy">
+            <text class="hero-kicker">{{ activityTitle || 'ACTIVITY ATTENDANCE' }}</text>
+            <text class="hero-title">Attendance progress</text>
+          </view>
+          <view class="hero-action back-action" @click="returnToStudents">
+            <up-icon name="arrow-left" color="#fff" size="16" />
+            <text>Roster</text>
+          </view>
         </view>
-        <text class="toolbar-activity">{{ activityTitle }}</text>
+        <text class="hero-subtitle">Session-by-session attendance record</text>
+        <template v-if="progress">
+          <view class="progress-row">
+            <text class="progress-text">Session completion</text>
+            <text class="progress-text">{{ Math.round(completionPercentage) }}%</text>
+          </view>
+          <view class="progress-track"><view class="progress-fill" :style="{ width: formatPercent(progress.completed_sessions) }" /></view>
+          <view class="hero-stats">
+            <view class="hero-stat">
+              <text class="hero-stat-label">Sessions</text>
+              <text class="hero-stat-value">{{ progress.completed_sessions }}/{{ progress.total_sessions }}</text>
+            </view>
+            <view class="hero-stat">
+              <text class="hero-stat-label">Windows</text>
+              <text class="hero-stat-value">{{ progress.attended_windows }}/{{ progress.total_windows }}</text>
+            </view>
+            <view class="hero-stat">
+              <text class="hero-stat-label">Rate</text>
+              <text class="hero-stat-value">{{ Math.round(completionPercentage) }}%</text>
+            </view>
+          </view>
+        </template>
       </view>
 
-      <view class="selected-student">
-        <view class="avatar">{{ selectedStudent.student_name.trim().slice(0, 1).toUpperCase() || '?' }}</view>
+      <view class="student-identity-card">
+        <view class="avatar identity-avatar">{{ selectedStudent.student_name.trim().slice(0, 1).toUpperCase() || '?' }}</view>
         <view class="student-copy">
+          <text class="identity-label">Student</text>
           <text class="student-name">{{ selectedStudent.student_name || 'Unknown student' }}</text>
           <text class="student-meta">
             {{ selectedStudent.student_university_id || 'Student ID unavailable' }}
             <template v-if="selectedStudent.student_department"> · {{ selectedStudent.student_department }}</template>
           </text>
         </view>
+        <text class="registered-badge" :class="{ 'registered-badge--stale': selectedStudentNoLongerRegistered }">
+          {{ selectedStudentNoLongerRegistered ? 'NO LONGER REGISTERED' : 'REGISTERED' }}
+        </text>
       </view>
 
       <view v-if="selectedStudentNoLongerRegistered" class="stale-note">
@@ -371,131 +433,138 @@ onUnload(() => {
       </view>
 
       <template v-else-if="progress">
-        <view class="progress-summary">
-          <view class="summary-heading">
-            <view>
-              <text class="summary-eyebrow">ATTENDANCE</text>
-              <text class="summary-count">{{ progress.completed_sessions }} / {{ progress.total_sessions }}</text>
-              <text class="summary-label">sessions completed</text>
-            </view>
-            <view class="summary-badge">{{ Math.round(completionPercentage) }}%</view>
-          </view>
-          <view class="progress-track"><view class="progress-fill" :style="{ width: formatPercent(progress.completed_sessions) }" /></view>
-          <text class="summary-meta">{{ progress.attended_windows }} of {{ progress.total_windows }} attendance windows scanned</text>
-        </view>
-
         <view v-if="possiblyWithdrawn" class="withdrawal-hint">This student may have withdrawn since the roster loaded. Refresh the student list to confirm.</view>
 
-        <view class="section-heading">
-          <text class="section-title">Sessions</text>
-          <text class="result-count">{{ progress.sessions.length }} total</text>
-        </view>
-
-        <view v-if="!progress.sessions.length" class="state-card">
-          <text class="state-icon">▢</text>
-          <text class="state-title">No sessions scheduled</text>
-          <text class="state-copy">This activity does not have any attendance sessions yet.</text>
-        </view>
-        <view v-else class="session-list">
-          <view v-for="session in orderedSessions" :key="session.session_id" class="session-card" :class="'session-' + sessionStatus(session)">
-            <view class="session-copy">
-              <text class="session-title">Session {{ session.session_number }}</text>
-              <text class="session-date">{{ formatSessionDate(session) }}<template v-if="formatSessionTime(session)"> · {{ formatSessionTime(session) }}</template></text>
-            </view>
-            <view class="session-attendance">
-              <text class="window-count">{{ session.attended_windows }} / {{ session.total_windows }}</text>
-              <text class="session-status" :class="'status-' + sessionStatus(session)">{{ sessionStatusLabel(session) }}</text>
+        <view class="journey-wrap">
+          <view class="journey-header">
+            <text class="journey-icon">🏆</text>
+            <text class="section-title">Session Journey</text>
+            <text class="count-badge">{{ progress.sessions.length }} total</text>
+          </view>
+          <view v-if="!progress.sessions.length" class="empty-state">
+            <text class="empty-icon">▢</text>
+            <text class="state-title">No sessions scheduled</text>
+            <text class="state-copy">This activity does not have any attendance sessions yet.</text>
+          </view>
+          <view v-else class="journey-list">
+            <view v-for="session in orderedSessions" :key="session.session_id" class="session-card" :class="'session-card--' + sessionStatus(session)">
+              <view class="session-card-main">
+                <view class="session-icon" :class="'session-icon--' + sessionStatus(session)">
+                  <text class="session-icon-text">{{ sessionStatus(session) === 'complete' ? '✓' : sessionStatus(session) === 'partial' ? '!' : '×' }}</text>
+                </view>
+                <view class="session-info">
+                  <view class="session-info-top">
+                    <view class="session-copy">
+                      <text class="session-title">Session {{ session.session_number }}</text>
+                      <text class="session-date">{{ formatSessionDate(session) }}<template v-if="formatSessionTime(session)"> · {{ formatSessionTime(session) }}</template></text>
+                    </view>
+                    <text class="session-status" :class="'status-' + sessionStatus(session)">{{ sessionStatusLabel(session) }}</text>
+                  </view>
+                  <text class="session-meta">{{ session.attended_windows }}/{{ session.total_windows }} attendance windows scanned</text>
+                </view>
+              </view>
             </view>
           </view>
         </view>
       </template>
-    </view>
+    </template>
   </view>
 </template>
 
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 
-.page-shell { min-height: 100vh; background: $background; }
-.page { box-sizing: border-box; min-height: 100vh; padding: 30rpx; display: flex; flex-direction: column; gap: 18rpx; }
-.page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
-.heading-copy { min-width: 0; display: flex; flex-direction: column; gap: 7rpx; }
-.eyebrow,.summary-eyebrow { color: $primary; font-size: 20rpx; font-weight: 800; letter-spacing: 1rpx; }
-.title { color: $text-primary; font-size: 38rpx; line-height: 1.2; font-weight: 800; }
-.description,.student-meta,.search-note,.state-copy,.summary-meta,.session-date { color: $text-secondary; font-size: 21rpx; line-height: 1.45; }
-.refresh-button { flex-shrink: 0; margin: 0; }
-.search-box,.state-card,.selected-student,.progress-summary,.session-card { background: #fff; border-radius: $radius-xl; box-shadow: $shadow-ambient; }
-.search-box { padding: 16rpx; }
-.search-note { display: block; margin: 10rpx 4rpx 0; font-size: 19rpx; }
-.state-card { min-height: 230rpx; padding: 30rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 13rpx; text-align: center; }
-.inline-error { padding: 12rpx 16rpx; border-radius: 14rpx; color: #ad343d; background: #ffeded; font-size: 20rpx; line-height: 1.4; }
-.state-icon { color: $primary; font-size: 52rpx; }
-.state-title { color: $text-primary; font-size: 27rpx; font-weight: 750; }
-.section-title { color: $text-primary; font-size: 27rpx; font-weight: 800; }
-.list-heading,.section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 4rpx 4rpx 0; }
-.result-count { flex-shrink: 0; color: $text-secondary; font-size: 20rpx; }
-.student-list,.session-list { display: flex; flex-direction: column; gap: 12rpx; }
-.student-card,.selected-student { min-height: 98rpx; padding: 18rpx; display: flex; align-items: center; gap: 14rpx; }
-.student-card { border: 1rpx solid transparent; }
-.student-card:active { border-color: rgba($primary, .28); background: #fffafa; }
-.avatar { width: 60rpx; height: 60rpx; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: $primary-gradient; color: #fff; font-size: 25rpx; font-weight: 800; }
-.student-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5rpx; }
-.student-name { overflow: hidden; color: $text-primary; font-size: 24rpx; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
-.student-meta { overflow: hidden; font-size: 20rpx; text-overflow: ellipsis; white-space: nowrap; }
-.detail-page { padding-top: 22rpx; }
-.detail-toolbar { min-height: 54rpx; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
-.back-link { display: flex; align-items: center; gap: 8rpx; color: $primary; font-size: 22rpx; font-weight: 750; }
-.toolbar-activity { max-width: 48%; overflow: hidden; color: $text-secondary; font-size: 20rpx; text-overflow: ellipsis; white-space: nowrap; }
-.progress-summary { padding: 24rpx; }
-.summary-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
-.summary-heading > view:first-child { display: flex; flex-direction: column; gap: 3rpx; }
-.summary-count { color: $text-primary; font-size: 42rpx; font-weight: 850; line-height: 1.15; }
-.summary-label { color: $text-secondary; font-size: 21rpx; }
-.summary-badge { width: 78rpx; height: 78rpx; border: 5rpx solid #f8d8d9; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: $primary; font-size: 22rpx; font-weight: 850; }
-.progress-track { overflow: hidden; height: 10rpx; margin-top: 20rpx; border-radius: 999rpx; background: #f4e8e8; }
-.progress-fill { height: 100%; border-radius: inherit; background: $primary-gradient; }
-.summary-meta { display: block; margin-top: 10rpx; }
-.stale-note,.withdrawal-hint { padding: 15rpx 18rpx; border: 1rpx solid #f2d5a7; border-radius: 16rpx; background: #fff8e9; color: #80540f; font-size: 20rpx; line-height: 1.45; }
-.loading-detail { display: flex; flex-direction: column; gap: 12rpx; }
-.skeleton-card { padding: 24rpx; display: flex; flex-direction: column; gap: 14rpx; border-radius: $radius-xl; background: #fff; box-shadow: $shadow-ambient; }
-.skeleton-session { min-height: 74rpx; justify-content: center; }
-.skeleton-line { width: 70%; height: 18rpx; border-radius: 999rpx; background: linear-gradient(90deg, #f0f1f3, #fafafa, #f0f1f3); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
-.skeleton-short { width: 34%; height: 14rpx; }
-.skeleton-medium { width: 48%; height: 14rpx; }
-.skeleton-value { width: 24%; height: 34rpx; }
+.page { box-sizing: border-box; min-height: 100vh; padding: $spacing-md; display: flex; flex-direction: column; gap: $spacing-sm; background: $background; }
+.hero-card { border-radius: $radius-lg; padding: $spacing-lg; display: flex; flex-direction: column; gap: $spacing-sm; background: $primary-gradient; box-shadow: $shadow-interactive; }
+.hero-head { display: flex; justify-content: space-between; align-items: center; gap: $spacing-xs; }
+.hero-heading-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4rpx; }
+.hero-kicker { color: rgba(255, 255, 255, .75); font-size: 19rpx; font-weight: 700; letter-spacing: 1rpx; }
+.hero-title { color: $text-on-primary; font-size: 34rpx; line-height: 1.2; font-weight: 700; }
+.hero-subtitle { color: rgba(255, 255, 255, .82); font-size: 22rpx; line-height: 1.45; }
+.hero-action { flex-shrink: 0; width: auto; margin: 0; }
+.back-action { padding: 8rpx 16rpx; border: 1px solid rgba(255, 255, 255, .3); border-radius: 30rpx; display: flex; align-items: center; gap: 8rpx; background: rgba(255, 255, 255, .15); color: #fff; font-size: 21rpx; font-weight: 650; }
+.hero-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: $spacing-xs; }
+.hero-stat { min-width: 0; border-radius: $radius; padding: $spacing-xs; display: flex; flex-direction: column; gap: 6rpx; background: rgba(255, 255, 255, .12); }
+.hero-stat-label { color: rgba(255, 255, 255, .72); font-size: 19rpx; }
+.hero-stat-value { overflow: hidden; color: $text-on-primary; font-size: 25rpx; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.hero-stat:last-child .hero-stat-value { font-size: 20rpx; }
+.progress-row { display: flex; justify-content: space-between; align-items: center; margin-top: 2rpx; }
+.progress-text { color: rgba(255, 255, 255, .9); font-size: 21rpx; font-weight: 600; }
+.progress-track { overflow: hidden; height: 12rpx; border-radius: 999rpx; background: rgba(255, 255, 255, .22); }
+.progress-fill { height: 100%; border-radius: inherit; background: #FFD700; }
+.search-card,.journey-wrap,.state-card,.student-identity-card,.skeleton-card { border-radius: $radius-lg; background: $surface; box-shadow: $shadow-ambient; }
+.search-card { max-width: 760px; padding: $spacing-md; display: flex; flex-direction: column; gap: $spacing-xs; }
+.search-title { color: $text-primary; font-size: 24rpx; font-weight: 700; }
+.search-note,.state-copy,.student-meta,.session-meta,.session-date { color: $text-secondary; font-size: 20rpx; line-height: 1.45; }
+.search-note { display: block; }
+.journey-wrap { padding: $spacing-lg; }
+.journey-header { display: flex; align-items: center; gap: $spacing-xs; margin-bottom: $spacing-lg; }
+.journey-icon { font-size: 28rpx; }
+.section-title { min-width: 0; color: $text-primary; font-size: 26rpx; font-weight: 700; }
+.count-badge { flex-shrink: 0; margin-left: auto; padding: 6rpx 12rpx; border-radius: $radius-full; color: $primary-dark; background: rgba($primary, .1); font-size: 19rpx; font-weight: 700; }
+.journey-list { display: flex; flex-direction: column; gap: $spacing-sm; }
+.student-list { display: grid; grid-template-columns: minmax(0, 1fr); }
+.student-card { min-width: 0; min-height: 78px; padding: $spacing-sm; border-left: 4px solid $primary; border-radius: $radius; display: flex; align-items: center; gap: $spacing-sm; background: #fff7f4; }
+.student-card:active { background: #fff0eb; }
+.avatar { width: 42px; height: 42px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: $primary-gradient; color: #fff; font-size: 18px; font-weight: 800; }
+.student-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4rpx; }
+.student-name { overflow: hidden; color: $text-primary; font-size: 23rpx; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.student-meta { overflow: hidden; font-size: 19rpx; text-overflow: ellipsis; white-space: nowrap; }
+.student-open { flex-shrink: 0; display: flex; align-items: center; gap: 4rpx; color: $text-secondary; font-size: 16rpx; font-weight: 700; letter-spacing: .5rpx; }
+.state-card { min-height: 180px; padding: $spacing-lg; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: $spacing-sm; text-align: center; }
+.empty-state { min-height: 140px; padding: $spacing-md; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: $spacing-xs; text-align: center; }
+.empty-icon { color: $primary; font-size: 40px; }
+.state-title { color: $text-primary; font-size: 24rpx; font-weight: 700; }
+.inline-error { padding: $spacing-sm $spacing-md; border-radius: $radius; color: #ad343d; background: #ffeded; font-size: 20rpx; line-height: 1.4; }
+.student-identity-card { padding: $spacing-md; display: flex; align-items: center; gap: $spacing-sm; }
+.identity-avatar { width: 48px; height: 48px; }
+.identity-label { color: $text-secondary; font-size: 18rpx; }
+.registered-badge { flex-shrink: 0; padding: 6rpx 10rpx; border-radius: $radius-full; color: #147b43; background: #e5f7ed; font-size: 15rpx; font-weight: 750; }
+.registered-badge--stale { color: #ad343d; background: #ffeded; }
+.stale-note,.withdrawal-hint { padding: $spacing-sm $spacing-md; border: 1px solid #f2d5a7; border-radius: $radius; background: #fff8e9; color: #80540f; font-size: 20rpx; line-height: 1.45; }
 .refresh-link { display: inline-block; margin-top: 8rpx; color: #925e0b; font-weight: 750; }
-.session-card { min-height: 96rpx; padding: 18rpx 20rpx; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; border-left: 6rpx solid #d6dce4; }
-.session-complete { border-left-color: #28a464; }
-.session-partial { border-left-color: #e09b28; }
-.session-absent { border-left-color: #d85b5b; }
-.session-copy { min-width: 0; display: flex; flex-direction: column; gap: 5rpx; }
-.session-title { color: $text-primary; font-size: 23rpx; font-weight: 750; }
-.session-date { font-size: 19rpx; }
-.session-attendance { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 5rpx; }
-.window-count { color: $text-primary; font-size: 22rpx; font-weight: 800; }
-.session-status { padding: 5rpx 11rpx; border-radius: 999rpx; font-size: 18rpx; font-weight: 750; }
+.loading-detail { display: flex; flex-direction: column; gap: $spacing-sm; }
+.skeleton-card { min-height: 74px; padding: $spacing-md; display: flex; flex-direction: column; justify-content: center; gap: $spacing-sm; }
+.skeleton-line { width: 70%; height: 10px; border-radius: 999rpx; background: linear-gradient(90deg, #f0f1f3, #fafafa, #f0f1f3); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+.skeleton-short { width: 34%; }
+.skeleton-medium { width: 48%; }
+.skeleton-value { width: 24%; height: 20px; }
+.session-card { padding: $spacing-sm; border-left: 4px solid $divider; border-radius: $radius; display: flex; flex-direction: column; gap: $spacing-xs; }
+.session-card--complete { border-left-color: $success; background: #f0fdf4; }
+.session-card--partial { border-left-color: $warning; background: #fff8f0; }
+.session-card--absent { border-left-color: $error; background: #fef2f2; }
+.session-card-main { display: flex; align-items: center; gap: $spacing-sm; }
+.session-icon { width: 32px; height: 32px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.session-icon-text { color: white; font-size: 16px; font-weight: 800; }
+.session-icon--complete { background: $success; }
+.session-icon--partial { background: $warning; }
+.session-icon--absent { background: $error; }
+.session-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4rpx; }
+.session-info-top { display: flex; align-items: center; justify-content: space-between; gap: $spacing-xs; }
+.session-copy { min-width: 0; display: flex; flex-direction: column; gap: 3rpx; }
+.session-title { color: $text-primary; font-size: 22rpx; font-weight: 700; }
+.session-date { font-size: 18rpx; }
+.session-meta { font-size: 18rpx; }
+.session-status { flex-shrink: 0; padding: 5rpx 10rpx; border-radius: $radius-full; font-size: 17rpx; font-weight: 700; }
 .status-complete { color: #147b43; background: #e5f7ed; }
 .status-partial { color: #99600b; background: #fff2d9; }
 .status-absent { color: #ad343d; background: #ffeded; }
 
 @media screen and (min-width: 768px) {
   .page { width: 100%; max-width: 980px; margin: 0 auto; padding: 40px 48px 64px; gap: 20px; }
-  .eyebrow,.summary-eyebrow { font-size: 13px; }
-  .title { font-size: 30px; }
-  .description,.student-meta,.search-note,.state-copy,.summary-meta,.session-date { font-size: 14px; }
-  .search-box,.state-card,.selected-student,.progress-summary,.session-card { border-radius: 16px; }
-  .search-box { max-width: 760px; padding: 16px 20px; }
-  .search-note { margin-top: 8px; }
-  .state-card { min-height: 210px; }
-  .student-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero-kicker { font-size: 13px; }
+  .hero-title { font-size: 30px; }
+  .hero-subtitle,.search-note,.state-copy,.student-meta,.session-meta,.session-date { font-size: 14px; }
+  .hero-stat-label { font-size: 13px; }
+  .hero-stat-value { font-size: 20px; }
+  .hero-stat:last-child .hero-stat-value { font-size: 16px; }
+  .search-card { padding: 16px 20px; }
+  .search-title,.state-title,.section-title { font-size: 16px; }
+  .journey-wrap { border-radius: 16px; }
+  .student-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .student-card { min-width: 0; padding: 16px; }
-  .student-name { font-size: 16px; }
-  .student-meta { font-size: 13px; }
+  .student-name,.session-title { font-size: 16px; }
   .avatar { width: 46px; height: 46px; font-size: 18px; }
-  .detail-page { max-width: 860px; }
-  .summary-count { font-size: 34px; }
-  .session-title { font-size: 16px; }
-  .window-count { font-size: 15px; }
   .session-status { font-size: 12px; }
 }
 
