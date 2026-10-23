@@ -17,11 +17,13 @@ import {
 } from '@/app/data/models/volunteer.models';
 import { meRequest } from '@/app/data/api/auth.api';
 import { getActivePresidentRole, type OrgRoleSummary } from '@/app/data/models/president.models';
+import { hasPresidentShortcut } from '@/app/core/services/president-shortcut.service';
 import { startPendingVerification } from '@/app/core/services/pending-verification.service';
 import type { AuthMeResponse } from '@/app/data/models/auth.models';
 
 const volunteerWindow = ref<VolunteerHomeWindowResponse | null>(null);
 const presidentRole = ref<OrgRoleSummary | null>(null);
+const showPresidentTab = ref(false);
 const account = ref<AuthMeResponse | null>(null);
 const isLoadingAccount = ref(false);
 const isSendingVerification = ref(false);
@@ -58,9 +60,11 @@ async function loadAccount() {
     const response = await meRequest();
     account.value = response;
     presidentRole.value = getActivePresidentRole(response.organization_roles);
+    showPresidentTab.value = hasPresidentShortcut(response);
   } catch {
     account.value = null;
     presidentRole.value = null;
+    showPresidentTab.value = false;
   } finally {
     isLoadingAccount.value = false;
   }
@@ -201,6 +205,13 @@ function handleTabChange(tabIndex: number | string) {
   if (tabIndex === 1 || tabIndex === '1') {
     uni.redirectTo({
       url: toPageUrl(APP_ROUTES.STUDENT_PROGRESS_LIST),
+    });
+    return;
+  }
+
+  if (tabIndex === 3 || tabIndex === '3') {
+    uni.redirectTo({
+      url: toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST),
     });
   }
 }
@@ -420,6 +431,7 @@ onShow(() => {
     >
       <up-tabbar-item text="Activity" icon="list-dot" :name="0" />
       <up-tabbar-item text="Progress" icon="clock" :name="1" />
+      <up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" />
       <up-tabbar-item text="Profile" icon="account" :name="2" />
     </up-tabbar>
   </view>

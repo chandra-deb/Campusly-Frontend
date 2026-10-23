@@ -4,6 +4,7 @@ import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { getPublishedActivities } from '@/app/data/repositories/student-activities.repository';
 import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { usePresidentShortcutTab } from '../composables/use-president-shortcut-tab';
 
 const activityTypes: Array<ActivityType | 'ALL'> = ['ALL', 'GENERAL', 'WORKSHOP', 'COMPETITION'];
 
@@ -12,6 +13,7 @@ const isLoading = ref(false);
 const errorMessage = ref('');
 
 const activities = ref<ActivitySummary[]>([]);
+const { isVisible: showPresidentTab, refresh: refreshPresidentShortcut } = usePresidentShortcutTab();
 
 const hasError = computed(() => Boolean(errorMessage.value));
 
@@ -122,6 +124,7 @@ function formatSchedule(activity: ActivitySummary): string {
 
 onShow(() => {
   void loadActivities();
+  void refreshPresidentShortcut();
 });
 
 onPullDownRefresh(() => {
@@ -139,6 +142,13 @@ function handleTabChange(tabIndex: number | string) {
   if (tabIndex === 2 || tabIndex === '2') {
     uni.redirectTo({
       url: toPageUrl(APP_ROUTES.STUDENT_HOME),
+    });
+    return;
+  }
+
+  if (tabIndex === 3 || tabIndex === '3') {
+    uni.redirectTo({
+      url: toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST),
     });
   }
 }
@@ -227,6 +237,7 @@ function handleTabChange(tabIndex: number | string) {
     >
       <up-tabbar-item text="Activity" icon="list-dot" :name="0" />
       <up-tabbar-item text="Progress" icon="clock" :name="1" />
+      <up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" />
       <up-tabbar-item text="Profile" icon="account" :name="2" />
     </up-tabbar>
   </view>

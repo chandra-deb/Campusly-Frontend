@@ -6,10 +6,12 @@ import {
   type RegisteredActivityProgressSummary,
 } from '@/app/data/repositories/student-activities.repository';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { usePresidentShortcutTab } from '../composables/use-president-shortcut-tab';
 
 const registeredActivities = ref<RegisteredActivityProgressSummary[]>([]);
 const isLoading = ref(false);
 const errorMessage = ref('');
+const { isVisible: showPresidentTab, refresh: refreshPresidentShortcut } = usePresidentShortcutTab();
 const hasError = computed(() => Boolean(errorMessage.value));
 
 async function loadProgressList(stopRefresh = false) {
@@ -58,6 +60,7 @@ function formatType(type: string): string {
 
 onShow(() => {
   void loadProgressList();
+  void refreshPresidentShortcut();
 });
 
 onPullDownRefresh(() => {
@@ -75,6 +78,13 @@ function handleTabChange(tabIndex: number | string) {
   if (tabIndex === 2 || tabIndex === '2') {
     uni.redirectTo({
       url: toPageUrl(APP_ROUTES.STUDENT_HOME),
+    });
+    return;
+  }
+
+  if (tabIndex === 3 || tabIndex === '3') {
+    uni.redirectTo({
+      url: toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST),
     });
   }
 }
@@ -116,6 +126,7 @@ function handleTabChange(tabIndex: number | string) {
     >
       <up-tabbar-item text="Activity" icon="list-dot" :name="0" />
       <up-tabbar-item text="Progress" icon="clock" :name="1" />
+      <up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" />
       <up-tabbar-item text="Profile" icon="account" :name="2" />
     </up-tabbar>
   </view>

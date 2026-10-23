@@ -2,6 +2,7 @@ import { ref, type Ref } from 'vue';
 import { meRequest } from '@/app/data/api/auth.api';
 import { getActivePresidentRole, type OrgRoleSummary } from '@/app/data/models/president.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { rememberPresidentShortcut } from '@/app/core/services/president-shortcut.service';
 
 export interface PresidentOrgContext { orgId: number; orgName: string }
 export function usePresidentOrg(): { org: Ref<PresidentOrgContext | null>; isLoading: Ref<boolean>; load: () => Promise<PresidentOrgContext | null> } {
@@ -13,6 +14,7 @@ export function usePresidentOrg(): { org: Ref<PresidentOrgContext | null>; isLoa
             const me = await meRequest();
             const role = getActivePresidentRole(me.organization_roles);
             org.value = role ? { orgId: role.org_id, orgName: role.org_name } : null;
+            if (role) rememberPresidentShortcut(me);
             return org.value;
         } catch {
             org.value = null;

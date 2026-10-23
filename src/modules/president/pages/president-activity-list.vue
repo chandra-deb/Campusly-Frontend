@@ -413,6 +413,15 @@ async function addVolunteer(student: StudentSearchResult) {
 
 async function init() { if (!await load()) return bounceOutOfPresidentArea(); await fetchActivities(true); }
 function selectTab(nextTab: ActivityTab) { tab.value = nextTab; void fetchActivities(true); }
+function handleAppTabChange(tabIndex: number | string) {
+  const routes: Record<string, string> = {
+    '0': APP_ROUTES.STUDENT_ACTIVITY_LIST,
+    '1': APP_ROUTES.STUDENT_PROGRESS_LIST,
+    '2': APP_ROUTES.STUDENT_HOME,
+  };
+  const route = routes[String(tabIndex)];
+  if (route) uni.redirectTo({ url: toPageUrl(route) });
+}
 
 onLoad(init);
 onPullDownRefresh(() => fetchActivities(true));
@@ -669,6 +678,20 @@ onUnload(() => {
         </scroll-view>
       </view>
     </up-popup>
+
+    <up-tabbar
+      :value="3"
+      :fixed="true"
+      :placeholder="true"
+      :safeAreaInsetBottom="true"
+      activeColor="#E63946"
+      @change="handleAppTabChange"
+    >
+      <up-tabbar-item text="Activity" icon="list-dot" :name="0" />
+      <up-tabbar-item text="Progress" icon="clock" :name="1" />
+      <up-tabbar-item text="Manage" icon="setting" :name="3" />
+      <up-tabbar-item text="Profile" icon="account" :name="2" />
+    </up-tabbar>
   </view>
 </template>
 
