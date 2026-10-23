@@ -1,73 +1,74 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
-import { getAttendanceRoster, getAttendanceRosterSummary } from '@/app/data/api/president.api';
-import type { AttendanceRosterSummary, RosterStudent } from '@/app/data/models/president.models';
+import { computed, onBeforeUnmount, ref } from 'vue';
+import { onLoad, onPullDownRefresh, onUnload } from '@dcloudio/uni-app';
+import { getActivityRegistrations } from '@/app/data/api/activities.api';
+import { getStudentAttendanceProgressForPresident } from '@/app/data/api/president.api';
+import type {
+  ActivityRegistrationsResponse,
+  AttendanceProgressResponse,
+  AttendanceSessionProgress,
+} from '@/app/data/models/activity.models';
+import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import {
   bounceOutOfPresidentArea,
   handlePresidentApiError,
   usePresidentOrg,
 } from '../composables/use-president-org';
 
-type SortBy = 'sessions_asc' | 'sessions_desc' | 'name';
+interface RegisteredStudent {
+  student_id: number;
+  student_name: string;
+  student_university_id: string | null;
+  student_department: string;
+  status: string;
+}
 
 const { load } = usePresidentOrg();
 const activityId = ref<number | null>(null);
-const summary = ref<AttendanceRosterSummary | null>(null);
-const rows = ref<RosterStudent[]>([]);
-const isLoading = ref(true);
-const isRosterLoading = ref(false);
-const isRefreshing = ref(false);
-const errorMessage = ref('');
-const rosterError = ref('');
+const activityTitle = ref('');
+const registrations = ref<RegisteredStudent[]>([]);
+const hasLoadedRegistrations = ref(false);
 const searchQuery = ref('');
-const attendedSession = ref<number | null>(null);
-const missedSession = ref<number | null>(null);
-const minSessions = ref<number | null>(null);
-const sortBy = ref<SortBy>('sessions_asc');
+const selectedStudent = ref<RegisteredStudent | null>(null);
+const progress = ref<AttendanceProgressResponse | null>(null);
+const isLoading = ref(true);
+const isRefreshing = ref(false);
+const isProgressLoading = ref(false);
+const registrationsError = ref('');
+const progressError = ref('');
+const selectedStudentNoLongerRegistered = ref(false);
 
-let searchTimer: ReturnType<typeof setTimeout> | null = null;
-let rosterRequestSequence = 0;
-let suppressSearchWatch = false;
+let registrationRequestSequence = 0;
+let progressRequestSequence = 0;
 
-const sessions = computed(() => [...(summary.value?.sessions ?? [])]
+const matchingStudents = computed(() => {
+  const query = searchQuery.value.trim().toLowerCase();
+  if (!query) return registrations.value;
+  return registrations.value.filter((student) =>
+    (student.student_name ?? '').toLowerCase().includes(query)
+    || (student.student_university_id ?? '').toLowerCase().includes(query));
+});
+
+const orderedSessions = computed(() => [...(progress.value?.sessions ?? [])]
   .sort((a, b) => a.session_number - b.session_number));
 
-const attendedOptions = computed(() => [
-  'All sessions',
-  ...sessions.value.map((session) => 'Session ' + session.session_number + ' · ' + session.completed_count + '/' + (summary.value?.total_registered ?? 0)),
-]);
-const missedOptions = computed(() => [
-  'Any session',
-  ...sessions.value.map((session) => 'Session ' + session.session_number),
-]);
-const minSessionOptions = computed(() => [
-  'Any',
-  ...Array.from({ length: summary.value?.total_sessions ?? 0 }, (_, index) => '≥ ' + (index + 1)),
-]);
-
-const attendedPickerIndex = computed(() => {
-  if (attendedSession.value === null) return 0;
-  const index = sessions.value.findIndex((session) => session.session_number === attendedSession.value);
-  return index < 0 ? 0 : index + 1;
+const completionPercentage = computed(() => {
+  const total = progress.value?.total_sessions ?? 0;
+  if (!total) return 0;
+  return Math.min(100, Math.max(0, (progress.value?.completed_sessions ?? 0) / total * 100));
 });
-const missedPickerIndex = computed(() => {
-  if (missedSession.value === null) return 0;
-  const index = sessions.value.findIndex((session) => session.session_number === missedSession.value);
-  return index < 0 ? 0 : index + 1;
-});
-const minSessionsPickerIndex = computed(() => minSessions.value ?? 0);
 
-const hasActiveFilters = computed(() => Boolean(
-  searchQuery.value.trim()
-  || attendedSession.value !== null
-  || missedSession.value !== null
-  || minSessions.value !== null,
-));
-const visibleZeroAttendanceCount = computed(() => rows.value.filter((student) => student.completed_sessions === 0).length);
-const sessionsHeld = computed(() => {
-  const today = localDateValue(new Date());
-  return sessions.value.filter((session) => Boolean(session.date) && session.date.slice(0, 10) <= today).length;
+const possiblyWithdrawn = computed(() => {
+  if (!progress.value || progress.value.completed_sessions !== 0 || progress.value.attended_windows !== 0) {
+    return false;
+  }
+  const now = Date.now();
+  return orderedSessions.value.some((session) => {
+    const endAt = session.end_time ? Date.parse(session.end_time) : Number.NaN;
+    if (Number.isFinite(endAt)) return endAt < now;
+    const sessionDate = session.session_date?.slice(0, 10);
+    return Boolean(sessionDate && sessionDate < localDateValue(new Date()));
+  });
 });
 
 function parseActivityId(value: unknown): number | null {
@@ -82,386 +83,421 @@ function localDateValue(date: Date): string {
     + String(date.getDate()).padStart(2, '0');
 }
 
-function rosterParams() {
-  return {
-    q: searchQuery.value.trim() || undefined,
-    sort_by: sortBy.value,
-    min_sessions: minSessions.value ?? undefined,
-    attended_session: attendedSession.value ?? undefined,
-    missed_session: missedSession.value ?? undefined,
-  };
+function apiStatusCode(error: unknown): number | null {
+  const code = (error as { statusCode?: unknown } | null)?.statusCode;
+  const parsed = Number(code);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
-function applySummary(nextSummary: AttendanceRosterSummary) {
-  summary.value = nextSummary;
-  const sessionNumbers = new Set(nextSummary.sessions.map((session) => session.session_number));
-  if (attendedSession.value !== null && !sessionNumbers.has(attendedSession.value)) attendedSession.value = null;
-  if (missedSession.value !== null && !sessionNumbers.has(missedSession.value)) missedSession.value = null;
-  if (minSessions.value !== null && minSessions.value > nextSummary.total_sessions) minSessions.value = null;
+function backToActivityList() {
+  uni.showToast({ title: 'This activity is no longer available', icon: 'none' });
+  uni.reLaunch({ url: toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST) });
 }
 
-async function loadInitial() {
+async function loadRegistrations(showPageLoading = false) {
   if (!activityId.value) {
-    errorMessage.value = 'Missing or invalid activity ID.';
     isLoading.value = false;
+    uni.stopPullDownRefresh();
+    backToActivityList();
     return;
   }
 
-  isLoading.value = true;
-  errorMessage.value = '';
-  rosterError.value = '';
+  const sequence = ++registrationRequestSequence;
+  if (showPageLoading) isLoading.value = true;
+  registrationsError.value = '';
   try {
-    const [nextSummary, nextRows] = await Promise.all([
-      getAttendanceRosterSummary(activityId.value),
-      getAttendanceRoster(activityId.value, rosterParams()),
-    ]);
-    applySummary(nextSummary);
-    rows.value = nextRows;
+    const response: ActivityRegistrationsResponse = await getActivityRegistrations(activityId.value, 'REGISTERED');
+    if (sequence !== registrationRequestSequence) return;
+
+    activityTitle.value = response.activity_title || 'Activity attendance';
+    registrations.value = response.registrations.map((student) => ({
+      student_id: student.student_id,
+      student_name: student.student_name,
+      student_university_id: student.student_university_id,
+      student_department: student.student_department,
+      status: student.status,
+    }));
+    hasLoadedRegistrations.value = true;
+
+    if (selectedStudent.value) {
+      const current = response.registrations.find((student) => student.student_id === selectedStudent.value?.student_id);
+      selectedStudentNoLongerRegistered.value = !current || current.status !== 'REGISTERED';
+      if (current) selectedStudent.value = current;
+    }
   } catch (error) {
-    if (!handlePresidentApiError(error)) {
-      errorMessage.value = error instanceof Error ? error.message : 'Failed to load attendance roster.';
+    if (sequence !== registrationRequestSequence) return;
+    if (apiStatusCode(error) === 404) {
+      backToActivityList();
+    } else if (!handlePresidentApiError(error)) {
+      registrationsError.value = error instanceof Error ? error.message : 'Could not load registered students.';
     }
   } finally {
-    isLoading.value = false;
+    if (sequence === registrationRequestSequence) {
+      isLoading.value = false;
+      isRefreshing.value = false;
+      uni.stopPullDownRefresh();
+    }
   }
 }
 
-async function loadRoster() {
-  if (!activityId.value) return;
-  if (searchTimer) clearTimeout(searchTimer);
-  searchTimer = null;
-  const requestSequence = ++rosterRequestSequence;
-  isRosterLoading.value = true;
-  rosterError.value = '';
-
-  try {
-    const nextRows = await getAttendanceRoster(activityId.value, rosterParams());
-    if (requestSequence !== rosterRequestSequence) return;
-    rows.value = nextRows;
-  } catch (error) {
-    if (requestSequence !== rosterRequestSequence) return;
-    if (!handlePresidentApiError(error)) {
-      rosterError.value = error instanceof Error ? error.message : 'Failed to load roster.';
-    }
-  } finally {
-    if (requestSequence === rosterRequestSequence) isRosterLoading.value = false;
-  }
-}
-
-async function refreshRoster() {
-  if (!activityId.value || isRefreshing.value || isLoading.value) {
+async function refreshRegistrations() {
+  if (isRefreshing.value || isLoading.value) {
     uni.stopPullDownRefresh();
     return;
   }
   isRefreshing.value = true;
-  errorMessage.value = '';
-  try {
-    applySummary(await getAttendanceRosterSummary(activityId.value));
-    await loadRoster();
-  } catch (error) {
-    if (!handlePresidentApiError(error)) {
-      uni.showToast({ title: error instanceof Error ? error.message : 'Failed to refresh roster', icon: 'none' });
-    }
-  } finally {
-    isRefreshing.value = false;
-    uni.stopPullDownRefresh();
-  }
+  await loadRegistrations();
 }
 
-function scheduleSearch() {
-  if (searchTimer) clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => {
-    searchTimer = null;
-    void loadRoster();
-  }, 300);
-}
+async function selectStudent(student: RegisteredStudent) {
+  selectedStudent.value = student;
+  progress.value = null;
+  progressError.value = '';
+  selectedStudentNoLongerRegistered.value = false;
 
-function clearSearch() {
-  if (searchTimer) clearTimeout(searchTimer);
-  searchTimer = null;
-  if (!searchQuery.value) return;
-  suppressSearchWatch = true;
-  searchQuery.value = '';
-  void loadRoster();
-}
-
-function searchNow() {
-  if (searchTimer) clearTimeout(searchTimer);
-  searchTimer = null;
-  void loadRoster();
-}
-
-function selectedIndex(event: { detail?: { value?: string | number } }): number {
-  const value = Number(event.detail?.value ?? 0);
-  return Number.isInteger(value) && value >= 0 ? value : 0;
-}
-
-function selectAttendedSession(event: { detail?: { value?: string | number } }) {
-  const index = selectedIndex(event);
-  attendedSession.value = index === 0 ? null : sessions.value[index - 1]?.session_number ?? null;
-  if (attendedSession.value !== null) missedSession.value = null;
-  void loadRoster();
-}
-
-function selectMissedSession(event: { detail?: { value?: string | number } }) {
-  const index = selectedIndex(event);
-  missedSession.value = index === 0 ? null : sessions.value[index - 1]?.session_number ?? null;
-  if (missedSession.value !== null) attendedSession.value = null;
-  void loadRoster();
-}
-
-function selectMinSessions(event: { detail?: { value?: string | number } }) {
-  const index = selectedIndex(event);
-  minSessions.value = index === 0 ? null : index;
-  void loadRoster();
-}
-
-function selectSort(value: SortBy) {
-  if (sortBy.value === value) return;
-  sortBy.value = value;
-  void loadRoster();
-}
-
-function clearFilters() {
-  if (searchTimer) clearTimeout(searchTimer);
-  searchTimer = null;
-  if (searchQuery.value) suppressSearchWatch = true;
-  searchQuery.value = '';
-  attendedSession.value = null;
-  missedSession.value = null;
-  minSessions.value = null;
-  sortBy.value = 'sessions_asc';
-  void loadRoster();
-}
-
-function attendanceRate(student: RosterStudent): number {
-  const total = summary.value?.total_sessions ?? 0;
-  if (!total) return 0;
-  const rate = student.completed_sessions / total * 100;
-  return Number.isFinite(rate) ? Math.min(100, Math.max(0, rate)) : 0;
-}
-
-function attendanceTone(student: RosterStudent): string {
-  if (student.completed_sessions === 0) return 'tone-zero';
-  if (attendanceRate(student) >= 75) return 'tone-good';
-  if (attendanceRate(student) >= 40) return 'tone-mid';
-  return 'tone-low';
-}
-
-watch(searchQuery, () => {
-  if (suppressSearchWatch) {
-    suppressSearchWatch = false;
+  if (student.status !== 'REGISTERED') {
+    progressError.value = 'This student is no longer registered. Refresh the student list before viewing attendance.';
+    selectedStudentNoLongerRegistered.value = true;
     return;
   }
-  scheduleSearch();
-});
-onBeforeUnmount(() => {
-  if (searchTimer) clearTimeout(searchTimer);
-});
+  if (!activityId.value || !student.student_id) {
+    progressError.value = 'Could not identify this student’s attendance record.';
+    return;
+  }
+
+  const sequence = ++progressRequestSequence;
+  isProgressLoading.value = true;
+  try {
+    const response = await getStudentAttendanceProgressForPresident(activityId.value, student.student_id);
+    if (sequence === progressRequestSequence && selectedStudent.value?.student_id === student.student_id) {
+      progress.value = response;
+    }
+  } catch (error) {
+    if (sequence !== progressRequestSequence) return;
+    const statusCode = apiStatusCode(error);
+    if (statusCode === 403) {
+      progressError.value = 'You don’t have permission to view attendance detail for this activity.';
+    } else if (statusCode === 404) {
+      backToActivityList();
+    } else if (!handlePresidentApiError(error)) {
+      progressError.value = error instanceof Error ? error.message : 'Could not load attendance progress.';
+    }
+  } finally {
+    if (sequence === progressRequestSequence) isProgressLoading.value = false;
+  }
+}
+
+function retryProgress() {
+  if (selectedStudent.value) void selectStudent(selectedStudent.value);
+}
+
+function returnToStudents() {
+  progressRequestSequence += 1;
+  selectedStudent.value = null;
+  progress.value = null;
+  progressError.value = '';
+  selectedStudentNoLongerRegistered.value = false;
+  isProgressLoading.value = false;
+  void loadRegistrations();
+}
+
+function sessionStatus(session: AttendanceSessionProgress): 'complete' | 'partial' | 'absent' {
+  if (session.is_complete) return 'complete';
+  if (session.attended_windows > 0) return 'partial';
+  return 'absent';
+}
+
+function sessionStatusLabel(session: AttendanceSessionProgress): string {
+  const status = sessionStatus(session);
+  return status === 'complete' ? 'Complete' : status === 'partial' ? 'Partial' : 'Absent';
+}
+
+function formatSessionDate(session: AttendanceSessionProgress): string {
+  const value = session.session_date || session.start_time;
+  if (!value) return 'Date not set';
+  const date = session.session_date
+    ? new Date(session.session_date.slice(0, 10) + 'T00:00:00')
+    : new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function formatSessionTime(session: AttendanceSessionProgress): string {
+  if (!session.start_time) return '';
+  const start = new Date(session.start_time);
+  if (Number.isNaN(start.getTime())) return '';
+  const from = start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (!session.end_time) return from;
+  const end = new Date(session.end_time);
+  if (Number.isNaN(end.getTime())) return from;
+  const to = end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return from + '–' + to;
+}
+
+function formatPercent(completedSessions: number): string {
+  const total = progress.value?.total_sessions ?? 0;
+  const rate = total ? completedSessions / total * 100 : 0;
+  return Math.min(100, Math.max(0, Number.isFinite(rate) ? rate : 0)) + '%';
+}
 
 onLoad(async (query = {}) => {
   if (!await load()) return bounceOutOfPresidentArea();
   activityId.value = parseActivityId(query.activityId ?? query.id);
-  await loadInitial();
+  await loadRegistrations(true);
 });
 
 onPullDownRefresh(() => {
-  void refreshRoster();
+  void refreshRegistrations();
+});
+
+onBeforeUnmount(() => {
+  registrationRequestSequence += 1;
+  progressRequestSequence += 1;
+});
+
+onUnload(() => {
+  registrationRequestSequence += 1;
+  progressRequestSequence += 1;
 });
 </script>
 
 <template>
-  <view class="page">
-    <view class="page-head">
-      <view class="heading-copy">
-        <text class="eyebrow">ACTIVITY ATTENDANCE</text>
-        <text class="title">{{ summary?.activity_title || 'Attendance roster' }}</text>
-        <text v-if="summary" class="subtitle">{{ summary.total_registered }} students · {{ summary.total_sessions }} sessions</text>
+  <view class="page-shell">
+    <view v-if="!selectedStudent" class="page">
+      <view class="page-heading">
+        <view class="heading-copy">
+          <text class="eyebrow">{{ activityTitle || 'ACTIVITY ATTENDANCE' }}</text>
+          <text class="title">Attendance roster</text>
+          <text class="description">Search registered students to view their session-by-session attendance progress.</text>
+        </view>
+        <up-button
+          class="refresh-button"
+          size="small"
+          :plain="true"
+          :loading="isRefreshing"
+          :disabled="isLoading || isRefreshing || !activityId"
+          @click="refreshRegistrations"
+        >Refresh</up-button>
       </view>
-      <up-button
-        class="refresh-button"
-        size="small"
-        :plain="true"
-        :loading="isRefreshing"
-        :disabled="isLoading || isRefreshing"
-        @click="refreshRoster"
-      >Refresh</up-button>
-    </view>
 
-    <view v-if="isLoading" class="state-card">
-      <up-loading-icon mode="circle" />
-      <text>Loading attendance roster…</text>
-    </view>
+      <view class="search-box">
+        <up-input v-model="searchQuery" placeholder="Search name or university student ID" border="surround" clearable />
+        <text class="search-note">Search happens on this list; it won’t send a request for each keystroke.</text>
+      </view>
 
-    <view v-else-if="errorMessage && !summary" class="state-card error-state">
-      <text class="state-title">Could not load attendance roster</text>
-      <text class="state-copy">{{ errorMessage }}</text>
-      <up-button v-if="activityId" type="primary" size="small" @click="loadInitial">Try again</up-button>
-    </view>
+      <view v-if="isLoading && !hasLoadedRegistrations" class="state-card">
+        <up-loading-icon mode="circle" />
+        <text class="state-copy">Loading registered students…</text>
+      </view>
+      <view v-else-if="registrationsError && !hasLoadedRegistrations" class="state-card">
+        <text class="state-title">Could not load attendance roster</text>
+        <text class="state-copy">{{ registrationsError }}</text>
+        <up-button size="small" type="primary" @click="loadRegistrations(true)">Try again</up-button>
+      </view>
+      <template v-else>
+        <view v-if="registrationsError" class="inline-error">Could not refresh the student list: {{ registrationsError }}</view>
+        <view v-if="registrations.length" class="list-heading">
+          <text class="section-title">Registered students</text>
+          <text class="result-count">{{ matchingStudents.length }} shown</text>
+        </view>
 
-    <template v-else-if="summary">
-      <view class="summary-card">
-        <view class="summary-title-row">
-          <view class="summary-icon"><up-icon name="calendar" color="#3976e8" size="20" /></view>
-          <view class="summary-title-copy">
-            <text class="summary-title">Attendance overview</text>
-            <text class="summary-subtitle">Full attendance is counted when all windows in a session are completed.</text>
+        <view v-if="!registrations.length" class="state-card">
+          <text class="state-icon">▢</text>
+          <text class="state-title">No registered students</text>
+          <text class="state-copy">The attendance roster will appear once students register for this activity.</text>
+        </view>
+        <view v-else-if="!matchingStudents.length" class="state-card">
+          <text class="state-icon">⌕</text>
+          <text class="state-title">No student matches “{{ searchQuery.trim() }}”</text>
+          <text class="state-copy">Search by the student’s name or university ID.</text>
+        </view>
+        <view v-else class="student-list">
+          <view
+            v-for="student in matchingStudents"
+            :key="student.student_id"
+            class="student-card"
+            @click="selectStudent(student)"
+          >
+            <view class="avatar">{{ student.student_name.trim().slice(0, 1).toUpperCase() || '?' }}</view>
+            <view class="student-copy">
+              <text class="student-name">{{ student.student_name || 'Unknown student' }}</text>
+              <text class="student-meta">
+                {{ student.student_university_id || 'Student ID unavailable' }}
+                <template v-if="student.student_department"> · {{ student.student_department }}</template>
+              </text>
+            </view>
+            <up-icon name="arrow-right" color="#9aa0a6" size="18" />
           </view>
         </view>
+      </template>
+    </view>
 
-        <view class="stat-grid">
-          <view class="stat-box stat-registered"><text class="stat-value">{{ summary.total_registered }}</text><text class="stat-label">Registered</text></view>
-          <view class="stat-box stat-sessions"><text class="stat-value">{{ summary.total_sessions }}</text><text class="stat-label">Sessions</text></view>
-          <view class="stat-box stat-zero"><text class="stat-value">{{ visibleZeroAttendanceCount }}</text><text class="stat-label">Zero shown</text></view>
+    <view v-else class="page detail-page">
+      <view class="detail-toolbar">
+        <view class="back-link" @click="returnToStudents">
+          <up-icon name="arrow-left" color="#3976e8" size="18" />
+          <text>Attendance roster</text>
         </view>
+        <text class="toolbar-activity">{{ activityTitle }}</text>
+      </view>
 
-        <view class="attendance-note">
-          <up-icon name="info-circle" color="#3976e8" size="15" />
-          <text>Progress is out of {{ summary.total_sessions }} sessions · {{ sessionsHeld }} held so far.</text>
+      <view class="selected-student">
+        <view class="avatar">{{ selectedStudent.student_name.trim().slice(0, 1).toUpperCase() || '?' }}</view>
+        <view class="student-copy">
+          <text class="student-name">{{ selectedStudent.student_name || 'Unknown student' }}</text>
+          <text class="student-meta">
+            {{ selectedStudent.student_university_id || 'Student ID unavailable' }}
+            <template v-if="selectedStudent.student_department"> · {{ selectedStudent.student_department }}</template>
+          </text>
         </view>
       </view>
 
-      <view class="filters-card">
-        <view class="search-field">
-          <up-icon name="search" color="#7b8492" size="19" />
-          <input v-model="searchQuery" class="search-input" placeholder="Search name or student number" confirm-type="search" @confirm="searchNow" />
-          <up-icon v-if="searchQuery" name="close-circle-fill" color="#a0a7b2" size="18" @click="clearSearch" />
+      <view v-if="selectedStudentNoLongerRegistered" class="stale-note">
+        <text>This student is no longer on the registered list. Refresh the roster before relying on this progress.</text>
+        <text class="refresh-link" @click="refreshRegistrations">Refresh student list</text>
+      </view>
+
+      <view v-if="isProgressLoading" class="loading-detail">
+        <text class="state-copy">Loading attendance progress…</text>
+        <view class="skeleton-card"><view class="skeleton-line skeleton-short" /><view class="skeleton-line skeleton-value" /><view class="skeleton-line" /></view>
+        <view v-for="index in 3" :key="index" class="skeleton-card skeleton-session"><view class="skeleton-line skeleton-short" /><view class="skeleton-line skeleton-medium" /></view>
+      </view>
+      <view v-else-if="progressError" class="state-card">
+        <text class="state-title">Could not load attendance progress</text>
+        <text class="state-copy">{{ progressError }}</text>
+        <up-button v-if="progressError.includes('permission')" size="small" :plain="true" @click="returnToStudents">Back to students</up-button>
+        <up-button v-else-if="!selectedStudentNoLongerRegistered" size="small" type="primary" @click="retryProgress">Try again</up-button>
+      </view>
+
+      <template v-else-if="progress">
+        <view class="progress-summary">
+          <view class="summary-heading">
+            <view>
+              <text class="summary-eyebrow">ATTENDANCE</text>
+              <text class="summary-count">{{ progress.completed_sessions }} / {{ progress.total_sessions }}</text>
+              <text class="summary-label">sessions completed</text>
+            </view>
+            <view class="summary-badge">{{ Math.round(completionPercentage) }}%</view>
+          </view>
+          <view class="progress-track"><view class="progress-fill" :style="{ width: formatPercent(progress.completed_sessions) }" /></view>
+          <text class="summary-meta">{{ progress.attended_windows }} of {{ progress.total_windows }} attendance windows scanned</text>
         </view>
 
-        <view class="picker-row">
-          <picker mode="selector" :range="attendedOptions" :value="attendedPickerIndex" @change="selectAttendedSession">
-            <view class="filter-picker"><text class="picker-caption">Attended</text><text class="picker-value">{{ attendedOptions[attendedPickerIndex] }}</text><up-icon name="arrow-down" color="#7b8492" size="13" /></view>
-          </picker>
-          <picker mode="selector" :range="missedOptions" :value="missedPickerIndex" @change="selectMissedSession">
-            <view class="filter-picker"><text class="picker-caption">Missed</text><text class="picker-value">{{ missedOptions[missedPickerIndex] }}</text><up-icon name="arrow-down" color="#7b8492" size="13" /></view>
-          </picker>
+        <view v-if="possiblyWithdrawn" class="withdrawal-hint">This student may have withdrawn since the roster loaded. Refresh the student list to confirm.</view>
+
+        <view class="section-heading">
+          <text class="section-title">Sessions</text>
+          <text class="result-count">{{ progress.sessions.length }} total</text>
         </view>
 
-        <view class="picker-row">
-          <picker mode="selector" :range="minSessionOptions" :value="minSessionsPickerIndex" @change="selectMinSessions">
-            <view class="filter-picker"><text class="picker-caption">Min attended</text><text class="picker-value">{{ minSessionOptions[minSessionsPickerIndex] }}</text><up-icon name="arrow-down" color="#7b8492" size="13" /></view>
-          </picker>
-          <view class="sort-control">
-            <text class="picker-caption">Order</text>
-            <view class="sort-options">
-              <text class="sort-option" :class="{ selected: sortBy === 'sessions_asc' }" @click="selectSort('sessions_asc')">Least</text>
-              <text class="sort-option" :class="{ selected: sortBy === 'sessions_desc' }" @click="selectSort('sessions_desc')">Most</text>
-              <text class="sort-option" :class="{ selected: sortBy === 'name' }" @click="selectSort('name')">A–Z</text>
+        <view v-if="!progress.sessions.length" class="state-card">
+          <text class="state-icon">▢</text>
+          <text class="state-title">No sessions scheduled</text>
+          <text class="state-copy">This activity does not have any attendance sessions yet.</text>
+        </view>
+        <view v-else class="session-list">
+          <view v-for="session in orderedSessions" :key="session.session_id" class="session-card" :class="'session-' + sessionStatus(session)">
+            <view class="session-copy">
+              <text class="session-title">Session {{ session.session_number }}</text>
+              <text class="session-date">{{ formatSessionDate(session) }}<template v-if="formatSessionTime(session)"> · {{ formatSessionTime(session) }}</template></text>
+            </view>
+            <view class="session-attendance">
+              <text class="window-count">{{ session.attended_windows }} / {{ session.total_windows }}</text>
+              <text class="session-status" :class="'status-' + sessionStatus(session)">{{ sessionStatusLabel(session) }}</text>
             </view>
           </view>
         </view>
-
-        <view v-if="hasActiveFilters" class="filter-footer">
-          <text class="result-count">{{ rows.length }} of {{ summary.total_registered }} shown</text>
-          <text class="clear-filters" @click="clearFilters">Clear filters</text>
-        </view>
-        <view v-if="isRosterLoading" class="loading-track"><view class="loading-bar" /></view>
-        <view v-if="rosterError" class="roster-error"><text>{{ rosterError }}</text><text class="retry-link" @click="loadRoster">Retry</text></view>
-      </view>
-
-      <view class="list-heading">
-        <text>STUDENT</text>
-        <text>ATTENDED</text>
-      </view>
-
-      <view v-if="!rows.length && summary.total_registered === 0" class="empty-card">
-        <up-empty mode="list" text="No registered students yet" />
-        <text class="empty-hint">The roster will appear when students register for this activity.</text>
-      </view>
-      <view v-else-if="!rows.length" class="empty-card">
-        <up-empty mode="search" text="No students match these filters" />
-        <text v-if="hasActiveFilters" class="clear-empty" @click="clearFilters">Clear filters</text>
-      </view>
-
-      <view v-for="student in rows" :key="student.student_number" class="student-card" :class="attendanceTone(student)">
-        <view class="avatar" :class="attendanceTone(student)">{{ student.name.trim().slice(0, 1).toUpperCase() || '?' }}</view>
-        <view class="student-copy">
-          <text class="student-name">{{ student.name || 'Unknown student' }}</text>
-          <text class="student-number">{{ student.student_number }}</text>
-        </view>
-        <view class="attendance-progress">
-          <text class="attendance-count">{{ student.completed_sessions }} / {{ summary.total_sessions }}</text>
-          <view class="progress-track"><view class="progress-fill" :class="attendanceTone(student)" :style="{ width: attendanceRate(student) + '%' }" /></view>
-        </view>
-      </view>
-    </template>
+      </template>
+    </view>
   </view>
 </template>
 
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 
-.page { min-height: 100vh; padding: 28rpx 30rpx 64rpx; display: flex; flex-direction: column; gap: 18rpx; background: $background; }
-.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14rpx; }
-.heading-copy { min-width: 0; display: flex; flex-direction: column; gap: 5rpx; }
-.eyebrow { color: $primary; font-size: 19rpx; font-weight: 800; letter-spacing: 1.4rpx; }
-.title { color: $text-primary; font-size: 36rpx; line-height: 1.2; font-weight: 800; overflow-wrap: anywhere; }
-.subtitle { color: $text-secondary; font-size: 23rpx; }
+.page-shell { min-height: 100vh; background: $background; }
+.page { box-sizing: border-box; min-height: 100vh; padding: 30rpx; display: flex; flex-direction: column; gap: 18rpx; }
+.page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
+.heading-copy { min-width: 0; display: flex; flex-direction: column; gap: 7rpx; }
+.eyebrow,.summary-eyebrow { color: $primary; font-size: 20rpx; font-weight: 800; letter-spacing: 1rpx; }
+.title { color: $text-primary; font-size: 38rpx; line-height: 1.2; font-weight: 800; }
+.description,.student-meta,.search-note,.state-copy,.summary-meta,.session-date { color: $text-secondary; font-size: 21rpx; line-height: 1.45; }
 .refresh-button { flex-shrink: 0; margin: 0; }
-.state-card,.summary-card,.filters-card,.empty-card,.student-card { background: #fff; border-radius: $radius-xl; box-shadow: $shadow-ambient; }
-.state-card { min-height: 240rpx; padding: 32rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16rpx; color: $text-secondary; text-align: center; }
-.error-state { color: $text-primary; }
-.state-title { font-size: 28rpx; font-weight: 750; }
-.state-copy { color: $text-secondary; font-size: 23rpx; }
-.summary-card { padding: 24rpx; }
-.summary-title-row { display: flex; align-items: center; gap: 14rpx; }
-.summary-icon { width: 58rpx; height: 58rpx; flex-shrink: 0; border-radius: 18rpx; display: flex; align-items: center; justify-content: center; background: #edf4ff; }
-.summary-title-copy { min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
-.summary-title { color: $text-primary; font-size: 27rpx; font-weight: 800; }
-.summary-subtitle { color: $text-secondary; font-size: 20rpx; line-height: 1.4; }
-.stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12rpx; margin-top: 22rpx; }
-.stat-box { min-width: 0; padding: 14rpx 8rpx; display: flex; flex-direction: column; align-items: center; gap: 3rpx; border: 1rpx solid; border-radius: 18rpx; }
-.stat-registered { color: #2c6fcb; background: #eff6ff; border-color: #d8e9ff; }
-.stat-sessions { color: #138276; background: #edfaf7; border-color: #d2f1e9; }
-.stat-zero { color: #c3444b; background: #fff2f1; border-color: #f8d9d7; }
-.stat-value { font-size: 31rpx; font-weight: 850; }
-.stat-label { font-size: 19rpx; font-weight: 650; text-align: center; }
-.attendance-note { margin-top: 16rpx; padding: 12rpx 14rpx; display: flex; align-items: flex-start; gap: 9rpx; border-radius: 14rpx; color: #3965a4; background: #f2f7ff; font-size: 20rpx; line-height: 1.4; }
-.filters-card { padding: 18rpx; display: flex; flex-direction: column; gap: 13rpx; }
-.search-field { min-height: 76rpx; padding: 0 16rpx; display: flex; align-items: center; gap: 12rpx; border: 1rpx solid #e3e7ed; border-radius: 16rpx; background: #fbfcfe; }
-.search-input { flex: 1; min-width: 0; height: 72rpx; color: $text-primary; font-size: 23rpx; }
-.picker-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; }
-.filter-picker,.sort-control { min-width: 0; min-height: 78rpx; padding: 10rpx 12rpx; display: flex; flex-direction: column; justify-content: center; gap: 5rpx; border: 1rpx solid #e3e7ed; border-radius: 14rpx; background: #fff; }
-.filter-picker { position: relative; padding-right: 32rpx; }
-.filter-picker :deep(.u-icon) { position: absolute; right: 12rpx; bottom: 14rpx; }
-.picker-caption { color: $text-secondary; font-size: 18rpx; }
-.picker-value { display: block; overflow: hidden; color: $text-primary; font-size: 21rpx; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.sort-options { display: flex; align-items: center; gap: 5rpx; }
-.sort-option { flex: 1; padding: 5rpx 4rpx; border-radius: 999rpx; color: $text-secondary; font-size: 18rpx; text-align: center; }
-.sort-option.selected { color: #fff; background: $primary; font-weight: 750; }
-.filter-footer { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding-top: 2rpx; }
-.result-count { color: $primary; font-size: 20rpx; font-weight: 700; }
-.clear-filters,.clear-empty,.retry-link { color: $primary; font-size: 20rpx; font-weight: 700; }
-.loading-track,.progress-track { overflow: hidden; height: 6rpx; border-radius: 999rpx; background: #edf0f4; }
-.loading-track { height: 4rpx; }
-.loading-bar { width: 35%; height: 100%; border-radius: inherit; background: $primary; animation: loading 1.1s ease-in-out infinite alternate; }
-.roster-error { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; color: #bc3944; font-size: 20rpx; }
-.retry-link { flex-shrink: 0; }
-.list-heading { display: flex; justify-content: space-between; padding: 4rpx 8rpx 0; color: $text-secondary; font-size: 18rpx; font-weight: 800; letter-spacing: 1rpx; }
-.empty-card { padding: 24rpx 16rpx; display: flex; flex-direction: column; align-items: center; }
-.empty-hint { color: $text-secondary; font-size: 20rpx; text-align: center; }
-.clear-empty { margin-top: 8rpx; }
-.student-card { min-height: 108rpx; padding: 18rpx; display: flex; align-items: center; gap: 14rpx; border: 1rpx solid #e9edf2; }
-.student-card.tone-zero { border-color: #f0c8c7; background: #fffafa; }
-.avatar { width: 60rpx; height: 60rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #edf1f6; color: #536172; font-size: 25rpx; font-weight: 800; }
-.avatar.tone-zero { color: #c3444b; background: #ffe5e3; }
-.avatar.tone-good { color: #16834a; background: #e2f6eb; }
-.avatar.tone-mid { color: #a45309; background: #fff1d9; }
-.avatar.tone-low { color: #536172; background: #edf1f6; }
-.student-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4rpx; }
+.search-box,.state-card,.selected-student,.progress-summary,.session-card { background: #fff; border-radius: $radius-xl; box-shadow: $shadow-ambient; }
+.search-box { padding: 16rpx; }
+.search-note { display: block; margin: 10rpx 4rpx 0; font-size: 19rpx; }
+.state-card { min-height: 230rpx; padding: 30rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 13rpx; text-align: center; }
+.inline-error { padding: 12rpx 16rpx; border-radius: 14rpx; color: #ad343d; background: #ffeded; font-size: 20rpx; line-height: 1.4; }
+.state-icon { color: $primary; font-size: 52rpx; }
+.state-title { color: $text-primary; font-size: 27rpx; font-weight: 750; }
+.section-title { color: $text-primary; font-size: 27rpx; font-weight: 800; }
+.list-heading,.section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 4rpx 4rpx 0; }
+.result-count { flex-shrink: 0; color: $text-secondary; font-size: 20rpx; }
+.student-list,.session-list { display: flex; flex-direction: column; gap: 12rpx; }
+.student-card,.selected-student { min-height: 98rpx; padding: 18rpx; display: flex; align-items: center; gap: 14rpx; }
+.student-card { border: 1rpx solid transparent; }
+.student-card:active { border-color: rgba($primary, .28); background: #fffafa; }
+.avatar { width: 60rpx; height: 60rpx; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: $primary-gradient; color: #fff; font-size: 25rpx; font-weight: 800; }
+.student-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5rpx; }
 .student-name { overflow: hidden; color: $text-primary; font-size: 24rpx; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
-.student-number { overflow: hidden; color: $text-secondary; font-size: 20rpx; text-overflow: ellipsis; white-space: nowrap; }
-.attendance-progress { width: 120rpx; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 9rpx; }
-.attendance-count { font-size: 23rpx; font-weight: 800; }
-.tone-zero .attendance-count { color: #c3444b; }
-.tone-good .attendance-count { color: #16834a; }
-.tone-mid .attendance-count { color: #a45309; }
-.tone-low .attendance-count { color: #536172; }
-.progress-track { width: 100%; height: 8rpx; }
-.progress-fill { height: 100%; border-radius: inherit; background: #64748b; }
-.progress-fill.tone-zero { background: #cf4d52; }
-.progress-fill.tone-good { background: #20a45d; }
-.progress-fill.tone-mid { background: #df8c27; }
-.progress-fill.tone-low { background: #64748b; }
-@keyframes loading { from { transform: translateX(0); } to { transform: translateX(180%); } }
+.student-meta { overflow: hidden; font-size: 20rpx; text-overflow: ellipsis; white-space: nowrap; }
+.detail-page { padding-top: 22rpx; }
+.detail-toolbar { min-height: 54rpx; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.back-link { display: flex; align-items: center; gap: 8rpx; color: $primary; font-size: 22rpx; font-weight: 750; }
+.toolbar-activity { max-width: 48%; overflow: hidden; color: $text-secondary; font-size: 20rpx; text-overflow: ellipsis; white-space: nowrap; }
+.progress-summary { padding: 24rpx; }
+.summary-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.summary-heading > view:first-child { display: flex; flex-direction: column; gap: 3rpx; }
+.summary-count { color: $text-primary; font-size: 42rpx; font-weight: 850; line-height: 1.15; }
+.summary-label { color: $text-secondary; font-size: 21rpx; }
+.summary-badge { width: 78rpx; height: 78rpx; border: 5rpx solid #f8d8d9; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: $primary; font-size: 22rpx; font-weight: 850; }
+.progress-track { overflow: hidden; height: 10rpx; margin-top: 20rpx; border-radius: 999rpx; background: #f4e8e8; }
+.progress-fill { height: 100%; border-radius: inherit; background: $primary-gradient; }
+.summary-meta { display: block; margin-top: 10rpx; }
+.stale-note,.withdrawal-hint { padding: 15rpx 18rpx; border: 1rpx solid #f2d5a7; border-radius: 16rpx; background: #fff8e9; color: #80540f; font-size: 20rpx; line-height: 1.45; }
+.loading-detail { display: flex; flex-direction: column; gap: 12rpx; }
+.skeleton-card { padding: 24rpx; display: flex; flex-direction: column; gap: 14rpx; border-radius: $radius-xl; background: #fff; box-shadow: $shadow-ambient; }
+.skeleton-session { min-height: 74rpx; justify-content: center; }
+.skeleton-line { width: 70%; height: 18rpx; border-radius: 999rpx; background: linear-gradient(90deg, #f0f1f3, #fafafa, #f0f1f3); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+.skeleton-short { width: 34%; height: 14rpx; }
+.skeleton-medium { width: 48%; height: 14rpx; }
+.skeleton-value { width: 24%; height: 34rpx; }
+.refresh-link { display: inline-block; margin-top: 8rpx; color: #925e0b; font-weight: 750; }
+.session-card { min-height: 96rpx; padding: 18rpx 20rpx; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; border-left: 6rpx solid #d6dce4; }
+.session-complete { border-left-color: #28a464; }
+.session-partial { border-left-color: #e09b28; }
+.session-absent { border-left-color: #d85b5b; }
+.session-copy { min-width: 0; display: flex; flex-direction: column; gap: 5rpx; }
+.session-title { color: $text-primary; font-size: 23rpx; font-weight: 750; }
+.session-date { font-size: 19rpx; }
+.session-attendance { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 5rpx; }
+.window-count { color: $text-primary; font-size: 22rpx; font-weight: 800; }
+.session-status { padding: 5rpx 11rpx; border-radius: 999rpx; font-size: 18rpx; font-weight: 750; }
+.status-complete { color: #147b43; background: #e5f7ed; }
+.status-partial { color: #99600b; background: #fff2d9; }
+.status-absent { color: #ad343d; background: #ffeded; }
+
+@media screen and (min-width: 768px) {
+  .page { width: 100%; max-width: 980px; margin: 0 auto; padding: 40px 48px 64px; gap: 20px; }
+  .eyebrow,.summary-eyebrow { font-size: 13px; }
+  .title { font-size: 30px; }
+  .description,.student-meta,.search-note,.state-copy,.summary-meta,.session-date { font-size: 14px; }
+  .search-box,.state-card,.selected-student,.progress-summary,.session-card { border-radius: 16px; }
+  .search-box { max-width: 760px; padding: 16px 20px; }
+  .search-note { margin-top: 8px; }
+  .state-card { min-height: 210px; }
+  .student-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .student-card { min-width: 0; padding: 16px; }
+  .student-name { font-size: 16px; }
+  .student-meta { font-size: 13px; }
+  .avatar { width: 46px; height: 46px; font-size: 18px; }
+  .detail-page { max-width: 860px; }
+  .summary-count { font-size: 34px; }
+  .session-title { font-size: 16px; }
+  .window-count { font-size: 15px; }
+  .session-status { font-size: 12px; }
+}
+
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 </style>

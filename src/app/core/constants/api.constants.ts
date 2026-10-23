@@ -71,6 +71,8 @@ export const PRESIDENT_ENDPOINTS = {
         `/activities/${activityId}/registrations/${studentId}/cancel`,
     ROSTER_SUMMARY: (activityId: number | string) => `/activities/${activityId}/attendance-roster/summary`,
     ROSTER: (activityId: number | string) => `/activities/${activityId}/attendance-roster`,
+    STUDENT_ATTENDANCE_PROGRESS: (activityId: number | string, studentId: number | string) =>
+        `/activities/${activityId}/students/${studentId}/progress`,
     SESSION_STATS: (activityId: number | string, sessionId: number | string) =>
         `/attendance/activities/${activityId}/sessions/${sessionId}/stats`,
     WINDOW_STATS: (activityId: number | string, windowId: number | string) =>

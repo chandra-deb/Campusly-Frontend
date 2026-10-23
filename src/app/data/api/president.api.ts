@@ -1,7 +1,8 @@
 import { PRESIDENT_ENDPOINTS } from '@/app/core/constants/api.constants';
 import { request } from '@/app/data/api/http.client';
-import { unwrapApiPayload } from '@/app/data/models/activity.models';
+import { mapAttendanceProgressResponse, unwrapApiPayload } from '@/app/data/models/activity.models';
 import { mapActivityDetailWithSessions, mapAttendanceRosterSummary, mapAttendanceWindows, mapRosterStudents, mapSessionAttendanceStats, mapStudentOrganizationActivities, mapWindowAttendanceStats } from '@/app/data/models/president.models';
+import type { AttendanceProgressResponse } from '@/app/data/models/activity.models';
 import type { ActivityDetailWithSessions, AttendanceRosterSummary, AttendanceWindow, CreateActivityPayload, CreateAttendanceWindowPayload, CreateSessionPayload, PresidentActivitySession, RosterStudent, SessionMutationResponse, StudentOrganizationActivities, StudentSearchResult, WindowAttendanceStats } from '@/app/data/models/president.models';
 
 const payload = async (url: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', data?: unknown) => unwrapApiPayload<unknown>(await request<unknown>({ url, method: method as any, data: data as any }));
@@ -14,6 +15,7 @@ export async function deleteSession(id: number, sid: number): Promise<SessionMut
 export async function cancelRegistration(id: number, studentId: number): Promise<void> { await payload(PRESIDENT_ENDPOINTS.CANCEL_REGISTRATION(id, studentId), 'POST'); }
 export async function getAttendanceRosterSummary(id: number): Promise<AttendanceRosterSummary> { return mapAttendanceRosterSummary(await payload(PRESIDENT_ENDPOINTS.ROSTER_SUMMARY(id))); }
 export async function getAttendanceRoster(id: number, params: Record<string, string | number | undefined> = {}): Promise<RosterStudent[]> { const q = Object.entries(params).filter(([,v]) => v !== undefined && v !== '').map(([k,v]) => `${k}=${encodeURIComponent(String(v))}`).join('&'); return mapRosterStudents(await payload(`${PRESIDENT_ENDPOINTS.ROSTER(id)}${q ? `?${q}` : ''}`)); }
+export async function getStudentAttendanceProgressForPresident(activityId: number, studentId: number): Promise<AttendanceProgressResponse> { return mapAttendanceProgressResponse(await payload(PRESIDENT_ENDPOINTS.STUDENT_ATTENDANCE_PROGRESS(activityId, studentId))); }
 export async function getSessionAttendanceStats(id: number, sid: number): Promise<SessionAttendanceStats> { return mapSessionAttendanceStats(await payload(PRESIDENT_ENDPOINTS.SESSION_STATS(id, sid))); }
 export async function getWindowAttendanceStats(id: number, wid: number): Promise<WindowAttendanceStats> { return mapWindowAttendanceStats(await payload(PRESIDENT_ENDPOINTS.WINDOW_STATS(id, wid))); }
 export async function getSessionWindows(sid: number): Promise<AttendanceWindow[]> { return mapAttendanceWindows(await payload(PRESIDENT_ENDPOINTS.SESSION_WINDOWS(sid))); }
