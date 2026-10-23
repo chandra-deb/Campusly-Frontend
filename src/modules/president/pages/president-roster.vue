@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { onLoad, onPullDownRefresh, onUnload } from '@dcloudio/uni-app';
 import { getActivityRegistrations } from '@/app/data/api/activities.api';
 import { getStudentAttendanceProgressForPresident } from '@/app/data/api/president.api';
@@ -29,6 +29,9 @@ const activityTitle = ref('');
 const registrations = ref<RegisteredStudent[]>([]);
 const hasLoadedRegistrations = ref(false);
 const searchQuery = ref('');
+const activeSearchQuery = ref('');
+const isSearching = ref(false);
+const hasSearched = ref(false);
 const selectedStudent = ref<RegisteredStudent | null>(null);
 const progress = ref<AttendanceProgressResponse | null>(null);
 const isLoading = ref(true);
@@ -40,14 +43,69 @@ const selectedStudentNoLongerRegistered = ref(false);
 
 let registrationRequestSequence = 0;
 let progressRequestSequence = 0;
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
 const matchingStudents = computed(() => {
-  const query = searchQuery.value.trim().toLowerCase();
+  const query = activeSearchQuery.value;
   if (!query) return registrations.value;
   return registrations.value.filter((student) =>
     (student.student_name ?? '').toLowerCase().includes(query)
     || (student.student_university_id ?? '').toLowerCase().includes(query));
 });
+const needsMoreSearchInput = computed(() => {
+  const query = searchQuery.value.trim();
+  return query.length > 0 && query.length < 2;
+});
+const visibleStudentCount = computed(() => {
+  const query = searchQuery.value.trim();
+  if (!query) return registrations.value.length;
+  if (query.length < 2 || isSearching.value || !hasSearched.value) return 0;
+  return matchingStudents.value.length;
+});
+
+watch(searchQuery, onSearchQueryInput);
+
+function clearSearchTimer() {
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = null;
+}
+
+function onSearchQueryInput() {
+  clearSearchTimer();
+  hasSearched.value = false;
+  activeSearchQuery.value = '';
+  const query = searchQuery.value.trim();
+  if (!query || query.length < 2) {
+    isSearching.value = false;
+    return;
+  }
+
+  isSearching.value = true;
+  searchTimer = setTimeout(() => applyRosterSearch(query), 300);
+}
+
+function searchNow() {
+  clearSearchTimer();
+  const query = searchQuery.value.trim();
+  if (query.length < 2) {
+    isSearching.value = false;
+    hasSearched.value = false;
+    activeSearchQuery.value = '';
+    return;
+  }
+  isSearching.value = true;
+  applyRosterSearch(query);
+}
+
+function applyRosterSearch(query: string) {
+  if (query !== searchQuery.value.trim()) return;
+  activeSearchQuery.value = query.toLowerCase();
+  isSearching.value = false;
+  hasSearched.value = true;
+  const matches = matchingStudents.value;
+  const onlyMatch = matches[0];
+  if (matches.length === 1 && onlyMatch) void selectStudent(onlyMatch);
+}
 
 const orderedSessions = computed(() => [...(progress.value?.sessions ?? [])]
   .sort((a, b) => a.session_number - b.session_number));
@@ -150,6 +208,7 @@ async function refreshRegistrations() {
 }
 
 async function selectStudent(student: RegisteredStudent) {
+  clearSearchTimer();
   selectedStudent.value = student;
   progress.value = null;
   progressError.value = '';
@@ -252,11 +311,13 @@ onPullDownRefresh(() => {
 });
 
 onBeforeUnmount(() => {
+  clearSearchTimer();
   registrationRequestSequence += 1;
   progressRequestSequence += 1;
 });
 
 onUnload(() => {
+  clearSearchTimer();
   registrationRequestSequence += 1;
   progressRequestSequence += 1;
 });
@@ -289,7 +350,7 @@ onUnload(() => {
           </view>
           <view class="hero-stat">
             <text class="hero-stat-label">Showing</text>
-            <text class="hero-stat-value">{{ matchingStudents.length }}</text>
+            <text class="hero-stat-value">{{ visibleStudentCount }}</text>
           </view>
           <view class="hero-stat">
             <text class="hero-stat-label">Search</text>
@@ -300,8 +361,8 @@ onUnload(() => {
 
       <view class="search-card">
         <text class="search-title">Find a student</text>
-        <up-input v-model="searchQuery" placeholder="Search name or university student ID" border="surround" clearable />
-        <text class="search-note">Search happens on this list; it won’t send a request for each keystroke.</text>
+        <up-input v-model="searchQuery" placeholder="Name or university student ID" border="surround" clearable @confirm="searchNow" />
+        <text class="search-note">Enter at least 2 characters. Results update after a short pause.</text>
       </view>
 
       <view v-if="isLoading && !hasLoadedRegistrations" class="state-card">
@@ -320,14 +381,24 @@ onUnload(() => {
           <view class="journey-header">
             <text class="journey-icon">👥</text>
             <text class="section-title">Registered students</text>
-            <text class="count-badge">{{ matchingStudents.length }} shown</text>
+            <text class="count-badge" v-if="isSearching">Searching…</text>
+            <text v-else class="count-badge">{{ hasSearched ? matchingStudents.length + ' matching' : registrations.length + ' registered' }}</text>
           </view>
-          <view v-if="!matchingStudents.length" class="empty-state">
+          <view v-if="needsMoreSearchInput" class="empty-state">
             <text class="empty-icon">⌕</text>
-            <text class="state-title">No student matches “{{ searchQuery.trim() }}”</text>
-            <text class="state-copy">Search by the student’s name or university ID.</text>
+            <text class="state-title">Search your registered students</text>
+            <text class="state-copy">Type at least 2 characters to search by name or university ID.</text>
           </view>
-          <view v-else class="journey-list student-list">
+          <view v-else-if="isSearching" class="searching-state">
+            <up-loading-icon mode="circle" />
+            <text class="state-copy">Searching students…</text>
+          </view>
+          <view v-else-if="hasSearched && !matchingStudents.length" class="empty-state">
+            <text class="empty-icon">⌕</text>
+            <text class="state-title">No students found</text>
+            <text class="state-copy">Try another name or student ID.</text>
+          </view>
+          <view v-else-if="matchingStudents.length" class="journey-list student-list">
             <view
               v-for="student in matchingStudents"
               :key="student.student_id"
@@ -512,7 +583,7 @@ onUnload(() => {
 .student-meta { overflow: hidden; font-size: 19rpx; text-overflow: ellipsis; white-space: nowrap; }
 .student-open { flex-shrink: 0; display: flex; align-items: center; gap: 4rpx; color: $text-secondary; font-size: 16rpx; font-weight: 700; letter-spacing: .5rpx; }
 .state-card { min-height: 180px; padding: $spacing-lg; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: $spacing-sm; text-align: center; }
-.empty-state { min-height: 140px; padding: $spacing-md; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: $spacing-xs; text-align: center; }
+.empty-state,.searching-state { min-height: 140px; padding: $spacing-md; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: $spacing-xs; text-align: center; }
 .empty-icon { color: $primary; font-size: 40px; }
 .state-title { color: $text-primary; font-size: 24rpx; font-weight: 700; }
 .inline-error { padding: $spacing-sm $spacing-md; border-radius: $radius; color: #ad343d; background: #ffeded; font-size: 20rpx; line-height: 1.4; }
