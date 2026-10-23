@@ -26,6 +26,7 @@ import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } fr
 
 interface SessionState {
   loading: boolean;
+  statsError: boolean;
   windows: AttendanceWindow[];
   stats: SessionAttendanceStats | null;
   expanded: boolean;
@@ -52,9 +53,14 @@ const sessions = computed(() => [...(activity.value?.sessions ?? [])].sort((a, b
   new Date(a.start_time).getTime() - new Date(b.start_time).getTime()));
 
 function stateFor(session: PresidentActivitySession): SessionState {
-  return sessionStates[session.id] ?? (sessionStates[session.id] = {
-    loading: false, windows: [], stats: null, expanded: false, busy: false,
-  });
+  const existing = sessionStates[session.id];
+  if (existing) return existing;
+
+  sessionStates[session.id] = {
+    loading: false, statsError: false, windows: [], stats: null, expanded: false, busy: false,
+  };
+  // Read it back through the reactive record so callers always mutate Vue's proxy.
+  return sessionStates[session.id];
 }
 
 function sessionPhase(session: PresidentActivitySession): 'upcoming' | 'live' | 'past' {
@@ -83,7 +89,9 @@ function formatSession(session: PresidentActivitySession): string {
 
 async function loadSessionData(session: PresidentActivitySession) {
   const state = stateFor(session);
+  if (state.loading) return;
   state.loading = true;
+  state.statsError = false;
   try {
     if (sessionPhase(session) === 'past') {
       state.stats = await getSessionAttendanceStats(id, session.id);
@@ -91,12 +99,16 @@ async function loadSessionData(session: PresidentActivitySession) {
     } else {
       const [windows, stats] = await Promise.all([
         getSessionWindows(session.id),
-        getSessionAttendanceStats(id, session.id).catch(() => null),
+        getSessionAttendanceStats(id, session.id).catch(() => {
+          state.statsError = true;
+          return null;
+        }),
       ]);
       state.windows = windows;
       state.stats = stats;
     }
   } catch (error) {
+    state.statsError = true;
     if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not load session attendance', icon: 'none' });
   } finally {
     state.loading = false;
@@ -286,13 +298,14 @@ onUnload(() => {
 
       <view v-if="sessionPhase(session) === 'past'" class="past-summary">
         <view v-if="stateFor(session).loading" class="inline-loading">Loading attendance summary…</view>
+        <view v-else-if="stateFor(session).statsError" class="inline-loading">Could not load attendance summary.</view>
         <template v-else-if="stateFor(session).stats">
           <view class="attendance-line"><text class="attendance-label">Attendance completion</text><text class="attendance-value">{{ stateFor(session).stats!.completion_stats.completed_all }} / {{ stateFor(session).stats!.total_registered }}</text></view>
           <view class="stats-strip"><text>{{ stateFor(session).stats!.completion_stats.completed_all }} complete</text><text>{{ stateFor(session).stats!.completion_stats.completed_partial }} partial</text><text>{{ stateFor(session).stats!.completion_stats.completed_none }} missed</text></view>
           <text class="window-summary">{{ stateFor(session).stats!.total_windows }} windows · {{ stateFor(session).stats!.windows.reduce((sum, window) => sum + window.total_scanned, 0) }} total scans</text>
         </template>
         <up-button v-if="stateFor(session).stats" size="mini" :plain="true" @click="go(APP_ROUTES.PRESIDENT_SESSION_STATS, `activityId=${id}&sessionId=${session.id}`)">Detailed stats</up-button>
-        <up-button v-else size="mini" :plain="true" @click="loadSessionData(session)">Retry stats</up-button>
+        <up-button v-else-if="!stateFor(session).loading" size="mini" :plain="true" @click="loadSessionData(session)">{{ stateFor(session).statsError ? 'Retry stats' : 'Load stats' }}</up-button>
       </view>
 
       <view v-else class="attendance-panel">
