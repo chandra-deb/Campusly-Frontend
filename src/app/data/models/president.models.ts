@@ -8,6 +8,40 @@ export interface StudentSearchResult {
     department?: string;
     year?: number;
 }
+export interface StudentRegisteredActivity {
+    activity_id: number;
+    title: string;
+    start_date: string;
+    total_sessions: number;
+    completed_sessions: number;
+}
+export interface StudentOrganizationActivities {
+    student: StudentSearchResult;
+    activities: StudentRegisteredActivity[];
+    total: number;
+}
+export function mapStudentOrganizationActivities(raw: unknown): StudentOrganizationActivities {
+    const source = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const studentRaw = (source.student && typeof source.student === 'object' ? source.student : {}) as Record<string, unknown>;
+    const items = Array.isArray(source.activities) ? source.activities : [];
+    return {
+        student: {
+            student_id: Number(studentRaw.student_id ?? 0),
+            university_id: String(studentRaw.university_id ?? ''),
+            name: String(studentRaw.name ?? ''),
+            department: studentRaw.department == null ? undefined : String(studentRaw.department),
+            year: studentRaw.year == null ? undefined : Number(studentRaw.year),
+        },
+        activities: items.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object')).map((item) => ({
+            activity_id: Number(item.activity_id ?? 0),
+            title: String(item.title ?? ''),
+            start_date: String(item.start_date ?? ''),
+            total_sessions: Number(item.total_sessions ?? 0),
+            completed_sessions: Number(item.completed_sessions ?? 0),
+        })),
+        total: Number(source.total ?? items.length),
+    };
+}
 export function getActivePresidentRole(rawRoles: unknown): OrgRoleSummary | null {
     if (!Array.isArray(rawRoles)) return null;
     const role = rawRoles.find((item) => {

@@ -131,6 +131,10 @@
 			"style": { "navigationBarTitleText": "Attendance Roster" }
 		},
 		{
+			"path": "modules/president/pages/president-student-lookup",
+			"style": { "navigationBarTitleText": "Find Student" }
+		},
+		{
 			"path": "modules/president/pages/president-session-stats",
 			"style": { "navigationBarTitleText": "Session Stats" }
 		},

@@ -1,8 +1,8 @@
 import { PRESIDENT_ENDPOINTS } from '@/app/core/constants/api.constants';
 import { request } from '@/app/data/api/http.client';
 import { unwrapApiPayload } from '@/app/data/models/activity.models';
-import { mapActivityDetailWithSessions, mapAttendanceRosterSummary, mapAttendanceWindows, mapRosterStudents, mapSessionAttendanceStats, mapWindowAttendanceStats } from '@/app/data/models/president.models';
-import type { ActivityDetailWithSessions, AttendanceRosterSummary, AttendanceWindow, CreateActivityPayload, CreateAttendanceWindowPayload, CreateSessionPayload, PresidentActivitySession, RosterStudent, SessionAttendanceStats, SessionMutationResponse, StudentSearchResult, WindowAttendanceStats } from '@/app/data/models/president.models';
+import { mapActivityDetailWithSessions, mapAttendanceRosterSummary, mapAttendanceWindows, mapRosterStudents, mapSessionAttendanceStats, mapStudentOrganizationActivities, mapWindowAttendanceStats } from '@/app/data/models/president.models';
+import type { ActivityDetailWithSessions, AttendanceRosterSummary, AttendanceWindow, CreateActivityPayload, CreateAttendanceWindowPayload, CreateSessionPayload, PresidentActivitySession, RosterStudent, SessionMutationResponse, StudentOrganizationActivities, StudentSearchResult, WindowAttendanceStats } from '@/app/data/models/president.models';
 
 const payload = async (url: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', data?: unknown) => unwrapApiPayload<unknown>(await request<unknown>({ url, method: method as any, data: data as any }));
 export async function getActivityDetailForPresident(id: number): Promise<ActivityDetailWithSessions> { return mapActivityDetailWithSessions(await payload(PRESIDENT_ENDPOINTS.DETAIL(id))); }
@@ -34,4 +34,7 @@ export async function searchStudents(query: string, limit = 20): Promise<Student
         department: item.department == null ? undefined : String(item.department),
         year: item.year == null ? undefined : Number(item.year),
     }));
+}
+export async function getStudentOrganizationActivities(orgId: number, studentId: number): Promise<StudentOrganizationActivities> {
+    return mapStudentOrganizationActivities(await payload(PRESIDENT_ENDPOINTS.STUDENT_ACTIVITIES(orgId, studentId)));
 }

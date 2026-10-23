@@ -336,6 +336,7 @@ function openPrioritySession() {
   uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.PRESIDENT_SESSION_DETAIL)}?activityId=${priorityActivity.value.id}&sessionId=${prioritySession.value.id}` });
 }
 function createActivity() { uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_CREATE_ACTIVITY) }); }
+function findStudent() { uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_STUDENT_LOOKUP) }); }
 function showShiftQr() {
   if (!prioritySession.value) return;
   uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${prioritySession.value.id}` });
@@ -430,7 +431,10 @@ onUnload(() => {
         <text class="title">President dashboard</text>
         <text class="head-date">{{ todayLabel }}</text>
       </view>
-      <up-button type="primary" size="small" icon="plus" @click="createActivity">Create</up-button>
+      <view class="head-actions">
+        <up-button size="small" :plain="true" icon="search" @click="findStudent">Find student</up-button>
+        <up-button type="primary" size="small" icon="plus" @click="createActivity">Create</up-button>
+      </view>
     </view>
 
     <template v-if="loading && !activities.length">
@@ -675,6 +679,7 @@ onUnload(() => {
 
 /* Header */
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
+.head-actions { display: flex; align-items: center; gap: 10rpx; }
 .head-copy { display: flex; flex-direction: column; gap: 6rpx; }
 .eyebrow { color: $text-secondary; font-size: 22rpx; font-weight: 700; letter-spacing: 1rpx; text-transform: uppercase; }
 .title { color: $text-primary; font-size: 40rpx; font-weight: 800; }

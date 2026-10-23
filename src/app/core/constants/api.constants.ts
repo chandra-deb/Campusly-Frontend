@@ -82,4 +82,6 @@ export const PRESIDENT_ENDPOINTS = {
     WINDOW_EXTEND: (windowId: number | string) => `/attendance/windows/${windowId}/extend`,
     STUDENT_SEARCH: (query: string, limit = 20) =>
         `/students/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+    STUDENT_ACTIVITIES: (orgId: number | string, studentId: number | string) =>
+        `/organizations/${orgId}/students/${studentId}/activities`,
 } as const;
