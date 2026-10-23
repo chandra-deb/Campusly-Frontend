@@ -303,6 +303,10 @@ async function save() {
 }
 
 function remove(session: PresidentActivitySession) {
+  if (sessionPhase(session) !== 'upcoming') {
+    uni.showToast({ title: 'Only upcoming sessions can be deleted', icon: 'none' });
+    return;
+  }
   uni.showModal({ title: 'Delete session?', content: 'This cannot be undone.', success: async (result) => {
     if (!result.confirm) return;
     try { await deleteSession(id, session.id); await refresh(); }
@@ -418,7 +422,7 @@ onUnload(() => {
         </view>
         <view class="edit-actions">
           <up-button size="mini" :plain="true" @click="edit(session)">Edit</up-button>
-          <up-button v-if="activity?.status === 'DRAFT'" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
+          <up-button v-if="activity?.status === 'DRAFT' && sessionPhase(session) === 'upcoming'" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
         </view>
       </view>
 
