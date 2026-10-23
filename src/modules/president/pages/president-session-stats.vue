@@ -98,7 +98,7 @@ function formatTime(value?: string | null): string {
 
 function windowStatus(window: Pick<WindowAttendanceStats, 'is_active' | 'is_expired'> | SessionAttendanceStats['windows'][number]) {
   if (window.is_active && !window.is_expired) return { label: 'Active', className: 'badge-active' };
-  if (window.is_expired) return { label: 'Expired', className: 'badge-expired' };
+  if (window.is_expired) return { label: 'Finished', className: 'badge-expired' };
   return { label: 'Closed', className: 'badge-closed' };
 }
 
