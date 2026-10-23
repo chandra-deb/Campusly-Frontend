@@ -162,7 +162,6 @@ onLoad(async (query = {}) => {
         <view class="completion-heading">
           <view>
             <text class="section-title">Attendance completion</text>
-            <text class="section-subtitle">{{ stats.completion_stats.completed_all }} of {{ stats.total_registered }} students completed every window</text>
           </view>
           <text class="completion-rate">{{ Math.round(completionRate) }}%</text>
         </view>
@@ -177,11 +176,7 @@ onLoad(async (query = {}) => {
       </view>
 
       <view class="section-heading">
-        <view>
-          <text class="section-title">Attendance windows</text>
-          <text class="section-subtitle">Select a window to see each student’s scan status</text>
-        </view>
-        <text class="section-count">{{ stats.windows.length }}</text>
+        <text class="section-title">Attendance windows</text>
       </view>
 
       <up-empty v-if="!stats.windows.length" mode="list" text="No attendance windows for this session" />
@@ -203,15 +198,11 @@ onLoad(async (query = {}) => {
             </view>
             <text class="status-badge" :class="windowStatus(window).className">{{ windowStatus(window).label }}</text>
           </view>
-          <view class="scan-summary">
-            <text class="scan-label">Students scanned</text>
-            <text class="scan-value">{{ window.total_scanned }} / {{ stats.total_registered }}</text>
-          </view>
           <view class="progress-track progress-track-small">
             <view class="progress-fill progress-fill-scan" :style="{ width: `${safePercentage(window.scan_percentage)}%` }" />
           </view>
           <view class="window-card-footer">
-            <text class="window-percentage">{{ Math.round(safePercentage(window.scan_percentage)) }}% attendance</text>
+            <text class="window-metric">{{ window.total_scanned }} / {{ stats.total_registered }} scanned</text>
             <text class="window-action">{{ selectedWindowId === window.window_id ? 'Hide students' : 'View students' }}</text>
           </view>
         </view>
@@ -332,7 +323,10 @@ onLoad(async (query = {}) => {
 }
 
 .summary-card,
-.completion-card,
+.completion-card {
+  padding: $spacing-sm;
+}
+
 .detail-card,
 .state-card {
   padding: $spacing-md;
@@ -381,11 +375,10 @@ onLoad(async (query = {}) => {
 .completion-card {
   display: flex;
   flex-direction: column;
-  gap: $spacing-sm;
+  gap: $spacing-xs;
 }
 
 .completion-heading > view,
-.section-heading > view,
 .detail-heading > view {
   display: flex;
   flex-direction: column;
@@ -462,19 +455,6 @@ onLoad(async (query = {}) => {
   margin-top: $spacing-xs;
 }
 
-.section-count {
-  min-width: 44rpx;
-  height: 44rpx;
-  border-radius: $radius-full;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: $surface;
-  color: $text-secondary;
-  font-size: $label-bold-size;
-  font-weight: $label-bold-weight;
-}
-
 .window-list,
 .student-list {
   display: flex;
@@ -483,10 +463,10 @@ onLoad(async (query = {}) => {
 }
 
 .window-card {
-  padding: $spacing-md;
+  padding: $spacing-sm;
   display: flex;
   flex-direction: column;
-  gap: $spacing-sm;
+  gap: $spacing-xs;
 }
 
 .window-card-selected {
@@ -495,7 +475,6 @@ onLoad(async (query = {}) => {
 }
 
 .window-card-top,
-.scan-summary,
 .window-card-footer,
 .student-row {
   display: flex;
@@ -520,17 +499,9 @@ onLoad(async (query = {}) => {
   color: $text-secondary;
 }
 
-.scan-summary {
-  font-size: $label-sm-size;
-}
-
-.scan-label {
-  color: $text-secondary;
-}
-
-.scan-value,
-.window-percentage {
+.window-metric {
   color: $text-primary;
+  font-size: $label-sm-size;
   font-weight: $label-bold-weight;
 }
 
