@@ -261,7 +261,7 @@ onUnmounted(() => {
         :disabled="mailboxOpening"
         @click="openMailbox"
       >
-        <view class="mailbox-label">Open NUIST Mailbox to Get Your Verification Code</view>
+        <view class="mailbox-label">Click to Open Mailbox to Get Your Verification Code</view>
       </up-button>
 
       <up-form :model="formData" labelPosition="top">
