@@ -12,6 +12,11 @@ import type {
   ActivityWaitlistInfo,
   QuestionnaireQuestion,
 } from '@/app/data/models/activity.models';
+import {
+  bounceOutOfPresidentArea,
+  handlePresidentApiError,
+  usePresidentOrg,
+} from '@/modules/president/composables/use-president-org';
 
 type TabKey = 'PENDING_APPROVAL' | 'REGISTERED' | 'REJECTED' | 'WAITLIST' | 'ALL';
 type DisplayRow =
@@ -19,6 +24,7 @@ type DisplayRow =
   | { kind: 'waitlist'; data: ActivityWaitlistInfo };
 
 const activityId = ref<number | null>(null);
+const presidentContext = ref(false);
 const isLoading = ref(true);
 const isRefreshing = ref(false);
 const errorMessage = ref('');
@@ -32,6 +38,7 @@ const showReviewModal = ref(false);
 const reviewSubmitting = ref(false);
 const reviewError = ref('');
 const reviewNote = ref('');
+const { load: loadPresidentOrg } = usePresidentOrg();
 
 const tabs: { key: TabKey; label: string }[] = [
   { key: 'PENDING_APPROVAL', label: 'Pending' },
@@ -161,6 +168,7 @@ async function loadRegistrations() {
   try {
     data.value = await getActivityRegistrations(activityId.value);
   } catch (error) {
+    if (presidentContext.value && handlePresidentApiError(error)) return;
     errorMessage.value = error instanceof Error ? error.message : 'Failed to load registrations';
   } finally {
     isLoading.value = false;
@@ -242,6 +250,7 @@ async function handleReview(isApproved: boolean, reviewNote?: string) {
     });
     void loadRegistrations();
   } catch (error) {
+    if (presidentContext.value && handlePresidentApiError(error)) return;
     reviewError.value = error instanceof ApiError ? error.message : 'Failed to submit review';
   } finally {
     reviewSubmitting.value = false;
@@ -363,7 +372,13 @@ function onFilterNumberInput(questionId: string, field: 'min' | 'max', value: st
   filterValues.value[questionId] = current;
 }
 
-onLoad((query = {}) => {
+onLoad(async (query = {}) => {
+  presidentContext.value = query.context === 'president';
+  if (presidentContext.value && !await loadPresidentOrg()) {
+    bounceOutOfPresidentArea();
+    return;
+  }
+
   const parsed = parseActivityId(query as Record<string, unknown>);
   activityId.value = parsed;
   if (!parsed) {

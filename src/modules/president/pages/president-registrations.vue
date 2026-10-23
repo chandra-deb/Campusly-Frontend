@@ -115,7 +115,9 @@ function handleRefresh() {
 
 function openReview() {
   if (!activityId.value) return;
-  uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.PRESIDENT_APPLICATION_REVIEW)}?activityId=${activityId.value}` });
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.ACTIVITY_REGISTRATIONS)}?activityId=${activityId.value}&context=president`,
+  });
 }
 
 function avatarInitials(name: string): string {

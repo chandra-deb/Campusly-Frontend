@@ -754,7 +754,7 @@ async function handleCtaPress() {
       break;
     case 'review_applications':
       uni.navigateTo({
-        url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_REGISTRATIONS) +
+        url: toPageUrl(APP_ROUTES.ACTIVITY_REGISTRATIONS) +
           `?activityId=${activityId.value}`,
       });
       break;

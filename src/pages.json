@@ -98,9 +98,10 @@
 			}
 		},
 		{
-			"path": "modules/student/pages/activity-registrations",
+			"path": "modules/shared/pages/activity-registrations",
 			"style": {
-				"navigationBarTitleText": "Review Applications"
+				"navigationBarTitleText": "Review Applications",
+				"enablePullDownRefresh": true
 			}
 		},
 		{
@@ -141,10 +142,6 @@
 		{
 			"path": "modules/president/pages/president-registrations",
 			"style": { "navigationBarTitleText": "Registrations" }
-		},
-		{
-			"path": "modules/president/pages/president-application-review",
-			"style": { "navigationBarTitleText": "Review Applications" }
 		}
 	],
 	"globalStyle": {

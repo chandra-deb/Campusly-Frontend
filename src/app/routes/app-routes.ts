@@ -10,12 +10,12 @@ export const APP_ROUTES = {
     STUDENT_ACTIVITY_DETAIL: 'modules/student/pages/activity-detail',
     STUDENT_ACTIVITY_PARTICIPANTS: 'modules/student/pages/activity-participants',
     STUDENT_ACTIVITY_RANKINGS: 'modules/student/pages/activity-rankings',
+    ACTIVITY_REGISTRATIONS: 'modules/shared/pages/activity-registrations',
     STUDENT_PROGRESS_LIST: 'modules/student/pages/progress-list',
     STUDENT_PROGRESS_DETAIL: 'modules/student/pages/progress-detail',
     STUDENT_ATTENDANCE: 'modules/student/pages/attendance-confirmation',
     STUDENT_ATTENDANCE_ENTRY: 'modules/student/pages/attendance-entry',
     STUDENT_ATTENDANCE_CONFIRMATION: 'modules/student/pages/attendance-confirmation',
-    STUDENT_ACTIVITY_REGISTRATIONS: 'modules/student/pages/activity-registrations',
     VOLUNTEER_SHIFT: 'modules/volunteer/pages/volunteer-shift',
     PRESIDENT_ACTIVITY_LIST: 'modules/president/pages/president-activity-list',
     PRESIDENT_ACTIVITY_DETAIL: 'modules/president/pages/president-activity-detail',
@@ -25,7 +25,6 @@ export const APP_ROUTES = {
     PRESIDENT_STUDENT_LOOKUP: 'modules/president/pages/president-student-lookup',
     PRESIDENT_SESSION_STATS: 'modules/president/pages/president-session-stats',
     PRESIDENT_REGISTRATIONS: 'modules/president/pages/president-registrations',
-    PRESIDENT_APPLICATION_REVIEW: 'modules/president/pages/president-application-review',
 } as const;
 
 const PROTECTED_ROUTES = new Set<string>([
@@ -34,12 +33,12 @@ const PROTECTED_ROUTES = new Set<string>([
     APP_ROUTES.STUDENT_ACTIVITY_DETAIL,
     APP_ROUTES.STUDENT_ACTIVITY_PARTICIPANTS,
     APP_ROUTES.STUDENT_ACTIVITY_RANKINGS,
+    APP_ROUTES.ACTIVITY_REGISTRATIONS,
     APP_ROUTES.STUDENT_PROGRESS_LIST,
     APP_ROUTES.STUDENT_PROGRESS_DETAIL,
     APP_ROUTES.STUDENT_ATTENDANCE,
     APP_ROUTES.STUDENT_ATTENDANCE_ENTRY,
     APP_ROUTES.STUDENT_ATTENDANCE_CONFIRMATION,
-    APP_ROUTES.STUDENT_ACTIVITY_REGISTRATIONS,
     APP_ROUTES.VOLUNTEER_SHIFT,
     APP_ROUTES.PRESIDENT_ACTIVITY_LIST,
     APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL,
@@ -49,7 +48,6 @@ const PROTECTED_ROUTES = new Set<string>([
     APP_ROUTES.PRESIDENT_STUDENT_LOOKUP,
     APP_ROUTES.PRESIDENT_SESSION_STATS,
     APP_ROUTES.PRESIDENT_REGISTRATIONS,
-    APP_ROUTES.PRESIDENT_APPLICATION_REVIEW,
 ]);
 
 export function normalizeRoutePath(urlOrPath: string): string {
