@@ -24,7 +24,7 @@ const activityId = ref<number | null>(null);
 const data = ref<ActivityRegistrationsResponse | null>(null);
 const isLoading = ref(true);
 const errorMessage = ref('');
-const activeTab = ref<TabKey>('PENDING_APPROVAL');
+const activeTab = ref<TabKey>('REGISTERED');
 
 const registrations = computed(() => data.value?.registrations ?? []);
 const waitlistEntries = computed(() => data.value?.waitlist_entries ?? []);
@@ -39,8 +39,8 @@ const withdrawnCount = computed(
 );
 
 const tabs: { key: TabKey; label: string; count: number }[] = [
-  { key: 'PENDING_APPROVAL', label: 'Pending', get count() { return pendingCount.value; } },
   { key: 'REGISTERED', label: 'Registered', get count() { return data.value?.registered_count ?? 0; } },
+  { key: 'PENDING_APPROVAL', label: 'Pending', get count() { return pendingCount.value; } },
   { key: 'REJECTED', label: 'Rejected', get count() { return rejectedCount.value; } },
   { key: 'WITHDRAWN', label: 'Withdrawn', get count() { return withdrawnCount.value; } },
   { key: 'WAITLIST', label: 'Waitlist', get count() { return data.value?.waitlist_count ?? 0; } },
