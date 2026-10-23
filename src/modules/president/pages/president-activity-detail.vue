@@ -35,6 +35,7 @@ interface SessionState {
 
 const { load } = usePresidentOrg();
 const activity = ref<ActivityDetailWithSessions | null>(null);
+const isInitialLoading = ref(true);
 const clockNow = ref(Date.now());
 const sessionStates = reactive<Record<number, SessionState>>({});
 const sessionDate = ref('');
@@ -395,11 +396,12 @@ function toggleDetails(session: PresidentActivitySession) {
 onLoad(async (query) => {
   id = Number(query?.activityId);
   clockTimer = setInterval(() => { clockNow.value = Date.now(); }, 30_000);
-  if (!await load()) return bounceOutOfPresidentArea();
   try {
+    if (!await load()) return bounceOutOfPresidentArea();
     activity.value = await getActivityDetailForPresident(id);
     await Promise.all(activity.value.sessions.map(loadSessionData));
   } catch (error) { handlePresidentApiError(error); }
+  finally { isInitialLoading.value = false; }
 });
 
 onUnload(() => {
@@ -410,152 +412,264 @@ onUnload(() => {
 
 <template>
   <view class="page">
-    <view class="head">
-      <view class="heading-copy"><text class="title">{{ activity?.title || 'Manage activity' }}</text><text class="tag">{{ activity?.status }}</text></view>
-      <up-button v-if="activity?.status === 'DRAFT'" type="primary" size="small" @click="publish">Publish</up-button>
-    </view>
-
-    <view class="links">
-      <up-button :plain="true" @click="go(APP_ROUTES.PRESIDENT_REGISTRATIONS, `activityId=${id}`)">Registrations</up-button>
-      <up-button :plain="true" :disabled="!activity" @click="openAttendanceRoster">Attendance roster</up-button>
-    </view>
-
-    <view class="section-head"><view><text class="section">Sessions</text><text class="section-hint">Attendance and stats stay with each session</text></view><up-button size="small" type="primary" @click="edit()">+ Add</up-button></view>
-    <up-empty v-if="activity && !sessions.length" mode="list" text="No sessions yet" />
-
-    <view v-for="session in sessions" :key="session.id" class="session-card" :class="`session-${sessionPhase(session)}`">
-      <view class="session-head">
-        <view class="session-copy">
-          <view class="session-title-row"><text class="session-title">Session {{ session.session_number }}</text><text class="phase" :class="`phase-${sessionPhase(session)}`">{{ phaseLabel(session) }}</text></view>
-          <text class="muted">{{ formatSession(session) }}</text>
-          <text v-if="session.location" class="muted">{{ session.location }}</text>
+    <template v-if="isInitialLoading">
+      <view class="skeleton-head">
+        <view class="skeleton-copy">
+          <view class="skeleton-block skeleton-title" />
+          <view class="skeleton-block skeleton-tag" />
         </view>
-        <view class="edit-actions">
-          <up-button v-if="sessionPhase(session) === 'upcoming'" size="mini" :plain="true" @click="edit(session)">Edit</up-button>
-          <up-button v-if="sessionPhase(session) === 'upcoming'" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
+        <view class="skeleton-block skeleton-top-action" />
+      </view>
+
+      <view class="skeleton-links">
+        <view class="skeleton-block skeleton-link" />
+        <view class="skeleton-block skeleton-link" />
+      </view>
+
+      <view class="skeleton-section-head">
+        <view class="skeleton-section-copy">
+          <view class="skeleton-block skeleton-section-title" />
+          <view class="skeleton-block skeleton-section-hint" />
+        </view>
+        <view class="skeleton-block skeleton-add-action" />
+      </view>
+
+      <view v-for="index in 2" :key="index" class="skeleton-session-card">
+        <view class="skeleton-session-head">
+          <view class="skeleton-session-copy">
+            <view class="skeleton-session-title-row">
+              <view class="skeleton-block skeleton-session-title" />
+              <view class="skeleton-block skeleton-phase" />
+            </view>
+            <view class="skeleton-block skeleton-session-meta" />
+            <view class="skeleton-block skeleton-session-location" />
+          </view>
+          <view class="skeleton-edit-actions">
+            <view class="skeleton-block skeleton-small-action" />
+            <view class="skeleton-block skeleton-small-action" />
+          </view>
+        </view>
+        <view class="skeleton-divider" />
+        <view class="skeleton-attendance-row">
+          <view class="skeleton-block skeleton-attendance-label" />
+          <view class="skeleton-block skeleton-attendance-value" />
+        </view>
+        <view class="skeleton-block skeleton-window-hint" />
+        <view class="skeleton-attendance-actions">
+          <view class="skeleton-block skeleton-action" />
+          <view class="skeleton-block skeleton-action skeleton-action-secondary" />
+        </view>
+      </view>
+    </template>
+
+    <template v-else>
+      <view class="head">
+        <view class="heading-copy"><text class="title">{{ activity?.title || 'Manage activity' }}</text><text class="tag">{{ activity?.status }}</text></view>
+        <up-button v-if="activity?.status === 'DRAFT'" type="primary" size="small" @click="publish">Publish</up-button>
+      </view>
+
+      <view class="links">
+        <up-button :plain="true" @click="go(APP_ROUTES.PRESIDENT_REGISTRATIONS, `activityId=${id}`)">Registrations</up-button>
+        <up-button :plain="true" :disabled="!activity" @click="openAttendanceRoster">Attendance roster</up-button>
+      </view>
+
+      <view class="section-head"><view><text class="section">Sessions</text><text class="section-hint">Attendance and stats stay with each session</text></view><up-button size="small" type="primary" @click="edit()">+ Add</up-button></view>
+      <up-empty v-if="activity && !sessions.length" mode="list" text="No sessions yet" />
+
+      <view v-for="session in sessions" :key="session.id" class="session-card" :class="`session-${sessionPhase(session)}`">
+        <view class="session-head">
+          <view class="session-copy">
+            <view class="session-title-row"><text class="session-title">Session {{ session.session_number }}</text><text class="phase" :class="`phase-${sessionPhase(session)}`">{{ phaseLabel(session) }}</text></view>
+            <text class="muted">{{ formatSession(session) }}</text>
+            <text v-if="session.location" class="muted">{{ session.location }}</text>
+          </view>
+          <view class="edit-actions">
+            <up-button v-if="sessionPhase(session) === 'upcoming'" size="mini" :plain="true" @click="edit(session)">Edit</up-button>
+            <up-button v-if="sessionPhase(session) === 'upcoming'" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
+          </view>
+        </view>
+
+        <view v-if="sessionPhase(session) === 'past'" class="past-summary">
+          <view v-if="stateFor(session).loading" class="inline-loading">Loading attendance summary…</view>
+          <view v-else-if="stateFor(session).statsError" class="inline-loading">Could not load attendance summary.</view>
+          <template v-else-if="stateFor(session).stats">
+            <view class="attendance-line"><text class="attendance-label">Attendance completion</text><text class="attendance-value">{{ stateFor(session).stats!.completion_stats.completed_all }} / {{ stateFor(session).stats!.total_registered }}</text></view>
+            <view class="stats-strip">
+              <text class="completion-chip chip-complete">{{ stateFor(session).stats!.completion_stats.completed_all }} complete</text>
+              <text class="completion-chip chip-partial">{{ stateFor(session).stats!.completion_stats.completed_partial }} partial</text>
+              <text class="completion-chip chip-missed">{{ stateFor(session).stats!.completion_stats.completed_none }} missed</text>
+            </view>
+            <text class="window-summary">{{ stateFor(session).stats!.total_windows }} windows · {{ stateFor(session).stats!.windows.reduce((sum, window) => sum + window.total_scanned, 0) }} total scans</text>
+          </template>
+          <up-button v-if="stateFor(session).stats" size="mini" :plain="true" @click="go(APP_ROUTES.PRESIDENT_SESSION_STATS, `activityId=${id}&sessionId=${session.id}`)">Detailed stats</up-button>
+          <up-button v-else-if="!stateFor(session).loading" size="mini" :plain="true" @click="loadSessionData(session)">{{ stateFor(session).statsError ? 'Retry stats' : 'Load stats' }}</up-button>
+        </view>
+
+        <view v-else class="attendance-panel">
+          <view class="attendance-line">
+            <text class="attendance-label">{{ liveWindow(session) ? 'Attendance window active' : 'Attendance' }}</text>
+            <text class="attendance-value" v-if="liveWindow(session) && liveWindowScanned(session) !== null">{{ liveWindowScanned(session) }} scanned in this window</text>
+            <text class="attendance-value" v-else-if="stateFor(session).stats">{{ stateFor(session).stats!.completion_stats.completed_all }} / {{ stateFor(session).stats!.total_registered }} completed all windows</text>
+            <text class="attendance-value" v-else>{{ liveWindow(session) ? 'Live' : 'Not started' }}</text>
+          </view>
+
+          <view v-if="stateFor(session).loading" class="inline-loading">Loading session…</view>
+          <template v-else-if="liveWindow(session)">
+            <view class="window-live"><view class="live-dot" /><text>Window {{ liveWindow(session)!.window_number }} · Closes {{ liveWindow(session)!.closes_at ? new Date(liveWindow(session)!.closes_at!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'manually' }}</text></view>
+            <view class="attendance-actions">
+              <up-button size="small" type="primary" :disabled="stateFor(session).busy" @click="showQr(session)">Show QR</up-button>
+              <up-button size="small" :plain="true" :disabled="stateFor(session).busy" @click="extendWindow(session, liveWindow(session)!)">+10 min</up-button>
+              <up-button size="small" type="error" :plain="true" :disabled="stateFor(session).busy" @click="toggleWindow(session, liveWindow(session)!)">End</up-button>
+              <up-button size="small" :plain="true" @click="toggleDetails(session)">{{ stateFor(session).expanded ? 'Hide windows' : 'Windows' }}</up-button>
+            </view>
+          </template>
+          <template v-else>
+            <text class="window-hint">{{ sessionPhase(session) === 'live' ? 'Start a 30-minute check-in window.' : 'Window controls will be available when the session starts.' }}</text>
+            <view class="attendance-actions">
+              <up-button size="small" type="primary" :disabled="sessionPhase(session) !== 'live' || stateFor(session).busy" @click="startAttendance(session)">Start attendance</up-button>
+              <up-button size="small" :plain="true" @click="toggleDetails(session)">{{ stateFor(session).expanded ? 'Hide windows' : 'Windows' }}</up-button>
+            </view>
+          </template>
+
+          <view v-if="stateFor(session).expanded" class="window-list">
+            <view v-for="windowItem in stateFor(session).windows" :key="windowItem.id" class="window-row">
+              <view><text class="window-name">Window {{ windowItem.window_number }}</text><text class="window-time">{{ windowPhase(windowItem) === 'live' ? 'Active' : windowPhase(windowItem) === 'scheduled' ? 'Scheduled' : 'Closed' }} · {{ new Date(windowItem.opens_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}</text></view>
+              <up-button v-if="windowPhase(windowItem) === 'live'" size="mini" :plain="true" @click="showQr(session)">QR</up-button>
+              <up-button v-else-if="windowPhase(windowItem) === 'stopped'" size="mini" :plain="true" :disabled="stateFor(session).busy" @click="toggleWindow(session, windowItem)">Reactivate</up-button>
+            </view>
+            <text v-if="!stateFor(session).windows.length" class="window-hint">No attendance windows yet.</text>
+          </view>
         </view>
       </view>
 
-      <view v-if="sessionPhase(session) === 'past'" class="past-summary">
-        <view v-if="stateFor(session).loading" class="inline-loading">Loading attendance summary…</view>
-        <view v-else-if="stateFor(session).statsError" class="inline-loading">Could not load attendance summary.</view>
-        <template v-else-if="stateFor(session).stats">
-          <view class="attendance-line"><text class="attendance-label">Attendance completion</text><text class="attendance-value">{{ stateFor(session).stats!.completion_stats.completed_all }} / {{ stateFor(session).stats!.total_registered }}</text></view>
-          <view class="stats-strip">
-            <text class="completion-chip chip-complete">{{ stateFor(session).stats!.completion_stats.completed_all }} complete</text>
-            <text class="completion-chip chip-partial">{{ stateFor(session).stats!.completion_stats.completed_partial }} partial</text>
-            <text class="completion-chip chip-missed">{{ stateFor(session).stats!.completion_stats.completed_none }} missed</text>
+      <up-popup v-model:show="showForm" mode="bottom" round="16">
+        <view class="sheet">
+          <view class="sheet-head">
+            <view><text class="section">{{ editing ? 'Edit session' : 'New session' }}</text><text class="section-hint">Choose one date, then set the start and end times.</text></view>
+            <up-icon name="close" color="#909193" size="20" @click="showForm = false" />
           </view>
-          <text class="window-summary">{{ stateFor(session).stats!.total_windows }} windows · {{ stateFor(session).stats!.windows.reduce((sum, window) => sum + window.total_scanned, 0) }} total scans</text>
-        </template>
-        <up-button v-if="stateFor(session).stats" size="mini" :plain="true" @click="go(APP_ROUTES.PRESIDENT_SESSION_STATS, `activityId=${id}&sessionId=${session.id}`)">Detailed stats</up-button>
-        <up-button v-else-if="!stateFor(session).loading" size="mini" :plain="true" @click="loadSessionData(session)">{{ stateFor(session).statsError ? 'Retry stats' : 'Load stats' }}</up-button>
-      </view>
 
-      <view v-else class="attendance-panel">
-        <view class="attendance-line">
-          <text class="attendance-label">{{ liveWindow(session) ? 'Attendance window active' : 'Attendance' }}</text>
-          <text class="attendance-value" v-if="liveWindow(session) && liveWindowScanned(session) !== null">{{ liveWindowScanned(session) }} scanned in this window</text>
-          <text class="attendance-value" v-else-if="stateFor(session).stats">{{ stateFor(session).stats!.completion_stats.completed_all }} / {{ stateFor(session).stats!.total_registered }} completed all windows</text>
-          <text class="attendance-value" v-else>{{ liveWindow(session) ? 'Live' : 'Not started' }}</text>
-        </view>
-
-        <view v-if="stateFor(session).loading" class="inline-loading">Loading session…</view>
-        <template v-else-if="liveWindow(session)">
-          <view class="window-live"><view class="live-dot" /><text>Window {{ liveWindow(session)!.window_number }} · Closes {{ liveWindow(session)!.closes_at ? new Date(liveWindow(session)!.closes_at!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'manually' }}</text></view>
-          <view class="attendance-actions">
-            <up-button size="small" type="primary" :disabled="stateFor(session).busy" @click="showQr(session)">Show QR</up-button>
-            <up-button size="small" :plain="true" :disabled="stateFor(session).busy" @click="extendWindow(session, liveWindow(session)!)">+10 min</up-button>
-            <up-button size="small" type="error" :plain="true" :disabled="stateFor(session).busy" @click="toggleWindow(session, liveWindow(session)!)">End</up-button>
-            <up-button size="small" :plain="true" @click="toggleDetails(session)">{{ stateFor(session).expanded ? 'Hide windows' : 'Windows' }}</up-button>
+          <view class="registration-card" :class="{ 'registration-card-error': registrationScheduleError }">
+            <text class="registration-title">Registration window</text>
+            <text class="registration-line">Opens {{ formatRegistrationDateTime(activity?.registration_open) }}</text>
+            <text class="registration-line">Closes {{ formatRegistrationDateTime(activity?.registration_close) }}</text>
+            <text v-if="registrationScheduleError" class="registration-note error-note">{{ registrationScheduleError }}</text>
+            <text v-else class="registration-note">Sessions must start after registration closes.</text>
           </view>
-        </template>
-        <template v-else>
-          <text class="window-hint">{{ sessionPhase(session) === 'live' ? 'Start a 30-minute check-in window.' : 'Window controls will be available when the session starts.' }}</text>
-          <view class="attendance-actions">
-            <up-button size="small" type="primary" :disabled="sessionPhase(session) !== 'live' || stateFor(session).busy" @click="startAttendance(session)">Start attendance</up-button>
-            <up-button size="small" :plain="true" @click="toggleDetails(session)">{{ stateFor(session).expanded ? 'Hide windows' : 'Windows' }}</up-button>
-          </view>
-        </template>
 
-        <view v-if="stateFor(session).expanded" class="window-list">
-          <view v-for="windowItem in stateFor(session).windows" :key="windowItem.id" class="window-row">
-            <view><text class="window-name">Window {{ windowItem.window_number }}</text><text class="window-time">{{ windowPhase(windowItem) === 'live' ? 'Active' : windowPhase(windowItem) === 'scheduled' ? 'Scheduled' : 'Closed' }} · {{ new Date(windowItem.opens_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}</text></view>
-            <up-button v-if="windowPhase(windowItem) === 'live'" size="mini" :plain="true" @click="showQr(session)">QR</up-button>
-            <up-button v-else-if="windowPhase(windowItem) === 'stopped'" size="mini" :plain="true" :disabled="stateFor(session).busy" @click="toggleWindow(session, windowItem)">Reactivate</up-button>
-          </view>
-          <text v-if="!stateFor(session).windows.length" class="window-hint">No attendance windows yet.</text>
-        </view>
-      </view>
-    </view>
-
-    <up-popup v-model:show="showForm" mode="bottom" round="16">
-      <view class="sheet">
-        <view class="sheet-head">
-          <view><text class="section">{{ editing ? 'Edit session' : 'New session' }}</text><text class="section-hint">Choose one date, then set the start and end times.</text></view>
-          <up-icon name="close" color="#909193" size="20" @click="showForm = false" />
-        </view>
-
-        <view class="registration-card" :class="{ 'registration-card-error': registrationScheduleError }">
-          <text class="registration-title">Registration window</text>
-          <text class="registration-line">Opens {{ formatRegistrationDateTime(activity?.registration_open) }}</text>
-          <text class="registration-line">Closes {{ formatRegistrationDateTime(activity?.registration_close) }}</text>
-          <text v-if="registrationScheduleError" class="registration-note error-note">{{ registrationScheduleError }}</text>
-          <text v-else class="registration-note">Sessions must start after registration closes.</text>
-        </view>
-
-        <view class="field-group">
-          <text class="field-caption">Session date</text>
-          <view class="picker-field" @click="openDatePicker">
-            <text class="picker-value" :class="{ placeholder: !sessionDate }">{{ sessionDate ? formatSessionDate(sessionDate) : 'Choose a date' }}</text>
-            <up-icon name="calendar" color="#667085" />
-          </view>
-        </view>
-
-        <view class="time-row">
           <view class="field-group">
-            <text class="field-caption">Starts</text>
-            <view class="picker-field" @click="openTimePicker('start')">
-              <text class="picker-value" :class="{ placeholder: !startTime }">{{ startTime || 'Choose time' }}</text>
-              <up-icon name="clock" color="#667085" />
+            <text class="field-caption">Session date</text>
+            <view class="picker-field" @click="openDatePicker">
+              <text class="picker-value" :class="{ placeholder: !sessionDate }">{{ sessionDate ? formatSessionDate(sessionDate) : 'Choose a date' }}</text>
+              <up-icon name="calendar" color="#667085" />
             </view>
           </view>
-          <view class="time-separator">to</view>
-          <view class="field-group">
-            <text class="field-caption">Ends</text>
-            <view class="picker-field" @click="openTimePicker('end')">
-              <text class="picker-value" :class="{ placeholder: !endTime }">{{ endTime || 'Choose time' }}</text>
-              <up-icon name="clock" color="#667085" />
+
+          <view class="time-row">
+            <view class="field-group">
+              <text class="field-caption">Starts</text>
+              <view class="picker-field" @click="openTimePicker('start')">
+                <text class="picker-value" :class="{ placeholder: !startTime }">{{ startTime || 'Choose time' }}</text>
+                <up-icon name="clock" color="#667085" />
+              </view>
+            </view>
+            <view class="time-separator">to</view>
+            <view class="field-group">
+              <text class="field-caption">Ends</text>
+              <view class="picker-field" @click="openTimePicker('end')">
+                <text class="picker-value" :class="{ placeholder: !endTime }">{{ endTime || 'Choose time' }}</text>
+                <up-icon name="clock" color="#667085" />
+              </view>
             </view>
           </view>
-        </view>
 
-        <view v-if="startTime && endTime && endTime < startTime" class="validation-note">Ends the following day.</view>
-        <view v-if="sessionFormError" class="validation-note error-note">{{ sessionFormError }}</view>
-        <view v-else-if="!canSaveSession && !registrationScheduleError" class="validation-note">Choose the date, start time, and end time to continue.</view>
-        <up-input v-model="location" placeholder="Optional location" border="surround" />
-        <view class="form-actions">
-          <up-button :plain="true" :disabled="savingSession" @click="showForm = false">Cancel</up-button>
-          <up-button type="primary" :disabled="!canSaveSession || savingSession" :loading="savingSession" @click="save">Save session</up-button>
+          <view v-if="startTime && endTime && endTime < startTime" class="validation-note">Ends the following day.</view>
+          <view v-if="sessionFormError" class="validation-note error-note">{{ sessionFormError }}</view>
+          <view v-else-if="!canSaveSession && !registrationScheduleError" class="validation-note">Choose the date, start time, and end time to continue.</view>
+          <up-input v-model="location" placeholder="Optional location" border="surround" />
+          <view class="form-actions">
+            <up-button :plain="true" :disabled="savingSession" @click="showForm = false">Cancel</up-button>
+            <up-button type="primary" :disabled="!canSaveSession || savingSession" :loading="savingSession" @click="save">Save session</up-button>
+          </view>
         </view>
-      </view>
-    </up-popup>
-    <up-datetime-picker
-      v-model:show="showDatePicker"
-      v-model="datePickerValue"
-      mode="date"
-      title="Choose session date"
-      :min-date="registrationCloseTimestamp || undefined"
-      @confirm="confirmDatePicker"
-    />
-    <up-datetime-picker v-model:show="showStartTimePicker" v-model="startTimePickerValue" mode="time" title="Session start time" @confirm="confirmTimePicker('start')" />
-    <up-datetime-picker v-model:show="showEndTimePicker" v-model="endTimePickerValue" mode="time" title="Session end time" @confirm="confirmTimePicker('end')" />
+      </up-popup>
+      <up-datetime-picker
+        v-model:show="showDatePicker"
+        v-model="datePickerValue"
+        mode="date"
+        title="Choose session date"
+        :min-date="registrationCloseTimestamp || undefined"
+        @confirm="confirmDatePicker"
+      />
+      <up-datetime-picker v-model:show="showStartTimePicker" v-model="startTimePickerValue" mode="time" title="Session start time" @confirm="confirmTimePicker('start')" />
+      <up-datetime-picker v-model:show="showEndTimePicker" v-model="endTimePickerValue" mode="time" title="Session end time" @confirm="confirmTimePicker('end')" />
+    </template>
   </view>
 </template>
 
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 .page{min-height:100vh;background:$background;padding:32rpx;display:flex;flex-direction:column;gap:20rpx;padding-bottom:56rpx}.head,.section-head,.session-head,.session-title-row,.attendance-line,.attendance-actions,.window-row,.window-live{display:flex;align-items:center;gap:14rpx}.head,.section-head,.session-head,.attendance-line,.window-row{justify-content:space-between}.heading-copy,.session-copy{display:flex;flex-direction:column;gap:6rpx;min-width:0}.title{font-size:36rpx;font-weight:800}.tag{font-size:20rpx;color:$primary}.links{display:flex;gap:12rpx}.section{font-weight:750;font-size:30rpx}.section-hint,.muted,.window-hint,.inline-loading{display:block;color:$text-secondary;font-size:22rpx;margin-top:4rpx}.session-card,.sheet{background:#fff;border-radius:$radius-xl;padding:24rpx;display:flex;flex-direction:column;gap:16rpx;box-shadow:$shadow-ambient}.session-title{font-weight:750;font-size:28rpx}.phase{font-size:19rpx;padding:6rpx 12rpx;border-radius:20rpx;background:#f1f5f9;color:#64748b}.phase-live{background:#e7f7ee;color:#16834a}.phase-past{background:#f2f2f2;color:#737373}.edit-actions{display:flex;gap:8rpx;flex-shrink:0}.attendance-panel,.past-summary{border-top:1rpx solid #edf0f3;padding-top:16rpx;display:flex;flex-direction:column;gap:12rpx}.attendance-label{font-size:23rpx;color:$text-secondary}.attendance-value{font-size:24rpx;font-weight:700}.window-live{justify-content:flex-start;color:#18834d;font-size:22rpx}.live-dot{width:12rpx;height:12rpx;background:#20a45d;border-radius:50%}.attendance-actions{flex-wrap:wrap}.attendance-actions :deep(.u-button){margin:0}.window-list{border-top:1rpx solid #edf0f3;padding-top:8rpx;display:flex;flex-direction:column;gap:10rpx}.window-row{padding:8rpx 0}.window-name,.window-time{display:block}.window-name{font-size:23rpx;font-weight:650}.window-time{font-size:20rpx;color:$text-secondary;margin-top:4rpx}.stats-strip{display:flex;justify-content:space-between;gap:8rpx;color:$text-secondary;font-size:20rpx}.window-summary{font-size:20rpx;color:$text-secondary}.sheet{border-radius:24rpx 24rpx 0 0}.picker-field{display:flex;align-items:center;gap:14rpx;border:2rpx solid #e5e7eb;border-radius:16rpx;padding:18rpx 20rpx}.picker-label{font-size:24rpx;font-weight:700}.picker-value{flex:1;color:$text-secondary;font-size:24rpx}
+
+.skeleton-head,
+.skeleton-section-head,
+.skeleton-session-head,
+.skeleton-session-title-row,
+.skeleton-attendance-row,
+.skeleton-attendance-actions,
+.skeleton-links,
+.skeleton-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+
+.skeleton-head,
+.skeleton-section-head,
+.skeleton-session-head,
+.skeleton-attendance-row {
+  justify-content: space-between;
+}
+
+.skeleton-copy,
+.skeleton-section-copy,
+.skeleton-session-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.skeleton-session-copy { flex: 1; min-width: 0; }
+.skeleton-session-title-row { gap: 10rpx; }
+.skeleton-section-copy { gap: 6rpx; }
+.skeleton-block { flex-shrink: 0; border-radius: 999rpx; background: linear-gradient(90deg, #e8ebef 20%, #f5f6f8 50%, #e8ebef 80%); background-size: 200% 100%; animation: activity-detail-shimmer 1.35s ease-in-out infinite; }
+.skeleton-title { width: 300rpx; height: 38rpx; }
+.skeleton-tag { width: 96rpx; height: 20rpx; }
+.skeleton-top-action { width: 116rpx; height: 58rpx; border-radius: 12rpx; }
+.skeleton-link { width: 220rpx; height: 66rpx; border-radius: 12rpx; }
+.skeleton-section-title { width: 154rpx; height: 30rpx; }
+.skeleton-section-hint { width: 340rpx; height: 18rpx; }
+.skeleton-add-action { width: 112rpx; height: 56rpx; border-radius: 12rpx; }
+.skeleton-session-card { display: flex; flex-direction: column; gap: 16rpx; padding: 24rpx; border-radius: $radius-xl; background: #fff; box-shadow: $shadow-ambient; }
+.skeleton-session-head { align-items: flex-start; }
+.skeleton-session-title { width: 144rpx; height: 26rpx; }
+.skeleton-phase { width: 98rpx; height: 24rpx; }
+.skeleton-session-meta { width: 230rpx; height: 19rpx; }
+.skeleton-session-location { width: 168rpx; height: 19rpx; }
+.skeleton-small-action { width: 70rpx; height: 42rpx; }
+.skeleton-divider { height: 1rpx; background: #edf0f3; }
+.skeleton-attendance-row { gap: 12rpx; }
+.skeleton-attendance-label { width: 132rpx; height: 20rpx; }
+.skeleton-attendance-value { width: 190rpx; height: 23rpx; }
+.skeleton-window-hint { width: 310rpx; height: 18rpx; }
+.skeleton-attendance-actions { gap: 10rpx; }
+.skeleton-action { width: 180rpx; height: 60rpx; border-radius: 12rpx; }
+.skeleton-action-secondary { width: 120rpx; }
+
+@keyframes activity-detail-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
 
 .stats-strip {
   justify-content: flex-start;
