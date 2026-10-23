@@ -54,11 +54,18 @@ export function getActivePresidentRole(rawRoles: unknown): OrgRoleSummary | null
 }
 export type ActivityStatusFilter = 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
 export interface PresidentActivitySession { id: number; activity_id: number; session_number: number; session_date: string; start_time: string; end_time: string; location?: string; status: string }
-export interface ActivityDetailWithSessions { id: number; title: string; status: string; sessions: PresidentActivitySession[] }
+export interface ActivityDetailWithSessions { id: number; title: string; status: string; registration_open?: string | null; registration_close?: string | null; sessions: PresidentActivitySession[] }
 export function mapActivityDetailWithSessions(raw: unknown): ActivityDetailWithSessions {
     const p = unwrapApiPayload<Record<string, unknown>>(raw) ?? {};
     const sessions = Array.isArray(p.sessions) ? p.sessions.map(mapSession).filter(Boolean) as PresidentActivitySession[] : [];
-    return { id: Number(p.id ?? 0), title: String(p.title ?? ''), status: String(p.status ?? ''), sessions };
+    return {
+        id: Number(p.id ?? 0),
+        title: String(p.title ?? ''),
+        status: String(p.status ?? ''),
+        registration_open: p.registration_open == null ? null : String(p.registration_open),
+        registration_close: p.registration_close == null ? null : String(p.registration_close),
+        sessions,
+    };
 }
 function mapSession(raw: unknown): PresidentActivitySession | null {
     if (!raw || typeof raw !== 'object') return null;

@@ -37,15 +37,19 @@ const { load } = usePresidentOrg();
 const activity = ref<ActivityDetailWithSessions | null>(null);
 const clockNow = ref(Date.now());
 const sessionStates = reactive<Record<number, SessionState>>({});
-const start = ref('');
-const end = ref('');
+const sessionDate = ref('');
+const startTime = ref('');
+const endTime = ref('');
 const location = ref('');
 const editing = ref<PresidentActivitySession | null>(null);
 const showForm = ref(false);
-const showStartPicker = ref(false);
-const showEndPicker = ref(false);
-const startPickerValue = ref(Date.now());
-const endPickerValue = ref(Date.now());
+const showDatePicker = ref(false);
+const showStartTimePicker = ref(false);
+const showEndTimePicker = ref(false);
+const datePickerValue = ref(Date.now());
+const startTimePickerValue = ref('09:00');
+const endTimePickerValue = ref('10:00');
+const savingSession = ref(false);
 let id = 0;
 let clockTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -125,46 +129,166 @@ async function refresh() {
   }
 }
 
+function localDateValue(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function localTimeValue(date: Date) {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+function localDateTime(dateValue: string, timeValue: string): Date | null {
+  const dateParts = dateValue.split('-').map(Number);
+  const timeParts = timeValue.split(':').map(Number);
+  if (dateParts.length !== 3 || timeParts.length !== 2 || [...dateParts, ...timeParts].some((part) => !Number.isFinite(part))) return null;
+  const [year, month, day] = dateParts;
+  const [hour, minute] = timeParts;
+  const result = new Date(year, month - 1, day, hour, minute);
+  return Number.isNaN(result.getTime()) ? null : result;
+}
+
+function formatRegistrationDateTime(value?: string | null) {
+  if (!value) return 'Not set';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return 'Invalid date';
+  return parsed.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+const registrationCloseTimestamp = computed(() => {
+  const value = activity.value?.registration_close;
+  if (!value) return null;
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) ? timestamp : null;
+});
+
+const registrationScheduleError = computed(() => {
+  const closeValue = activity.value?.registration_close;
+  if (!closeValue) return 'Registration close time is missing. Update the activity schedule before adding sessions.';
+  if (registrationCloseTimestamp.value === null) return 'Registration close time is invalid. Update the activity schedule before adding sessions.';
+
+  const openValue = activity.value?.registration_open;
+  if (openValue) {
+    const openTimestamp = new Date(openValue).getTime();
+    if (!Number.isFinite(openTimestamp)) return 'Registration open time is invalid. Update the activity schedule before adding sessions.';
+    if (openTimestamp > registrationCloseTimestamp.value) return 'Registration opens after it closes. Update the activity schedule before adding sessions.';
+  }
+  return '';
+});
+
+const sessionStart = computed(() => localDateTime(sessionDate.value, startTime.value));
+const sessionEnd = computed(() => {
+  const result = localDateTime(sessionDate.value, endTime.value);
+  if (result && startTime.value && endTime.value && endTime.value < startTime.value) result.setDate(result.getDate() + 1);
+  return result;
+});
+
+const overlappingSession = computed(() => {
+  const candidateStart = sessionStart.value?.getTime();
+  const candidateEnd = sessionEnd.value?.getTime();
+  if (candidateStart === undefined || candidateEnd === undefined || candidateEnd <= candidateStart) return null;
+
+  return sessions.value.find((session) => {
+    if (session.id === editing.value?.id || session.status === 'CANCELLED') return false;
+    const existingStart = new Date(session.start_time).getTime();
+    const existingEnd = new Date(session.end_time).getTime();
+    if (!Number.isFinite(existingStart) || !Number.isFinite(existingEnd)) return false;
+    return candidateStart < existingEnd && candidateEnd > existingStart;
+  }) ?? null;
+});
+
+const sessionFormError = computed(() => {
+  if (registrationScheduleError.value || !sessionDate.value || !startTime.value) return '';
+
+  const startAt = sessionStart.value;
+  if (!startAt) return 'Choose a valid start date and time.';
+  if (registrationCloseTimestamp.value !== null && startAt.getTime() <= registrationCloseTimestamp.value) {
+    return `Start time must be after registration closes (${formatRegistrationDateTime(activity.value?.registration_close)}).`;
+  }
+
+  if (!endTime.value) return '';
+  const endAt = sessionEnd.value;
+  if (!endAt) return 'Choose a valid end time.';
+  if (endAt <= startAt) return 'End time must be later than start time.';
+  if (overlappingSession.value) {
+    return `Overlaps Session ${overlappingSession.value.session_number} (${formatSession(overlappingSession.value)}).`;
+  }
+  return '';
+});
+
+const canSaveSession = computed(() => Boolean(
+  sessionDate.value && startTime.value && endTime.value && !registrationScheduleError.value && !sessionFormError.value,
+));
+
+function pickerDateTimestamp(value?: string) {
+  if (!value) return Date.now();
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day).getTime();
+}
+
 function edit(session?: PresidentActivitySession) {
   editing.value = session ?? null;
-  start.value = session?.start_time ?? '';
-  end.value = session?.end_time ?? '';
+  const sessionStartAt = session ? new Date(session.start_time) : null;
+  const sessionEndAt = session ? new Date(session.end_time) : null;
+  sessionDate.value = sessionStartAt && !Number.isNaN(sessionStartAt.getTime())
+    ? localDateValue(sessionStartAt)
+    : registrationCloseTimestamp.value !== null
+      ? localDateValue(new Date(registrationCloseTimestamp.value))
+      : '';
+  startTime.value = sessionStartAt && !Number.isNaN(sessionStartAt.getTime()) ? localTimeValue(sessionStartAt) : '';
+  endTime.value = sessionEndAt && !Number.isNaN(sessionEndAt.getTime()) ? localTimeValue(sessionEndAt) : '';
   location.value = session?.location ?? '';
-  startPickerValue.value = start.value ? new Date(start.value).getTime() : Date.now();
-  endPickerValue.value = end.value ? new Date(end.value).getTime() : Date.now();
+  datePickerValue.value = pickerDateTimestamp(sessionDate.value);
+  startTimePickerValue.value = startTime.value || '09:00';
+  endTimePickerValue.value = endTime.value || '10:00';
   showForm.value = true;
 }
 
-function formatPickerDate(value: string, fallback: string) {
-  return value ? new Date(value).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : fallback;
+function formatSessionDate(value: string) {
+  const parsed = new Date(`${value}T00:00:00`);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-function confirmPicker(type: 'start' | 'end') {
+function openDatePicker() {
+  datePickerValue.value = pickerDateTimestamp(sessionDate.value || (registrationCloseTimestamp.value !== null
+    ? localDateValue(new Date(registrationCloseTimestamp.value))
+    : ''));
+  showDatePicker.value = true;
+}
+
+function confirmDatePicker() {
+  sessionDate.value = localDateValue(new Date(datePickerValue.value));
+  showDatePicker.value = false;
+}
+
+function openTimePicker(type: 'start' | 'end') {
   if (type === 'start') {
-    start.value = new Date(startPickerValue.value).toISOString();
-    showStartPicker.value = false;
+    startTimePickerValue.value = startTime.value || '09:00';
+    showStartTimePicker.value = true;
   } else {
-    end.value = new Date(endPickerValue.value).toISOString();
-    showEndPicker.value = false;
+    endTimePickerValue.value = endTime.value || '10:00';
+    showEndTimePicker.value = true;
   }
 }
 
-function localDate(value: string) {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return '';
-  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+function confirmTimePicker(type: 'start' | 'end') {
+  if (type === 'start') {
+    startTime.value = startTimePickerValue.value;
+    showStartTimePicker.value = false;
+  } else {
+    endTime.value = endTimePickerValue.value;
+    showEndTimePicker.value = false;
+  }
 }
 
 async function save() {
+  if (!canSaveSession.value) return;
+  savingSession.value = true;
   try {
-    if (!start.value || !end.value) return uni.showToast({ title: 'Set both session times', icon: 'none' });
-    const startDate = new Date(start.value);
-    const endDate = new Date(end.value);
-    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate <= startDate) {
-      return uni.showToast({ title: 'End time must be after start time', icon: 'none' });
-    }
+    const startDate = sessionStart.value;
+    const endDate = sessionEnd.value;
+    if (!startDate || !endDate) return;
     const payload: CreateSessionPayload = {
-      session_date: localDate(start.value), start_time: startDate.toISOString(),
+      session_date: sessionDate.value, start_time: startDate.toISOString(),
       end_time: endDate.toISOString(), location: location.value || undefined,
     };
     if (editing.value) await updateSession(id, editing.value.id, payload);
@@ -173,6 +297,8 @@ async function save() {
     await refresh();
   } catch (error) {
     if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not save session', icon: 'none' });
+  } finally {
+    savingSession.value = false;
   }
 }
 
@@ -350,14 +476,66 @@ onUnload(() => {
     </view>
 
     <up-popup v-model:show="showForm" mode="bottom" round="16">
-      <view class="sheet"><text class="section">{{ editing ? 'Edit' : 'Add' }} session</text>
-        <view class="picker-field" @click="showStartPicker = true"><text class="picker-label">Start date and time</text><text class="picker-value">{{ formatPickerDate(start, 'Select start date and time') }}</text><up-icon name="arrow-down" color="#909193" /></view>
-        <view class="picker-field" @click="showEndPicker = true"><text class="picker-label">End date and time</text><text class="picker-value">{{ formatPickerDate(end, 'Select end date and time') }}</text><up-icon name="arrow-down" color="#909193" /></view>
-        <up-input v-model="location" placeholder="Optional — location" border="surround" /><up-button type="primary" @click="save">Save session</up-button>
+      <view class="sheet">
+        <view class="sheet-head">
+          <view><text class="section">{{ editing ? 'Edit session' : 'New session' }}</text><text class="section-hint">Choose one date, then set the start and end times.</text></view>
+          <up-icon name="close" color="#909193" size="20" @click="showForm = false" />
+        </view>
+
+        <view class="registration-card" :class="{ 'registration-card-error': registrationScheduleError }">
+          <text class="registration-title">Registration window</text>
+          <text class="registration-line">Opens {{ formatRegistrationDateTime(activity?.registration_open) }}</text>
+          <text class="registration-line">Closes {{ formatRegistrationDateTime(activity?.registration_close) }}</text>
+          <text v-if="registrationScheduleError" class="registration-note error-note">{{ registrationScheduleError }}</text>
+          <text v-else class="registration-note">Sessions must start after registration closes.</text>
+        </view>
+
+        <view class="field-group">
+          <text class="field-caption">Session date</text>
+          <view class="picker-field" @click="openDatePicker">
+            <text class="picker-value" :class="{ placeholder: !sessionDate }">{{ sessionDate ? formatSessionDate(sessionDate) : 'Choose a date' }}</text>
+            <up-icon name="calendar" color="#667085" />
+          </view>
+        </view>
+
+        <view class="time-row">
+          <view class="field-group">
+            <text class="field-caption">Starts</text>
+            <view class="picker-field" @click="openTimePicker('start')">
+              <text class="picker-value" :class="{ placeholder: !startTime }">{{ startTime || 'Choose time' }}</text>
+              <up-icon name="clock" color="#667085" />
+            </view>
+          </view>
+          <view class="time-separator">to</view>
+          <view class="field-group">
+            <text class="field-caption">Ends</text>
+            <view class="picker-field" @click="openTimePicker('end')">
+              <text class="picker-value" :class="{ placeholder: !endTime }">{{ endTime || 'Choose time' }}</text>
+              <up-icon name="clock" color="#667085" />
+            </view>
+          </view>
+        </view>
+
+        <view v-if="startTime && endTime && endTime < startTime" class="validation-note">Ends the following day.</view>
+        <view v-if="sessionFormError" class="validation-note error-note">{{ sessionFormError }}</view>
+        <view v-else-if="!canSaveSession && !registrationScheduleError" class="validation-note">Choose the date, start time, and end time to continue.</view>
+        <up-input v-model="location" placeholder="Optional location" border="surround" />
+        <view class="form-actions">
+          <up-button :plain="true" :disabled="savingSession" @click="showForm = false">Cancel</up-button>
+          <up-button type="primary" :disabled="!canSaveSession || savingSession" :loading="savingSession" @click="save">Save session</up-button>
+        </view>
       </view>
     </up-popup>
-    <up-datetime-picker v-model:show="showStartPicker" v-model="startPickerValue" mode="datetime" title="Start date and time" @confirm="confirmPicker('start')" />
-    <up-datetime-picker v-model:show="showEndPicker" v-model="endPickerValue" mode="datetime" title="End date and time" @confirm="confirmPicker('end')" />
+    <up-datetime-picker
+      v-model:show="showDatePicker"
+      v-model="datePickerValue"
+      mode="date"
+      title="Choose session date"
+      :min-date="registrationCloseTimestamp || undefined"
+      @confirm="confirmDatePicker"
+    />
+    <up-datetime-picker v-model:show="showStartTimePicker" v-model="startTimePickerValue" mode="time" title="Session start time" @confirm="confirmTimePicker('start')" />
+    <up-datetime-picker v-model:show="showEndTimePicker" v-model="endTimePickerValue" mode="time" title="Session end time" @confirm="confirmTimePicker('end')" />
   </view>
 </template>
 
@@ -383,4 +561,100 @@ onUnload(() => {
 .chip-complete { background: rgba($success, 0.12); color: #16834a; }
 .chip-partial { background: rgba($warning, 0.14); color: #a45309; }
 .chip-missed { background: rgba($error, 0.1); color: #b42318; }
+
+.sheet {
+  max-height: 88vh;
+  overflow-y: auto;
+  padding-bottom: calc(24rpx + env(safe-area-inset-bottom));
+}
+
+.sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+
+.sheet-head > view {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.registration-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 16rpx;
+  background: #f4f7fb;
+}
+
+.registration-card-error {
+  background: #fff4f2;
+}
+
+.registration-title,
+.field-caption {
+  color: #344054;
+  font-size: 22rpx;
+  font-weight: 700;
+}
+
+.registration-line,
+.registration-note,
+.validation-note {
+  color: $text-secondary;
+  font-size: 21rpx;
+  line-height: 1.45;
+}
+
+.field-group {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8rpx;
+  min-width: 0;
+}
+
+.picker-field {
+  min-height: 78rpx;
+  box-sizing: border-box;
+}
+
+.picker-value {
+  color: #344054;
+  font-weight: 600;
+}
+
+.picker-value.placeholder {
+  color: #98a2b3;
+  font-weight: 400;
+}
+
+.time-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12rpx;
+}
+
+.time-separator {
+  padding-bottom: 26rpx;
+  color: $text-secondary;
+  font-size: 22rpx;
+}
+
+.error-note {
+  color: #b42318;
+}
+
+.form-actions {
+  display: flex;
+  gap: 12rpx;
+}
+
+.form-actions :deep(.u-button) {
+  flex: 1;
+  margin: 0;
+}
 </style>
