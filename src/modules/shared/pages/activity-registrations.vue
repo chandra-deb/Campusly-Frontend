@@ -407,14 +407,6 @@ onPullDownRefresh(handleRefresh);
         <view class="stats-row">
           <text class="stats-title">{{ data.activity_title }}</text>
         </view>
-        <view class="stats-row stats-chips">
-          <text class="chip">{{ data.registered_count }} Registered</text>
-          <text class="chip chip-warn">{{ pendingCount }} Pending</text>
-          <text class="chip chip-info">{{ data.waitlist_count }} Waitlist</text>
-          <text v-if="data.available_spots !== undefined && data.available_spots !== null" class="chip">
-            {{ data.available_spots }} Spots
-          </text>
-        </view>
       </view>
 
       <view class="toolbar">
@@ -794,35 +786,12 @@ onPullDownRefresh(handleRefresh);
   gap: $spacing-xs;
 }
 
-.stats-chips {
-  flex-wrap: wrap;
-}
-
 .stats-title {
   font-family: $font-family;
   font-size: $h3-size;
   font-weight: $h3-weight;
   color: $text-primary;
   flex: 1;
-}
-
-.chip {
-  font-family: $font-family;
-  font-size: $label-sm-size;
-  color: $text-secondary;
-  background: rgba($primary, 0.08);
-  border-radius: $radius-full;
-  padding: $spacing-base $spacing-sm;
-}
-
-.chip-warn {
-  background: rgba($warning, 0.1);
-  color: #c2410c;
-}
-
-.chip-info {
-  background: rgba($info, 0.1);
-  color: #065986;
 }
 
 .toolbar {
