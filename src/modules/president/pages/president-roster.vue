@@ -56,13 +56,6 @@ const needsMoreSearchInput = computed(() => {
   const query = searchQuery.value.trim();
   return query.length > 0 && query.length < 2;
 });
-const visibleStudentCount = computed(() => {
-  const query = searchQuery.value.trim();
-  if (!query) return registrations.value.length;
-  if (query.length < 2 || isSearching.value || !hasSearched.value) return 0;
-  return matchingStudents.value.length;
-});
-
 watch(searchQuery, onSearchQueryInput);
 
 function clearSearchTimer() {
@@ -333,43 +326,25 @@ onUnload(() => {
 
 <template>
   <view class="page">
-    <view v-if="!selectedStudent" class="hero-card">
-        <view class="hero-head">
-          <view class="hero-heading-copy">
-            <text class="hero-kicker">{{ activityTitle || 'ACTIVITY ATTENDANCE' }}</text>
-            <text class="hero-title">Attendance roster</text>
-          </view>
-          <up-button
-            class="hero-action"
-            size="small"
-            :plain="true"
-            :loading="isRefreshing"
-            :disabled="isLoading || isRefreshing || !activityId"
-            :custom-style="{ width: 'auto', color: '#fff', backgroundColor: 'rgba(255,255,255,0.15)', borderColor: 'rgba(255,255,255,0.3)', borderRadius: '30rpx' }"
-            @click="refreshRegistrations"
-          >Refresh</up-button>
-        </view>
-        <text class="hero-subtitle">Search registered students and review their session-by-session attendance.</text>
-        <view class="hero-stats">
-          <view class="hero-stat">
-            <text class="hero-stat-label">Registered</text>
-            <text class="hero-stat-value">{{ registrations.length }}</text>
-          </view>
-          <view class="hero-stat">
-            <text class="hero-stat-label">Showing</text>
-            <text class="hero-stat-value">{{ visibleStudentCount }}</text>
-          </view>
-          <view class="hero-stat">
-            <text class="hero-stat-label">Search</text>
-            <text class="hero-stat-value">On this list</text>
-          </view>
-        </view>
+    <view class="page-toolbar">
+      <view class="toolbar-copy">
+        <text class="activity-title">{{ activityTitle || 'Attendance roster' }}</text>
+        <text class="activity-caption">{{ registrations.length }} registered</text>
+      </view>
+      <up-button
+        class="refresh-action"
+        size="small"
+        :plain="true"
+        :loading="isRefreshing"
+        :disabled="isLoading || isRefreshing || !activityId"
+        :custom-style="{ width: 'auto', margin: '0' }"
+        @click="refreshRegistrations"
+      >Refresh</up-button>
     </view>
 
     <view class="search-card">
-      <text class="search-title">Find a student</text>
       <up-input v-model="searchQuery" placeholder="Name or university student ID" border="surround" clearable @confirm="searchNow" />
-      <text class="search-note">Enter at least 2 characters. Results update after a short pause.</text>
+      <text class="search-note">Search this roster to switch students.</text>
     </view>
 
     <template v-if="!selectedStudent">
@@ -444,41 +419,6 @@ onUnload(() => {
     </template>
 
     <template v-else>
-      <view class="hero-card detail-hero">
-        <view class="hero-head">
-          <view class="hero-heading-copy">
-            <text class="hero-kicker">{{ activityTitle || 'ACTIVITY ATTENDANCE' }}</text>
-            <text class="hero-title">Attendance progress</text>
-          </view>
-          <view class="hero-action back-action" @click="returnToStudents">
-            <up-icon name="arrow-left" color="#fff" size="16" />
-            <text>Roster</text>
-          </view>
-        </view>
-        <text class="hero-subtitle">Session-by-session attendance record</text>
-        <template v-if="progress">
-          <view class="progress-row">
-            <text class="progress-text">Session completion</text>
-            <text class="progress-text">{{ Math.round(completionPercentage) }}%</text>
-          </view>
-          <view class="progress-track"><view class="progress-fill" :style="{ width: formatPercent(progress.completed_sessions) }" /></view>
-          <view class="hero-stats">
-            <view class="hero-stat">
-              <text class="hero-stat-label">Sessions</text>
-              <text class="hero-stat-value">{{ progress.completed_sessions }}/{{ progress.total_sessions }}</text>
-            </view>
-            <view class="hero-stat">
-              <text class="hero-stat-label">Windows</text>
-              <text class="hero-stat-value">{{ progress.attended_windows }}/{{ progress.total_windows }}</text>
-            </view>
-            <view class="hero-stat">
-              <text class="hero-stat-label">Rate</text>
-              <text class="hero-stat-value">{{ Math.round(completionPercentage) }}%</text>
-            </view>
-          </view>
-        </template>
-      </view>
-
       <view class="student-identity-card">
         <view class="avatar identity-avatar">{{ selectedStudent.student_name.trim().slice(0, 1).toUpperCase() || '?' }}</view>
         <view class="student-copy">
@@ -492,6 +432,28 @@ onUnload(() => {
         <text class="registered-badge" :class="{ 'registered-badge--stale': selectedStudentNoLongerRegistered }">
           {{ selectedStudentNoLongerRegistered ? 'NO LONGER REGISTERED' : 'REGISTERED' }}
         </text>
+      </view>
+
+      <view v-if="progress" class="progress-summary">
+        <view class="summary-heading">
+          <text class="summary-title">Attendance progress</text>
+          <text class="summary-percent">{{ Math.round(completionPercentage) }}%</text>
+        </view>
+        <view class="progress-track"><view class="progress-fill" :style="{ width: formatPercent(progress.completed_sessions) }" /></view>
+        <view class="summary-stats">
+          <view class="summary-stat">
+            <text class="summary-stat-value">{{ progress.completed_sessions }}/{{ progress.total_sessions }}</text>
+            <text class="summary-stat-label">Sessions</text>
+          </view>
+          <view class="summary-stat">
+            <text class="summary-stat-value">{{ progress.attended_windows }}/{{ progress.total_windows }}</text>
+            <text class="summary-stat-label">Windows</text>
+          </view>
+          <view class="summary-stat">
+            <text class="summary-stat-value">{{ Math.round(completionPercentage) }}%</text>
+            <text class="summary-stat-label">Complete</text>
+          </view>
+        </view>
       </view>
 
       <view v-if="selectedStudentNoLongerRegistered" class="stale-note">
@@ -554,26 +516,23 @@ onUnload(() => {
 @import '@/styles/design-tokens.scss';
 
 .page { box-sizing: border-box; min-height: 100vh; padding: $spacing-md; display: flex; flex-direction: column; gap: $spacing-sm; background: $background; }
-.hero-card { border-radius: $radius-lg; padding: $spacing-lg; display: flex; flex-direction: column; gap: $spacing-sm; background: $primary-gradient; box-shadow: $shadow-interactive; }
-.hero-head { display: flex; justify-content: space-between; align-items: center; gap: $spacing-xs; }
-.hero-heading-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4rpx; }
-.hero-kicker { color: rgba(255, 255, 255, .75); font-size: 19rpx; font-weight: 700; letter-spacing: 1rpx; }
-.hero-title { color: $text-on-primary; font-size: 34rpx; line-height: 1.2; font-weight: 700; }
-.hero-subtitle { color: rgba(255, 255, 255, .82); font-size: 22rpx; line-height: 1.45; }
-.hero-action { flex-shrink: 0; width: auto; margin: 0; }
-.back-action { padding: 8rpx 16rpx; border: 1px solid rgba(255, 255, 255, .3); border-radius: 30rpx; display: flex; align-items: center; gap: 8rpx; background: rgba(255, 255, 255, .15); color: #fff; font-size: 21rpx; font-weight: 650; }
-.hero-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: $spacing-xs; }
-.hero-stat { min-width: 0; border-radius: $radius; padding: $spacing-xs; display: flex; flex-direction: column; gap: 6rpx; background: rgba(255, 255, 255, .12); }
-.hero-stat-label { color: rgba(255, 255, 255, .72); font-size: 19rpx; }
-.hero-stat-value { overflow: hidden; color: $text-on-primary; font-size: 25rpx; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-.hero-stat:last-child .hero-stat-value { font-size: 20rpx; }
-.progress-row { display: flex; justify-content: space-between; align-items: center; margin-top: 2rpx; }
-.progress-text { color: rgba(255, 255, 255, .9); font-size: 21rpx; font-weight: 600; }
-.progress-track { overflow: hidden; height: 12rpx; border-radius: 999rpx; background: rgba(255, 255, 255, .22); }
-.progress-fill { height: 100%; border-radius: inherit; background: #FFD700; }
+.page-toolbar { display: flex; align-items: center; justify-content: space-between; gap: $spacing-sm; padding: 4rpx 2rpx; }
+.toolbar-copy { min-width: 0; display: flex; flex-direction: column; gap: 3rpx; }
+.activity-title { overflow: hidden; color: $text-primary; font-size: 27rpx; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.activity-caption { color: $text-secondary; font-size: 19rpx; }
+.refresh-action { flex: none; width: auto; min-width: 112rpx; margin: 0; }
+.progress-summary { padding: $spacing-md; border-radius: $radius-lg; display: flex; flex-direction: column; gap: $spacing-sm; background: $surface; box-shadow: $shadow-ambient; }
+.summary-heading { display: flex; align-items: center; justify-content: space-between; gap: $spacing-sm; }
+.summary-title { color: $text-primary; font-size: 24rpx; font-weight: 750; }
+.summary-percent { color: $primary; font-size: 26rpx; font-weight: 800; }
+.progress-track { overflow: hidden; height: 10rpx; border-radius: 999rpx; background: #f0e6e5; }
+.progress-fill { height: 100%; border-radius: inherit; background: $primary-gradient; }
+.summary-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: $spacing-xs; }
+.summary-stat { display: flex; flex-direction: column; gap: 3rpx; }
+.summary-stat-value { color: $text-primary; font-size: 21rpx; font-weight: 750; }
+.summary-stat-label { color: $text-secondary; font-size: 18rpx; }
 .search-card,.journey-wrap,.state-card,.student-identity-card,.skeleton-card { border-radius: $radius-lg; background: $surface; box-shadow: $shadow-ambient; }
-.search-card { max-width: 760px; padding: $spacing-md; display: flex; flex-direction: column; gap: $spacing-xs; }
-.search-title { color: $text-primary; font-size: 24rpx; font-weight: 700; }
+.search-card { max-width: 760px; padding: $spacing-xs; display: flex; flex-direction: column; gap: 5rpx; }
 .search-note,.state-copy,.student-meta,.session-meta,.session-date { color: $text-secondary; font-size: 20rpx; line-height: 1.45; }
 .search-note { display: block; }
 .journey-wrap { padding: $spacing-lg; }
@@ -631,14 +590,13 @@ onUnload(() => {
 
 @media screen and (min-width: 768px) {
   .page { width: 100%; max-width: 980px; margin: 0 auto; padding: 40px 48px 64px; gap: 20px; }
-  .hero-kicker { font-size: 13px; }
-  .hero-title { font-size: 30px; }
-  .hero-subtitle,.search-note,.state-copy,.student-meta,.session-meta,.session-date { font-size: 14px; }
-  .hero-stat-label { font-size: 13px; }
-  .hero-stat-value { font-size: 20px; }
-  .hero-stat:last-child .hero-stat-value { font-size: 16px; }
-  .search-card { padding: 16px 20px; }
-  .search-title,.state-title,.section-title { font-size: 16px; }
+  .activity-title { font-size: 20px; }
+  .activity-caption,.search-note,.state-copy,.student-meta,.session-meta,.session-date { font-size: 13px; }
+  .search-card { max-width: 520px; }
+  .state-title,.section-title,.summary-title { font-size: 16px; }
+  .summary-percent { font-size: 20px; }
+  .summary-stat-value { font-size: 14px; }
+  .summary-stat-label { font-size: 12px; }
   .journey-wrap { border-radius: 16px; }
   .student-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .student-card { min-width: 0; padding: 16px; }
