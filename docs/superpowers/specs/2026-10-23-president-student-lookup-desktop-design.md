@@ -40,4 +40,4 @@ After choosing a student, the selected student summary remains at the top, follo
 
 ## Implementation notes
 
-The layout uses a desktop media query in `president-student-lookup.vue`. Activity cards are grouped in a grid wrapper so the same data and interaction can flow from one column on mobile to two columns on desktop.
+The layout uses a desktop media query in `president-student-lookup.vue`. A full-width page shell paints the background across the viewport, while the inner page container stays centered and capped in width. Activity cards are grouped in a grid wrapper so the same data and interaction can flow from one column on mobile to two columns on desktop.
