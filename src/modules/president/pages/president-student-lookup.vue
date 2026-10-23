@@ -3,7 +3,6 @@ import { onLoad, onUnload } from '@dcloudio/uni-app';
 import { computed, ref, watch } from 'vue';
 import { getStudentOrganizationActivities, searchStudents } from '@/app/data/api/president.api';
 import type { StudentOrganizationActivities, StudentSearchResult } from '@/app/data/models/president.models';
-import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
 
 const { org, load } = usePresidentOrg();
@@ -110,10 +109,6 @@ function formatDate(value: string): string {
     return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-function openActivity(activityId: number) {
-    uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL)}?activityId=${activityId}` });
-}
-
 onLoad(async () => {
     if (!await load()) bounceOutOfPresidentArea();
 });
@@ -191,8 +186,8 @@ onUnload(() => {
                     <text class="state-copy">This student is not currently registered for any activities in {{ org?.orgName || 'this organization' }}.</text>
                 </view>
                 <view class="activities-grid">
-                    <view v-for="activity in studentActivities.activities" :key="activity.activity_id" class="activity-card" @click="openActivity(activity.activity_id)">
-                        <view class="activity-top"><text class="activity-title">{{ activity.title }}</text><up-icon name="arrow-right" color="#9aa0a6" size="18" /></view>
+                    <view v-for="activity in studentActivities.activities" :key="activity.activity_id" class="activity-card">
+                        <view class="activity-top"><text class="activity-title">{{ activity.title }}</text></view>
                         <text class="muted">Starts {{ formatDate(activity.start_date) }}</text>
                         <view class="progress-row"><text class="progress-label">Attendance progress</text><text class="progress-value">{{ activity.completed_sessions }} / {{ activity.total_sessions }}</text></view>
                         <view class="progress-track"><view class="progress-fill" :style="{ width: activity.total_sessions ? `${Math.min(100, activity.completed_sessions / activity.total_sessions * 100)}%` : '0%' }" /></view>
