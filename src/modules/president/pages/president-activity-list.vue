@@ -30,6 +30,8 @@ const { org, load } = usePresidentOrg();
 const activities = ref<ActivitySummary[]>([]);
 const tab = ref<ActivityTab>('ALL');
 const loading = ref(false);
+const activitiesLoaded = ref(false);
+const activitiesError = ref(false);
 const detailLoading = ref(false);
 const detailError = ref(false);
 const priorityDetail = ref<ActivityDetailWithSessions | null>(null);
@@ -314,16 +316,20 @@ async function extendPriorityWindow(windowItem: AttendanceWindow, minutes: 5 | 1
 async function fetchActivities(reset = false) {
   if (!org.value || loading.value || (!more.value && !reset)) return;
   if (reset) { skip = 0; more.value = true; activities.value = []; priorityDetail.value = null; }
+  activitiesError.value = false;
   loading.value = true;
   try {
     const items = await getActivities({ org_id: org.value.orgId, status: tab.value === 'ALL' ? undefined : tab.value, skip, limit: 20 });
     activities.value.push(...items);
     skip += items.length;
     more.value = items.length === 20;
+    activitiesLoaded.value = true;
     await fetchPriorityDetail();
   } catch (error) {
+    if (!activities.value.length) activitiesError.value = true;
     if (!handlePresidentApiError(error)) uni.showToast({ title: 'Failed to load activities', icon: 'none' });
   } finally {
+    activitiesLoaded.value = true;
     loading.value = false;
     uni.stopPullDownRefresh();
   }
@@ -446,7 +452,7 @@ onUnload(() => {
       </view>
     </view>
 
-    <template v-if="loading && !activities.length">
+    <template v-if="!activitiesLoaded || (loading && !activities.length)">
       <view class="skeleton hero-skeleton"><view class="skeleton-shine" /></view>
       <view class="activity-section">
         <view v-for="n in 3" :key="n" class="skeleton row-skeleton"><view class="skeleton-shine" /></view>
@@ -572,7 +578,13 @@ onUnload(() => {
         </scroll-view>
 
         <view v-if="!activities.length && !loading" class="empty-state">
-          <template v-if="tab === 'ALL'">
+          <template v-if="activitiesError">
+            <text class="empty-emoji">⚠️</text>
+            <text class="empty-title">Couldn’t load activities</text>
+            <text class="empty-hint">Something went wrong. Please try again.</text>
+            <up-button type="primary" size="small" @click="fetchActivities(true)">Retry</up-button>
+          </template>
+          <template v-else-if="tab === 'ALL'">
             <text class="empty-emoji">📋</text>
             <text class="empty-title">No activities yet</text>
             <text class="empty-hint">Create your first activity and manage its attendance from here.</text>
