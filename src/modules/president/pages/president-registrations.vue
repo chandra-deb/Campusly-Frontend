@@ -14,7 +14,7 @@ import {
   usePresidentOrg,
 } from '../composables/use-president-org';
 
-type TabKey = 'PENDING_APPROVAL' | 'REGISTERED' | 'REJECTED' | 'WAITLIST' | 'ALL';
+type TabKey = 'PENDING_APPROVAL' | 'REGISTERED' | 'REJECTED' | 'WITHDRAWN' | 'WAITLIST' | 'ALL';
 type DisplayRow =
   | { kind: 'registration'; data: ActivityRegistrationInfo }
   | { kind: 'waitlist'; data: ActivityWaitlistInfo };
@@ -34,11 +34,15 @@ const pendingCount = computed(
 const rejectedCount = computed(
   () => registrations.value.filter((registration) => registration.status === 'REJECTED').length,
 );
+const withdrawnCount = computed(
+  () => data.value?.withdrawn_count ?? registrations.value.filter((registration) => registration.status === 'WITHDRAWN').length,
+);
 
 const tabs: { key: TabKey; label: string; count: number }[] = [
   { key: 'PENDING_APPROVAL', label: 'Pending', get count() { return pendingCount.value; } },
   { key: 'REGISTERED', label: 'Registered', get count() { return data.value?.registered_count ?? 0; } },
   { key: 'REJECTED', label: 'Rejected', get count() { return rejectedCount.value; } },
+  { key: 'WITHDRAWN', label: 'Withdrawn', get count() { return withdrawnCount.value; } },
   { key: 'WAITLIST', label: 'Waitlist', get count() { return data.value?.waitlist_count ?? 0; } },
   {
     key: 'ALL', label: 'All',
@@ -71,6 +75,7 @@ const emptyText = computed(() => {
     case 'PENDING_APPROVAL': return 'No pending applications';
     case 'REGISTERED': return 'No registered students';
     case 'REJECTED': return 'No rejected applications';
+    case 'WITHDRAWN': return 'No withdrawn registrations';
     case 'WAITLIST': return 'The waitlist is empty';
     default: return 'No registrations found';
   }
@@ -154,7 +159,7 @@ function statusBadgeStyle(row: DisplayRow): string {
     case 'PENDING_APPROVAL': return 'badge-pending';
     case 'REGISTERED': return 'badge-registered';
     case 'REJECTED': return 'badge-rejected';
-    case 'WITHDRAWN': return 'badge-muted';
+    case 'WITHDRAWN': return 'badge-withdrawn';
     case 'CANCELLED': return 'badge-muted';
     default: return 'badge-muted';
   }
@@ -195,13 +200,8 @@ onPullDownRefresh(handleRefresh);
       <view class="stats-card">
         <view class="stats-row">
           <text class="stats-title">{{ data.activity_title || 'Activity registrations' }}</text>
-        </view>
-        <view class="stats-row stats-chips">
-          <text class="chip">{{ data.registered_count }} Registered</text>
-          <text class="chip chip-warn">{{ pendingCount }} Pending</text>
-          <text class="chip chip-info">{{ data.waitlist_count }} Waitlist</text>
-          <text v-if="data.available_spots !== undefined && data.available_spots !== null" class="chip">
-            {{ data.available_spots }} Spots
+          <text v-if="data.available_spots !== undefined && data.available_spots !== null" class="spots-label">
+            {{ data.available_spots }} spots available
           </text>
         </view>
       </view>
@@ -349,11 +349,8 @@ onPullDownRefresh(handleRefresh);
 .stats-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: $spacing-xs;
-}
-
-.stats-chips {
-  flex-wrap: wrap;
 }
 
 .stats-title {
@@ -364,28 +361,16 @@ onPullDownRefresh(handleRefresh);
   flex: 1;
 }
 
-.chip {
+.spots-label {
   font-family: $font-family;
   font-size: $label-sm-size;
   color: $text-secondary;
-  background: rgba($primary, 0.08);
-  border-radius: $radius-full;
-  padding: $spacing-base $spacing-sm;
-}
-
-.chip-warn {
-  background: rgba($warning, 0.1);
-  color: #c2410c;
-}
-
-.chip-info {
-  background: rgba($info, 0.1);
-  color: #065986;
+  flex-shrink: 0;
 }
 
 .tabs-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: $spacing-xs;
   background: $surface;
   border-radius: $radius-lg;
@@ -499,6 +484,7 @@ onPullDownRefresh(handleRefresh);
 .badge-registered { background: #ecfdf3; color: #166534; }
 .badge-rejected { background: #fef2f2; color: #991b1b; }
 .badge-waitlist { background: rgba($warning, 0.1); color: #92400e; }
+.badge-withdrawn { background: #f8fafc; color: $text-secondary; }
 .badge-muted { background: #f8fafc; color: $text-secondary; }
 
 .meta-row {
