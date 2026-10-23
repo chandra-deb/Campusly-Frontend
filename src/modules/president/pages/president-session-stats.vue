@@ -2,28 +2,44 @@
 import { computed, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { getSessionAttendanceStats, getWindowAttendanceStats } from '@/app/data/api/president.api';
-import type { SessionAttendanceStats, WindowAttendanceStats } from '@/app/data/models/president.models';
+import type { SessionAttendanceStats } from '@/app/data/models/president.models';
 import {
   bounceOutOfPresidentArea,
   handlePresidentApiError,
   usePresidentOrg,
 } from '../composables/use-president-org';
 
+type CompletionStatus = 'FULL' | 'PARTIAL' | 'NONE';
+interface CompletionStudent {
+  student_id: number;
+  student_number: string;
+  name: string;
+  scanned_windows: number;
+  status: CompletionStatus;
+}
+
 const { load } = usePresidentOrg();
 const activityId = ref<number | null>(null);
 const sessionId = ref<number | null>(null);
 const stats = ref<SessionAttendanceStats | null>(null);
-const detail = ref<WindowAttendanceStats | null>(null);
-const selectedWindowId = ref<number | null>(null);
+const completionStudents = ref<CompletionStudent[] | null>(null);
+const selectedCompletionStatus = ref<CompletionStatus | null>(null);
 const isLoading = ref(true);
 const errorMessage = ref('');
-const isWindowLoading = ref(false);
-const windowError = ref('');
+const isCompletionRosterLoading = ref(false);
+const completionRosterError = ref('');
 
 const completionRate = computed(() => {
   const total = stats.value?.total_registered ?? 0;
   if (!total) return 0;
   return Math.min(100, Math.max(0, (stats.value?.completion_stats.completed_all ?? 0) / total * 100));
+});
+
+const filteredCompletionStudents = computed(() => {
+  if (!selectedCompletionStatus.value) return [];
+  return (completionStudents.value ?? []).filter(
+    (student) => student.status === selectedCompletionStatus.value,
+  );
 });
 
 function parseId(value: unknown): number | null {
@@ -51,36 +67,97 @@ async function loadStats() {
   }
 }
 
-async function loadWindowDetail(windowId: number) {
-  if (!activityId.value) return;
-  selectedWindowId.value = windowId;
-  detail.value = null;
-  windowError.value = '';
-  isWindowLoading.value = true;
-  try {
-    detail.value = await getWindowAttendanceStats(activityId.value, windowId);
-  } catch (error) {
-    if (!handlePresidentApiError(error)) {
-      windowError.value = error instanceof Error ? error.message : 'Failed to load window details';
-    }
-  } finally {
-    isWindowLoading.value = false;
-  }
-}
+async function loadCompletionRoster() {
+  if (completionStudents.value !== null || isCompletionRosterLoading.value) return;
+  if (!stats.value || !activityId.value) return;
 
-function selectWindow(windowId: number) {
-  if (selectedWindowId.value === windowId) {
-    selectedWindowId.value = null;
-    detail.value = null;
-    windowError.value = '';
+  const windows = stats.value.windows;
+  const currentActivityId = activityId.value;
+  if (!currentActivityId) return;
+  if (!windows.length) {
+    completionStudents.value = [];
     return;
   }
-  void loadWindowDetail(windowId);
+
+  isCompletionRosterLoading.value = true;
+  completionRosterError.value = '';
+  try {
+    const windowRosters = await Promise.all(
+      windows.map((window) => getWindowAttendanceStats(currentActivityId, window.window_id)),
+    );
+    const students = new Map<number, Omit<CompletionStudent, 'status'>>();
+
+    for (const windowRoster of windowRosters) {
+      for (const student of windowRoster.students) {
+        let summary = students.get(student.student_id);
+        if (!summary) {
+          summary = {
+            student_id: student.student_id,
+            student_number: student.student_number,
+            name: student.name,
+            scanned_windows: 0,
+          };
+          students.set(student.student_id, summary);
+        }
+        if (student.scanned) summary.scanned_windows++;
+        if (!summary.student_number && student.student_number) summary.student_number = student.student_number;
+        if (!summary.name && student.name) summary.name = student.name;
+      }
+    }
+
+    const totalWindows = windowRosters.length;
+    completionStudents.value = [...students.values()]
+      .map((student) => ({
+        ...student,
+        status: student.scanned_windows === totalWindows
+          ? 'FULL' as const
+          : student.scanned_windows > 0
+            ? 'PARTIAL' as const
+            : 'NONE' as const,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch (error) {
+    if (!handlePresidentApiError(error)) {
+      completionRosterError.value = error instanceof Error ? error.message : 'Failed to load students';
+    }
+  } finally {
+    isCompletionRosterLoading.value = false;
+  }
 }
 
-function retryWindowDetail() {
-  if (selectedWindowId.value !== null) void loadWindowDetail(selectedWindowId.value);
+function toggleCompletionFilter(status: CompletionStatus) {
+  if (selectedCompletionStatus.value === status) {
+    selectedCompletionStatus.value = null;
+    return;
+  }
+  selectedCompletionStatus.value = status;
+  void loadCompletionRoster();
 }
+
+function clearCompletionFilter() {
+  selectedCompletionStatus.value = null;
+}
+
+function retryCompletionRoster() {
+  void loadCompletionRoster();
+}
+
+function completionStatusLabel(status: CompletionStatus): string {
+  if (status === 'FULL') return 'Full attendance';
+  if (status === 'PARTIAL') return 'Partial attendance';
+  return 'No attendance';
+}
+
+function completionStatusClass(status: CompletionStatus): string {
+  if (status === 'FULL') return 'student-status-full';
+  if (status === 'PARTIAL') return 'student-status-partial';
+  return 'student-status-none';
+}
+
+const selectedCompletionLabel = computed(() => {
+  const status = selectedCompletionStatus.value;
+  return status ? completionStatusLabel(status) : '';
+});
 
 function formatDate(value?: string | null): string {
   if (!value) return '';
@@ -96,7 +173,7 @@ function formatTime(value?: string | null): string {
   return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
-function windowStatus(window: Pick<WindowAttendanceStats, 'is_active' | 'is_expired'> | SessionAttendanceStats['windows'][number]) {
+function windowStatus(window: SessionAttendanceStats['windows'][number]) {
   if (window.is_active && !window.is_expired) return { label: 'Active', className: 'badge-active' };
   if (window.is_expired) return { label: 'Finished', className: 'badge-expired' };
   return { label: 'Closed', className: 'badge-closed' };
@@ -162,6 +239,9 @@ onLoad(async (query = {}) => {
         <view class="completion-heading">
           <view>
             <text class="section-title">Attendance completion</text>
+            <text class="section-subtitle">
+              {{ stats.completion_stats.completed_all }} of {{ stats.total_registered }} students attended every window
+            </text>
           </view>
           <text class="completion-rate">{{ Math.round(completionRate) }}%</text>
         </view>
@@ -169,10 +249,68 @@ onLoad(async (query = {}) => {
           <view class="progress-fill" :style="{ width: `${completionRate}%` }" />
         </view>
         <view class="completion-chips">
-          <text class="completion-chip chip-complete">{{ stats.completion_stats.completed_all }} Complete</text>
-          <text class="completion-chip chip-partial">{{ stats.completion_stats.completed_partial }} Partial</text>
-          <text class="completion-chip chip-missed">{{ stats.completion_stats.completed_none }} Missed</text>
+          <view
+            class="completion-chip chip-complete"
+            :class="{ 'completion-chip-selected': selectedCompletionStatus === 'FULL' }"
+            @click="toggleCompletionFilter('FULL')"
+          >
+            <text>{{ stats.completion_stats.completed_all }} Full</text>
+          </view>
+          <view
+            class="completion-chip chip-partial"
+            :class="{ 'completion-chip-selected': selectedCompletionStatus === 'PARTIAL' }"
+            @click="toggleCompletionFilter('PARTIAL')"
+          >
+            <text>{{ stats.completion_stats.completed_partial }} Partial</text>
+          </view>
+          <view
+            class="completion-chip chip-missed"
+            :class="{ 'completion-chip-selected': selectedCompletionStatus === 'NONE' }"
+            @click="toggleCompletionFilter('NONE')"
+          >
+            <text>{{ stats.completion_stats.completed_none }} None</text>
+          </view>
         </view>
+      </view>
+
+      <view v-if="selectedCompletionStatus" class="detail-card completion-roster">
+        <view class="detail-heading">
+          <view>
+            <text class="section-title">{{ selectedCompletionLabel }}</text>
+            <text class="section-subtitle">
+              {{ isCompletionRosterLoading ? 'Loading session attendance…' : `${filteredCompletionStudents.length} students` }}
+            </text>
+          </view>
+          <text class="close-action" @click="clearCompletionFilter">Clear</text>
+        </view>
+
+        <view v-if="isCompletionRosterLoading" class="inline-state">Loading student attendance…</view>
+        <view v-else-if="completionRosterError" class="inline-error">
+          <text>{{ completionRosterError }}</text>
+          <up-button size="mini" type="primary" :plain="true" @click="retryCompletionRoster">Try again</up-button>
+        </view>
+        <view v-else-if="filteredCompletionStudents.length" class="student-list">
+          <view v-for="student in filteredCompletionStudents" :key="student.student_id" class="student-row">
+            <view
+              class="avatar"
+              :style="{
+                color: avatarColor(student.name),
+                borderColor: avatarColor(student.name),
+                backgroundColor: `${avatarColor(student.name)}22`,
+              }"
+            >
+              <text>{{ avatarInitials(student.name) }}</text>
+            </view>
+            <view class="student-copy">
+              <text class="student-name">{{ student.name }}</text>
+              <text class="student-number">{{ student.student_number || 'Student number unavailable' }}</text>
+            </view>
+            <text class="scan-badge" :class="completionStatusClass(student.status)">
+              {{ student.scanned_windows }}/{{ stats.total_windows }} windows
+            </text>
+          </view>
+        </view>
+        <up-empty v-else mode="list" text="No students found in this category" />
       </view>
 
       <view class="section-heading">
@@ -186,8 +324,6 @@ onLoad(async (query = {}) => {
           v-for="window in stats.windows"
           :key="window.window_id"
           class="window-card"
-          :class="{ 'window-card-selected': selectedWindowId === window.window_id }"
-          @click="selectWindow(window.window_id)"
         >
           <view class="window-card-top">
             <view class="window-copy">
@@ -203,47 +339,8 @@ onLoad(async (query = {}) => {
           </view>
           <view class="window-card-footer">
             <text class="window-metric">{{ window.total_scanned }} / {{ stats.total_registered }} scanned</text>
-            <text class="window-action">{{ selectedWindowId === window.window_id ? 'Hide students' : 'View students' }}</text>
           </view>
         </view>
-      </view>
-
-      <view v-if="selectedWindowId !== null" class="detail-card">
-        <view class="detail-heading">
-          <view>
-            <text class="section-title">{{ detail ? `Window ${detail.window_number} students` : 'Window students' }}</text>
-            <text v-if="detail" class="section-subtitle">{{ detail.total_scanned }} of {{ detail.total_registered }} students scanned</text>
-          </view>
-          <text class="close-action" @click="selectWindow(selectedWindowId!)">Close</text>
-        </view>
-
-        <view v-if="isWindowLoading" class="inline-state">Loading students…</view>
-        <view v-else-if="windowError" class="inline-error">
-          <text>{{ windowError }}</text>
-          <up-button size="mini" type="primary" :plain="true" @click="retryWindowDetail">Try again</up-button>
-        </view>
-        <view v-else-if="detail?.students.length" class="student-list">
-          <view v-for="student in detail.students" :key="student.student_id" class="student-row">
-            <view
-              class="avatar"
-              :style="{
-                color: avatarColor(student.name),
-                borderColor: avatarColor(student.name),
-                backgroundColor: `${avatarColor(student.name)}22`,
-              }"
-            >
-              <text>{{ avatarInitials(student.name) }}</text>
-            </view>
-            <view class="student-copy">
-              <text class="student-name">{{ student.name }}</text>
-              <text class="student-number">{{ student.student_number || 'Student number unavailable' }}</text>
-            </view>
-            <text class="scan-badge" :class="student.scanned ? 'badge-scanned' : 'badge-absent'">
-              {{ student.scanned ? 'Scanned' : 'Not scanned' }}
-            </text>
-          </view>
-        </view>
-        <up-empty v-else mode="list" text="No students found for this window" />
       </view>
     </view>
   </view>
@@ -433,8 +530,20 @@ onLoad(async (query = {}) => {
   font-weight: $label-bold-weight;
 }
 
+.completion-chip {
+  min-height: 44rpx;
+  border: 2px solid transparent;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.completion-chip-selected {
+  border-color: currentColor;
+  box-shadow: 0 0 0 2rpx rgba($primary, 0.1);
+}
+
 .chip-complete,
-.badge-scanned,
 .badge-active {
   background: #ecfdf3;
   color: #166534;
@@ -446,9 +555,19 @@ onLoad(async (query = {}) => {
 }
 
 .chip-missed,
-.badge-absent {
+.student-status-none {
   background: #fef2f2;
   color: #991b1b;
+}
+
+.student-status-full {
+  background: #ecfdf3;
+  color: #166534;
+}
+
+.student-status-partial {
+  background: #fff7ed;
+  color: #a45309;
 }
 
 .section-heading {
@@ -467,11 +586,6 @@ onLoad(async (query = {}) => {
   display: flex;
   flex-direction: column;
   gap: $spacing-xs;
-}
-
-.window-card-selected {
-  border-color: $primary;
-  box-shadow: $shadow-interactive;
 }
 
 .window-card-top,
@@ -517,7 +631,6 @@ onLoad(async (query = {}) => {
   font-size: $label-sm-size;
 }
 
-.window-action,
 .close-action {
   color: $primary;
   font-weight: $label-bold-weight;
