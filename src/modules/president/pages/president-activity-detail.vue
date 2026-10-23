@@ -322,6 +322,20 @@ function remove(session: PresidentActivitySession) {
 
 function go(route: string, query: string) { uni.navigateTo({ url: `${toPageUrl(route)}?${query}` }); }
 
+function copyActivityLink() {
+  if (!activity.value || activity.value.status !== 'PUBLISHED') return;
+
+  const url = typeof window !== 'undefined' && window.location.origin
+    ? `${window.location.origin}/activity?id=${activity.value.id}`
+    : `/modules/student/pages/activity-detail?id=${activity.value.id}`;
+
+  uni.setClipboardData({
+    data: url,
+    success: () => uni.showToast({ title: 'Activity link copied', icon: 'none' }),
+    fail: () => uni.showToast({ title: 'Could not copy activity link', icon: 'none' }),
+  });
+}
+
 function openAttendanceRoster() {
   const activityId = activity.value?.id;
   if (!activityId || !Number.isInteger(activityId)) return;
@@ -472,6 +486,9 @@ onUnload(() => {
       <view class="links">
         <up-button :plain="true" @click="go(APP_ROUTES.PRESIDENT_REGISTRATIONS, `activityId=${id}`)">Registrations</up-button>
         <up-button :plain="true" :disabled="!activity" @click="openAttendanceRoster">Attendance roster</up-button>
+        <up-button :plain="true" :disabled="activity?.status !== 'PUBLISHED'" @click="copyActivityLink">
+          <view class="link-button-content"><up-icon name="share" size="16" /><text>Share activity link</text></view>
+        </up-button>
       </view>
 
       <view class="section-head"><view><text class="section">Sessions</text><text class="section-hint">Attendance and stats stay with each session</text></view><up-button size="small" type="primary" @click="edit()">+ Add</up-button></view>
@@ -612,6 +629,10 @@ onUnload(() => {
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 .page{min-height:100vh;background:$background;padding:32rpx;display:flex;flex-direction:column;gap:20rpx;padding-bottom:56rpx}.head,.section-head,.session-head,.session-title-row,.attendance-line,.attendance-actions,.window-row,.window-live{display:flex;align-items:center;gap:14rpx}.head,.section-head,.session-head,.attendance-line,.window-row{justify-content:space-between}.heading-copy,.session-copy{display:flex;flex-direction:column;gap:6rpx;min-width:0}.title{font-size:36rpx;font-weight:800}.tag{font-size:20rpx;color:$primary}.links{display:flex;gap:12rpx}.section{font-weight:750;font-size:30rpx}.section-hint,.muted,.window-hint,.inline-loading{display:block;color:$text-secondary;font-size:22rpx;margin-top:4rpx}.session-card,.sheet{background:#fff;border-radius:$radius-xl;padding:24rpx;display:flex;flex-direction:column;gap:16rpx;box-shadow:$shadow-ambient}.session-title{font-weight:750;font-size:28rpx}.phase{font-size:19rpx;padding:6rpx 12rpx;border-radius:20rpx;background:#f1f5f9;color:#64748b}.phase-live{background:#e7f7ee;color:#16834a}.phase-past{background:#f2f2f2;color:#737373}.edit-actions{display:flex;gap:8rpx;flex-shrink:0}.attendance-panel,.past-summary{border-top:1rpx solid #edf0f3;padding-top:16rpx;display:flex;flex-direction:column;gap:12rpx}.attendance-label{font-size:23rpx;color:$text-secondary}.attendance-value{font-size:24rpx;font-weight:700}.window-live{justify-content:flex-start;color:#18834d;font-size:22rpx}.live-dot{width:12rpx;height:12rpx;background:#20a45d;border-radius:50%}.attendance-actions{flex-wrap:wrap}.attendance-actions :deep(.u-button){margin:0}.window-list{border-top:1rpx solid #edf0f3;padding-top:8rpx;display:flex;flex-direction:column;gap:10rpx}.window-row{padding:8rpx 0}.window-name,.window-time{display:block}.window-name{font-size:23rpx;font-weight:650}.window-time{font-size:20rpx;color:$text-secondary;margin-top:4rpx}.stats-strip{display:flex;justify-content:space-between;gap:8rpx;color:$text-secondary;font-size:20rpx}.window-summary{font-size:20rpx;color:$text-secondary}.sheet{border-radius:24rpx 24rpx 0 0}.picker-field{display:flex;align-items:center;gap:14rpx;border:2rpx solid #e5e7eb;border-radius:16rpx;padding:18rpx 20rpx}.picker-label{font-size:24rpx;font-weight:700}.picker-value{flex:1;color:$text-secondary;font-size:24rpx}
+
+.links { flex-wrap: wrap; }
+.links :deep(.u-button) { margin: 0; }
+.link-button-content { display: flex; align-items: center; justify-content: center; gap: 8rpx; }
 
 .skeleton-head,
 .skeleton-section-head,
