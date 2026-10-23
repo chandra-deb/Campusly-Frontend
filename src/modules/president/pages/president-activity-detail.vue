@@ -226,6 +226,10 @@ function pickerDateTimestamp(value?: string) {
 }
 
 function edit(session?: PresidentActivitySession) {
+  if (session && sessionPhase(session) !== 'upcoming') {
+    uni.showToast({ title: 'Only upcoming sessions can be edited', icon: 'none' });
+    return;
+  }
   editing.value = session ?? null;
   const sessionStartAt = session ? new Date(session.start_time) : null;
   const sessionEndAt = session ? new Date(session.end_time) : null;
@@ -421,7 +425,7 @@ onUnload(() => {
           <text v-if="session.location" class="muted">{{ session.location }}</text>
         </view>
         <view class="edit-actions">
-          <up-button size="mini" :plain="true" @click="edit(session)">Edit</up-button>
+          <up-button v-if="sessionPhase(session) === 'upcoming'" size="mini" :plain="true" @click="edit(session)">Edit</up-button>
           <up-button v-if="activity?.status === 'DRAFT' && sessionPhase(session) === 'upcoming'" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
         </view>
       </view>
