@@ -337,6 +337,21 @@ function showShiftQr() {
   uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${prioritySession.value.id}` });
 }
 
+function copyVolunteerShiftLink() {
+  const session = prioritySession.value;
+  if (!session) return;
+
+  const url = typeof window !== 'undefined' && window.location.origin
+    ? `${window.location.origin}/volunteer?sessionId=${session.id}`
+    : `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${session.id}`;
+
+  uni.setClipboardData({
+    data: url,
+    success: () => uni.showToast({ title: 'Volunteer link copied', icon: 'none' }),
+    fail: () => uni.showToast({ title: 'Could not copy volunteer link', icon: 'none' }),
+  });
+}
+
 async function init() { if (!await load()) return bounceOutOfPresidentArea(); await fetchActivities(true); }
 function selectTab(nextTab: ActivityTab) { tab.value = nextTab; void fetchActivities(true); }
 function handleAppTabChange(tabIndex: number | string) {
@@ -433,6 +448,7 @@ onUnload(() => {
               </view>
               <view class="window-actions">
                 <up-button size="small" type="primary" @click="showShiftQr">Show QR</up-button>
+                <up-button size="small" :plain="true" @click="copyVolunteerShiftLink">Copy QR link</up-button>
                 <up-button size="small" :plain="true" :loading="windowActionLoading('extend-5')" :disabled="windowActionBlocked('extend-5')" @click="extendPriorityWindow(livePriorityWindow, 5)">＋5 min</up-button>
                 <up-button size="small" :plain="true" :loading="windowActionLoading('extend-10')" :disabled="windowActionBlocked('extend-10')" @click="extendPriorityWindow(livePriorityWindow, 10)">＋10 min</up-button>
               </view>

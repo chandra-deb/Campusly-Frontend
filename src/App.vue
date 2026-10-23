@@ -41,6 +41,14 @@ function isPublicVolunteerAttendancePath(): boolean {
   return window.location.pathname === '/a';
 }
 
+function isPublicVolunteerShiftPath(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+
+  return window.location.pathname === '/volunteer';
+}
+
 function shouldHandlePublicAttendanceLink(): boolean {
   return (isPublicAttendancePath() || isPublicVolunteerAttendancePath()) && !hasInternalHashRoute();
 }
@@ -117,6 +125,21 @@ function handleH5PublicAttendanceLink() {
   });
 }
 
+function handleH5VolunteerShiftLink() {
+  if (typeof window === 'undefined' || !isPublicVolunteerShiftPath() || hasInternalHashRoute()) {
+    return;
+  }
+
+  const rawSessionId = new URLSearchParams(window.location.search).get('sessionId') ?? '';
+  if (!/^\d+$/.test(rawSessionId) || Number(rawSessionId) < 1) {
+    return;
+  }
+
+  uni.reLaunch({
+    url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${rawSessionId}`,
+  });
+}
+
 onLaunch(() => {
   bootstrapAuthCore({
     skipServerHydration: true,
@@ -124,6 +147,7 @@ onLaunch(() => {
 
   handleH5PublicAttendanceLink();
   handleH5SharedActivityLink();
+  handleH5VolunteerShiftLink();
   console.log("App Launch");
 });
 onShow(() => {
