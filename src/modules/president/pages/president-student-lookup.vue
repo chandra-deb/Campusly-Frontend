@@ -60,7 +60,10 @@ async function runSearch(term: string) {
     hasSearched.value = true;
     try {
         const found = await searchStudents(term, 20);
-        if (sequence === searchSequence && term === query.value.trim()) results.value = found;
+        if (sequence === searchSequence && term === query.value.trim()) {
+            results.value = found;
+            if (found.length === 1) void chooseStudent(found[0]);
+        }
     } catch (error) {
         if (sequence !== searchSequence) return;
         results.value = [];
