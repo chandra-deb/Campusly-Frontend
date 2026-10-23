@@ -189,11 +189,13 @@ onUnload(() => {
                     <text class="state-icon">▢</text><text class="state-title">No current registrations</text>
                     <text class="state-copy">This student is not currently registered for any activities in {{ org?.orgName || 'this organization' }}.</text>
                 </view>
-                <view v-for="activity in studentActivities.activities" :key="activity.activity_id" class="activity-card" @click="openActivity(activity.activity_id)">
-                    <view class="activity-top"><text class="activity-title">{{ activity.title }}</text><up-icon name="arrow-right" color="#9aa0a6" size="18" /></view>
-                    <text class="muted">Starts {{ formatDate(activity.start_date) }}</text>
-                    <view class="progress-row"><text class="progress-label">Attendance progress</text><text class="progress-value">{{ activity.completed_sessions }} / {{ activity.total_sessions }}</text></view>
-                    <view class="progress-track"><view class="progress-fill" :style="{ width: activity.total_sessions ? `${Math.min(100, activity.completed_sessions / activity.total_sessions * 100)}%` : '0%' }" /></view>
+                <view class="activities-grid">
+                    <view v-for="activity in studentActivities.activities" :key="activity.activity_id" class="activity-card" @click="openActivity(activity.activity_id)">
+                        <view class="activity-top"><text class="activity-title">{{ activity.title }}</text><up-icon name="arrow-right" color="#9aa0a6" size="18" /></view>
+                        <text class="muted">Starts {{ formatDate(activity.start_date) }}</text>
+                        <view class="progress-row"><text class="progress-label">Attendance progress</text><text class="progress-value">{{ activity.completed_sessions }} / {{ activity.total_sessions }}</text></view>
+                        <view class="progress-track"><view class="progress-fill" :style="{ width: activity.total_sessions ? `${Math.min(100, activity.completed_sessions / activity.total_sessions * 100)}%` : '0%' }" /></view>
+                    </view>
                 </view>
             </template>
         </template>
@@ -202,5 +204,55 @@ onUnload(() => {
 
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
-.page{min-height:100vh;background:$background;padding:32rpx;display:flex;flex-direction:column;gap:22rpx}.intro{display:flex;flex-direction:column;gap:10rpx}.eyebrow{color:$primary;font-size:23rpx;font-weight:700}.title{font-size:40rpx;font-weight:800;color:$text-primary}.description,.hint,.muted,.section-subtitle{color:$text-secondary;font-size:23rpx;line-height:1.5}.search-box{background:#fff;padding:20rpx;border-radius:$radius-xl;box-shadow:$shadow-ambient}.hint{display:block;margin:10rpx 4rpx 0;font-size:20rpx}.state-card{min-height:260rpx;background:#fff;border-radius:$radius-xl;padding:34rpx;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14rpx;text-align:center;box-shadow:$shadow-ambient}.state-icon{font-size:56rpx;color:$primary}.state-title{font-size:28rpx;font-weight:750;color:$text-primary}.state-copy{font-size:23rpx;line-height:1.5;color:$text-secondary}.result-list{display:flex;flex-direction:column;gap:12rpx}.section-title{font-size:28rpx;font-weight:750;color:$text-primary}.student-card,.selected-card,.activity-card{background:#fff;border-radius:$radius-xl;padding:22rpx;box-shadow:$shadow-ambient}.student-card,.student-heading{display:flex;align-items:center;gap:16rpx}.student-copy{min-width:0;flex:1;display:flex;flex-direction:column;gap:6rpx}.student-name{font-size:27rpx;font-weight:750;color:$text-primary}.muted{font-size:21rpx}.avatar{width:72rpx;height:72rpx;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;background:$primary-gradient;color:#fff;font-size:30rpx;font-weight:800}.change-link{font-size:22rpx;color:$primary;font-weight:700;padding:10rpx}.section-heading{display:flex;align-items:center;justify-content:space-between}.section-subtitle{display:block;margin-top:4rpx}.activity-card{display:flex;flex-direction:column;gap:12rpx}.activity-top{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.activity-title{flex:1;font-size:28rpx;font-weight:750;color:$text-primary}.progress-row{display:flex;justify-content:space-between;align-items:center;margin-top:4rpx}.progress-label{font-size:21rpx;color:$text-secondary}.progress-value{font-size:23rpx;font-weight:800;color:$primary}.progress-track{height:10rpx;border-radius:99rpx;background:#f0e6e5;overflow:hidden}.progress-fill{height:100%;border-radius:99rpx;background:$primary-gradient}
+.page{min-height:100vh;background:$background;padding:32rpx;display:flex;flex-direction:column;gap:22rpx}.intro{display:flex;flex-direction:column;gap:10rpx}.eyebrow{color:$primary;font-size:23rpx;font-weight:700}.title{font-size:40rpx;font-weight:800;color:$text-primary}.description,.hint,.muted,.section-subtitle{color:$text-secondary;font-size:23rpx;line-height:1.5}.search-box{background:#fff;padding:20rpx;border-radius:$radius-xl;box-shadow:$shadow-ambient}.hint{display:block;margin:10rpx 4rpx 0;font-size:20rpx}.state-card{min-height:260rpx;background:#fff;border-radius:$radius-xl;padding:34rpx;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14rpx;text-align:center;box-shadow:$shadow-ambient}.state-icon{font-size:56rpx;color:$primary}.state-title{font-size:28rpx;font-weight:750;color:$text-primary}.state-copy{font-size:23rpx;line-height:1.5;color:$text-secondary}.result-list{display:flex;flex-direction:column;gap:12rpx}.section-title{font-size:28rpx;font-weight:750;color:$text-primary}.student-card,.selected-card,.activity-card{background:#fff;border-radius:$radius-xl;padding:22rpx;box-shadow:$shadow-ambient}.student-card,.student-heading{display:flex;align-items:center;gap:16rpx}.student-copy{min-width:0;flex:1;display:flex;flex-direction:column;gap:6rpx}.student-name{font-size:27rpx;font-weight:750;color:$text-primary}.muted{font-size:21rpx}.avatar{width:72rpx;height:72rpx;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;background:$primary-gradient;color:#fff;font-size:30rpx;font-weight:800}.change-link{font-size:22rpx;color:$primary;font-weight:700;padding:10rpx}.section-heading{display:flex;align-items:center;justify-content:space-between}.section-subtitle{display:block;margin-top:4rpx}.activities-grid{display:flex;flex-direction:column;gap:16rpx}.activity-card{display:flex;flex-direction:column;gap:12rpx}.activity-top{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.activity-title{flex:1;font-size:28rpx;font-weight:750;color:$text-primary}.progress-row{display:flex;justify-content:space-between;align-items:center;margin-top:4rpx}.progress-label{font-size:21rpx;color:$text-secondary}.progress-value{font-size:23rpx;font-weight:800;color:$primary}.progress-track{height:10rpx;border-radius:99rpx;background:#f0e6e5;overflow:hidden}.progress-fill{height:100%;border-radius:99rpx;background:$primary-gradient}
+
+@media screen and (min-width: 768px) {
+    .page {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 1180px;
+        min-height: 100vh;
+        margin: 0 auto;
+        padding: 40px 48px 64px;
+        gap: 24px;
+    }
+
+    .intro { gap: 8px; }
+    .eyebrow { font-size: 14px; }
+    .title { font-size: 32px; }
+    .description,.hint,.muted,.section-subtitle { font-size: 14px; }
+    .description { max-width: 680px; }
+
+    .search-box {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 760px;
+        padding: 20px 24px;
+    }
+    .hint { margin: 10px 4px 0; font-size: 12px; }
+
+    .state-card { min-height: 220px; padding: 32px; gap: 12px; }
+    .state-icon { font-size: 42px; }
+    .state-title,.section-title { font-size: 20px; }
+    .state-copy { max-width: 560px; font-size: 14px; }
+
+    .result-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .result-list > .section-title { grid-column: 1 / -1; margin-bottom: 2px; }
+    .student-card,.selected-card,.activity-card { border-radius: 16px; padding: 18px; }
+    .student-card { min-width: 0; }
+    .student-card,.student-heading { gap: 14px; }
+    .student-name { font-size: 16px; }
+    .muted { font-size: 13px; }
+    .avatar { width: 48px; height: 48px; font-size: 20px; }
+    .change-link { font-size: 14px; padding: 8px; }
+
+    .section-subtitle { margin-top: 4px; }
+    .activities-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .activity-card { min-width: 0; gap: 12px; }
+    .activity-title { font-size: 17px; }
+    .progress-row { margin-top: 2px; }
+    .progress-label { font-size: 13px; }
+    .progress-value { font-size: 14px; }
+    .progress-track { height: 7px; }
+}
 </style>
