@@ -426,7 +426,7 @@ onUnload(() => {
         </view>
         <view class="edit-actions">
           <up-button v-if="sessionPhase(session) === 'upcoming'" size="mini" :plain="true" @click="edit(session)">Edit</up-button>
-          <up-button v-if="activity?.status === 'DRAFT' && sessionPhase(session) === 'upcoming'" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
+          <up-button v-if="sessionPhase(session) === 'upcoming'" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
         </view>
       </view>
 
