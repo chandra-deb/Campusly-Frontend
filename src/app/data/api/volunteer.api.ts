@@ -111,6 +111,14 @@ export async function assignVolunteers(sessionId: number, studentIds: number[]):
     });
 }
 
+/** DELETE /sessions/{id}/volunteers/{studentId} — remove an assignment. */
+export async function removeSessionVolunteer(sessionId: number, studentId: number): Promise<void> {
+    await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.SESSION_VOLUNTEER(sessionId, studentId),
+        method: 'DELETE',
+    });
+}
+
 /**
  * POST /sessions/{id}/volunteer/windows/{windowId}/mark-manual
  * Marks a registered student's attendance on their behalf. Not idempotent:

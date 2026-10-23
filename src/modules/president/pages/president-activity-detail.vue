@@ -23,6 +23,7 @@ import type {
 } from '@/app/data/models/president.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
+import PresidentVolunteerManager from '../components/president-volunteer-manager.vue';
 
 interface SessionState {
   loading: boolean;
@@ -33,7 +34,7 @@ interface SessionState {
   busy: boolean;
 }
 
-const { load } = usePresidentOrg();
+const { load, org } = usePresidentOrg();
 const activity = ref<ActivityDetailWithSessions | null>(null);
 const isInitialLoading = ref(true);
 const clockNow = ref(Date.now());
@@ -486,6 +487,7 @@ onUnload(() => {
           <view class="edit-actions">
             <up-button v-if="sessionPhase(session) === 'upcoming'" size="mini" :plain="true" @click="edit(session)">Edit</up-button>
             <up-button v-if="sessionPhase(session) === 'upcoming'" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
+            <PresidentVolunteerManager :session-id="session.id" :org-id="org?.orgId" trigger="button" />
           </view>
         </view>
 

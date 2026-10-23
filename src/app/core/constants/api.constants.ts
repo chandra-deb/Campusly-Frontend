@@ -54,6 +54,7 @@ export const VOLUNTEER_ENDPOINTS = {
     SCANS: (sessionId: number | string) => `/sessions/${sessionId}/volunteer/scans`,
     MY_WINDOW: '/me/volunteer-window',
     SESSION_VOLUNTEERS: (sessionId: number | string) => `/sessions/${sessionId}/volunteers`,
+    SESSION_VOLUNTEER: (sessionId: number | string, studentId: number | string) => `/sessions/${sessionId}/volunteers/${studentId}`,
     REGISTERED_STUDENTS: (sessionId: number | string, query: string, limit = 20) =>
         `/sessions/${sessionId}/volunteer/registered-students?q=${encodeURIComponent(query)}&limit=${limit}`,
     MARK_MANUAL: (sessionId: number | string, windowId: number | string) =>
