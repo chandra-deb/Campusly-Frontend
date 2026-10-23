@@ -6,12 +6,12 @@ import {
   type RegisteredActivityProgressSummary,
 } from '@/app/data/repositories/student-activities.repository';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
-import { usePresidentShortcutTab } from '../composables/use-president-shortcut-tab';
+import { hasPresidentShortcut } from '@/app/core/services/president-shortcut.service';
 
 const registeredActivities = ref<RegisteredActivityProgressSummary[]>([]);
 const isLoading = ref(false);
 const errorMessage = ref('');
-const { isVisible: showPresidentTab, refresh: refreshPresidentShortcut } = usePresidentShortcutTab();
+const showPresidentTab = ref(hasPresidentShortcut());
 const hasError = computed(() => Boolean(errorMessage.value));
 
 async function loadProgressList(stopRefresh = false) {
@@ -59,8 +59,8 @@ function formatType(type: string): string {
 }
 
 onShow(() => {
+  showPresidentTab.value = hasPresidentShortcut();
   void loadProgressList();
-  void refreshPresidentShortcut();
 });
 
 onPullDownRefresh(() => {

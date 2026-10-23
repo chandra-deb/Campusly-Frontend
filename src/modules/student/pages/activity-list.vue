@@ -4,7 +4,7 @@ import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { getPublishedActivities } from '@/app/data/repositories/student-activities.repository';
 import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
-import { usePresidentShortcutTab } from '../composables/use-president-shortcut-tab';
+import { hasPresidentShortcut } from '@/app/core/services/president-shortcut.service';
 
 const activityTypes: Array<ActivityType | 'ALL'> = ['ALL', 'GENERAL', 'WORKSHOP', 'COMPETITION'];
 
@@ -13,7 +13,7 @@ const isLoading = ref(false);
 const errorMessage = ref('');
 
 const activities = ref<ActivitySummary[]>([]);
-const { isVisible: showPresidentTab, refresh: refreshPresidentShortcut } = usePresidentShortcutTab();
+const showPresidentTab = ref(hasPresidentShortcut());
 
 const hasError = computed(() => Boolean(errorMessage.value));
 
@@ -123,8 +123,8 @@ function formatSchedule(activity: ActivitySummary): string {
 }
 
 onShow(() => {
+  showPresidentTab.value = hasPresidentShortcut();
   void loadActivities();
-  void refreshPresidentShortcut();
 });
 
 onPullDownRefresh(() => {

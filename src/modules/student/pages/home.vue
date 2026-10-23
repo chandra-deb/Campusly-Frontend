@@ -23,7 +23,7 @@ import type { AuthMeResponse } from '@/app/data/models/auth.models';
 
 const volunteerWindow = ref<VolunteerHomeWindowResponse | null>(null);
 const presidentRole = ref<OrgRoleSummary | null>(null);
-const showPresidentTab = ref(false);
+const showPresidentTab = ref(hasPresidentShortcut());
 const account = ref<AuthMeResponse | null>(null);
 const isLoadingAccount = ref(false);
 const isSendingVerification = ref(false);
@@ -55,16 +55,15 @@ const academicYear = computed(() => {
 });
 
 async function loadAccount() {
+  showPresidentTab.value = hasPresidentShortcut();
   isLoadingAccount.value = true;
   try {
     const response = await meRequest();
     account.value = response;
     presidentRole.value = getActivePresidentRole(response.organization_roles);
-    showPresidentTab.value = hasPresidentShortcut(response);
   } catch {
     account.value = null;
     presidentRole.value = null;
-    showPresidentTab.value = false;
   } finally {
     isLoadingAccount.value = false;
   }
