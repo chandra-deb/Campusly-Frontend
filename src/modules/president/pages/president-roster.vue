@@ -359,7 +359,6 @@ onUnload(() => {
 
     <view class="search-card">
       <up-input v-model="searchQuery" placeholder="Name or university student ID" border="surround" clearable @confirm="searchNow" />
-      <text class="search-note">Search this roster to switch students.</text>
     </view>
 
     <template v-if="!selectedStudent">
