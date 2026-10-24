@@ -333,17 +333,7 @@ onUnload(() => {
     <view class="page-toolbar">
       <view class="toolbar-copy">
         <text class="activity-title">{{ activityTitle || 'Attendance roster' }}</text>
-        <text class="activity-caption">{{ registrations.length }} registered</text>
       </view>
-      <up-button
-        class="refresh-action"
-        size="small"
-        :plain="true"
-        :loading="isRefreshing"
-        :disabled="isLoading || isRefreshing || !activityId"
-        :custom-style="{ width: 'auto', margin: '0' }"
-        @click="refreshRegistrations"
-      >Refresh</up-button>
     </view>
 
     <view class="search-card">
