@@ -487,7 +487,7 @@ onUnload(() => {
         <up-button :plain="true" @click="go(APP_ROUTES.PRESIDENT_REGISTRATIONS, `activityId=${id}`)">Registrations</up-button>
         <up-button :plain="true" :disabled="!activity" @click="openAttendanceRoster">Attendance roster</up-button>
         <up-button :plain="true" :disabled="activity?.status !== 'PUBLISHED'" @click="copyActivityLink">
-          <view class="link-button-content"><up-icon name="share" size="16" /><text>Share activity link</text></view>
+          <view class="link-button-content"><up-icon name="share" size="16" /><text>Share activity</text></view>
         </up-button>
       </view>
 
