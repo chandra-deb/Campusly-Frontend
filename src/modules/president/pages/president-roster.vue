@@ -117,18 +117,7 @@ const completionPercentage = computed(() => {
   return Math.min(100, Math.max(0, (progress.value?.completed_sessions ?? 0) / total * 100));
 });
 
-const possiblyWithdrawn = computed(() => {
-  if (!progress.value || progress.value.completed_sessions !== 0 || progress.value.attended_windows !== 0) {
-    return false;
-  }
-  const now = Date.now();
-  return orderedSessions.value.some((session) => {
-    const endAt = session.end_time ? Date.parse(session.end_time) : Number.NaN;
-    if (Number.isFinite(endAt)) return endAt < now;
-    const sessionDate = session.session_date?.slice(0, 10);
-    return Boolean(sessionDate && sessionDate < localDateValue(new Date()));
-  });
-});
+
 
 function parseActivityId(value: unknown): number | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null;
@@ -504,8 +493,6 @@ onUnload(() => {
       </view>
 
       <template v-else-if="progress">
-        <view v-if="possiblyWithdrawn" class="withdrawal-hint">This student may have withdrawn since the roster loaded. Refresh the student list to confirm.</view>
-
         <view class="journey-wrap">
           <view class="journey-header">
             <text class="journey-icon">🏆</text>
