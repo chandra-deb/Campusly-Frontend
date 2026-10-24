@@ -309,8 +309,8 @@ async function save() {
 }
 
 function remove(session: PresidentActivitySession) {
-  if (sessionPhase(session) !== 'upcoming') {
-    uni.showToast({ title: 'Only upcoming sessions can be deleted', icon: 'none' });
+  if (sessionPhase(session) === 'past') {
+    uni.showToast({ title: 'Past sessions cannot be deleted', icon: 'none' });
     return;
   }
   uni.showModal({ title: 'Delete session?', content: 'This cannot be undone.', success: async (result) => {
@@ -503,7 +503,7 @@ onUnload(() => {
           </view>
           <view class="edit-actions">
             <up-button v-if="sessionPhase(session) === 'upcoming'" size="mini" :plain="true" @click="edit(session)">Edit</up-button>
-            <up-button v-if="sessionPhase(session) === 'upcoming'" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
+            <up-button v-if="sessionPhase(session) !== 'past'" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
             <PresidentVolunteerManager :session-id="session.id" :org-id="org?.orgId" trigger="button" />
           </view>
         </view>
