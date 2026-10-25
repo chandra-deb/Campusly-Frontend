@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
-  <title id="title">CAMs activity calendar</title>
+  <title id="title">Campusly activity calendar</title>
   <desc id="desc">A colorful, winking calendar character wearing a party hat.</desc>
   <defs>
     <linearGradient id="bg" x1="20" y1="18" x2="236" y2="238" gradientUnits="userSpaceOnUse">

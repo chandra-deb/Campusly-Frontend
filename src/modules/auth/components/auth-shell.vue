@@ -1,8 +1,7 @@
 <script setup lang="ts">
 defineProps<{ title: string; subtitle?: string }>();
 
-// Placeholder brand — single replacement point when the real name lands
-const BRAND_NAME = 'CAMs';
+const BRAND_NAME = 'Campusly';
 const BRAND_TAGLINE = 'Your campus life, one tap away';
 </script>
 

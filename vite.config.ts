@@ -19,9 +19,9 @@ export default defineConfig({
         clientsClaim: true,
       },
       manifest: {
-        name: "CAMS",
-        short_name: "CAMS",
-        description: "CAMS H5 App",
+        name: "Campusly",
+        short_name: "Campusly",
+        description: "Campusly - an activity management app",
         start_url: "/",
         display: "standalone",
         background_color: "#ffffff",
