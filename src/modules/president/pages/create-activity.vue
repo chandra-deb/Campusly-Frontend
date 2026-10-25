@@ -60,7 +60,13 @@ let reviewerSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
 const stepTitles = ['Basic info', 'Application', 'Capacity', 'Schedule', 'Review'];
 const categories = ['Technology', 'Sports', 'Culture', 'Academic', 'Social', 'Career', 'Volunteer', 'Music', 'Art', 'Other'];
-const departments = ['AI', 'CST', 'CS', 'EE', 'ME', 'Business', 'Other'];
+const departments = [
+    { value: 'CST', label: 'Computer Science & Technology' },
+    { value: 'IET', label: 'Internation Economics and Trade' },
+    { value: 'AI', label: 'Artificial Intelligence' },
+    { value: 'EIE', label: 'Electronic Information Engineering' },
+    { value: 'OTHERS', label: 'Others' },
+];
 const activityTypes = [
     { value: 'GENERAL', label: 'General', icon: '📋', hint: 'Open campus activity' },
     { value: 'WORKSHOP', label: 'Workshop', icon: '🛠️', hint: 'Learn something together' },
@@ -266,10 +272,10 @@ function removeQuestion(index: number) {
     markDirty();
 }
 
-function togglePriority(department: string) {
-    const index = priorityDepartments.value.indexOf(department);
+function togglePriority(departmentValue: string) {
+    const index = priorityDepartments.value.indexOf(departmentValue);
     if (index >= 0) priorityDepartments.value.splice(index, 1);
-    else priorityDepartments.value.push(department);
+    else priorityDepartments.value.push(departmentValue);
     markDirty();
 }
 
@@ -443,7 +449,7 @@ onLoad(() => undefined);
                 </view>
                 <view class="form-card">
                     <view class="subsection-head"><view><text class="subsection-title">Priority registration</text><text class="field-hint">Give selected departments priority when capacity is limited</text></view><text class="optional">Optional</text></view>
-                    <view class="chip-grid"><view v-for="department in departments" :key="department" class="choice-chip" :class="{ selected: priorityDepartments.includes(department) }" @click="togglePriority(department)">{{ department }}</view></view>
+                    <view class="chip-grid"><view v-for="department in departments" :key="department.value" class="choice-chip" :class="{ selected: priorityDepartments.includes(department.value) }" @click="togglePriority(department.value)">{{ department.label }}</view></view>
                     <view class="info-card priority"><text class="info-icon">💡</text><text class="info-copy">Priority registration requires a maximum participant limit.</text></view>
                 </view>
             </view>
