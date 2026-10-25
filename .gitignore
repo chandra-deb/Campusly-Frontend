@@ -2,6 +2,7 @@
 camps_app
 logs
 *.log
+promo-video
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
