@@ -67,6 +67,7 @@ const departments = [
     { value: 'EIE', label: 'Electronic Information Engineering' },
     { value: 'OTHERS', label: 'Others' },
 ];
+const competitionPlatforms = [{ value: 'HACKERRANK', label: 'HackerRank' }];
 const activityTypes = [
     { value: 'GENERAL', label: 'General', icon: '📋', hint: 'Open campus activity' },
     { value: 'WORKSHOP', label: 'Workshop', icon: '🛠️', hint: 'Learn something together' },
@@ -279,6 +280,11 @@ function togglePriority(departmentValue: string) {
     markDirty();
 }
 
+function toggleCompetitionPlatform(platformValue: string) {
+    competitionPlatform.value = competitionPlatform.value === platformValue ? '' : platformValue;
+    markDirty();
+}
+
 function formatDate(value: string): string {
     if (!value) return 'Not set';
     const date = new Date(value);
@@ -417,8 +423,17 @@ onLoad(() => undefined);
                         </view>
                     </view>
                     <view v-if="type === 'COMPETITION'" class="conditional-box">
-                        <text class="field-label">Competition platform <text class="optional">(optional)</text></text>
-                        <up-input v-model="competitionPlatform" placeholder="Optional — e.g. HackerRank" border="surround" />
+                        <text class="field-label">Programming competition platform <text class="optional">(optional)</text></text>
+                        <text class="field-hint">Require students to link a matching profile before registration.</text>
+                        <view class="chip-grid">
+                            <view
+                                v-for="platform in competitionPlatforms"
+                                :key="platform.value"
+                                class="choice-chip"
+                                :class="{ selected: competitionPlatform === platform.value }"
+                                @click="toggleCompetitionPlatform(platform.value)"
+                            >{{ platform.label }}</view>
+                        </view>
                     </view>
                 </view>
             </view>
