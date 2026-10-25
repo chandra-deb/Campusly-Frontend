@@ -1,6 +1,8 @@
 import { createSSRApp } from "vue";
 import App from "./App.vue";
-import "virtual:pwa-register";
+import { bootstrapPwa } from "@/app/core/services/pwa.service";
+
+bootstrapPwa();
 
 export function createApp() {
   const app = createSSRApp(App);

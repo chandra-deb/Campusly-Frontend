@@ -3,7 +3,7 @@ import { request } from '@/app/data/api/http.client';
 import { mapAttendanceProgressResponse, unwrapApiPayload } from '@/app/data/models/activity.models';
 import { mapActivityDetailWithSessions, mapAttendanceRosterSummary, mapAttendanceWindows, mapRosterStudents, mapSessionAttendanceStats, mapStudentOrganizationActivities, mapWindowAttendanceStats } from '@/app/data/models/president.models';
 import type { AttendanceProgressResponse } from '@/app/data/models/activity.models';
-import type { ActivityDetailWithSessions, AttendanceRosterSummary, AttendanceWindow, CreateActivityPayload, CreateAttendanceWindowPayload, CreateSessionPayload, PresidentActivitySession, RosterStudent, SessionMutationResponse, StudentOrganizationActivities, StudentSearchResult, WindowAttendanceStats } from '@/app/data/models/president.models';
+import type { ActivityDetailWithSessions, AttendanceRosterSummary, AttendanceWindow, CreateActivityPayload, CreateAttendanceWindowPayload, CreateSessionPayload, PresidentActivitySession, RosterStudent, SessionAttendanceStats, SessionMutationResponse, StudentOrganizationActivities, StudentSearchResult, WindowAttendanceStats } from '@/app/data/models/president.models';
 
 const payload = async (url: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET', data?: unknown) => unwrapApiPayload<unknown>(await request<unknown>({ url, method: method as any, data: data as any }));
 export async function getActivityDetailForPresident(id: number): Promise<ActivityDetailWithSessions> { return mapActivityDetailWithSessions(await payload(PRESIDENT_ENDPOINTS.DETAIL(id))); }
