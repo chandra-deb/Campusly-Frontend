@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">CAMs activity calendar</title>
+  <desc id="desc">A colorful, winking calendar character wearing a party hat.</desc>
+  <defs>
+    <linearGradient id="bg" x1="20" y1="18" x2="236" y2="238" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e63946"/>
+      <stop offset="1" stop-color="#ff8c42"/>
+    </linearGradient>
+    <linearGradient id="page" x1="70" y1="70" x2="184" y2="202" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff8ed"/>
+      <stop offset="1" stop-color="#ffe2b8"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="8" stdDeviation="5" flood-color="#9d202c" flood-opacity=".28"/>
+    </filter>
+  </defs>
+  <rect width="256" height="256" rx="58" fill="url(#bg)"/>
+  <path d="M29 55 45 42M210 38l13-14M218 187l14 8M38 205l-14 13" stroke="#ffd700" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="39" cy="111" r="6" fill="#13c2c2"/>
+  <circle cx="218" cy="114" r="7" fill="#722ed1"/>
+  <g transform="rotate(-7 128 143)" filter="url(#shadow)">
+    <rect x="63" y="68" width="130" height="143" rx="22" fill="url(#page)"/>
+    <rect x="63" y="68" width="130" height="47" rx="22" fill="#fff"/>
+    <path d="M63 94h130v21H63z" fill="#ffbd4a"/>
+    <path d="M91 61v21M165 61v21" stroke="#fff" stroke-width="13" stroke-linecap="round"/>
+    <circle cx="91" cy="93" r="6" fill="#e63946"/>
+    <circle cx="165" cy="93" r="6" fill="#722ed1"/>
+    <circle cx="105" cy="145" r="7" fill="#2c2c2c"/>
+    <path d="M151 143q12-12 24 0" fill="none" stroke="#2c2c2c" stroke-width="8" stroke-linecap="round"/>
+    <path d="M103 171q25 22 52 0" fill="none" stroke="#e63946" stroke-width="9" stroke-linecap="round"/>
+    <path d="M119 180q9 8 18 0" fill="none" stroke="#ff8c42" stroke-width="5" stroke-linecap="round"/>
+    <path d="m104 133 11-11 10 11" fill="none" stroke="#13c2c2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <path d="m111 57 26-38 21 44Z" fill="#722ed1" stroke="#fff" stroke-width="7" stroke-linejoin="round"/>
+  <circle cx="137" cy="26" r="8" fill="#ffd700"/>
+  <path d="m151 38 7 9" stroke="#ffd700" stroke-width="6" stroke-linecap="round"/>
+</svg>

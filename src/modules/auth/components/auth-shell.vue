@@ -9,7 +9,7 @@ const BRAND_TAGLINE = 'Your campus life, one tap away';
 <template>
   <view class="auth-page">
     <view class="auth-hero">
-      <image class="auth-logo" src="/static/logo.png" mode="aspectFit" />
+      <image class="auth-logo" src="/static/cams-funny-icon.svg" mode="aspectFit" />
       <text class="auth-brand">{{ BRAND_NAME }}</text>
       <text class="auth-tagline">{{ BRAND_TAGLINE }}</text>
     </view>
