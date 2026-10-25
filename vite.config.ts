@@ -30,15 +30,6 @@ export default defineConfig({
           { src: "/static/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "/static/icon-512.png", sizes: "512x512", type: "image/png" },
         ],
-        shortcuts: [
-          {
-            name: "Scan QR Code",
-            short_name: "Scan QR",
-            description: "Open the Campusly QR scanner",
-            url: "/#/modules/student/pages/qr-scanner",
-            icons: [{ src: "/static/icon-192.png", sizes: "192x192", type: "image/png" }],
-          },
-        ],
       },
     }),
   ],
