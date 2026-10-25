@@ -1,5 +1,6 @@
 # Logs
 camps_app
+promo-video
 logs
 *.log
 npm-debug.log*

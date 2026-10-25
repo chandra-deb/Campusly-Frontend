@@ -73,6 +73,10 @@ function openPresidentArea() {
   uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST) });
 }
 
+function openQrScanner() {
+  uni.navigateTo({ url: toPageUrl(APP_ROUTES.STUDENT_QR_SCANNER) });
+}
+
 const showVolunteerCard = computed(() =>
   hasActiveVolunteerWindow(
     volunteerWindow.value ?? ({ status: 'none' } as VolunteerHomeWindowResponse),
@@ -268,6 +272,14 @@ onShow(() => {
 
 <template>
   <view class="student-home">
+    <view class="home-toolbar">
+      <text class="home-toolbar-title">Me</text>
+      <button class="scan-shortcut-btn" aria-label="Scan QR code" @click="openQrScanner">
+        <up-icon name="scan" color="#ffffff" size="20" />
+        <text>Scan</text>
+      </button>
+    </view>
+
     <view class="profile-card">
       <view class="profile-hero">
         <view class="profile-avatar">{{ accountInitials }}</view>
@@ -447,6 +459,40 @@ onShow(() => {
   padding: 24rpx 24rpx 160rpx;
   background: #f7f7f8;
   padding-bottom: 160rpx;
+}
+
+.home-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 72rpx;
+}
+
+.home-toolbar-title {
+  color: $text-primary;
+  font-size: 38rpx;
+  font-weight: 800;
+}
+
+.scan-shortcut-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  min-width: 144rpx;
+  height: 64rpx;
+  margin: 0;
+  padding: 0 20rpx;
+  border: 0;
+  border-radius: 12rpx;
+  background: $primary;
+  color: #ffffff;
+  font-size: 24rpx;
+  font-weight: 700;
+}
+
+.scan-shortcut-btn::after {
+  border: 0;
 }
 
 .profile-card {

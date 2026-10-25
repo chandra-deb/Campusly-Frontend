@@ -98,6 +98,12 @@
 			}
 		},
 		{
+			"path": "modules/student/pages/qr-scanner",
+			"style": {
+				"navigationBarTitleText": "Scan QR Code"
+			}
+		},
+		{
 			"path": "modules/shared/pages/activity-registrations",
 			"style": {
 				"navigationBarTitleText": "Review Applications",
@@ -113,35 +119,53 @@
 		},
 		{
 			"path": "modules/president/pages/president-activity-list",
-			"style": { "navigationBarTitleText": "My Activities", "enablePullDownRefresh": true }
+			"style": {
+				"navigationBarTitleText": "My Activities",
+				"enablePullDownRefresh": true
+			}
 		},
 		{
 			"path": "modules/president/pages/create-activity",
-			"style": { "navigationBarTitleText": "Create Activity" }
+			"style": {
+				"navigationBarTitleText": "Create Activity"
+			}
 		},
 		{
 			"path": "modules/president/pages/president-activity-detail",
-			"style": { "navigationBarTitleText": "Manage Activity" }
+			"style": {
+				"navigationBarTitleText": "Manage Activity"
+			}
 		},
 		{
 			"path": "modules/president/pages/president-session-detail",
-			"style": { "navigationBarTitleText": "Session" }
+			"style": {
+				"navigationBarTitleText": "Session"
+			}
 		},
 		{
 			"path": "modules/president/pages/president-roster",
-			"style": { "navigationBarTitleText": "Attendance Roster", "enablePullDownRefresh": true }
+			"style": {
+				"navigationBarTitleText": "Attendance Roster",
+				"enablePullDownRefresh": true
+			}
 		},
 		{
 			"path": "modules/president/pages/president-student-lookup",
-			"style": { "navigationBarTitleText": "Find Student" }
+			"style": {
+				"navigationBarTitleText": "Find Student"
+			}
 		},
 		{
 			"path": "modules/president/pages/president-session-stats",
-			"style": { "navigationBarTitleText": "Session Stats" }
+			"style": {
+				"navigationBarTitleText": "Session Stats"
+			}
 		},
 		{
 			"path": "modules/president/pages/president-registrations",
-			"style": { "navigationBarTitleText": "Registrations" }
+			"style": {
+				"navigationBarTitleText": "Registrations"
+			}
 		}
 	],
 	"globalStyle": {
