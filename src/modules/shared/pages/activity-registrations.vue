@@ -235,7 +235,7 @@ async function loadPreviousActivities() {
   try {
     const activities = await getActivities({
       org_id: presidentOrg.value.orgId,
-      status: 'COMPLETED',
+      status: 'PUBLISHED',
       limit: 20,
     });
     previousActivities.value = activities
