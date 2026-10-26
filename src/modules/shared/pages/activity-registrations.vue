@@ -32,6 +32,7 @@ const data = ref<ActivityRegistrationsResponse | null>(null);
 const activeTab = ref<TabKey>('PENDING_APPROVAL');
 const filterVisible = ref(false);
 const filterValues = ref<Record<string, unknown>>({});
+const selectedYears = ref<string[]>([]);
 const filterVersion = ref(0);
 const selectedRegistrationId = ref<number | null>(null);
 const showReviewModal = ref(false);
@@ -72,7 +73,30 @@ const tabCounts: Record<TabKey, ReturnType<typeof computed>> = {
   ALL: computed(() => allRegistrations.value.length + allWaitlist.value.length),
 };
 
-function matchesFilters(answers: Record<string, unknown> | undefined): boolean {
+function universityYear(universityId: string | null | undefined): string | null {
+  if (!universityId) return null;
+  const year = universityId.trim().slice(0, 4);
+  return /^\d{4}$/.test(year) ? year : null;
+}
+
+const availableYears = computed<string[]>(() => {
+  const years = new Set<string>();
+  for (const row of [...allRegistrations.value, ...allWaitlist.value]) {
+    const year = universityYear(row.student_university_id);
+    if (year) years.add(year);
+  }
+  return [...years].sort((a, b) => b.localeCompare(a));
+});
+
+function matchesFilters(
+  answers: Record<string, unknown> | undefined,
+  universityId: string | null | undefined,
+): boolean {
+  if (selectedYears.value.length) {
+    const year = universityYear(universityId);
+    if (!year || !selectedYears.value.includes(year)) return false;
+  }
+
   const filters = filterValues.value;
   const keys = Object.keys(filters);
   if (!keys.length) return true;
@@ -133,19 +157,21 @@ const filteredRows = computed<DisplayRow[]>(() => {
   }
 
   return rows.filter((row) => {
-    const answers =
-      row.kind === 'registration' ? row.data.questionnaire_answers : row.data.questionnaire_answers;
-    return matchesFilters(answers);
+    return matchesFilters(row.data.questionnaire_answers, row.data.student_university_id);
   });
 });
 
 const emptyText = computed(() => {
   const tabLabel = tabs.find((t) => t.key === activeTab.value)?.label ?? '';
-  if (Object.keys(filterValues.value).length) return `No results match the current filters`;
+  if (Object.keys(filterValues.value).length || selectedYears.value.length) {
+    return `No results match the current filters`;
+  }
   return `No ${tabLabel.toLowerCase()} registrations found`;
 });
 
-const hasActiveFilters = computed(() => Object.keys(filterValues.value).length > 0);
+const hasActiveFilters = computed(
+  () => Object.keys(filterValues.value).length > 0 || selectedYears.value.length > 0,
+);
 
 function parseActivityId(query: Record<string, unknown>): number | null {
   const raw = query.activityId ?? query.id;
@@ -197,6 +223,7 @@ function closeFilter() {
 
 function clearFilters() {
   filterValues.value = {};
+  selectedYears.value = [];
   filterVersion.value++;
 }
 
@@ -342,6 +369,16 @@ function getFilterValue(question: QuestionnaireQuestion): unknown {
 
 function onFilterInput(questionId: string, value: unknown) {
   filterValues.value[questionId] = value;
+}
+
+function toggleYear(year: string) {
+  selectedYears.value = selectedYears.value.includes(year)
+    ? selectedYears.value.filter((y) => y !== year)
+    : [...selectedYears.value, year];
+}
+
+function isYearSelected(year: string): boolean {
+  return selectedYears.value.includes(year);
 }
 
 function onFilterMultiToggle(questionId: string, option: string, checked: boolean) {
@@ -494,6 +531,21 @@ onPullDownRefresh(handleRefresh);
         </view>
 
         <scroll-view scroll-y class="filter-body" :key="filterVersion">
+          <view v-if="availableYears.length" class="filter-group">
+            <text class="filter-question">Year</text>
+            <view class="filter-options">
+              <view
+                v-for="year in availableYears"
+                :key="year"
+                class="filter-option"
+                :class="{ selected: isYearSelected(year) }"
+                @click="toggleYear(year)"
+              >
+                <text>{{ year }}</text>
+              </view>
+            </view>
+          </view>
+
           <view v-for="q in schemaQuestions" :key="q.id" class="filter-group">
             <text class="filter-question">{{ q.label }}</text>
 
@@ -589,7 +641,7 @@ onPullDownRefresh(handleRefresh);
             </view>
           </view>
 
-          <view v-if="!schemaQuestions.length" class="filter-empty">
+          <view v-if="!schemaQuestions.length && !availableYears.length" class="filter-empty">
             <text>No filterable questions available</text>
           </view>
         </scroll-view>
