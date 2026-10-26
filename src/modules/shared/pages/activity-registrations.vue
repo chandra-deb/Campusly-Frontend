@@ -48,6 +48,7 @@ const previousRegistrationMode = ref<PreviousRegistrationMode>('ANY');
 const previousRegistrantsByActivity = ref<Record<string, Set<number>>>({});
 const previousRegistrationLoading = ref(false);
 const previousRegistrationError = ref('');
+let previousRegistrationRequestSequence = 0;
 const { load: loadPresidentOrg, org: presidentOrg } = usePresidentOrg();
 
 const tabs: { key: TabKey; label: string }[] = [
@@ -250,10 +251,12 @@ async function loadPreviousActivities() {
 }
 
 async function loadPreviousRegistrations() {
+  const requestSequence = ++previousRegistrationRequestSequence;
   const selectedIds = selectedPreviousActivityIds.value;
   if (!selectedIds.length) {
     previousRegistrantsByActivity.value = {};
     previousRegistrationError.value = '';
+    previousRegistrationLoading.value = false;
     return;
   }
 
@@ -263,6 +266,7 @@ async function loadPreviousRegistrations() {
     const responses = await Promise.all(
       selectedIds.map((selectedId) => getActivityRegistrations(selectedId, 'REGISTERED')),
     );
+    if (requestSequence !== previousRegistrationRequestSequence) return;
     previousRegistrantsByActivity.value = Object.fromEntries(
       selectedIds.map((selectedId, index) => [
         String(selectedId),
@@ -270,12 +274,16 @@ async function loadPreviousRegistrations() {
       ]),
     );
   } catch (error) {
+    if (requestSequence !== previousRegistrationRequestSequence) return;
+    previousRegistrantsByActivity.value = {};
     if (presidentContext.value && handlePresidentApiError(error)) return;
     previousRegistrationError.value = error instanceof Error
       ? error.message
       : 'Failed to load previous registrations';
   } finally {
-    previousRegistrationLoading.value = false;
+    if (requestSequence === previousRegistrationRequestSequence) {
+      previousRegistrationLoading.value = false;
+    }
   }
 }
 
@@ -302,9 +310,11 @@ function closeFilter() {
 function clearFilters() {
   filterValues.value = {};
   selectedYears.value = [];
+  previousRegistrationRequestSequence++;
   selectedPreviousActivityIds.value = [];
   previousRegistrationMode.value = 'ANY';
   previousRegistrantsByActivity.value = {};
+  previousRegistrationLoading.value = false;
   previousRegistrationError.value = '';
   filterVersion.value++;
 }
