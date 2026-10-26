@@ -2,11 +2,13 @@
 import { computed, ref } from 'vue';
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
 import {
+  getActivities,
   getActivityRegistrations,
   reviewRegistration,
 } from '@/app/data/api/activities.api';
 import { ApiError } from '@/app/data/api/http.client';
 import type {
+  ActivitySummary,
   ActivityRegistrationsResponse,
   ActivityRegistrationInfo,
   ActivityWaitlistInfo,
@@ -19,6 +21,7 @@ import {
 } from '@/modules/president/composables/use-president-org';
 
 type TabKey = 'PENDING_APPROVAL' | 'REGISTERED' | 'REJECTED' | 'WAITLIST' | 'ALL';
+type PreviousRegistrationMode = 'ANY' | 'ALL' | 'NONE';
 type DisplayRow =
   | { kind: 'registration'; data: ActivityRegistrationInfo }
   | { kind: 'waitlist'; data: ActivityWaitlistInfo };
@@ -39,7 +42,14 @@ const showReviewModal = ref(false);
 const reviewSubmitting = ref(false);
 const reviewError = ref('');
 const reviewNote = ref('');
-const { load: loadPresidentOrg } = usePresidentOrg();
+const previousActivities = ref<ActivitySummary[]>([]);
+const selectedPreviousActivityIds = ref<number[]>([]);
+const previousRegistrationMode = ref<PreviousRegistrationMode>('ANY');
+const previousRegistrantsByActivity = ref<Record<string, Set<number>>>({});
+const previousRegistrationLoading = ref(false);
+const previousRegistrationError = ref('');
+let previousRegistrationRequestSequence = 0;
+const { load: loadPresidentOrg, org: presidentOrg } = usePresidentOrg();
 
 const tabs: { key: TabKey; label: string }[] = [
   { key: 'PENDING_APPROVAL', label: 'Pending' },
@@ -64,6 +74,7 @@ const rejectedCount = computed(
   () => allRegistrations.value.filter((r) => r.status === 'REJECTED').length,
 );
 const waitlistCount = computed(() => data.value?.waitlist_count ?? 0);
+const hasPreviousRegistrationFilter = computed(() => selectedPreviousActivityIds.value.length > 0);
 
 const tabCounts: Record<TabKey, ReturnType<typeof computed>> = {
   PENDING_APPROVAL: pendingCount,
@@ -139,6 +150,19 @@ function matchesFilters(
   });
 }
 
+function matchesPreviousRegistrations(studentId: number): boolean {
+  const selectedIds = selectedPreviousActivityIds.value;
+  if (!selectedIds.length) return true;
+
+  const matchedCount = selectedIds.filter((activityId) => {
+    return previousRegistrantsByActivity.value[String(activityId)]?.has(studentId) ?? false;
+  }).length;
+
+  if (previousRegistrationMode.value === 'ALL') return matchedCount === selectedIds.length;
+  if (previousRegistrationMode.value === 'NONE') return matchedCount === 0;
+  return matchedCount > 0;
+}
+
 const filteredRows = computed<DisplayRow[]>(() => {
   const tab = activeTab.value;
   let rows: DisplayRow[] = [];
@@ -157,20 +181,23 @@ const filteredRows = computed<DisplayRow[]>(() => {
   }
 
   return rows.filter((row) => {
-    return matchesFilters(row.data.questionnaire_answers, row.data.student_university_id);
+    return matchesPreviousRegistrations(row.data.student_id)
+      && matchesFilters(row.data.questionnaire_answers, row.data.student_university_id);
   });
 });
 
 const emptyText = computed(() => {
   const tabLabel = tabs.find((t) => t.key === activeTab.value)?.label ?? '';
-  if (Object.keys(filterValues.value).length || selectedYears.value.length) {
+  if (hasActiveFilters.value) {
     return `No results match the current filters`;
   }
   return `No ${tabLabel.toLowerCase()} registrations found`;
 });
 
 const hasActiveFilters = computed(
-  () => Object.keys(filterValues.value).length > 0 || selectedYears.value.length > 0,
+  () => Object.keys(filterValues.value).length > 0
+    || selectedYears.value.length > 0
+    || hasPreviousRegistrationFilter.value,
 );
 
 function parseActivityId(query: Record<string, unknown>): number | null {
@@ -201,6 +228,65 @@ async function loadRegistrations() {
   }
 }
 
+async function loadPreviousActivities() {
+  if (!presidentContext.value || !presidentOrg.value || !activityId.value) return;
+
+  previousRegistrationError.value = '';
+  try {
+    const activities = await getActivities({
+      org_id: presidentOrg.value.orgId,
+      status: 'COMPLETED',
+      limit: 20,
+    });
+    previousActivities.value = activities
+      .filter((activity) => activity.id !== activityId.value)
+      .sort((a, b) => String(b.start_date ?? '').localeCompare(String(a.start_date ?? '')))
+      .slice(0, 10);
+  } catch (error) {
+    if (presidentContext.value && handlePresidentApiError(error)) return;
+    previousRegistrationError.value = error instanceof Error
+      ? error.message
+      : 'Failed to load previous activities';
+  }
+}
+
+async function loadPreviousRegistrations() {
+  const requestSequence = ++previousRegistrationRequestSequence;
+  const selectedIds = selectedPreviousActivityIds.value;
+  if (!selectedIds.length) {
+    previousRegistrantsByActivity.value = {};
+    previousRegistrationError.value = '';
+    previousRegistrationLoading.value = false;
+    return;
+  }
+
+  previousRegistrationLoading.value = true;
+  previousRegistrationError.value = '';
+  try {
+    const responses = await Promise.all(
+      selectedIds.map((selectedId) => getActivityRegistrations(selectedId, 'REGISTERED')),
+    );
+    if (requestSequence !== previousRegistrationRequestSequence) return;
+    previousRegistrantsByActivity.value = Object.fromEntries(
+      selectedIds.map((selectedId, index) => [
+        String(selectedId),
+        new Set((responses[index]?.registrations ?? []).map((registration) => registration.student_id)),
+      ]),
+    );
+  } catch (error) {
+    if (requestSequence !== previousRegistrationRequestSequence) return;
+    previousRegistrantsByActivity.value = {};
+    if (presidentContext.value && handlePresidentApiError(error)) return;
+    previousRegistrationError.value = error instanceof Error
+      ? error.message
+      : 'Failed to load previous registrations';
+  } finally {
+    if (requestSequence === previousRegistrationRequestSequence) {
+      previousRegistrationLoading.value = false;
+    }
+  }
+}
+
 function handleRefresh() {
   isRefreshing.value = true;
   void loadRegistrations().finally(() => {
@@ -224,6 +310,12 @@ function closeFilter() {
 function clearFilters() {
   filterValues.value = {};
   selectedYears.value = [];
+  previousRegistrationRequestSequence++;
+  selectedPreviousActivityIds.value = [];
+  previousRegistrationMode.value = 'ANY';
+  previousRegistrantsByActivity.value = {};
+  previousRegistrationLoading.value = false;
+  previousRegistrationError.value = '';
   filterVersion.value++;
 }
 
@@ -377,6 +469,24 @@ function toggleYear(year: string) {
     : [...selectedYears.value, year];
 }
 
+function togglePreviousActivity(activityIdToToggle: number) {
+  selectedPreviousActivityIds.value = selectedPreviousActivityIds.value.includes(activityIdToToggle)
+    ? selectedPreviousActivityIds.value.filter((id) => id !== activityIdToToggle)
+    : [...selectedPreviousActivityIds.value, activityIdToToggle];
+  void loadPreviousRegistrations();
+}
+
+function isPreviousActivitySelected(activityIdToCheck: number): boolean {
+  return selectedPreviousActivityIds.value.includes(activityIdToCheck);
+}
+
+function formatActivityDate(value?: string | null): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 function isYearSelected(year: string): boolean {
   return selectedYears.value.includes(year);
 }
@@ -423,7 +533,7 @@ onLoad(async (query = {}) => {
     errorMessage.value = 'Missing activity id';
     return;
   }
-  void loadRegistrations();
+  void Promise.all([loadRegistrations(), loadPreviousActivities()]);
 });
 
 onPullDownRefresh(handleRefresh);
@@ -531,6 +641,57 @@ onPullDownRefresh(handleRefresh);
         </view>
 
         <scroll-view scroll-y class="filter-body" :key="filterVersion">
+          <view v-if="presidentContext && previousActivities.length" class="filter-group">
+            <text class="filter-question">Previous activity registrations</text>
+            <text class="filter-help">Select one or more completed activities</text>
+            <view class="filter-options activity-filter-options">
+              <view
+                v-for="activity in previousActivities"
+                :key="activity.id"
+                class="filter-option activity-filter-option"
+                :class="{ selected: isPreviousActivitySelected(activity.id) }"
+                @click="togglePreviousActivity(activity.id)"
+              >
+                <text class="activity-filter-title">{{ activity.title }}</text>
+                <text class="activity-filter-date">{{ formatActivityDate(activity.start_date) }}</text>
+              </view>
+            </view>
+
+            <view v-if="hasPreviousRegistrationFilter" class="filter-group filter-group-nested">
+              <text class="filter-question">Match students registered in</text>
+              <view class="filter-options">
+                <view
+                  class="filter-option"
+                  :class="{ selected: previousRegistrationMode === 'ANY' }"
+                  @click="previousRegistrationMode = 'ANY'"
+                >
+                  <text>Any selected activity</text>
+                </view>
+                <view
+                  class="filter-option"
+                  :class="{ selected: previousRegistrationMode === 'ALL' }"
+                  @click="previousRegistrationMode = 'ALL'"
+                >
+                  <text>All selected activities</text>
+                </view>
+                <view
+                  class="filter-option"
+                  :class="{ selected: previousRegistrationMode === 'NONE' }"
+                  @click="previousRegistrationMode = 'NONE'"
+                >
+                  <text>None selected</text>
+                </view>
+              </view>
+            </view>
+
+            <view v-if="previousRegistrationLoading" class="filter-help">
+              <text>Loading previous registrations...</text>
+            </view>
+            <view v-if="previousRegistrationError" class="filter-error">
+              <text>{{ previousRegistrationError }}</text>
+            </view>
+          </view>
+
           <view v-if="availableYears.length" class="filter-group">
             <text class="filter-question">Year</text>
             <view class="filter-options">
@@ -1065,6 +1226,50 @@ onPullDownRefresh(handleRefresh);
   font-size: $body-md-size;
   font-weight: $label-bold-weight;
   color: $text-primary;
+}
+
+.filter-help {
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  color: $text-secondary;
+}
+
+.filter-group-nested {
+  margin-top: $spacing-xs;
+}
+
+.activity-filter-options {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
+.activity-filter-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2rpx;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.activity-filter-title {
+  font-family: $font-family;
+  font-size: $body-md-size;
+}
+
+.activity-filter-date {
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  opacity: 0.8;
+}
+
+.filter-error {
+  padding: $spacing-sm;
+  border-radius: $radius-md;
+  background: #fef2f2;
+  color: #991b1b;
+  font-family: $font-family;
+  font-size: $label-sm-size;
 }
 
 .filter-input {
