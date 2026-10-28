@@ -386,9 +386,11 @@ onShow(() => {
       </view>
     </view>
 
+    <!-- 
+    Temporary remove the sign up button.
     <button class="sign-out-btn" @click="logout">
       <text>Sign out</text>
-    </button>
+    </button> -->
 
     <up-popup
       v-model:show="showAddModal"
