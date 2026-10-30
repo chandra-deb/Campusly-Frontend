@@ -102,24 +102,22 @@ function getActivityBadgeStyle(type: ActivityType) {
   return styles[type];
 }
 
-function getCapacityPercent(activity: ActivitySummary): number {
-  if (!activity.max_participants || activity.max_participants === 0) {
-    return 0;
-  }
-  return Math.round((activity.current_participants / activity.max_participants) * 100);
-}
-
-function formatSchedule(activity: ActivitySummary): string {
-  if (!activity.start_date) {
+function formatRegistrationDate(activity: ActivitySummary): string {
+  if (!activity.registration_open) {
     return 'Date TBD';
   }
 
-  const start = new Date(activity.start_date);
-  if (Number.isNaN(start.getTime())) {
+  const registrationDate = new Date(activity.registration_open);
+  if (Number.isNaN(registrationDate.getTime())) {
     return 'Date TBD';
   }
 
-  return start.toLocaleString();
+  return registrationDate.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 onShow(() => {
@@ -204,23 +202,19 @@ function handleTabChange(tabIndex: number | string) {
 
           <view class="meta-row">
             <up-icon name="calendar" size="14" color="#666666" />
-            <text class="activity-meta">{{ formatSchedule(activity) }}</text>
-          </view>
-
-          <view class="meta-row">
-            <up-icon name="map" size="14" color="#666666" />
-            <text class="activity-meta">{{ activity.location || 'Venue TBD' }}</text>
+            <text class="activity-meta">Registration: {{ formatRegistrationDate(activity) }}</text>
           </view>
 
           <view class="meta-row">
             <up-icon name="account" size="14" color="#666666" />
             <text class="activity-meta">
-              {{ activity.current_participants }} joined
-              <text v-if="activity.max_participants" class="capacity-text">
-                ({{ getCapacityPercent(activity) }}% full)
+              Capacity {{ activity.max_participants || 'Unlimited' }}
+              <text class="capacity-text">
+                · Waitlist {{ activity.has_waitlist ? activity.waitlist_max ?? 'Open' : 'None' }}
               </text>
             </text>
           </view>
+
         </view>
       </view>
     </view>
