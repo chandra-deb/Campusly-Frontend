@@ -239,7 +239,7 @@ onPullDownRefresh(handleRefresh);
           <text class="page-title">Registrations</text>
         </view>
         <view class="heading-actions">
-          <up-button type="success" size="small" icon="download" @click="exportRegisteredCsv">CSV</up-button>
+          <up-button type="success" size="small" icon="download" @click="exportRegisteredCsv">Export Registered</up-button>
           <up-button type="primary" size="small" @click="openReview">Review</up-button>
         </view>
       </view>
