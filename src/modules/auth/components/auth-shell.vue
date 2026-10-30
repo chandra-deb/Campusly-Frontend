@@ -67,7 +67,7 @@ const BRAND_TAGLINE = 'Your campus life, one tap away';
   width: calc(100% - 2 * #{$container-margin});
   margin: -112rpx auto 40rpx;
   background: $surface;
-  border-radius: $radius-xl;
+  border-radius: $radius-md;
   box-shadow: $shadow-ambient;
   padding: 40rpx;
   display: flex;
