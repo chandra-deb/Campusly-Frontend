@@ -11,6 +11,7 @@ import type {
     VerifyEmailRequest,
     ForgotPasswordRequest,
     ResetPasswordRequest,
+    UpdateProfileNameRequest,
 } from '@/app/data/models/auth.models';
 
 export async function refreshTokenRequest(payload: RefreshTokenRequest): Promise<RefreshTokenResponse> {
@@ -40,6 +41,16 @@ export async function meRequest(): Promise<AuthMeResponse> {
     return request<AuthMeResponse>({
         url: AUTH_ENDPOINTS.ME,
         method: 'GET',
+    });
+}
+
+export async function updateProfileNameRequest(
+    payload: UpdateProfileNameRequest,
+): Promise<AuthMeResponse> {
+    return request<AuthMeResponse>({
+        url: AUTH_ENDPOINTS.UPDATE_ME,
+        method: 'PATCH',
+        data: payload,
     });
 }
 
@@ -92,5 +103,4 @@ export async function resetPasswordRequest(payload: ResetPasswordRequest): Promi
         retryOnUnauthorized: false,
     });
 }
-
 

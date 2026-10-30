@@ -9,6 +9,7 @@ export const API_CONFIG = {
 export const AUTH_ENDPOINTS = {
     LOGIN: '/auth/login',
     ME: '/auth/me',
+    UPDATE_ME: '/auth/me',
     REFRESH: '/auth/refresh',
     REGISTER_STUDENT: '/auth/register',
     VERIFY_EMAIL: '/auth/verify-email',

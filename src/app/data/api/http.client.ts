@@ -3,9 +3,11 @@ import { getAccessToken } from '@/app/core/services/token.service';
 import { refreshAccessToken } from '@/app/core/services/token-refresh.service';
 import { useAuthStore } from '@/app/store/auth.store';
 
+export type HttpMethod = UniApp.RequestOptions['method'] | 'PATCH';
+
 export interface RequestOptions {
     url: string;
-    method?: UniApp.RequestOptions['method'];
+    method?: HttpMethod;
     data?: UniApp.RequestOptions['data'];
     header?: Record<string, string>;
     skipAuth?: boolean;
@@ -41,7 +43,7 @@ function requestRaw<T>(options: RequestOptions, token?: string): Promise<HttpRes
     return new Promise((resolve, reject) => {
         uni.request({
             url: toAbsoluteUrl(options.url),
-            method: options.method ?? 'GET',
+            method: (options.method ?? 'GET') as UniApp.RequestOptions['method'],
             data: options.data,
             timeout: API_CONFIG.REQUEST_TIMEOUT_MS,
             header: {
