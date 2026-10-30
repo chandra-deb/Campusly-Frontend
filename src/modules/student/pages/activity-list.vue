@@ -154,9 +154,12 @@ function handleTabChange(tabIndex: number | string) {
 
 <template>
   <view class="activity-list-page">
-    <view class="header">
-      <text class="page-title">Activities</text>
-      <text class="page-subtitle">Discover and join campus events</text>
+    <view class="brand-bar" aria-label="Campusly">
+      <image class="brand-logo" src="/static/cams-funny-icon.svg" mode="aspectFit" />
+      <view class="brand-copy">
+        <text class="brand-name">Campusly</text>
+        <text class="brand-tagline">Your campus life, one tap away</text>
+      </view>
     </view>
 
     <scroll-view class="type-scroll" scroll-x>
@@ -250,25 +253,40 @@ function handleTabChange(tabIndex: number | string) {
   background: $background;
 }
 
-.header {
-  margin-bottom: $spacing-lg;
+.brand-bar {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 4rpx 0;
 }
 
-.page-title {
-  font-family: $font-family;
-  font-size: $h1-size;
-  font-weight: $h1-weight;
-  line-height: $h1-line;
+.brand-logo {
+  width: 52rpx;
+  height: 52rpx;
+  border-radius: 14rpx;
+  box-shadow: 0 6rpx 14rpx rgba(230, 57, 70, 0.16);
+}
+
+.brand-name {
   color: $text-primary;
+  font-family: $font-family;
+  font-size: 30rpx;
+  font-weight: 800;
+  line-height: 1.1;
 }
 
-.page-subtitle {
+.brand-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+}
+
+.brand-tagline {
   font-family: $font-family;
   font-size: $body-md-size;
   font-weight: $body-md-weight;
   line-height: $body-md-line;
   color: $text-secondary;
-  margin-top: $spacing-base;
 }
 
 .type-scroll {
