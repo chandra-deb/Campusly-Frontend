@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
 import { getActivityRegistrations } from '@/app/data/api/activities.api';
+import { downloadCsv } from '@/app/core/utils/csv';
 import type {
   ActivityRegistrationInfo,
   ActivityRegistrationsResponse,
@@ -120,11 +121,6 @@ function openReview() {
   });
 }
 
-function csvEscape(value: string | number | null | undefined): string {
-  const text = String(value ?? '');
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
 function exportRegisteredCsv() {
   const registeredStudents = registrations.value.filter(
     (registration) => registration.status === 'REGISTERED',
@@ -144,22 +140,9 @@ function exportRegisteredCsv() {
       registration.student_department,
     ]),
   ];
-  const csv = `\uFEFF${rows.map((row) => row.map(csvEscape).join(',')).join('\r\n')}`;
-
-  // #ifdef H5
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
   const activityName = (data.value?.activity_title || 'registered-students')
-    .replace(/[^a-z0-9]+/gi, '-')
-    .replace(/^-|-$/g, '')
-    .toLowerCase();
-  link.href = url;
-  link.download = `${activityName || 'registered-students'}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadCsv(`${activityName}-registered-students`, rows);
   uni.showToast({ title: 'CSV downloaded', icon: 'success' });
-  // #endif
 }
 
 function avatarInitials(name: string): string {
