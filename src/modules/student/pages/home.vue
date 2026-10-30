@@ -15,7 +15,7 @@ import {
   hasActiveVolunteerWindow,
   isVolunteerWindowReady,
 } from '@/app/data/models/volunteer.models';
-import { meRequest } from '@/app/data/api/auth.api';
+import { meRequest, updateProfileNameRequest } from '@/app/data/api/auth.api';
 import { getActivePresidentRole, type OrgRoleSummary } from '@/app/data/models/president.models';
 import { hasPresidentShortcut } from '@/app/core/services/president-shortcut.service';
 import { startPendingVerification } from '@/app/core/services/pending-verification.service';
@@ -27,6 +27,9 @@ const showPresidentTab = ref(hasPresidentShortcut());
 const account = ref<AuthMeResponse | null>(null);
 const isLoadingAccount = ref(false);
 const isSendingVerification = ref(false);
+const showNameModal = ref(false);
+const nameInput = ref('');
+const isUpdatingName = ref(false);
 const showPresidentCard = computed(() => presidentRole.value !== null);
 
 const needsEmailVerification = computed(() => account.value?.email_verified === false);
@@ -66,6 +69,37 @@ async function loadAccount() {
     presidentRole.value = null;
   } finally {
     isLoadingAccount.value = false;
+  }
+}
+
+function openNameModal() {
+  nameInput.value = account.value?.name?.trim() ?? '';
+  showNameModal.value = true;
+}
+
+async function submitProfileName() {
+  const name = nameInput.value.trim();
+  if (name.length < 2 || name.length > 100) {
+    uni.showToast({ title: 'Name must be 2–100 characters', icon: 'none' });
+    return;
+  }
+
+  if (isUpdatingName.value) {
+    return;
+  }
+
+  isUpdatingName.value = true;
+  try {
+    const updatedProfile = await updateProfileNameRequest({ name });
+    account.value = updatedProfile;
+    authStore.user.value = updatedProfile;
+    showNameModal.value = false;
+    uni.showToast({ title: 'Name updated', icon: 'success' });
+  } catch (error) {
+    const message = error instanceof ApiError ? error.message : 'Could not update your name';
+    uni.showToast({ title: message, icon: 'none' });
+  } finally {
+    isUpdatingName.value = false;
   }
 }
 
@@ -276,6 +310,14 @@ onShow(() => {
           <text class="profile-title">{{ accountName }}</text>
           <text class="profile-subtitle">{{ account?.email || 'Loading account details...' }}</text>
         </view>
+        <up-icon
+          v-if="account"
+          name="edit-pen"
+          color="#E63946"
+          size="22"
+          class="edit-name-icon"
+          @click="openNameModal"
+        />
         <view v-if="account && !needsEmailVerification" class="status-pill status-pill-success">
           <text>Verified</text>
         </view>
@@ -393,6 +435,40 @@ onShow(() => {
     </button> -->
 
     <up-popup
+      v-model:show="showNameModal"
+      mode="bottom"
+      round="16"
+      :closeable="true"
+      :close-icon-pos="'top-right'"
+    >
+      <view class="add-modal">
+        <text class="add-modal-title">Update display name</text>
+        <text class="name-modal-hint">Use 2–100 characters. Leading and trailing spaces are removed.</text>
+
+        <view class="form-item">
+          <text class="form-label">Display name</text>
+          <up-input
+            v-model="nameInput"
+            placeholder="Enter your display name"
+            clearable
+            maxlength="100"
+            border="surround"
+            @confirm="submitProfileName"
+          />
+        </view>
+
+        <up-button
+          type="primary"
+          :loading="isUpdatingName"
+          :disabled="isUpdatingName"
+          @click="submitProfileName"
+        >
+          Save name
+        </up-button>
+      </view>
+    </up-popup>
+
+    <up-popup
       v-model:show="showAddModal"
       mode="bottom"
       round="16"
@@ -489,6 +565,11 @@ onShow(() => {
   display: flex;
   flex-direction: column;
   gap: 8rpx;
+}
+
+.edit-name-icon {
+  flex-shrink: 0;
+  padding: 10rpx;
 }
 
 .profile-eyebrow {
@@ -861,6 +942,13 @@ onShow(() => {
   font-size: 26rpx;
   font-weight: 600;
   color: $text-primary;
+}
+
+.name-modal-hint {
+  margin-top: -18rpx;
+  color: $text-secondary;
+  font-size: 22rpx;
+  line-height: 1.4;
 }
 
 </style>
