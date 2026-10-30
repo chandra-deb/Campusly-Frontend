@@ -533,7 +533,7 @@ onShow(() => {
   gap: 20rpx;
   background: #ffffff;
   border: 1rpx solid #eeeeef;
-  border-radius: 28rpx;
+  border-radius: 12rpx;
   padding: 28rpx;
   box-shadow: 0 12rpx 32rpx rgba(24, 24, 27, 0.06);
 }
@@ -786,7 +786,7 @@ onShow(() => {
   gap: 20rpx;
   background: #ffffff;
   border: 1rpx solid #eeeeef;
-  border-radius: 28rpx;
+  border-radius: 12rpx;
   padding: 28rpx;
   box-shadow: 0 12rpx 32rpx rgba(24, 24, 27, 0.05);
 }
@@ -796,7 +796,7 @@ onShow(() => {
   align-items: center;
   gap: 20rpx;
   background: $primary-gradient;
-  border-radius: $radius-xl;
+  border-radius: $radius-md;
   padding: 24rpx;
   box-shadow: $shadow-ambient;
 }

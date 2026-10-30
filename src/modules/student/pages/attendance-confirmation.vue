@@ -601,7 +601,7 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
 
 .status-card {
   background: $surface;
-  border-radius: $radius-xl;
+  border-radius: $radius-md;
   padding: $spacing-lg;
   margin: -28px $spacing-md 0;
   box-shadow: $shadow-ambient;

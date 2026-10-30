@@ -1508,7 +1508,7 @@ onPullDownRefresh(handleRefresh);
   display: flex;
   gap: $spacing-sm;
   background: $surface;
-  border-radius: $radius-xl;
+  border-radius: $radius-md;
   padding: $spacing-sm;
   box-shadow: $shadow-elevated;
 }

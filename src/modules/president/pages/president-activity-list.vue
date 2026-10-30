@@ -678,7 +678,7 @@ onUnload(() => {
 .tabs { width: 100%; white-space: nowrap; }
 .tab { display: inline-flex; margin-right: 12rpx; padding: 14rpx 28rpx; border-radius: 999rpx; background: $surface-container; color: $text-secondary; font-size: 23rpx; font-weight: 600; }
 .tab.active { background: $primary-gradient; color: $text-on-primary; font-weight: 800; box-shadow: 0 8rpx 16rpx rgba($primary, .25); }
-.activity-card { display: flex; align-items: center; gap: 20rpx; padding: 24rpx; border-radius: 24rpx; background: $surface; border: 1rpx solid $surface-dim; box-shadow: $shadow-ambient; }
+.activity-card { display: flex; align-items: center; gap: 20rpx; padding: 24rpx; border-radius: 12rpx; background: $surface; border: 1rpx solid $surface-dim; box-shadow: $shadow-ambient; }
 .activity-card-hover { background: #fafafa; }
 .type-tile { width: 84rpx; height: 84rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 20rpx; }
 .activity-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8rpx; }
@@ -697,7 +697,7 @@ onUnload(() => {
 .list-end { padding: 8rpx 0 4rpx; color: $text-hint; font-size: 21rpx; text-align: center; }
 
 /* Empty states */
-.empty-state { display: flex; flex-direction: column; align-items: center; gap: 12rpx; padding: 56rpx 32rpx; border-radius: 24rpx; background: #fff; border: 1rpx dashed $border; text-align: center; }
+.empty-state { display: flex; flex-direction: column; align-items: center; gap: 12rpx; padding: 56rpx 32rpx; border-radius: 12rpx; background: #fff; border: 1rpx dashed $border; text-align: center; }
 .empty-emoji { font-size: 56rpx; }
 .empty-title { color: $text-primary; font-size: 28rpx; font-weight: 800; }
 .empty-hint { color: $text-secondary; font-size: 22rpx; line-height: 1.5; }

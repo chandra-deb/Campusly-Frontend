@@ -144,7 +144,7 @@ onLoad((query = {}) => {
 
 .entry-card {
   background: $surface;
-  border-radius: $radius-xl;
+  border-radius: $radius-md;
   padding: $spacing-lg;
   box-shadow: $shadow-elevated;
   max-width: 400px;

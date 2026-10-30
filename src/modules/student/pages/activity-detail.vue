@@ -1609,7 +1609,7 @@ onLoad((query = {}) => {
 .hero-card {
   position: relative;
   overflow: hidden;
-  border-radius: $radius-xl;
+  border-radius: $radius-md;
   padding: $spacing-lg;
   background: $primary-gradient;
   color: $text-on-primary;
@@ -1733,7 +1733,7 @@ onLoad((query = {}) => {
 
 .section-card {
   background: $surface;
-  border-radius: $radius-xl;
+  border-radius: $radius-md;
   padding: $spacing-md;
   box-shadow: $shadow-ambient;
 }
@@ -2083,7 +2083,7 @@ onLoad((query = {}) => {
 
 .cta-panel {
   background: $surface;
-  border-radius: $radius-xl;
+  border-radius: $radius-md;
   padding: $spacing-sm;
   box-shadow: $shadow-elevated;
 }

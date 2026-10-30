@@ -162,7 +162,7 @@ onLoad(async (query) => {
 .page { min-height: 100vh; background: $background; padding: 32rpx; display: flex; flex-direction: column; gap: 20rpx; }
 .title { font-size: 38rpx; font-weight: 800; }
 .links, .actions, .row { display: flex; gap: 12rpx; align-items: center; }
-.card { background: #fff; border-radius: $radius-xl; padding: 24rpx; display: flex; flex-direction: column; gap: 14rpx; }
+.card { background: #fff; border-radius: $radius-md; padding: 24rpx; display: flex; flex-direction: column; gap: 14rpx; }
 .row { justify-content: space-between; }
 .section { font-weight: 700; font-size: 30rpx; }
 .tag { color: $primary; }

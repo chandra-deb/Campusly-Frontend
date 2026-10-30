@@ -1059,7 +1059,7 @@ onUnmounted(() => {
 
 .status-card {
     background: $surface;
-    border-radius: $radius-xl;
+    border-radius: $radius-md;
     padding: $spacing-lg;
     margin: -28px $spacing-md 0;
     box-shadow: $shadow-ambient;
@@ -1361,7 +1361,7 @@ onUnmounted(() => {
 
 .state-card {
     background: $surface;
-    border-radius: $radius-xl;
+    border-radius: $radius-md;
     padding: $spacing-xl $spacing-lg;
     margin: $spacing-md;
     box-shadow: $shadow-ambient;
@@ -1406,7 +1406,7 @@ onUnmounted(() => {
 
 .feed-section {
     background: $surface;
-    border-radius: $radius-xl;
+    border-radius: $radius-md;
     margin: $spacing-md;
     padding: $spacing-md;
     box-shadow: $shadow-ambient;
@@ -1600,7 +1600,7 @@ onUnmounted(() => {
 
 .modal-card {
     background: $surface;
-    border-radius: $radius-xl;
+    border-radius: $radius-md;
     padding: $spacing-lg;
     width: 100%;
     max-width: 360px;
