@@ -39,6 +39,10 @@ export interface AuthMeResponse {
     [key: string]: unknown;
 }
 
+export interface UpdateProfileNameRequest {
+    name: string;
+}
+
 export interface RegisterStudentRequest {
     email: string;
     password: string;
@@ -66,4 +70,3 @@ export interface ResetPasswordRequest {
     code: string;
     new_password: string;
 }
-
