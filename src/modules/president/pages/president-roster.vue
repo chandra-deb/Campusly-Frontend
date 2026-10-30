@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { onLoad, onPullDownRefresh, onUnload } from '@dcloudio/uni-app';
+import { downloadCsv } from '@/app/core/utils/csv';
 import { getActivityRegistrations } from '@/app/data/api/activities.api';
 import { getStudentAttendanceProgressForPresident } from '@/app/data/api/president.api';
 import type {
@@ -37,6 +38,7 @@ const progress = ref<AttendanceProgressResponse | null>(null);
 const isLoading = ref(true);
 const isRefreshing = ref(false);
 const isProgressLoading = ref(false);
+const isAttendanceExporting = ref(false);
 const registrationsError = ref('');
 const progressError = ref('');
 const selectedStudentNoLongerRegistered = ref(false);
@@ -250,6 +252,57 @@ function returnToStudents() {
   void loadRegistrations();
 }
 
+async function exportAttendanceCsv() {
+  if (!activityId.value || isAttendanceExporting.value) return;
+
+  isAttendanceExporting.value = true;
+  try {
+    const progressResults = await Promise.all(
+      registrations.value.map(async (student) => ({
+        student,
+        progress: await getStudentAttendanceProgressForPresident(activityId.value as number, student.student_id),
+      })),
+    );
+    const attendedStudents = progressResults.filter(({ progress }) => progress.attended_windows > 0);
+
+    if (!attendedStudents.length) {
+      uni.showToast({ title: 'No attended students', icon: 'none' });
+      return;
+    }
+
+    const rows = [
+      ['S.No', 'Name', 'ID', 'Department', 'Attendance', 'Completed Sessions', 'Total Sessions', 'Attendance %'],
+      ...attendedStudents.map(({ student, progress }, index) => {
+        const percentage = progress.total_sessions
+          ? Math.round(progress.completed_sessions / progress.total_sessions * 100)
+          : 0;
+        const attendance = progress.total_sessions > 0
+          && progress.completed_sessions === progress.total_sessions
+          ? 'Full'
+          : 'Partial';
+        return [
+          index + 1,
+          student.student_name,
+          student.student_university_id,
+          student.student_department,
+          attendance,
+          progress.completed_sessions,
+          progress.total_sessions,
+          `${percentage}%`,
+        ];
+      }),
+    ];
+    downloadCsv(`${activityTitle.value || 'activity'}-attendance`, rows);
+    uni.showToast({ title: 'Attendance CSV downloaded', icon: 'success' });
+  } catch (error) {
+    if (!handlePresidentApiError(error)) {
+      uni.showToast({ title: 'Could not export attendance', icon: 'none' });
+    }
+  } finally {
+    isAttendanceExporting.value = false;
+  }
+}
+
 function sessionStatus(session: AttendanceSessionProgress): 'complete' | 'partial' | 'absent' {
   if (session.is_complete) return 'complete';
   if (session.attended_windows > 0) return 'partial';
@@ -334,6 +387,17 @@ onUnload(() => {
       <view class="toolbar-copy">
         <text class="activity-title">{{ activityTitle || 'Attendance roster' }}</text>
       </view>
+      <up-button
+        class="export-action"
+        type="success"
+        size="small"
+        icon="download"
+        :loading="isAttendanceExporting"
+        :disabled="isAttendanceExporting || !registrations.length"
+        @click="exportAttendanceCsv"
+      >
+        Export Attendance
+      </up-button>
     </view>
 
     <view class="search-card">
@@ -529,6 +593,7 @@ onUnload(() => {
 .activity-title { overflow: hidden; color: $text-primary; font-size: 27rpx; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
 .activity-caption { color: $text-secondary; font-size: 19rpx; }
 .refresh-action { flex: none; width: auto; min-width: 112rpx; margin: 0; }
+.export-action { flex: none; width: auto; min-width: 220rpx; margin: 0; }
 .progress-summary { padding: $spacing-md; border-radius: $radius-lg; display: flex; flex-direction: column; gap: $spacing-sm; background: $surface; box-shadow: $shadow-ambient; }
 .summary-heading { display: flex; align-items: center; justify-content: space-between; gap: $spacing-sm; }
 .summary-title { color: $text-primary; font-size: 24rpx; font-weight: 750; }
