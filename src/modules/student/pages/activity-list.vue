@@ -332,7 +332,7 @@ function handleTabChange(tabIndex: number | string) {
 
 .activity-card {
   background: $surface-container-lowest;
-  border-radius: $radius-xl;
+  border-radius: $radius-md;
   padding: $spacing-md;
   display: flex;
   flex-direction: row;
@@ -413,7 +413,7 @@ function handleTabChange(tabIndex: number | string) {
 
 .state-card {
   background: $surface-container-lowest;
-  border-radius: $radius-xl;
+  border-radius: $radius-md;
   padding: $spacing-lg;
   display: flex;
   flex-direction: column;
