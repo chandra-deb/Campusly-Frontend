@@ -2,7 +2,7 @@
 import { onLoad, onPullDownRefresh, onReachBottom, onUnload } from '@dcloudio/uni-app';
 import { computed, ref, watch } from 'vue';
 import { getActivities } from '@/app/data/api/activities.api';
-import { activateAttendanceWindow, createAttendanceWindow, extendAttendanceWindow, getActivityDetailForPresident, getSessionWindows } from '@/app/data/api/president.api';
+import { activateAttendanceWindow, createAttendanceWindow, deleteAttendanceWindow, extendAttendanceWindow, getActivityDetailForPresident, getSessionWindows } from '@/app/data/api/president.api';
 import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.models';
 import type { ActivityDetailWithSessions, AttendanceWindow, PresidentActivitySession } from '@/app/data/models/president.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
@@ -11,7 +11,7 @@ import PresidentVolunteerManager from '../components/president-volunteer-manager
 
 type ActivityTab = 'ALL' | 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
 type WindowPhase = 'live' | 'scheduled' | 'stopped' | 'past';
-type WindowAction = 'create' | 'activate' | 'extend-5' | 'extend-10';
+type WindowAction = 'create' | 'activate' | 'extend-5' | 'extend-10' | 'delete';
 
 const EARLY_OPEN_MINUTES = 20;
 
@@ -315,6 +315,26 @@ async function extendPriorityWindow(windowItem: AttendanceWindow, minutes: 5 | 1
   }
 }
 
+function confirmDeletePriorityWindow(windowItem: AttendanceWindow) {
+  uni.showModal({
+    title: 'Delete window?',
+    content: 'This cannot be undone. All record of this window will get deleted too.',
+    success: (result) => {
+      if (!result.confirm) return;
+      windowAction.value = 'delete';
+      void deleteAttendanceWindow(windowItem.id)
+        .then(async () => {
+          await refreshPriorityWindows();
+          uni.showToast({ title: 'Window deleted', icon: 'success' });
+        })
+        .catch((error) => {
+          if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not delete window', icon: 'none' });
+        })
+        .finally(() => { windowAction.value = null; });
+    },
+  });
+}
+
 async function fetchActivities(reset = false) {
   if (!org.value || loading.value || (!more.value && !reset)) return;
   if (reset) { skip = 0; more.value = true; activities.value = []; priorityDetail.value = null; }
@@ -502,6 +522,7 @@ onUnload(() => {
                   <view class="window-actions">
                     <up-button size="small" :plain="true" :loading="windowActionLoading('extend-5')" :disabled="windowActionBlocked('extend-5')" @click="extendPriorityWindow(recentCompletedPriorityWindow, 5)">＋5 min</up-button>
                     <up-button size="small" :plain="true" :loading="windowActionLoading('extend-10')" :disabled="windowActionBlocked('extend-10')" @click="extendPriorityWindow(recentCompletedPriorityWindow, 10)">＋10 min</up-button>
+                    <up-button size="small" type="error" :plain="true" :loading="windowActionLoading('delete')" :disabled="windowActionBlocked('delete')" @click="confirmDeletePriorityWindow(recentCompletedPriorityWindow)">Delete</up-button>
                   </view>
                 </view>
 
