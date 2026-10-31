@@ -59,6 +59,9 @@ const stoppedPriorityWindow = computed(() => priorityWindows.value.find((item) =
 const scheduledPriorityWindow = computed(() => priorityWindows.value
   .filter((item) => windowPhase(item) === 'scheduled')
   .sort((first, second) => new Date(first.opens_at).getTime() - new Date(second.opens_at).getTime())[0] ?? null);
+const recentCompletedPriorityWindow = computed(() => priorityWindows.value
+  .filter((item) => windowPhase(item) === 'past')
+  .sort((first, second) => windowEndTime(second) - windowEndTime(first))[0] ?? null);
 const queuedPriorityWindow = computed(() => stoppedPriorityWindow.value ?? scheduledPriorityWindow.value);
 const queuedWindowPhase = computed(() => (queuedPriorityWindow.value ? windowPhase(queuedPriorityWindow.value) : null));
 const queuedWindowLabel = computed(() => (queuedWindowPhase.value === 'stopped' ? 'Deactivated' : 'Scheduled'));
@@ -100,6 +103,11 @@ function windowPhase(windowItem: AttendanceWindow): WindowPhase {
   if (closesAt !== null && now.value >= closesAt) return 'past';
   if (!windowItem.is_active) return 'stopped';
   return !Number.isNaN(opensAt) && now.value < opensAt ? 'scheduled' : 'live';
+}
+
+function windowEndTime(windowItem: AttendanceWindow): number {
+  const closesAt = windowItem.closes_at ? new Date(windowItem.closes_at).getTime() : Number.NaN;
+  return Number.isNaN(closesAt) ? new Date(windowItem.opens_at).getTime() : closesAt;
 }
 
 // The backend stores a static session status (created as SCHEDULED and never updated),
@@ -479,6 +487,24 @@ onUnload(() => {
                 <view class="create-toggle" hover-class="create-toggle-hover" @click="createFormOpen = !createFormOpen">{{ createFormOpen ? 'Cancel new window' : '＋ Create another window' }}</view>
               </template>
 
+                <view v-if="recentCompletedPriorityWindow" class="recent-window">
+                  <view class="recent-window-head">
+                    <view class="attendance-copy">
+                      <text class="attendance-title">Most recent window</text>
+                      <text class="attendance-sub">Ended {{ formatWindowRange(recentCompletedPriorityWindow) }}</text>
+                    </view>
+                    <text class="window-status closed">Completed</text>
+                  </view>
+                  <view class="window-details">
+                    <text class="window-number">Window {{ recentCompletedPriorityWindow.window_number }}</text>
+                    <text class="window-time">{{ formatWindowRange(recentCompletedPriorityWindow) }}</text>
+                  </view>
+                  <view class="window-actions">
+                    <up-button size="small" :plain="true" :loading="windowActionLoading('extend-5')" :disabled="windowActionBlocked('extend-5')" @click="extendPriorityWindow(recentCompletedPriorityWindow, 5)">＋5 min</up-button>
+                    <up-button size="small" :plain="true" :loading="windowActionLoading('extend-10')" :disabled="windowActionBlocked('extend-10')" @click="extendPriorityWindow(recentCompletedPriorityWindow, 10)">＋10 min</up-button>
+                  </view>
+                </view>
+
               <template v-if="!queuedPriorityWindow || createFormOpen">
                 <text class="field-label">{{ queuedPriorityWindow ? 'New window duration' : 'Window duration' }}</text>
                 <view class="duration-chips">
@@ -649,6 +675,7 @@ onUnload(() => {
 .window-status { flex-shrink: 0; padding: 6rpx 14rpx; border-radius: 999rpx; background: $surface-dim; color: $text-secondary; font-size: 19rpx; font-weight: 700; }
 .window-status.scheduled { background: #e8f1fd; color: #1565c0; }
 .window-status.stopped { background: #fff1db; color: #a45d00; }
+.window-status.closed { background: #f0f0f0; color: $text-secondary; }
 .window-details { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
 .window-number { flex-shrink: 0; padding: 6rpx 12rpx; border-radius: 10rpx; background: #fff0ef; color: $primary; font-size: 20rpx; font-weight: 700; }
 .window-time { color: $text-primary; font-size: 23rpx; font-weight: 700; }
@@ -668,6 +695,8 @@ onUnload(() => {
 .duration-chip.selected { background: $primary-gradient; color: $text-on-primary; box-shadow: 0 6rpx 12rpx rgba($primary, .18); }
 .create-toggle { align-self: flex-start; color: $primary; font-size: 22rpx; font-weight: 700; }
 .create-toggle-hover { opacity: .7; }
+.recent-window { display: flex; flex-direction: column; gap: 16rpx; padding-top: 18rpx; border-top: 1rpx solid $surface-dim; }
+.recent-window-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
 
 /* Hero states and actions */
 .no-session { display: flex; flex-direction: column; gap: 6rpx; margin: 24rpx 0 6rpx; color: #fff; font-size: 26rpx; font-weight: 700; }
