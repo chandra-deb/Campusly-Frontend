@@ -13,6 +13,8 @@ type ActivityTab = 'ALL' | 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
 type WindowPhase = 'live' | 'scheduled' | 'stopped' | 'past';
 type WindowAction = 'create' | 'activate' | 'extend-5' | 'extend-10';
 
+const EARLY_OPEN_MINUTES = 20;
+
 const activityTabs: Array<{ value: ActivityTab; label: string }> = [
   { value: 'ALL', label: 'All' },
   { value: 'DRAFT', label: 'Draft' },
@@ -254,8 +256,11 @@ async function createPriorityWindow() {
     return;
   }
   const nowMs = Date.now();
-  const sessionIsInProgress = nowMs >= sessionStart.getTime() && nowMs < sessionEnd.getTime();
-  const opensAt = sessionIsInProgress ? new Date(nowMs) : sessionStart;
+  // Windows may open up to EARLY_OPEN_MINUTES before the session starts, so once we are inside that
+  // lead-in (or the session is running) the window opens immediately instead of waiting for the start.
+  const earliestOpenMs = sessionStart.getTime() - EARLY_OPEN_MINUTES * 60 * 1000;
+  const opensImmediately = nowMs >= earliestOpenMs && nowMs < sessionEnd.getTime();
+  const opensAt = opensImmediately ? new Date(nowMs) : sessionStart;
   const closesAt = new Date(Math.min(opensAt.getTime() + duration * 60 * 1000, sessionEnd.getTime()));
   if (closesAt <= opensAt) {
     uni.showToast({ title: 'This session has already ended', icon: 'none' });
@@ -264,7 +269,7 @@ async function createPriorityWindow() {
   windowAction.value = 'create';
   try {
     // Backend enforces exclusive modes: live sends duration only, scheduled sends times only.
-    await createAttendanceWindow(prioritySession.value.id, sessionIsInProgress
+    await createAttendanceWindow(prioritySession.value.id, opensImmediately
       ? { is_live: true, duration_minutes: duration, attendance_mode: 'VOLUNTEER' }
       : { is_live: false, opens_at: opensAt.toISOString(), closes_at: closesAt.toISOString(), attendance_mode: 'VOLUNTEER' });
     await refreshPriorityWindows();
