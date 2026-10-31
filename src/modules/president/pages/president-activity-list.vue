@@ -68,7 +68,11 @@ const queuedWindowLabel = computed(() => (queuedWindowPhase.value === 'stopped' 
 const hasRunningWindows = computed(() => priorityWindows.value.some((item) => windowPhase(item) !== 'past'));
 const shouldTickClock = computed(() => hasRunningWindows.value || prioritySessionIsLive.value);
 const attendanceSubLabel = computed(() => {
-  if (!queuedPriorityWindow.value) return 'Set up a window so students can attend';
+  if (!queuedPriorityWindow.value) {
+    return recentCompletedPriorityWindow.value
+      ? 'Extend the previous window or start a new one'
+      : 'Set up a window so students can attend';
+  }
   return queuedWindowPhase.value === 'stopped' ? 'Attendance is stopped' : 'Will open automatically';
 });
 const priorityAction = computed(() => {
@@ -507,32 +511,37 @@ onUnload(() => {
                 <view class="create-toggle" hover-class="create-toggle-hover" @click="createFormOpen = !createFormOpen">{{ createFormOpen ? 'Cancel new window' : '＋ Create another window' }}</view>
               </template>
 
-                <view v-if="recentCompletedPriorityWindow" class="recent-window">
+                <view v-if="recentCompletedPriorityWindow" class="recent-window live-window-card">
                   <view class="recent-window-head">
                     <view class="attendance-copy">
-                      <text class="attendance-title">Most recent window</text>
+                      <text class="attendance-title">Previous window</text>
                       <text class="attendance-sub">Ended {{ formatWindowRange(recentCompletedPriorityWindow) }}</text>
                     </view>
                     <text class="window-status closed">Completed</text>
                   </view>
+                  <text class="recent-window-hint">Extend this window to keep using its existing QR code.</text>
                   <view class="window-details">
                     <text class="window-number">Window {{ recentCompletedPriorityWindow.window_number }}</text>
                     <text class="window-time">{{ formatWindowRange(recentCompletedPriorityWindow) }}</text>
                   </view>
                   <view class="window-actions">
-                    <up-button size="small" :plain="true" :loading="windowActionLoading('extend-5')" :disabled="windowActionBlocked('extend-5')" @click="extendPriorityWindow(recentCompletedPriorityWindow, 5)">＋5 min</up-button>
-                    <up-button size="small" :plain="true" :loading="windowActionLoading('extend-10')" :disabled="windowActionBlocked('extend-10')" @click="extendPriorityWindow(recentCompletedPriorityWindow, 10)">＋10 min</up-button>
-                    <up-button size="small" type="error" :plain="true" :loading="windowActionLoading('delete')" :disabled="windowActionBlocked('delete')" @click="confirmDeletePriorityWindow(recentCompletedPriorityWindow)">Delete</up-button>
+                      <up-button size="small" :plain="true" :loading="windowActionLoading('extend-5')" :disabled="windowActionBlocked('extend-5')" @click="extendPriorityWindow(recentCompletedPriorityWindow, 5)">＋5 min</up-button>
+                      <up-button size="small" :plain="true" :loading="windowActionLoading('extend-10')" :disabled="windowActionBlocked('extend-10')" @click="extendPriorityWindow(recentCompletedPriorityWindow, 10)">＋10 min</up-button>
+                      <up-button size="small" type="error" :plain="true" :loading="windowActionLoading('delete')" :disabled="windowActionBlocked('delete')" @click="confirmDeletePriorityWindow(recentCompletedPriorityWindow)">Delete window</up-button>
                   </view>
                 </view>
 
               <template v-if="!queuedPriorityWindow || createFormOpen">
-                <text class="field-label">{{ queuedPriorityWindow ? 'New window duration' : 'Window duration' }}</text>
-                <view class="duration-chips">
-                  <view v-for="preset in durationPresets" :key="preset" class="duration-chip" :class="{ selected: Number(attendanceDuration) === preset }" @click="pickDuration(preset)">{{ preset }} min</view>
-                </view>
-                <up-input v-model="attendanceDuration" type="number" border="surround" placeholder="Custom minutes (1–60)" />
-                <up-button type="primary" :loading="windowActionLoading('create')" :disabled="windowActionBlocked('create')" @click="createPriorityWindow">Create attendance window</up-button>
+                  <view class="new-window-panel">
+                    <text class="new-window-title">Start a new window</text>
+                    <text class="new-window-hint">Creates a fresh QR code and attendance period.</text>
+                    <text class="field-label">Window duration</text>
+                    <view class="duration-chips">
+                      <view v-for="preset in durationPresets" :key="preset" class="duration-chip" :class="{ selected: Number(attendanceDuration) === preset }" @click="pickDuration(preset)">{{ preset }} min</view>
+                    </view>
+                    <up-input v-model="attendanceDuration" type="number" border="surround" placeholder="Custom minutes (1–60)" />
+                    <up-button type="primary" :loading="windowActionLoading('create')" :disabled="windowActionBlocked('create')" @click="createPriorityWindow">Create new attendance window</up-button>
+                  </view>
               </template>
             </view>
           </template>
@@ -716,8 +725,14 @@ onUnload(() => {
 .duration-chip.selected { background: $primary-gradient; color: $text-on-primary; box-shadow: 0 6rpx 12rpx rgba($primary, .18); }
 .create-toggle { align-self: flex-start; color: $primary; font-size: 22rpx; font-weight: 700; }
 .create-toggle-hover { opacity: .7; }
-.recent-window { display: flex; flex-direction: column; gap: 16rpx; padding-top: 18rpx; border-top: 1rpx solid $surface-dim; }
+.recent-window { display: flex; flex-direction: column; gap: 16rpx; margin-top: 2rpx; padding: 22rpx; border: 2rpx solid #dfe3e8; border-radius: 20rpx; background: #fff; box-shadow: 0 8rpx 18rpx rgba(0, 0, 0, .06); }
 .recent-window-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
+.recent-window-hint { color: $text-secondary; font-size: 21rpx; line-height: 1.4; }
+.recent-window .window-actions { flex-wrap: wrap; }
+.recent-window .window-actions > * { min-width: 0; }
+.new-window-panel { display: flex; flex-direction: column; gap: 14rpx; margin-top: 2rpx; padding: 20rpx; border: 2rpx solid rgba($primary, .2); border-radius: 16rpx; background: #fff9f8; }
+.new-window-title { color: $text-primary; font-size: 25rpx; font-weight: 800; }
+.new-window-hint { color: $text-secondary; font-size: 21rpx; line-height: 1.4; }
 
 /* Hero states and actions */
 .no-session { display: flex; flex-direction: column; gap: 6rpx; margin: 24rpx 0 6rpx; color: #fff; font-size: 26rpx; font-weight: 700; }
