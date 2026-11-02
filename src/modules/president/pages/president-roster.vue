@@ -10,6 +10,14 @@ import type {
   AttendanceSessionProgress,
 } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { setStorageValue } from '@/app/core/services/storage.service';
+import {
+  BLOCK_HANDOFF_KEY,
+  hasUpcomingSessions,
+  selectAttendanceStudents,
+  type AttendanceBlockHandoff,
+  type AttendanceBlockKind,
+} from '../utils/block-handoff';
 import {
   bounceOutOfPresidentArea,
   handlePresidentApiError,
@@ -51,6 +59,7 @@ const hasLoadedRegistrations = ref(false);
 const searchQuery = ref('');
 const activeFilter = ref<AttendanceFilter>('full');
 const showExportOptions = ref(false);
+const showBlockOptions = ref(false);
 const isLoading = ref(true);
 const isRefreshing = ref(false);
 const isAttendanceExporting = ref(false);
@@ -119,6 +128,14 @@ const visibleRows = computed(() => {
   });
   return isInitialProgressLoading.value ? list : sortRows(list);
 });
+
+const missedCount = computed(() => counts.value.none + counts.value.partial);
+// If some sessions are still ahead, "None" students may simply not have attended yet.
+const hasUpcomingWork = computed(() => {
+  const sample = Object.values(progressById.value).find((progress) => progress.sessions.length > 0);
+  return hasUpcomingSessions(sample?.sessions ?? [], Date.now());
+});
+const canBlock = computed(() => !isLoadingProgress.value && missedCount.value > 0);
 
 const activeFilterLabel = computed(() => FILTERS.find((filter) => filter.value === activeFilter.value)?.label ?? 'All');
 const defaultExportCount = computed(() => counts.value.full + counts.value.partial);
@@ -352,6 +369,33 @@ function openExportOptions() {
   showExportOptions.value = true;
 }
 
+function openBlockOptions() {
+  if (!canBlock.value) return;
+  showBlockOptions.value = true;
+}
+
+// Passes the already-loaded attendance result to the block flow so the president only has to review and confirm.
+function startBlock(kind: AttendanceBlockKind) {
+  const id = activityId.value;
+  showBlockOptions.value = false;
+  if (!id) return;
+
+  const students = selectAttendanceStudents(rows.value.map((row) => ({
+    student_id: row.student.student_id,
+    completed: row.progress?.completed_sessions ?? 0,
+    total: row.progress?.total_sessions ?? 0,
+    category: row.category,
+  })), kind);
+  if (!students.length) {
+    uni.showToast({ title: 'No students match', icon: 'none' });
+    return;
+  }
+
+  const handoff: AttendanceBlockHandoff = { activityId: id, activityTitle: activityTitle.value, kind, students, createdAt: Date.now() };
+  setStorageValue(BLOCK_HANDOFF_KEY, handoff);
+  uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.PRESIDENT_BLOCK_CREATE)}?activityId=${id}&from=roster` });
+}
+
 type ExportMode = 'default' | 'filter';
 
 async function exportAttendanceCsv(mode: ExportMode) {
@@ -535,6 +579,16 @@ onUnload(cancelPendingWork);
           </view>
         </view>
 
+        <view v-if="canBlock" class="block-card">
+          <view class="block-card-copy">
+            <text class="block-card-title">{{ missedCount }} student{{ missedCount === 1 ? '' : 's' }} didn't fully attend</text>
+            <text class="block-card-sub">{{ counts.none }} none · {{ counts.partial }} partial</text>
+          </view>
+          <view class="block-card-btn" hover-class="block-card-btn-hover" @click="openBlockOptions">
+            <up-icon name="lock" size="14" color="#ffffff" /><text>Block…</text>
+          </view>
+        </view>
+
         <view v-if="isLoadingProgress" class="progress-loading">
           <text class="progress-loading-copy">Loading attendance {{ progressDone }}/{{ progressTotal }}</text>
           <view class="progress-track"><view class="progress-fill" :style="{ width: progressLoadPercent + '%' }" /></view>
@@ -615,6 +669,57 @@ onUnload(cancelPendingWork);
         </view>
       </view>
     </template>
+
+    <up-popup :show="showBlockOptions" mode="center" round="16" @close="showBlockOptions = false">
+      <view class="export-modal">
+        <view class="export-head">
+          <view class="export-head-icon"><up-icon name="lock" color="#ffffff" size="20" /></view>
+          <view class="export-head-copy">
+            <text class="export-title">Block from this activity</text>
+            <text class="export-subtitle">You'll review the list and set the reason and rules next</text>
+          </view>
+          <view class="export-close" @click="showBlockOptions = false">
+            <up-icon name="close" color="#909193" size="16" />
+          </view>
+        </view>
+
+        <view v-if="hasUpcomingWork" class="block-warning">
+          <up-icon name="info-circle" size="16" color="#92400e" />
+          <text>Some sessions haven't finished yet. Students shown as "None" may still attend.</text>
+        </view>
+        <view v-if="failedProgressIds.length" class="block-warning">
+          <up-icon name="info-circle" size="16" color="#92400e" />
+          <text>Attendance couldn't be loaded for {{ failedProgressIds.length }} student{{ failedProgressIds.length === 1 ? '' : 's' }}; they're not included.</text>
+        </view>
+
+        <view class="export-options">
+          <view class="export-option" :class="{ 'export-option--disabled': !counts.none }" @click="counts.none && startBlock('none')">
+            <view class="export-option-icon"><up-icon name="close-circle" color="#E63946" size="20" /></view>
+            <view class="export-option-body">
+              <text class="export-option-title">Didn't attend</text>
+              <text class="export-option-copy">Registered but completed no sessions</text>
+              <view class="export-option-tags"><text class="export-tag">{{ counts.none }} student{{ counts.none === 1 ? '' : 's' }}</text></view>
+            </view>
+          </view>
+          <view class="export-option" :class="{ 'export-option--disabled': !counts.partial }" @click="counts.partial && startBlock('partial')">
+            <view class="export-option-icon"><up-icon name="minus-circle" color="#E63946" size="20" /></view>
+            <view class="export-option-body">
+              <text class="export-option-title">Partial attendance</text>
+              <text class="export-option-copy">Completed some sessions, but not all</text>
+              <view class="export-option-tags"><text class="export-tag export-tag--partial">{{ counts.partial }} student{{ counts.partial === 1 ? '' : 's' }}</text></view>
+            </view>
+          </view>
+          <view class="export-option" :class="{ 'export-option--disabled': !missedCount }" @click="missedCount && startBlock('both')">
+            <view class="export-option-icon"><up-icon name="list" color="#E63946" size="20" /></view>
+            <view class="export-option-body">
+              <text class="export-option-title">Both</text>
+              <text class="export-option-copy">Everyone who didn't attend every session</text>
+              <view class="export-option-tags"><text class="export-tag">{{ missedCount }} students</text></view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </up-popup>
 
     <up-popup :show="showExportOptions" mode="center" round="16" @close="showExportOptions = false">
       <view class="export-modal">
@@ -770,6 +875,13 @@ onUnload(cancelPendingWork);
 .activity-title { overflow: hidden; color: $text-primary; font-size: 27rpx; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
 
 .export-action { flex: none; width: auto; min-width: 220rpx; margin: 0; }
+.block-card { display: flex; align-items: center; gap: $spacing-sm; padding: $spacing-sm $spacing-md; border-radius: $radius-lg; background: #fff5f5; border: 1px solid rgba($primary, .25); }
+.block-card-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4rpx; }
+.block-card-title { color: $text-primary; font-size: 25rpx; font-weight: 750; }
+.block-card-sub { color: $text-secondary; font-size: 21rpx; }
+.block-card-btn { flex: none; display: flex; align-items: center; gap: 8rpx; padding: 14rpx 26rpx; border-radius: $radius-full; background: $primary-gradient; color: #fff; font-size: 24rpx; font-weight: 700; box-shadow: $shadow-interactive; }
+.block-card-btn-hover { opacity: .85; }
+.block-warning { display: flex; align-items: flex-start; gap: 10rpx; padding: 14rpx 18rpx; border-radius: $radius; background: #fff7e0; color: #92400e; font-size: 21rpx; line-height: 1.45; }
 .progress-summary { padding: $spacing-md; border-radius: $radius-lg; display: flex; flex-direction: column; gap: $spacing-sm; background: $surface; box-shadow: $shadow-ambient; }
 .summary-heading { display: flex; align-items: center; justify-content: space-between; gap: $spacing-sm; }
 .summary-title { color: $text-primary; font-size: 24rpx; font-weight: 750; }
@@ -888,6 +1000,9 @@ onUnload(cancelPendingWork);
   .export-subtitle,.export-option-copy { font-size: 13px; }
   .export-option-title { font-size: 16px; }
   .export-tag { font-size: 12px; }
+  .block-card-title { font-size: 16px; }
+  .block-card-sub, .block-warning { font-size: 13px; }
+  .block-card-btn { font-size: 14px; padding: 8px 18px; cursor: pointer; }
   .search-card { max-width: 520px; }
   .state-title,.section-title,.summary-title { font-size: 16px; }
   .summary-percent { font-size: 20px; }
