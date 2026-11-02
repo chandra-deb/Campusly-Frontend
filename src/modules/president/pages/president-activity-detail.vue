@@ -489,6 +489,9 @@ onUnload(() => {
         <up-button :plain="true" :disabled="activity?.status !== 'PUBLISHED'" @click="copyActivityLink">
           <view class="link-button-content"><up-icon name="share" size="16" /><text>Share activity</text></view>
         </up-button>
+        <up-button :plain="true" :disabled="!activity || activity.status === 'DRAFT'" @click="go(APP_ROUTES.PRESIDENT_BLOCK_CREATE, `activityId=${id}`)">
+          <view class="link-button-content"><up-icon name="lock" size="16" /><text>Block students</text></view>
+        </up-button>
       </view>
 
       <view class="section-head"><view><text class="section">Sessions</text><text class="section-hint">Attendance and stats stay with each session</text></view><up-button size="small" type="primary" @click="edit()">+ Add</up-button></view>
@@ -632,7 +635,7 @@ onUnload(() => {
 
 .links {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12rpx;
 }
 .links :deep(.u-button) {
