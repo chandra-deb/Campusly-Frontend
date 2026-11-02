@@ -62,6 +62,16 @@ export const VOLUNTEER_ENDPOINTS = {
         `/sessions/${sessionId}/volunteer/windows/${windowId}/mark-manual`,
 } as const;
 
+export const BLOCK_ENDPOINTS = {
+    LIST: (orgId: number | string) => `/organizations/${orgId}/blocks`,
+    CREATE: (orgId: number | string) => `/organizations/${orgId}/blocks`,
+    CANDIDATES: (orgId: number | string, sourceActivityIds: number[]) =>
+        `/organizations/${orgId}/blocks/candidates?source_activity_ids=${sourceActivityIds.join(',')}`,
+    UNBLOCK_BATCH: (orgId: number | string, batchId: number | string) =>
+        `/organizations/${orgId}/block-batches/${batchId}/unblock`,
+    UNBLOCK_STUDENTS: (orgId: number | string) => `/organizations/${orgId}/blocks/unblock`,
+} as const;
+
 export const PRESIDENT_ENDPOINTS = {
     CREATE_ACTIVITY: '/activities',
     DETAIL: (activityId: number | string) => `/activities/${activityId}`,
