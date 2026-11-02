@@ -6,6 +6,7 @@ import type {
 } from '@/app/data/models/activity.models';
 import { registerApplication, updateRegistrationQuestionnaire } from '@/app/data/api/activities.api';
 import { ApiError } from '@/app/data/api/http.client';
+import { extractBlockReason } from '@/app/data/models/student-blocks.models';
 
 const props = defineProps<{
     visible: boolean;
@@ -18,6 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{
     (e: 'close'): void;
     (e: 'submitted'): void;
+    (e: 'blocked', reason: string): void;
 }>();
 
 const answers = ref<Record<string, unknown>>({});
@@ -232,6 +234,12 @@ async function handleSubmit() {
             emit('close');
         }
     } catch (error) {
+        const blockedReason = extractBlockReason(error);
+        if (blockedReason) {
+            emit('blocked', blockedReason);
+            emit('close');
+            return;
+        }
         submitError.value = getApiErrorMessage(error);
     } finally {
         isSubmitting.value = false;
