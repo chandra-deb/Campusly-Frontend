@@ -105,6 +105,8 @@ export interface StudentRegistrationStatus {
     is_student_priority?: boolean;
     final_position_at?: string | null;
     used_member_invite?: boolean;
+    /** Set only while the student is blocked by the organization and NOT_REGISTERED. Free text typed by the president. */
+    block_reason?: string | null;
 }
 
 export interface RegisterForActivityRequest {
@@ -492,6 +494,7 @@ export function mapStudentRegistrationStatus(raw: unknown): StudentRegistrationS
         is_student_priority: readBoolean(source.is_student_priority, false),
         final_position_at: readNullableString(source.final_position_at),
         used_member_invite: readBoolean(source.used_member_invite, false),
+        block_reason: readNullableString(source.block_reason)?.trim() || null,
     };
 }
 
