@@ -3,6 +3,7 @@ import { onLoad, onUnload } from '@dcloudio/uni-app';
 import { computed, ref, watch } from 'vue';
 import { getStudentOrganizationActivities, searchStudents } from '@/app/data/api/president.api';
 import type { StudentOrganizationActivities, StudentSearchResult } from '@/app/data/models/president.models';
+import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
 
 const { org, load } = usePresidentOrg();
@@ -106,6 +107,19 @@ function searchAgain() {
     if (query.value.trim().length >= 2) void runSearch(query.value.trim());
 }
 
+function blockSelectedStudent() {
+    const student = studentActivities.value?.student ?? selectedStudent.value;
+    if (!student) return;
+    const params = [
+        `studentId=${student.student_id}`,
+        `name=${encodeURIComponent(student.name)}`,
+        `universityId=${encodeURIComponent(student.university_id)}`,
+        student.department ? `department=${encodeURIComponent(student.department)}` : '',
+        student.year ? `year=${student.year}` : '',
+    ].filter(Boolean).join('&');
+    uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.PRESIDENT_BLOCK_CREATE)}?${params}` });
+}
+
 function formatDate(value: string): string {
     if (!value) return 'Date not set';
     const date = new Date(`${value.slice(0, 10)}T00:00:00`);
@@ -172,6 +186,9 @@ onUnload(() => {
                     </view>
                     <text class="change-link" @click="searchAgain">Change</text>
                 </view>
+                <view class="block-link" @click="blockSelectedStudent">
+                    <up-icon name="lock" size="14" color="#C1121F" /><text>Block this student</text>
+                </view>
             </view>
 
             <view v-if="loadingActivities" class="state-card"><up-loading-icon mode="circle" /><text class="state-copy">Loading registrations…</text></view>
@@ -203,7 +220,7 @@ onUnload(() => {
 
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
-.page-shell{min-height:100vh;background:$background}.page{min-height:100vh;padding:32rpx;display:flex;flex-direction:column;gap:22rpx}.intro{display:flex;flex-direction:column;gap:10rpx}.eyebrow{color:$primary;font-size:23rpx;font-weight:700}.title{font-size:40rpx;font-weight:800;color:$text-primary}.description,.muted,.section-subtitle{color:$text-secondary;font-size:23rpx;line-height:1.5}.search-box{background:#fff;padding:16rpx;border-radius:$radius-md;box-shadow:$shadow-ambient}.state-card{min-height:260rpx;background:#fff;border-radius:$radius-md;padding:34rpx;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14rpx;text-align:center;box-shadow:$shadow-ambient}.state-icon{font-size:56rpx;color:$primary}.state-title{font-size:28rpx;font-weight:750;color:$text-primary}.state-copy{font-size:23rpx;line-height:1.5;color:$text-secondary}.result-list{display:flex;flex-direction:column;gap:12rpx}.section-title{font-size:28rpx;font-weight:750;color:$text-primary}.student-card,.selected-card,.activity-card{background:#fff;border-radius:$radius-md;padding:22rpx;box-shadow:$shadow-ambient}.student-card,.student-heading{display:flex;align-items:center;gap:16rpx}.student-copy{min-width:0;flex:1;display:flex;flex-direction:column;gap:6rpx}.student-name{font-size:27rpx;font-weight:750;color:$text-primary}.muted{font-size:21rpx}.avatar{width:72rpx;height:72rpx;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;background:$primary-gradient;color:#fff;font-size:30rpx;font-weight:800}.change-link{font-size:22rpx;color:$primary;font-weight:700;padding:10rpx}.section-heading{display:flex;align-items:center;justify-content:space-between}.section-subtitle{display:block;margin-top:4rpx}.activities-grid{display:flex;flex-direction:column;gap:16rpx}.activity-card{display:flex;flex-direction:column;gap:12rpx}.activity-top{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.activity-title{flex:1;font-size:28rpx;font-weight:750;color:$text-primary}.progress-row{display:flex;justify-content:space-between;align-items:center;margin-top:4rpx}.progress-label{font-size:21rpx;color:$text-secondary}.progress-value{font-size:23rpx;font-weight:800;color:$primary}.progress-track{height:10rpx;border-radius:99rpx;background:#f0e6e5;overflow:hidden}.progress-fill{height:100%;border-radius:99rpx;background:$primary-gradient}
+.page-shell{min-height:100vh;background:$background}.page{min-height:100vh;padding:32rpx;display:flex;flex-direction:column;gap:22rpx}.intro{display:flex;flex-direction:column;gap:10rpx}.eyebrow{color:$primary;font-size:23rpx;font-weight:700}.title{font-size:40rpx;font-weight:800;color:$text-primary}.description,.muted,.section-subtitle{color:$text-secondary;font-size:23rpx;line-height:1.5}.search-box{background:#fff;padding:16rpx;border-radius:$radius-md;box-shadow:$shadow-ambient}.state-card{min-height:260rpx;background:#fff;border-radius:$radius-md;padding:34rpx;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14rpx;text-align:center;box-shadow:$shadow-ambient}.state-icon{font-size:56rpx;color:$primary}.state-title{font-size:28rpx;font-weight:750;color:$text-primary}.state-copy{font-size:23rpx;line-height:1.5;color:$text-secondary}.result-list{display:flex;flex-direction:column;gap:12rpx}.section-title{font-size:28rpx;font-weight:750;color:$text-primary}.student-card,.selected-card,.activity-card{background:#fff;border-radius:$radius-md;padding:22rpx;box-shadow:$shadow-ambient}.student-card,.student-heading{display:flex;align-items:center;gap:16rpx}.student-copy{min-width:0;flex:1;display:flex;flex-direction:column;gap:6rpx}.student-name{font-size:27rpx;font-weight:750;color:$text-primary}.muted{font-size:21rpx}.avatar{width:72rpx;height:72rpx;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;background:$primary-gradient;color:#fff;font-size:30rpx;font-weight:800}.change-link{font-size:22rpx;color:$primary;font-weight:700;padding:10rpx}.selected-card{display:flex;flex-direction:column;gap:14rpx}.block-link{align-self:flex-start;display:inline-flex;align-items:center;gap:8rpx;padding:10rpx 22rpx;border-radius:99rpx;border:1px solid rgba($primary,.35);color:$primary-dark;font-size:22rpx;font-weight:700}.section-heading{display:flex;align-items:center;justify-content:space-between}.section-subtitle{display:block;margin-top:4rpx}.activities-grid{display:flex;flex-direction:column;gap:16rpx}.activity-card{display:flex;flex-direction:column;gap:12rpx}.activity-top{display:flex;align-items:center;justify-content:space-between;gap:12rpx}.activity-title{flex:1;font-size:28rpx;font-weight:750;color:$text-primary}.progress-row{display:flex;justify-content:space-between;align-items:center;margin-top:4rpx}.progress-label{font-size:21rpx;color:$text-secondary}.progress-value{font-size:23rpx;font-weight:800;color:$primary}.progress-track{height:10rpx;border-radius:99rpx;background:#f0e6e5;overflow:hidden}.progress-fill{height:100%;border-radius:99rpx;background:$primary-gradient}
 
 @media screen and (min-width: 768px) {
     .page {
