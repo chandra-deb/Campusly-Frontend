@@ -9,6 +9,7 @@ import {
   getRegistrationQuestionnaire,
 } from '@/app/data/api/activities.api';
 import { ApiError } from '@/app/data/api/http.client';
+import { extractBlockReason } from '@/app/data/models/student-blocks.models';
 import type {
   ActivityDetailWithStatus,
   ActivitySession,
@@ -69,6 +70,13 @@ const existingAnswers = ref<Record<string, unknown> | null>(null);
 const isApplicationRejected = computed(() => registrationStatus.value?.user_state === 'REJECTED');
 const isApplicationPending = computed(() => registrationStatus.value?.user_state === 'PENDING_APPROVAL');
 const canApply = computed(() => Boolean(registrationStatus.value?.actions.can_apply));
+
+// Blocks only affect NEW registrations; students who already hold a state never see the banner.
+const blockReason = computed(() => {
+  const status = registrationStatus.value;
+  if (!status || status.user_state !== 'NOT_REGISTERED') return null;
+  return status.block_reason || null;
+});
 const canViewApplication = computed(() =>
     requiresApproval.value && isApplicationPending.value,
 );
@@ -280,6 +288,17 @@ const ctaConfig = computed<CtaConfig>(() => {
     return {
       text: 'Activity Ended',
       icon: 'calendar',
+      tone: 'grey',
+      action: 'none',
+      disabled: true,
+      info: null,
+    };
+  }
+
+  if (blockReason.value) {
+    return {
+      text: 'Registration Blocked',
+      icon: 'lock',
       tone: 'grey',
       action: 'none',
       disabled: true,
@@ -612,7 +631,7 @@ const statusCard = computed(() => {
   }
 });
 
-const showStatusCard = computed(() => statusCard.value.title !== 'Not Available');
+const showStatusCard = computed(() => !blockReason.value && statusCard.value.title !== 'Not Available');
 
 function parseActivityId(query: Record<string, unknown>): number | null {
   const raw = typeof query.id === 'string'
@@ -790,6 +809,12 @@ async function registerAction(targetId: number) {
       inviteToken.value = '';
     }
   } catch (error) {
+    const blockedReason = extractBlockReason(error);
+    if (blockedReason) {
+      handleBlockedRegistration(blockedReason);
+      return;
+    }
+
     const message = parseInviteError(getApiErrorMessage(error)) ?? getApiErrorMessage(error);
     uni.showToast({
       title: message,
@@ -798,6 +823,33 @@ async function registerAction(targetId: number) {
     });
   } finally {
     isActionLoading.value = false;
+  }
+}
+
+// The block may have been created after this screen loaded (stale screen, deep link).
+// Reflect it immediately, then re-fetch so the server stays the source of truth.
+function handleBlockedRegistration(reason: string) {
+  const currentDetail = detail.value;
+  if (currentDetail) {
+    detail.value = {
+      ...currentDetail,
+      registration_status: {
+        ...currentDetail.registration_status,
+        actions: disableAllActions(currentDetail.registration_status.actions),
+        block_reason: reason,
+      },
+    };
+  }
+
+  showApplicationModal.value = false;
+  uni.showToast({
+    title: "You're blocked from this organization's activities",
+    icon: 'none',
+    duration: 3000,
+  });
+
+  if (activityId.value) {
+    void loadActivityDetail(activityId.value, { silent: true });
   }
 }
 
@@ -1444,6 +1496,20 @@ onLoad((query = {}) => {
         </view>
       </view>
 
+      <view v-if="blockReason" class="section-card blocked-card">
+        <view class="blocked-head">
+          <view class="blocked-icon">
+            <up-icon name="lock-fill" size="22" color="#F44336"></up-icon>
+          </view>
+          <text class="blocked-title">You can't register for this organization's activities right now.</text>
+        </view>
+        <view class="blocked-reason">
+          <text class="blocked-reason-label">Reason</text>
+          <text class="blocked-reason-text" user-select>{{ blockReason }}</text>
+        </view>
+        <text class="blocked-help">Contact the organization's president if you think this is a mistake.</text>
+      </view>
+
       <view v-if="showStatusCard" class="section-card">
         <view class="section-head">
           <text class="section-title">Registration Status</text>
@@ -1543,6 +1609,7 @@ onLoad((query = {}) => {
       :read-only="isReadOnlyModal"
       @close="showApplicationModal = false"
       @submitted="onApplicationSubmitted"
+      @blocked="handleBlockedRegistration"
     />
 
     <view v-if="!isLoading && detail" class="cta-sticky-wrap">
@@ -1892,6 +1959,76 @@ onLoad((query = {}) => {
   line-height: $body-md-line;
   color: inherit;
   opacity: 0.85;
+}
+
+.blocked-card {
+  border: 1px solid rgba($error, 0.25);
+  background: linear-gradient(144deg, rgba($error, 0.06) 0%, $surface 100%);
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-sm;
+}
+
+.blocked-head {
+  display: flex;
+  align-items: flex-start;
+  gap: $spacing-sm;
+}
+
+.blocked-icon {
+  width: 72rpx;
+  height: 72rpx;
+  flex-shrink: 0;
+  border-radius: $radius-md;
+  background: rgba($error, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.blocked-title {
+  flex: 1;
+  font-family: $font-family;
+  font-size: $body-lg-size;
+  font-weight: $h3-weight;
+  line-height: $body-lg-line;
+  color: $text-primary;
+}
+
+.blocked-reason {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  padding: $spacing-sm;
+  border-radius: $radius-md;
+  background: $surface;
+  border-left: 6rpx solid $error;
+}
+
+.blocked-reason-label {
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  font-weight: $label-bold-weight;
+  letter-spacing: 1rpx;
+  text-transform: uppercase;
+  color: $text-hint;
+}
+
+.blocked-reason-text {
+  font-family: $font-family;
+  font-size: $body-md-size;
+  line-height: $body-md-line;
+  color: $text-primary;
+  font-style: italic;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.blocked-help {
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  line-height: $label-sm-line;
+  color: $text-secondary;
 }
 
 .tone-info {

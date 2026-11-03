@@ -369,6 +369,7 @@ function openPrioritySession() {
 }
 function createActivity() { uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_CREATE_ACTIVITY) }); }
 function findStudent() { uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_STUDENT_LOOKUP) }); }
+function openBlocks() { uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_BLOCKS) }); }
 function showShiftQr() {
   if (!prioritySession.value) return;
   uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${prioritySession.value.id}` });
@@ -418,8 +419,9 @@ onUnload(() => {
         <text class="head-date">{{ todayLabel }}</text>
       </view>
       <view class="head-actions">
-        <up-button size="small" :plain="true" icon="search" @click="findStudent">Find student</up-button>
-        <up-button type="primary" size="small" icon="plus" @click="createActivity">Create</up-button>
+        <up-button class="head-action-button" size="small" :plain="true" shape="circle" icon="search" aria-label="Find student" title="Find student" @click="findStudent" />
+        <up-button class="head-action-button" size="small" :plain="true" shape="circle" icon="lock" aria-label="Blocks" title="Blocks" @click="openBlocks" />
+        <up-button class="head-action-button" type="primary" size="small" shape="circle" icon="plus" aria-label="Create activity" title="Create activity" @click="createActivity" />
       </view>
     </view>
 
@@ -651,7 +653,8 @@ onUnload(() => {
 
 /* Header */
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
-.head-actions { display: flex; align-items: center; gap: 10rpx; }
+.head-actions { display: flex; flex-wrap: nowrap; flex-shrink: 0; justify-content: flex-end; align-items: center; gap: 10rpx; }
+.head-action-button { width: 64rpx; height: 64rpx; padding: 0 !important; }
 .head-copy { display: flex; flex-direction: column; gap: 6rpx; }
 .eyebrow { color: $text-secondary; font-size: 22rpx; font-weight: 700; letter-spacing: 1rpx; text-transform: uppercase; }
 .title { color: $text-primary; font-size: 40rpx; font-weight: 800; }

@@ -25,6 +25,8 @@ export const APP_ROUTES = {
     PRESIDENT_STUDENT_LOOKUP: 'modules/president/pages/president-student-lookup',
     PRESIDENT_SESSION_STATS: 'modules/president/pages/president-session-stats',
     PRESIDENT_REGISTRATIONS: 'modules/president/pages/president-registrations',
+    PRESIDENT_BLOCKS: 'modules/president/pages/president-blocks',
+    PRESIDENT_BLOCK_CREATE: 'modules/president/pages/president-block-create',
 } as const;
 
 const PROTECTED_ROUTES = new Set<string>([
@@ -48,6 +50,8 @@ const PROTECTED_ROUTES = new Set<string>([
     APP_ROUTES.PRESIDENT_STUDENT_LOOKUP,
     APP_ROUTES.PRESIDENT_SESSION_STATS,
     APP_ROUTES.PRESIDENT_REGISTRATIONS,
+    APP_ROUTES.PRESIDENT_BLOCKS,
+    APP_ROUTES.PRESIDENT_BLOCK_CREATE,
 ]);
 
 export function normalizeRoutePath(urlOrPath: string): string {
