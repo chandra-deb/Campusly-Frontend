@@ -1559,7 +1559,7 @@ onLoad((query = {}) => {
             :aria-label="isWaitlisted ? 'Learn what waitlisted means' : 'Learn about withdrawal'"
             @click.stop="isWaitlisted ? showWaitlistHelp() : showWithdrawalHelp()"
           >
-            <up-icon name="question-circle" size="20" color="#64748b" />
+            <up-icon name="question-circle" size="22" color="#E63946" />
           </view>
         </view>
       </view>
@@ -2008,7 +2008,9 @@ onLoad((query = {}) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(100, 116, 139, 0.1);
+  background: #ffffff;
+  border: 2rpx solid #E63946;
+  box-shadow: 0 4rpx 10rpx rgba(230, 57, 70, 0.24);
 }
 
 .blocked-card {
