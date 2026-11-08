@@ -15,11 +15,19 @@ import {
   hasActiveVolunteerWindow,
   isVolunteerWindowReady,
 } from '@/app/data/models/volunteer.models';
-import { meRequest, updateProfileNameRequest } from '@/app/data/api/auth.api';
+import { meRequest, updateProfileNameRequest, updateProfileRequest } from '@/app/data/api/auth.api';
 import { getActivePresidentRole, type OrgRoleSummary } from '@/app/data/models/president.models';
 import { hasPresidentShortcut } from '@/app/core/services/president-shortcut.service';
 import { startPendingVerification } from '@/app/core/services/pending-verification.service';
 import type { AuthMeResponse } from '@/app/data/models/auth.models';
+import {
+  PHONE_COUNTRY_CODE_LABEL,
+  PHONE_FORMAT_HINT,
+  formatPhoneForDisplay,
+  parsePhoneInput,
+  toApiPhone,
+  toLocalInputValue,
+} from '@/app/core/utils/phone';
 
 const volunteerWindow = ref<VolunteerHomeWindowResponse | null>(null);
 const presidentRole = ref<OrgRoleSummary | null>(null);
@@ -30,6 +38,10 @@ const isSendingVerification = ref(false);
 const showNameModal = ref(false);
 const nameInput = ref('');
 const isUpdatingName = ref(false);
+const showPhoneModal = ref(false);
+const phoneInput = ref('');
+const phoneError = ref('');
+const isUpdatingPhone = ref(false);
 const showPresidentCard = computed(() => presidentRole.value !== null);
 
 const needsEmailVerification = computed(() => account.value?.email_verified === false);
@@ -56,6 +68,11 @@ const academicYear = computed(() => {
   const year = account.value?.student_profile?.year;
   return year ? `Year ${year}` : 'Not provided';
 });
+
+const storedPhone = computed(() => account.value?.student_profile?.phone?.trim() || '');
+const phoneDisplay = computed(() =>
+  storedPhone.value ? formatPhoneForDisplay(storedPhone.value) : '',
+);
 
 async function loadAccount() {
   showPresidentTab.value = hasPresidentShortcut();
@@ -103,8 +120,96 @@ async function submitProfileName() {
   }
 }
 
-function openPresidentArea() {
-  uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST) });
+function openPhoneModal() {
+  phoneInput.value = toLocalInputValue(storedPhone.value);
+  phoneError.value = '';
+  showPhoneModal.value = true;
+}
+
+function onPhoneInput(value: string) {
+  // Keep the field to digits only so the counter and validation stay honest.
+  const digits = (value ?? '').replace(/\D/g, '').slice(0, 13);
+  phoneInput.value = digits;
+  if (phoneError.value) {
+    phoneError.value = '';
+  }
+}
+
+/**
+ * u-input keeps its own innerValue, so updating the model alone leaves letters
+ * visible in the field. `formatter` runs before the component writes back, which
+ * is the only hook that keeps the displayed text and the model in agreement.
+ */
+function formatPhoneInput(value: string): string {
+  return (value ?? '').replace(/\D/g, '').slice(0, 13);
+}
+
+async function savePhone(nextValue: string | null) {
+  if (isUpdatingPhone.value) {
+    return;
+  }
+
+  isUpdatingPhone.value = true;
+  try {
+    const updatedProfile = await updateProfileRequest({ phone: nextValue });
+    account.value = updatedProfile;
+    authStore.user.value = updatedProfile;
+    showPhoneModal.value = false;
+    uni.showToast({
+      title: nextValue ? 'Phone number saved' : 'Phone number removed',
+      icon: 'success',
+    });
+  } catch (error) {
+    const message =
+      error instanceof ApiError ? error.message : 'Could not update your phone number';
+    phoneError.value = message;
+    uni.showToast({ title: message, icon: 'none' });
+  } finally {
+    isUpdatingPhone.value = false;
+  }
+}
+
+async function submitPhone() {
+  const raw = phoneInput.value.trim();
+
+  if (!raw) {
+    // Empty field on an existing number means "remove it".
+    if (storedPhone.value) {
+      await savePhone(null);
+      return;
+    }
+    phoneError.value = 'Enter a phone number, or close this to skip.';
+    return;
+  }
+
+  const parsed = parsePhoneInput(raw);
+  if (!parsed.ok) {
+    phoneError.value = parsed.message;
+    return;
+  }
+
+  const payload = toApiPhone(raw);
+  if (!payload) {
+    phoneError.value = parsed.message || 'Enter a valid phone number.';
+    return;
+  }
+
+  if (payload === storedPhone.value) {
+    showPhoneModal.value = false;
+    return;
+  }
+
+  await savePhone(payload);
+}
+
+async function removePhone() {
+  if (!storedPhone.value) {
+    return;
+  }
+  await savePhone(null);
+}
+
+function openPresidentArea() {  uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST) });
 }
 
 const showVolunteerCard = computed(() =>
@@ -343,7 +448,20 @@ onShow(() => {
           <text class="detail-label">Email</text>
           <text class="detail-value detail-email">{{ account?.email || 'Not provided' }}</text>
         </view>
+        <view class="detail-item detail-item-phone">
+          <text class="detail-label">Phone</text>
+          <view class="phone-value-row">
+            <text v-if="phoneDisplay" class="detail-value detail-phone">{{ phoneDisplay }}</text>
+            <text v-else class="detail-value detail-phone-empty">Not added</text>
+            <text class="phone-edit-link" @click="openPhoneModal">
+              {{ phoneDisplay ? 'Edit' : 'Add' }}
+            </text>
+          </view>
+        </view>
       </view>
+      <text v-if="!phoneDisplay && !isLoadingAccount" class="phone-prompt">
+        Add a phone number to get an SMS when a waitlist spot opens up.
+      </text>
       <view v-if="needsEmailVerification" class="verification-banner">
         <view class="verification-main">
           <view class="verification-icon">
@@ -464,6 +582,64 @@ onShow(() => {
           @click="submitProfileName"
         >
           Save name
+        </up-button>
+      </view>
+    </up-popup>
+
+    <up-popup
+      v-model:show="showPhoneModal"
+      mode="bottom"
+      round="16"
+      :closeable="true"
+      :close-icon-pos="'top-right'"
+    >
+      <view class="add-modal">
+        <text class="add-modal-title">Phone number</text>
+        <text class="name-modal-hint">
+          Used to text you when a spot opens up from a waitlist. Optional.
+        </text>
+
+        <view class="form-item">
+          <text class="form-label">Mobile number</text>
+          <view class="phone-input-row">
+            <view class="phone-prefix">
+              <text class="phone-prefix-text">{{ PHONE_COUNTRY_CODE_LABEL }}</text>
+            </view>
+            <up-input
+              :modelValue="phoneInput"
+              type="text"
+              inputType="number"
+              placeholder="15301593392"
+              border="surround"
+              maxlength="13"
+              clearable
+              customStyle="flex: 1;"
+              :formatter="formatPhoneInput"
+              @update:modelValue="onPhoneInput"
+              @confirm="submitPhone"
+            />
+          </view>
+          <text v-if="phoneError" class="phone-error">{{ phoneError }}</text>
+          <text v-else class="phone-hint">{{ PHONE_FORMAT_HINT }}</text>
+        </view>
+
+        <up-button
+          type="primary"
+          :loading="isUpdatingPhone"
+          :disabled="isUpdatingPhone"
+          @click="submitPhone"
+        >
+          Save phone number
+        </up-button>
+
+        <up-button
+          v-if="storedPhone"
+          plain
+          :disabled="isUpdatingPhone"
+          customStyle="margin-top: 16rpx;"
+          @click="removePhone"
+        >
+          Remove number
         </up-button>
       </view>
     </up-popup>
@@ -646,6 +822,78 @@ onShow(() => {
 
 .detail-email {
   font-size: 21rpx;
+}
+
+.detail-item-phone {
+  grid-column: 1 / -1;
+}
+
+.phone-value-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  min-width: 0;
+}
+
+.detail-phone {
+  font-size: 24rpx;
+  letter-spacing: 0.5rpx;
+}
+
+.detail-phone-empty {
+  color: $text-secondary;
+  font-size: 24rpx;
+  font-weight: 500;
+}
+
+.phone-edit-link {
+  flex-shrink: 0;
+  color: #e63946;
+  font-size: 22rpx;
+  font-weight: 700;
+}
+
+.phone-prompt {
+  font-size: 21rpx;
+  line-height: 1.4;
+  color: $text-secondary;
+}
+
+.phone-input-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.phone-prefix {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: 70rpx;
+  padding: 0 20rpx;
+  border: 1rpx solid $divider;
+  border-radius: 10rpx;
+  background: #f7f7f8;
+}
+
+.phone-prefix-text {
+  color: $text-primary;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+
+.phone-hint {
+  color: $text-secondary;
+  font-size: 21rpx;
+  line-height: 1.4;
+}
+
+.phone-error {
+  color: #c1121f;
+  font-size: 21rpx;
+  line-height: 1.4;
 }
 
 .account-loading {
