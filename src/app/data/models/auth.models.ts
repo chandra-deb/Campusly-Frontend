@@ -35,12 +35,19 @@ export interface AuthMeResponse {
         student_id?: string;
         department?: string;
         year?: number;
+        /** Stored as "+" + 13 digits, or null when no number is on file. */
+        phone?: string | null;
     };
     [key: string]: unknown;
 }
 
-export interface UpdateProfileNameRequest {
-    name: string;
+/**
+ * PATCH /auth/me body. Every field is optional: omitted fields are left alone.
+ * `phone: null` clears the stored number, so it must be set deliberately.
+ */
+export interface UpdateProfileRequest {
+    name?: string;
+    phone?: string | null;
 }
 
 export interface RegisterStudentRequest {
@@ -50,6 +57,8 @@ export interface RegisterStudentRequest {
     student_id: string;
     department: string;
     year: number;
+    /** Optional. Registration does not enforce the 14-character rule. */
+    phone?: string | null;
 }
 
 export interface VerifyEmailRequest {
