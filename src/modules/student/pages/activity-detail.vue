@@ -1263,6 +1263,36 @@ function confirmAction(options: {
   });
 }
 
+function showWaitlistHelp() {
+  const position = waitlistPosition.value;
+  const positionText = position
+    ? ` Your current position is #${position}.`
+    : '';
+  const chanceText = position && position <= 5
+    ? ' You are near the front of the list, so you may have a good chance of getting a spot if enough students withdraw.'
+    : ' Students move toward the front as registered students withdraw.';
+
+  uni.showModal({
+    title: 'What does waitlisted mean?',
+    content: `All registration spots are currently filled, so you have a place in line instead of a confirmed spot. Being on the waitlist does not mean you are registered or guaranteed a place in the activity. The waitlist is managed automatically in first-in, first-out order. Your place moves forward only when a registered student withdraws.${positionText}${chanceText} You may also remind anyone in the activity's WeChat group who already knows they cannot attend to withdraw through the app. This can help the waitlist move forward. Check your registration status once more one hour before the activity starts. After that, withdrawals are blocked and the waitlist expires. Leaving the waitlist removes your place in line.`,
+    showCancel: false,
+    confirmText: 'Got it',
+  });
+}
+
+function showWithdrawalHelp() {
+  const deadlineText = withdrawalDeadline.value
+    ? ` You can withdraw until ${formatDateTimeMedium(withdrawalDeadline.value)}.`
+    : '';
+
+  uni.showModal({
+    title: 'About withdrawal',
+    content: `Withdrawing cancels your registration and releases your spot. If you know you cannot attend, you must withdraw through the app. Keeping a registration you will not use may block you from registering for upcoming activities. You may not be able to register again if the activity is full or registration has closed.${deadlineText}`,
+    showCancel: false,
+    confirmText: 'Got it',
+  });
+}
+
 function formatDateTime(value?: string | null): string {
   if (!value) {
     return 'TBD';
@@ -1521,6 +1551,15 @@ onLoad((query = {}) => {
           <view class="status-copy">
             <text class="status-title">{{ statusCard.title }}</text>
             <text class="status-message">{{ statusCard.message }}</text>
+          </view>
+          <view
+            v-if="isWaitlisted || (isRegistered && !isCompleted)"
+            class="status-help"
+            role="button"
+            :aria-label="isWaitlisted ? 'Learn what waitlisted means' : 'Learn about withdrawal'"
+            @click.stop="isWaitlisted ? showWaitlistHelp() : showWithdrawalHelp()"
+          >
+            <up-icon name="question-circle" size="20" color="#64748b" />
           </view>
         </view>
       </view>
@@ -1959,6 +1998,17 @@ onLoad((query = {}) => {
   line-height: $body-md-line;
   color: inherit;
   opacity: 0.85;
+}
+
+.status-help {
+  width: 64rpx;
+  height: 64rpx;
+  flex-shrink: 0;
+  border-radius: $radius-full;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(100, 116, 139, 0.1);
 }
 
 .blocked-card {
