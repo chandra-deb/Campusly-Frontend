@@ -11,7 +11,7 @@ import type {
     VerifyEmailRequest,
     ForgotPasswordRequest,
     ResetPasswordRequest,
-    UpdateProfileNameRequest,
+    UpdateProfileRequest,
 } from '@/app/data/models/auth.models';
 
 export async function refreshTokenRequest(payload: RefreshTokenRequest): Promise<RefreshTokenResponse> {
@@ -44,14 +44,21 @@ export async function meRequest(): Promise<AuthMeResponse> {
     });
 }
 
-export async function updateProfileNameRequest(
-    payload: UpdateProfileNameRequest,
+export async function updateProfileRequest(
+    payload: UpdateProfileRequest,
 ): Promise<AuthMeResponse> {
     return request<AuthMeResponse>({
         url: AUTH_ENDPOINTS.UPDATE_ME,
         method: 'PATCH',
         data: payload,
     });
+}
+
+/** Back-compat alias for the name-only call site. */
+export async function updateProfileNameRequest(
+    payload: { name: string },
+): Promise<AuthMeResponse> {
+    return updateProfileRequest(payload);
 }
 
 export async function registerStudentRequest(payload: RegisterStudentRequest): Promise<ApiMessageResponse> {
