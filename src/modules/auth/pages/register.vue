@@ -6,6 +6,12 @@ import AuthShell from '../components/auth-shell.vue';
 import { useAuthStore } from '@/app/store/auth.store';
 import { getPendingVerificationStatus, startPendingVerification } from '@/app/core/services/pending-verification.service';
 import { getPendingPasswordResetStatus } from '@/app/core/services/pending-password-reset.service';
+import {
+  PHONE_COUNTRY_CODE_LABEL,
+  PHONE_FORMAT_HINT,
+  parsePhoneInput,
+  toApiPhone,
+} from '@/app/core/utils/phone';
 
 type ToastType = 'default' | 'error' | 'success' | 'loading';
 
@@ -48,7 +54,21 @@ const formData = reactive({
   year: '1',
   password: '',
   confirmPassword: '',
+  phone: '',
 });
+
+function onPhoneInput(value: string) {
+  formData.phone = (value ?? '').replace(/\D/g, '').slice(0, 13);
+}
+
+/**
+ * u-input keeps its own innerValue, so updating the model alone leaves letters
+ * visible in the field. `formatter` runs before the component writes back, which
+ * is the only hook that keeps the displayed text and the model in agreement.
+ */
+function formatPhoneInput(value: string): string {
+  return (value ?? '').replace(/\D/g, '').slice(0, 13);
+}
 
 watch(
   departmentPickerValue,
@@ -145,6 +165,14 @@ const rules = {
       trigger: ['blur', 'change'],
     },
   ],
+  // Optional: empty is fine, but a filled field must parse into a usable number.
+  phone: [
+    {
+      validator: (_rule: unknown, value: string) => !(value ?? '').trim() || parsePhoneInput(value).ok,
+      message: PHONE_FORMAT_HINT,
+      trigger: ['blur', 'change'],
+    },
+  ],
 };
 
 function showToast(message: string, type: ToastType = 'default') {
@@ -201,6 +229,23 @@ async function submitRegister() {
   }
   const email = toStudentEmail(studentId);
 
+  // Registration does not enforce the 14-character rule server-side, so a bad
+  // number would be stored as-is and silently never receive SMS. Validate here.
+  const rawPhone = formData.phone.trim();
+  let phone: string | null = null;
+  if (rawPhone) {
+    const parsed = parsePhoneInput(rawPhone);
+    if (!parsed.ok) {
+      showToast(parsed.message, 'error');
+      return;
+    }
+    phone = toApiPhone(rawPhone);
+    if (!phone) {
+      showToast(parsed.message || PHONE_FORMAT_HINT, 'error');
+      return;
+    }
+  }
+
   submitting.value = true;
 
   try {
@@ -211,6 +256,8 @@ async function submitRegister() {
       student_id: studentId,
       department: formData.department,
       year: Number(formData.year),
+      // Omit entirely when the student left it blank.
+      ...(phone ? { phone } : {}),
     });
 
     startPendingVerification(email);
@@ -350,6 +397,31 @@ onLoad((options) => {
           />
         </up-form-item>
 
+        <up-form-item label="Phone Number (optional)" prop="phone">
+          <view class="phone-field">
+            <view class="phone-input-row">
+              <view class="phone-prefix">
+                <text class="phone-prefix-text">{{ PHONE_COUNTRY_CODE_LABEL }}</text>
+              </view>
+              <up-input
+                :modelValue="formData.phone"
+                type="text"
+                inputType="number"
+                maxlength="13"
+                clearable
+                placeholder="15301593392"
+                border="surround"
+                customStyle="flex: 1;"
+                :formatter="formatPhoneInput"
+                @update:modelValue="onPhoneInput"
+              />
+            </view>
+            <text class="phone-field-hint">
+              If you want to receive important notifications by SMS, please add your phone number.
+            </text>
+          </view>
+        </up-form-item>
+
         <up-form-item label="Password" prop="password" required>
           <up-input
             v-model="formData.password"
@@ -430,5 +502,45 @@ onLoad((options) => {
   font-size: 24rpx;
   line-height: 1.4;
   text-align: center;
+}
+
+.phone-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  width: 100%;
+}
+
+.phone-input-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  width: 100%;
+}
+
+.phone-prefix {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: 70rpx;
+  padding: 0 20rpx;
+  border: 1px solid $divider;
+  border-radius: 10rpx;
+  background: #f7f7f8;
+}
+
+.phone-prefix-text {
+  color: $text-primary;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+
+.phone-field-hint {
+  display: block;
+  margin-top: 8rpx;
+  color: $text-secondary;
+  font-size: 21rpx;
+  line-height: 1.4;
 }
 </style>
