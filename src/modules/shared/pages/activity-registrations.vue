@@ -7,6 +7,7 @@ import {
   reviewRegistration,
 } from '@/app/data/api/activities.api';
 import { ApiError } from '@/app/data/api/http.client';
+import { ACADEMIC_LEVEL_LABELS } from '@/app/core/utils/priority-registration';
 import type {
   ActivitySummary,
   ActivityRegistrationsResponse,
@@ -20,7 +21,7 @@ import {
   usePresidentOrg,
 } from '@/modules/president/composables/use-president-org';
 
-type TabKey = 'PENDING_APPROVAL' | 'REGISTERED' | 'REJECTED' | 'WAITLIST' | 'ALL';
+type TabKey = 'PENDING_PRIORITY' | 'NOT_SELECTED' | 'PENDING_APPROVAL' | 'REGISTERED' | 'REJECTED' | 'WAITLIST' | 'ALL';
 type PreviousRegistrationMode = 'ANY' | 'ALL' | 'NONE';
 type DisplayRow =
   | { kind: 'registration'; data: ActivityRegistrationInfo }
@@ -33,6 +34,7 @@ const isRefreshing = ref(false);
 const errorMessage = ref('');
 const data = ref<ActivityRegistrationsResponse | null>(null);
 const activeTab = ref<TabKey>('PENDING_APPROVAL');
+let initialTabSelected = false;
 const filterVisible = ref(false);
 const filterValues = ref<Record<string, unknown>>({});
 const selectedYears = ref<string[]>([]);
@@ -51,13 +53,19 @@ const previousRegistrationError = ref('');
 let previousRegistrationRequestSequence = 0;
 const { load: loadPresidentOrg, org: presidentOrg } = usePresidentOrg();
 
-const tabs: { key: TabKey; label: string }[] = [
-  { key: 'PENDING_APPROVAL', label: 'Pending' },
+const isPriorityAllocation = computed(() => Boolean(data.value?.final_position_at));
+const tabs = computed<{ key: TabKey; label: string }[]>(() => [
+  ...(isPriorityAllocation.value ? [
+    { key: 'PENDING_PRIORITY' as const, label: 'Allocation pending' },
+    { key: 'NOT_SELECTED' as const, label: 'Not selected' },
+  ] : [
+    { key: 'PENDING_APPROVAL' as const, label: 'Pending review' },
+    { key: 'REJECTED' as const, label: 'Rejected' },
+  ]),
   { key: 'REGISTERED', label: 'Registered' },
-  { key: 'REJECTED', label: 'Rejected' },
   { key: 'WAITLIST', label: 'Waitlist' },
   { key: 'ALL', label: 'All' },
-];
+]);
 
 const schemaQuestions = computed<QuestionnaireQuestion[]>(
   () => data.value?.questionnaire_schema?.questions ?? [],
@@ -78,6 +86,8 @@ const hasPreviousRegistrationFilter = computed(() => selectedPreviousActivityIds
 
 const tabCounts: Record<TabKey, ReturnType<typeof computed>> = {
   PENDING_APPROVAL: pendingCount,
+  PENDING_PRIORITY: computed(() => data.value?.pending_priority_count ?? 0),
+  NOT_SELECTED: computed(() => allRegistrations.value.filter(r => r.status === 'NOT_SELECTED').length),
   REGISTERED: registeredCount,
   REJECTED: rejectedCount,
   WAITLIST: waitlistCount,
@@ -187,7 +197,7 @@ const filteredRows = computed<DisplayRow[]>(() => {
 });
 
 const emptyText = computed(() => {
-  const tabLabel = tabs.find((t) => t.key === activeTab.value)?.label ?? '';
+  const tabLabel = tabs.value.find((t) => t.key === activeTab.value)?.label ?? '';
   if (hasActiveFilters.value) {
     return `No results match the current filters`;
   }
@@ -220,6 +230,10 @@ async function loadRegistrations() {
   errorMessage.value = '';
   try {
     data.value = await getActivityRegistrations(activityId.value);
+    if (!initialTabSelected) {
+      activeTab.value = isPriorityAllocation.value ? 'PENDING_PRIORITY' : 'PENDING_APPROVAL';
+      initialTabSelected = true;
+    }
   } catch (error) {
     if (presidentContext.value && handlePresidentApiError(error)) return;
     errorMessage.value = error instanceof Error ? error.message : 'Failed to load registrations';
@@ -324,6 +338,8 @@ function applyFilters() {
 }
 
 function openReview(regId: number) {
+  const registration = allRegistrations.value.find(reg => reg.id === regId);
+  if (isPriorityAllocation.value || !registration || ['PENDING_PRIORITY', 'NOT_SELECTED'].includes(registration.status)) return;
   selectedRegistrationId.value = regId;
   reviewError.value = '';
   showReviewModal.value = true;
@@ -401,8 +417,10 @@ function formatTimestamp(value?: string | null): string {
 
 function statusBadgeStyle(status: string) {
   switch (status) {
+    case 'PENDING_PRIORITY':
     case 'PENDING_APPROVAL': return 'badge-pending';
     case 'REGISTERED': return 'badge-registered';
+    case 'NOT_SELECTED':
     case 'REJECTED': return 'badge-rejected';
     case 'WITHDRAWN': return 'badge-withdrawn';
     case 'CANCELLED': return 'badge-cancelled';
@@ -412,7 +430,9 @@ function statusBadgeStyle(status: string) {
 
 function statusLabel(status: string): string {
   switch (status) {
-    case 'PENDING_APPROVAL': return 'Pending';
+    case 'PENDING_PRIORITY': return 'Pending allocation';
+    case 'NOT_SELECTED': return 'Not selected';
+    case 'PENDING_APPROVAL': return 'Pending review';
     case 'REGISTERED': return 'Registered';
     case 'REJECTED': return 'Rejected';
     case 'WITHDRAWN': return 'Withdrawn';
@@ -554,6 +574,8 @@ onPullDownRefresh(handleRefresh);
         <view class="stats-row">
           <text class="stats-title">{{ data.activity_title }}</text>
         </view>
+        <text v-if="isPriorityAllocation" class="filter-help">{{ data.allocation_finalized ? `Allocation completed${data.priority_finalized_at ? ' ' + formatTimestamp(data.priority_finalized_at) : ''}` : `Allocation scheduled for ${formatTimestamp(data.final_position_at)}. Results remain pending until allocation completes.` }}</text>
+        <text v-if="isPriorityAllocation && data.pending_priority_count" class="filter-help">{{ data.pending_priority_count }} application(s) pending allocation. Pending applications do not count as confirmed participants.</text>
       </view>
 
       <view class="toolbar">
@@ -608,6 +630,7 @@ onPullDownRefresh(handleRefresh);
             <view v-if="row.data.student_department" class="meta-row">
               <up-icon name="grid" size="14" color="#666666" />
               <text>{{ row.data.student_department }}</text>
+              <text v-if="row.data.student_academic_level">· {{ ACADEMIC_LEVEL_LABELS[row.data.student_academic_level] }}</text>
             </view>
             <view class="meta-row">
               <up-icon name="clock" size="14" color="#666666" />
@@ -837,7 +860,7 @@ onPullDownRefresh(handleRefresh);
                   </view>
                   <view class="review-student-copy">
                     <text class="review-student-name">{{ reg.student_name }}</text>
-                    <text class="review-student-dept">{{ reg.student_department }}</text>
+                    <text class="review-student-dept">{{ reg.student_department }}<template v-if="reg.student_academic_level"> · {{ ACADEMIC_LEVEL_LABELS[reg.student_academic_level] }}</template></text>
                     <text class="review-student-meta">Applied {{ formatTimestamp(reg.registered_at) }}</text>
                   </view>
                 </view>
