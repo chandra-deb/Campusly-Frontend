@@ -14,7 +14,6 @@ import type {
   ActivityDetailWithStatus,
   ActivitySession,
   ActivityRegistrationState,
-  RegistrationResultResponse,
   StudentRegistrationStatus,
   RegistrationStatusActions,
   UserRegistrationState,
@@ -22,6 +21,7 @@ import type {
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
 import { getStoredUserEmail } from '@/app/core/services/token.service';
+import { ACADEMIC_LEVEL_LABELS, priorityAllocationPhase, registrationResultState } from '@/app/core/utils/priority-registration';
 import ApplicationFormModal from '../components/application-form-modal.vue';
 
 const authStore = useAuthStore();
@@ -35,6 +35,9 @@ const errorMessage = ref('');
 const detail = ref<ActivityDetailWithStatus | null>(null);
 const showApplicationModal = ref(false);
 const isReadOnlyModal = ref(false);
+
+const clockNow = ref(Date.now());
+const isPriorityApplication = computed(() => registrationStatus.value?.user_state === 'PENDING_PRIORITY');
 
 const hasInviteToken = computed(() => Boolean(inviteToken.value));
 
@@ -91,52 +94,19 @@ const waitlistPosition = computed(() => registrationStatus.value?.waitlist_posit
 
 const withdrawalDeadline = computed(() => registrationStatus.value?.deadlines.withdrawal_deadline ?? null);
 
-const isPriorityFinalizationPassed = computed(() => {
-  const finalPositionAt = registrationStatus.value?.final_position_at;
-  if (!finalPositionAt) {
-    return false;
-  }
-
-  const finalizationTime = Date.parse(finalPositionAt);
-  if (Number.isNaN(finalizationTime)) {
-    return false;
-  }
-
-  return Date.now() >= finalizationTime;
-});
-
-const shouldShowPendingPriority = computed(() => {
-  const status = registrationStatus.value;
-  if (!status) {
-    return false;
-  }
-
-  if (status.user_state !== 'REGISTERED') {
-    return false;
-  }
-
-  if (!status.is_priority_activity || !status.final_position_at) {
-    return false;
-  }
-
-  if (status.activity_state === 'ACTIVITY_ENDED' || status.activity_state === 'REGISTRATION_CLOSED') {
-    return false;
-  }
-
-  return !isPriorityFinalizationPassed.value;
-});
-
 const priorityFinalizationText = computed(() => {
-  const finalPositionAt = detail.value?.registration_status.final_position_at;
-  if (!finalPositionAt) {
-    return '';
+  const status = registrationStatus.value;
+  if (!status) return '';
+  const phase = priorityAllocationPhase(status, clockNow.value);
+  if (phase === 'finalized') {
+    return status.priority_finalized_at
+      ? `Allocation completed ${formatDateTime(status.priority_finalized_at)}`
+      : 'Allocation completed';
   }
-
-  if (isPriorityFinalizationPassed.value) {
-    return 'Positions finalized';
-  }
-
-  return `Final position at ${formatDateTime(finalPositionAt)}`;
+  if (phase === 'scheduled') return `Allocation scheduled for ${formatDateTime(status.final_position_at)}`;
+  return isPriorityApplication.value
+    ? 'Awaiting allocation. Results will appear after allocation completes.'
+    : '';
 });
 
 const isBeforeRegistrationOpen = computed(() => {
@@ -151,7 +121,7 @@ const isBeforeRegistrationOpen = computed(() => {
     return false;
   }
 
-  return Date.now() < opensAt;
+  return clockNow.value < opensAt;
 });
 
 const registrationCloseTime = computed(() => {
@@ -328,6 +298,21 @@ const ctaConfig = computed<CtaConfig>(() => {
     };
   }
 
+  if (isPriorityApplication.value) {
+    return {
+      text: 'Application pending allocation',
+      icon: 'clock',
+      tone: 'orange',
+      action: 'none',
+      disabled: true,
+      info: null,
+    };
+  }
+
+  if (status.user_state === 'NOT_SELECTED') {
+    return { text: 'Not selected', icon: 'close-circle', tone: 'grey', action: 'none', disabled: true, info: null };
+  }
+
   if (isRegistered.value && isPending.value) {
     return {
       text: 'Withdraw',
@@ -473,7 +458,7 @@ const ctaConfig = computed<CtaConfig>(() => {
 
   if (canRegister.value) {
     return {
-      text: hasInviteToken.value ? 'Register with Priority' : 'Register Now',
+      text: detail.value?.is_priority_activity ? 'Apply for allocation' : hasInviteToken.value ? 'Register with Priority' : 'Register Now',
       icon: hasInviteToken.value ? 'star-fill' : 'checkmark',
       tone: hasInviteToken.value ? 'amber' : 'primary',
       action: 'register',
@@ -528,18 +513,27 @@ const statusCard = computed(() => {
   }
 
   if (userState === 'REGISTERED') {
-    if (shouldShowPendingPriority.value) {
-      return {
-        title: 'Registered • Pending',
-        message: `Final position at ${formatDateTime(status.final_position_at)}`,
-        tone: 'warning',
-      };
-    }
-
     return {
       title: 'Registered',
       message: 'You have a confirmed registration.',
       tone: 'success',
+    };
+  }
+
+  if (userState === 'PENDING_PRIORITY') {
+    return {
+      title: 'Application pending allocation',
+      message: 'Your application has been received. A seat or waitlist position is not guaranteed.' +
+        (status.allocation_finalized ? ' Your application is still pending; contact the organizers.' : ''),
+      tone: 'warning',
+    };
+  }
+
+  if (userState === 'NOT_SELECTED') {
+    return {
+      title: 'Not selected in allocation',
+      message: 'Allocation completed without a seat or waitlist place for your application.',
+      tone: 'neutral',
     };
   }
 
@@ -579,17 +573,19 @@ const statusCard = computed(() => {
 
   if (userState === 'REJECTED') {
     return {
-      title: 'Not Selected',
-      message: 'Your application was not selected for this activity.',
+      title: 'Application rejected',
+      message: 'The organizers did not approve your application.',
       tone: 'neutral',
     };
   }
 
   switch (activityState) {
+    case 'REGISTRATION_NOT_STARTED':
+      return { title: 'Registration opens soon', message: 'Applications are not open yet.', tone: 'info' };
     case 'REGISTRATION_OPEN':
       return {
         title: 'Registration Open',
-        message: 'Review details below before registration.',
+        message: detail.value?.is_priority_activity ? 'Apply before closing. Places are allocated afterward; capacity does not limit applications.' : 'Review details below before registration.',
         tone: 'info',
       };
     case 'PENDING_APPROVAL':
@@ -633,6 +629,22 @@ const statusCard = computed(() => {
 
 const showStatusCard = computed(() => !blockReason.value && statusCard.value.title !== 'Not Available');
 
+const statusHelp = computed(() => {
+  if (isPriorityApplication.value) {
+    return { label: 'Learn what pending allocation means', open: showPendingHelp };
+  }
+  if (isApplicationPending.value) {
+    return { label: 'Learn what pending approval means', open: showPendingHelp };
+  }
+  if (isWaitlisted.value) {
+    return { label: 'Learn what waitlisted means', open: showWaitlistHelp };
+  }
+  if (isRegistered.value && !isCompleted.value) {
+    return { label: 'Learn about withdrawal', open: showWithdrawalHelp };
+  }
+  return null;
+});
+
 function parseActivityId(query: Record<string, unknown>): number | null {
   const raw = typeof query.id === 'string'
     ? query.id
@@ -654,6 +666,7 @@ async function loadActivityDetail(targetId: number, options?: { silent?: boolean
 
   try {
     detail.value = await getActivityDetailForStudent(targetId);
+    clockNow.value = Date.now();
   } catch (error) {
     if (!silent) {
       detail.value = null;
@@ -791,7 +804,7 @@ async function registerAction(targetId: number) {
     isActionLoading.value = true;
     const result = await registerForActivity(targetId, inviteToken.value || undefined);
 
-    const nextState = resolveUserStateFromRegistration(result);
+    const nextState = registrationResultState(result);
     updateRegistrationStatus(nextState, {
       waitlistPosition: result.waitlist_position,
       isPriorityActivity: result.is_priority_activity,
@@ -799,6 +812,9 @@ async function registerAction(targetId: number) {
       finalPositionAt: result.final_position_at,
       usedMemberInvite: result.used_member_invite,
       isPending: false,
+      allocationFinalized: result.allocation_finalized,
+      priorityFinalizedAt: result.priority_finalized_at,
+      isStudentLevelPriority: result.is_student_level_priority,
     });
 
     if (result.used_member_invite) {
@@ -860,7 +876,7 @@ async function withdrawAction(targetId: number) {
 
   const confirmed = await confirmAction({
     title: 'Confirm Withdrawal',
-    content: 'You will lose your spot and may not be able to re-register if the activity is full or closed.',
+    content: isPriorityApplication.value ? 'Your application will be withdrawn. You cannot apply again for this activity.' : 'You will lose your spot and cannot re-register for this activity.',
     confirmText: 'Yes, Withdraw',
     confirmColor: '#E63946',
   });
@@ -962,18 +978,6 @@ function onApplicationSubmitted() {
   }
 }
 
-function resolveUserStateFromRegistration(result: RegistrationResultResponse): UserRegistrationState {
-  if (result.status === 'REGISTERED' || result.status === 'PENDING_PRIORITY') {
-    return 'REGISTERED';
-  }
-
-  if (result.status === 'WAITLIST') {
-    return 'WAITLISTED';
-  }
-
-  return 'NOT_REGISTERED';
-}
-
 function updateRegistrationStatus(
   nextUserState: UserRegistrationState,
   options?: {
@@ -983,6 +987,9 @@ function updateRegistrationStatus(
     isStudentPriority?: boolean;
     finalPositionAt?: string | null;
     usedMemberInvite?: boolean;
+    allocationFinalized?: boolean;
+    priorityFinalizedAt?: string | null;
+    isStudentLevelPriority?: boolean;
   },
 ) {
   const currentDetail = detail.value;
@@ -1002,6 +1009,9 @@ function updateRegistrationStatus(
     is_student_priority: options?.isStudentPriority ?? currentStatus.is_student_priority,
     final_position_at: options?.finalPositionAt ?? currentStatus.final_position_at,
     used_member_invite: options?.usedMemberInvite ?? currentStatus.used_member_invite,
+    allocation_finalized: options?.allocationFinalized ?? currentStatus.allocation_finalized,
+    priority_finalized_at: options?.priorityFinalizedAt ?? currentStatus.priority_finalized_at,
+    is_student_level_priority: options?.isStudentLevelPriority ?? currentStatus.is_student_level_priority,
   };
 
   detail.value = {
@@ -1059,6 +1069,8 @@ function getDisabledButtonLabel(status: StudentRegistrationStatus): string {
   }
 
   switch (status.activity_state) {
+    case 'REGISTRATION_NOT_STARTED':
+      return 'Registration Opens Soon';
     case 'WAITLIST_FULL':
       return 'Full';
     case 'REGISTRATION_CLOSED':
@@ -1260,6 +1272,29 @@ function confirmAction(options: {
         resolve(false);
       },
     });
+  });
+}
+
+function showPendingHelp() {
+  if (isPriorityApplication.value) {
+    const nextStep = registrationStatus.value?.allocation_finalized
+      ? 'Your application is still pending even though allocation has completed. Contact the organizers for help.'
+      : 'Check your registration status again after allocation completes.';
+
+    uni.showModal({
+      title: 'What does pending allocation mean?',
+      content: `Your application has been received, but you do not yet have a confirmed seat or waitlist position. After registration closes, places are allocated based on priority.\n\n${priorityFinalizationText.value}\n\n${nextStep}`,
+      showCancel: false,
+      confirmText: 'Got it',
+    });
+    return;
+  }
+
+  uni.showModal({
+    title: 'What does pending approval mean?',
+    content: 'Your application has been submitted and is waiting for the organizers to review it. Submitting an application does not confirm your place in the activity. No further submission is needed while it is under review. Check your registration status again for the result, or contact the organizers if you need an update.',
+    showCancel: false,
+    confirmText: 'Got it',
   });
 }
 
@@ -1517,9 +1552,13 @@ onLoad((query = {}) => {
               size="mini"
             />
           </view>
-          <text class="muted-text">
-            {{ detail.registration_status.is_student_priority ? 'You are in a priority department.' : '..' }}
-          </text>
+          <view v-if="detail.priority_academic_levels?.length" class="tag-row">
+            <up-tag v-for="level in detail.priority_academic_levels" :key="level" :text="ACADEMIC_LEVEL_LABELS[level]" type="warning" plain size="mini" />
+          </view>
+          <text class="muted-text">All eligible students may apply. Priority order: member invite, academic-level match, major match, then application order. Selected levels are equally preferred.</text>
+          <text v-if="detail.registration_status.is_student_priority" class="muted-text">Your application matches a preferred major.</text>
+          <text v-if="detail.registration_status.is_student_level_priority" class="muted-text">Your application matches a preferred academic level.</text>
+          <text class="muted-text">An unknown academic level does not prevent applying or receiving major preference.</text>
           <text v-if="priorityFinalizationText" class="muted-text">
             {{ priorityFinalizationText }}
           </text>
@@ -1553,11 +1592,11 @@ onLoad((query = {}) => {
             <text class="status-message">{{ statusCard.message }}</text>
           </view>
           <view
-            v-if="isWaitlisted || (isRegistered && !isCompleted)"
+            v-if="statusHelp"
             class="status-help"
             role="button"
-            :aria-label="isWaitlisted ? 'Learn what waitlisted means' : 'Learn about withdrawal'"
-            @click.stop="isWaitlisted ? showWaitlistHelp() : showWithdrawalHelp()"
+            :aria-label="statusHelp.label"
+            @click.stop="statusHelp.open()"
           >
             <up-icon name="question-circle" size="22" color="#E63946" />
           </view>
@@ -1981,6 +2020,9 @@ onLoad((query = {}) => {
 .status-copy {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
 }
 
 .status-title {
