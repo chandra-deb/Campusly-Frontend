@@ -72,6 +72,7 @@ export async function getRegisteredActivityProgressList(): Promise<RegisteredAct
     }
 
     return participationHistory.activities
+        .filter((activity) => activity.registration_status === 'REGISTERED')
         .map(mapHistoryItemToProgressSummary)
         .sort((a, b) => {
             const aTime = a.startDate ? Date.parse(a.startDate) : 0;
