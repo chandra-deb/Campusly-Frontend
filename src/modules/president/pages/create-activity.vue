@@ -12,6 +12,8 @@ import {
     handlePresidentApiError,
     usePresidentOrg,
 } from '../composables/use-president-org';
+import type { AcademicLevel } from '@/app/data/models/activity.models';
+import { ACADEMIC_LEVEL_LABELS } from '@/app/core/utils/priority-registration';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 
 type Step = 0 | 1 | 2 | 3 | 4;
@@ -39,6 +41,9 @@ const maxParticipants = ref('');
 const hasWaitlist = ref(false);
 const waitlistMax = ref('');
 const priorityDepartments = ref<string[]>([]);
+const priorityAcademicLevels = ref<AcademicLevel[]>([]);
+const hasPriority = computed(() => priorityDepartments.value.length > 0 || priorityAcademicLevels.value.length > 0);
+const academicLevels = Object.entries(ACADEMIC_LEVEL_LABELS) as [AcademicLevel, string][];
 const registrationOpen = ref('');
 const registrationClose = ref('');
 const registrationOpenPickerValue = ref(Date.now());
@@ -122,8 +127,8 @@ function validateStep(target: Step): boolean {
             showValidation('Waitlist size must be greater than 0');
             return false;
         }
-        if (priorityDepartments.value.length && !maxParticipants.value) {
-            showValidation('Priority registration needs a participant limit');
+        if (hasPriority.value && requiresApproval.value) {
+            showValidation('Turn off manual approval to use priority allocation');
             return false;
         }
     }
@@ -264,6 +269,13 @@ async function searchReviewers(query: string) {
     }, 350);
 }
 
+watch(requiresApproval, (enabled) => {
+    if (enabled) {
+        priorityDepartments.value = [];
+        priorityAcademicLevels.value = [];
+    }
+});
+
 watch(reviewerQuery, (query) => {
     void searchReviewers(query);
 });
@@ -273,7 +285,16 @@ function removeQuestion(index: number) {
     markDirty();
 }
 
+function toggleAcademicLevel(level: AcademicLevel) {
+    if (requiresApproval.value) return;
+    const index = priorityAcademicLevels.value.indexOf(level);
+    if (index >= 0) priorityAcademicLevels.value.splice(index, 1);
+    else priorityAcademicLevels.value.push(level);
+    markDirty();
+}
+
 function togglePriority(departmentValue: string) {
+    if (requiresApproval.value) return;
     const index = priorityDepartments.value.indexOf(departmentValue);
     if (index >= 0) priorityDepartments.value.splice(index, 1);
     else priorityDepartments.value.push(departmentValue);
@@ -338,7 +359,8 @@ async function submit() {
             waitlist_max: hasWaitlist.value && waitlistMax.value ? Number(waitlistMax.value) : undefined,
             registration_open: new Date(registrationOpen.value).toISOString(),
             registration_close: new Date(registrationClose.value).toISOString(),
-            priority_departments: priorityDepartments.value.length ? priorityDepartments.value : undefined,
+            priority_departments: priorityDepartments.value,
+            priority_academic_levels: priorityAcademicLevels.value,
             requires_approval: requiresApproval.value,
             questionnaire_schema: requiresApproval.value ? { questions: questions.value } : undefined,
             reviewer_emails: requiresApproval.value && selectedReviewerEmails.value.length
@@ -444,7 +466,7 @@ onLoad(() => undefined);
                     <view class="toggle-icon">✓</view><view class="toggle-copy"><text class="toggle-title">Application-based registration</text><text class="toggle-hint">Students answer questions and wait for approval</text></view>
                     <up-switch v-model="requiresApproval" activeColor="#E63946" @change="markDirty" />
                 </view>
-                <view v-if="!requiresApproval" class="info-card instant"><text class="info-icon">⚡</text><view><text class="info-title">Instant registration</text><text class="info-copy">Students can register directly without an application form.</text></view></view>
+                <view v-if="!requiresApproval" class="info-card instant"><text class="info-icon">⚡</text><view><text class="info-title">{{ hasPriority ? 'Priority allocation' : 'Direct registration' }}</text><text class="info-copy">{{ hasPriority ? 'Students apply without a questionnaire. Places are allocated after registration closes.' : 'Students register directly. You can add allocation preferences in the next step.' }}</text></view></view>
                 <view v-else class="form-card">
                     <view class="subsection-head"><view><text class="subsection-title">Application questionnaire</text><text class="field-hint">Ask applicants for the information you need</text></view><up-button type="primary" size="small" icon="plus" @click="openQuestionSheet">Add question</up-button></view>
                     <view v-if="!questions.length" class="empty-box"><text class="empty-icon">❓</text><text class="empty-title">No questions yet</text><text class="empty-copy">Add at least one question before continuing.</text></view>
@@ -463,9 +485,14 @@ onLoad(() => undefined);
                     <view v-if="hasWaitlist" class="conditional-box"><text class="field-label">Maximum waitlist size <text class="optional">(optional)</text></text><up-input v-model="waitlistMax" type="number" placeholder="Optional — e.g. 20" border="surround" /></view>
                 </view>
                 <view class="form-card">
-                    <view class="subsection-head"><view><text class="subsection-title">Priority registration</text><text class="field-hint">Give selected departments priority when capacity is limited</text></view><text class="optional">Optional</text></view>
+                    <view class="subsection-head"><view><text class="subsection-title">Priority registration</text><text class="field-hint">Choose preferred majors, academic levels, or both</text></view><text class="optional">Optional</text></view>
+                    <text v-if="requiresApproval" class="field-hint">Priority allocation is unavailable with manual questionnaire approval. Turn it off in the Application step to select preferences.</text>
+                    <template v-else>
+                    <text class="field-label">Preferred majors</text>
                     <view class="chip-grid"><view v-for="department in departments" :key="department.value" class="choice-chip" :class="{ selected: priorityDepartments.includes(department.value) }" @click="togglePriority(department.value)">{{ department.label }}</view></view>
-                    <view class="info-card priority"><text class="info-icon">💡</text><text class="info-copy">Priority registration requires a maximum participant limit.</text></view>
+                    <text class="field-label">Preferred academic levels</text>
+                    <view class="chip-grid"><view v-for="[level, label] in academicLevels" :key="level" class="choice-chip" :class="{ selected: priorityAcademicLevels.includes(level) }" @click="toggleAcademicLevel(level)">{{ label }}</view></view>
+                    </template>
                 </view>
             </view>
 
@@ -483,8 +510,9 @@ onLoad(() => undefined);
             <view v-else class="step-content">
                 <view class="section-intro"><view class="intro-icon green">✓</view><view><text class="section-title">Review and create</text><text class="section-subtitle">Check your details before creating the draft</text></view></view>
                 <view class="summary-card"><view class="summary-head"><text class="summary-title">Basic information</text><text class="edit-link" @click="step = 0">Edit</text></view><text class="summary-main">{{ title || 'Untitled activity' }}</text><text class="summary-copy">{{ selectedType?.icon }} {{ selectedType?.label }} · {{ category || 'No category' }}</text><text v-if="description" class="summary-copy">{{ description }}</text><text class="summary-copy">Organization: {{ org?.orgName }}</text></view>
-                <view class="summary-card"><view class="summary-head"><text class="summary-title">Application process</text><text class="edit-link" @click="step = 1">Edit</text></view><text class="summary-copy">{{ requiresApproval ? `Application-based · ${questions.length} question(s)` : 'Instant registration' }}</text><text v-if="selectedReviewerEmails.length" class="summary-copy">{{ selectedReviewerEmails.length }} reviewer(s)</text></view>
+                <view class="summary-card"><view class="summary-head"><text class="summary-title">Application process</text><text class="edit-link" @click="step = 1">Edit</text></view><text class="summary-copy">{{ requiresApproval ? `Application-based · ${questions.length} question(s)` : hasPriority ? 'Application pending allocation' : 'Instant registration' }}</text><text v-if="requiresApproval && selectedReviewerEmails.length" class="summary-copy">{{ selectedReviewerEmails.length }} reviewer(s)</text></view>
                 <view class="summary-card"><view class="summary-head"><text class="summary-title">Capacity</text><text class="edit-link" @click="step = 2">Edit</text></view><text class="summary-copy">{{ maxParticipants ? `${maxParticipants} participants` : 'Unlimited participants' }} · {{ hasWaitlist ? `Waitlist ${waitlistMax || 'enabled'}` : 'No waitlist' }}</text></view>
+                <view v-if="hasPriority" class="summary-card"><view class="summary-head"><text class="summary-title">Priority preferences</text><text class="edit-link" @click="step = 2">Edit</text></view><text class="summary-copy">Majors: {{ priorityDepartments.join(', ') || 'No preference' }}</text><text class="summary-copy">Academic levels: {{ priorityAcademicLevels.map(level => ACADEMIC_LEVEL_LABELS[level]).join(', ') || 'No preference' }}</text><text class="summary-copy">Allocation scheduled one minute after closing. A place is confirmed only after allocation completes.</text></view>
                 <view class="summary-card"><view class="summary-head"><text class="summary-title">Schedule</text><text class="edit-link" @click="step = 3">Edit</text></view><text class="summary-copy">{{ formatDate(registrationOpen) }}</text><text class="summary-copy">to {{ formatDate(registrationClose) }}</text></view>
                 <view class="info-card draft-note"><text class="info-icon">ℹ️</text><text class="info-copy">This activity will be created as a draft. Add sessions and publish it from the activity management page.</text></view>
             </view>
