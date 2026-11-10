@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
 import { getStudentActivityParticipants } from '@/app/data/repositories/student-activities.repository';
+import { ACADEMIC_LEVEL_LABELS } from '@/app/core/utils/priority-registration';
 import type {
   ActivityParticipantsResponse,
   PublicParticipant,
@@ -10,6 +11,7 @@ import type {
 
 type ParticipantRow =
   | { kind: 'registered'; data: PublicParticipant }
+  | { kind: 'pending'; data: PublicParticipant }
   | { kind: 'waitlist'; data: PublicWaitlistEntry };
 
 const activityId = ref<number | null>(null);
@@ -26,6 +28,8 @@ const hasError = computed(() => Boolean(errorMessage.value));
 
 const totalRegistered = computed(() => participantsData.value?.participant_count ?? 0);
 const totalWaitlisted = computed(() => participantsData.value?.waitlist_count ?? 0);
+const totalPending = computed(() => participantsData.value?.pending_priority_count ?? 0);
+const isPriorityActivity = computed(() => participantsData.value?.is_priority_activity ?? false);
 const maxParticipants = computed(() => participantsData.value?.max_participants ?? null);
 const hasCapacityLimit = computed(() => maxParticipants.value !== null && maxParticipants.value > 0);
 const availableSpots = computed(() => participantsData.value?.available_spots ?? null);
@@ -43,8 +47,12 @@ const capacityPercent = computed(() => {
 
 const allParticipants = computed(() => participantsData.value?.participants ?? []);
 const allWaitlist = computed(() => participantsData.value?.waitlist ?? []);
+const allPending = computed(() => participantsData.value?.pending_priority ?? []);
 
 const tabRows = computed<ParticipantRow[]>(() => {
+  if (selectedTabIndex.value === 3) {
+    return allPending.value.map((item) => ({ kind: 'pending', data: item }));
+  }
   if (selectedTabIndex.value === 1) {
     return allParticipants.value.map((item) => ({ kind: 'registered', data: item }));
   }
@@ -56,6 +64,7 @@ const tabRows = computed<ParticipantRow[]>(() => {
   return [
     ...allParticipants.value.map((item) => ({ kind: 'registered', data: item } as const)),
     ...allWaitlist.value.map((item) => ({ kind: 'waitlist', data: item } as const)),
+    ...allPending.value.map((item) => ({ kind: 'pending', data: item } as const)),
   ];
 });
 
@@ -75,6 +84,10 @@ const filteredRows = computed<ParticipantRow[]>(() => {
 const emptyStateText = computed(() => {
   if (searchQuery.value.trim()) {
     return `No results found for "${searchQuery.value.trim()}"`;
+  }
+
+  if (selectedTabIndex.value === 3) {
+    return 'No applications pending allocation';
   }
 
   if (selectedTabIndex.value === 1) {
@@ -157,6 +170,7 @@ function selectTab(index: number) {
 }
 
 function rowStatusLabel(row: ParticipantRow): string {
+  if (row.kind === 'pending') return 'Pending allocation';
   if (row.kind === 'waitlist') {
     if (row.data.status === 'EXPIRED') {
       return `#${row.data.position} Expired`;
@@ -283,7 +297,7 @@ onPullDownRefresh(handlePullDownRefresh);
 
       <view class="tabs-row">
         <view class="tab-item" :class="{ selected: selectedTabIndex === 0 }" @click="selectTab(0)">
-          <text class="tab-count">{{ totalRegistered + totalWaitlisted }}</text>
+          <text class="tab-count">{{ totalRegistered + totalWaitlisted + totalPending }}</text>
           <text class="tab-label">All</text>
         </view>
         <view class="tab-item" :class="{ selected: selectedTabIndex === 1 }" @click="selectTab(1)">
@@ -294,6 +308,14 @@ onPullDownRefresh(handlePullDownRefresh);
           <text class="tab-count">{{ totalWaitlisted }}</text>
           <text class="tab-label">Waitlist</text>
         </view>
+        <view v-if="isPriorityActivity" class="tab-item" :class="{ selected: selectedTabIndex === 3 }" @click="selectTab(3)">
+          <text class="tab-count">{{ totalPending }}</text>
+          <text class="tab-label">Pending</text>
+        </view>
+      </view>
+
+      <view v-if="isPriorityActivity && totalPending" class="pending-help">
+        <text>Pending applications await allocation. A seat or waitlist position is not guaranteed.</text>
       </view>
 
       <view v-if="filteredRows.length" class="list-wrap">
@@ -321,7 +343,7 @@ onPullDownRefresh(handlePullDownRefresh);
             <view class="name-row">
               <text class="participant-name">{{ row.data.student_name }}</text>
               <view class="status-badge" :class="{
-                'status-badge-waitlist': row.kind === 'waitlist' && row.data.status !== 'EXPIRED',
+                'status-badge-waitlist': row.kind === 'pending' || (row.kind === 'waitlist' && row.data.status !== 'EXPIRED'),
                 'status-badge-expired': row.kind === 'waitlist' && row.data.status === 'EXPIRED',
               }">
                 <text>{{ rowStatusLabel(row) }}</text>
@@ -331,6 +353,7 @@ onPullDownRefresh(handlePullDownRefresh);
             <view v-if="row.data.student_department" class="meta-row">
               <up-icon name="grid" size="14" color="#666666" />
               <text>{{ row.data.student_department }}</text>
+              <text v-if="row.data.student_academic_level">· {{ ACADEMIC_LEVEL_LABELS[row.data.student_academic_level] }}</text>
             </view>
 
             <view class="meta-row">
@@ -470,20 +493,22 @@ onPullDownRefresh(handlePullDownRefresh);
 }
 
 .tabs-row {
-  padding: $spacing-xs;
+  padding: 6px;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: $spacing-xs;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
 }
 
 .tab-item {
   border-radius: $radius-md;
   border: 1px solid $border;
-  padding: $spacing-sm $spacing-xs;
+  min-width: 0;
+  padding: 6px 2px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: $spacing-base;
+  gap: 2px;
 }
 
 .tab-item.selected {
@@ -493,7 +518,7 @@ onPullDownRefresh(handlePullDownRefresh);
 
 .tab-count {
   font-family: $font-family;
-  font-size: $h3-size;
+  font-size: 16px;
   font-weight: $h3-weight;
   color: $text-primary;
 }
@@ -505,7 +530,8 @@ onPullDownRefresh(handlePullDownRefresh);
 
 .tab-label {
   font-family: $font-family;
-  font-size: $label-sm-size;
+  font-size: 11px;
+  white-space: nowrap;
   color: $text-secondary;
 }
 
@@ -513,6 +539,12 @@ onPullDownRefresh(handlePullDownRefresh);
   display: flex;
   flex-direction: column;
   gap: $spacing-xs;
+}
+
+.pending-help {
+  color: $text-secondary;
+  font-size: $label-sm-size;
+  margin-bottom: $spacing-sm;
 }
 
 .participant-card {
