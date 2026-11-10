@@ -37,7 +37,14 @@ import {
     mapCompetitionLeaderboardResponse,
     mapCompetitionResult,
     mapRegistrationApplicationResponse,
+    mapMyRegistrationsResponse,
+    type MyRegistrationsResponse,
 } from '@/app/data/models/activity.models';
+
+export async function getMyRegistrations(): Promise<MyRegistrationsResponse> {
+    const response = await request<unknown>({ url: ACTIVITY_ENDPOINTS.MY_REGISTRATIONS, method: 'GET' });
+    return mapMyRegistrationsResponse(unwrapApiPayload(response));
+}
 
 function toQuery(params?: ActivityListParams): string {
     if (!params) {

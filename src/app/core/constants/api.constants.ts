@@ -22,6 +22,7 @@ export const ACTIVITY_ENDPOINTS = {
     LIST: '/activities',
     LIST_FOR_STUDENT: '/activities/for-student',
     PARTICIPATION_HISTORY: '/me/participation-history',
+    MY_REGISTRATIONS: '/me/registrations',
     DETAIL: (activityId: number | string) => `/activities/${activityId}`,
     DETAIL_FOR_STUDENT: (activityId: number | string) =>
         `/activities/${activityId}/for-student`,

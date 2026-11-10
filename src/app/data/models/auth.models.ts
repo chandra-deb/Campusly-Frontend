@@ -1,3 +1,5 @@
+import type { AcademicLevel } from './activity.models';
+
 export interface AuthTokens {
     accessToken: string;
     refreshToken: string;
@@ -31,10 +33,12 @@ export interface AuthMeResponse {
     role?: string;
     student_id?: string;
     department?: string;
+    academic_level?: AcademicLevel | null;
     student_profile?: {
         student_id?: string;
         department?: string;
         year?: number;
+        academic_level?: AcademicLevel | null;
         /** Stored as "+" + 13 digits, or null when no number is on file. */
         phone?: string | null;
     };

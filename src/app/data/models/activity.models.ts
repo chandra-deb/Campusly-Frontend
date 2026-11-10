@@ -1,3 +1,6 @@
+export type AcademicLevel = 'BACHELOR' | 'MASTER' | 'PHD';
+export type PriorityMode = 'NONE' | 'MAJOR' | 'ACADEMIC_LEVEL' | 'COMBINED';
+
 export type ActivityType = 'GENERAL' | 'WORKSHOP' | 'COMPETITION';
 export type ActivityStatus = 'DRAFT' | 'PUBLISHED' | 'COMPLETED' | 'CANCELLED';
 
@@ -8,9 +11,12 @@ export type UserRegistrationState =
     | 'PREVIOUSLY_WITHDRAWN'
     | 'PREVIOUSLY_LEFT_WAITLIST'
     | 'PENDING_APPROVAL'
+    | 'PENDING_PRIORITY'
+    | 'NOT_SELECTED'
     | 'REJECTED';
 
 export type ActivityRegistrationState =
+    | 'REGISTRATION_NOT_STARTED'
     | 'REGISTRATION_OPEN'
     | 'PENDING_APPROVAL'
     | 'CAPACITY_FULL'
@@ -61,6 +67,10 @@ export interface ActivitySummary {
     registration_open?: string | null;
     registration_close?: string | null;
     priority_departments?: string[];
+    priority_academic_levels?: AcademicLevel[];
+    priority_mode?: PriorityMode;
+    allocation_finalized?: boolean;
+    priority_finalized_at?: string | null;
     is_priority_activity?: boolean;
     start_date?: string | null;
     end_date?: string | null;
@@ -104,6 +114,9 @@ export interface StudentRegistrationStatus {
     is_priority_activity?: boolean;
     is_student_priority?: boolean;
     final_position_at?: string | null;
+    allocation_finalized?: boolean;
+    priority_finalized_at?: string | null;
+    is_student_level_priority?: boolean;
     used_member_invite?: boolean;
     /** Set only while the student is blocked by the organization and NOT_REGISTERED. Free text typed by the president. */
     block_reason?: string | null;
@@ -124,6 +137,9 @@ export interface RegistrationResultResponse {
     is_priority_activity: boolean;
     is_student_priority: boolean;
     final_position_at?: string | null;
+    allocation_finalized?: boolean;
+    priority_finalized_at?: string | null;
+    is_student_level_priority?: boolean;
     used_member_invite: boolean;
 }
 
@@ -142,6 +158,7 @@ export interface LeaveWaitlistResponse {
 export interface PublicParticipant {
     student_name: string;
     student_department?: string | null;
+    student_academic_level?: AcademicLevel | null;
     registered_at: string;
 }
 
@@ -149,6 +166,7 @@ export interface PublicWaitlistEntry {
     position: number;
     student_name: string;
     student_department?: string | null;
+    student_academic_level?: AcademicLevel | null;
     joined_at: string;
     status: 'WAITING' | 'EXPIRED';
 }
@@ -159,6 +177,9 @@ export interface ActivityParticipantsResponse {
     max_participants?: number | null;
     participants: PublicParticipant[];
     participant_count: number;
+    is_priority_activity: boolean;
+    pending_priority: PublicParticipant[];
+    pending_priority_count: number;
     waitlist_enabled: boolean;
     waitlist: PublicWaitlistEntry[];
     waitlist_count: number;
@@ -180,6 +201,7 @@ export interface ActivityRegistrationInfo {
     student_name: string;
     student_university_id: string | null;
     student_department: string;
+    student_academic_level?: AcademicLevel | null;
     status: string;
     registered_at: string;
     questionnaire_answers?: Record<string, unknown>;
@@ -192,6 +214,7 @@ export interface ActivityWaitlistInfo {
     student_name: string;
     student_university_id: string;
     student_department: string;
+    student_academic_level?: AcademicLevel | null;
     position: number;
     status: string;
     joined_at: string;
@@ -207,6 +230,10 @@ export interface ActivityRegistrationsResponse {
     questionnaire_schema?: QuestionnaireSchema;
     registrations: ActivityRegistrationInfo[];
     waitlist_entries: ActivityWaitlistInfo[];
+    pending_priority_count: number;
+    allocation_finalized: boolean;
+    priority_finalized_at: string | null;
+    final_position_at: string | null;
     registered_count: number;
     withdrawn_count: number;
     cancelled_count: number;
@@ -249,6 +276,44 @@ export interface ParticipationHistoryActivitySummary {
 export interface ParticipationHistoryResponse {
     total_activities: number;
     activities: ParticipationHistoryActivitySummary[];
+}
+
+export interface StudentRegistrationInfo {
+    id: number;
+    activity_id: number;
+    activity_title: string;
+    status: string;
+    final_position_at: string | null;
+    allocation_finalized: boolean;
+    priority_finalized_at: string | null;
+}
+
+export interface MyRegistrationsResponse {
+    registrations: StudentRegistrationInfo[];
+    total_registered: number;
+    total_waitlisted: number;
+    total_pending_priority: number;
+}
+
+export function mapMyRegistrationsResponse(raw: unknown): MyRegistrationsResponse {
+    const source = asRecord(raw);
+    return {
+        registrations: asArray(source.registrations).map((raw) => {
+            const item = asRecord(raw);
+            return {
+                id: readNumber(item.id),
+                activity_id: readNumber(item.activity_id),
+                activity_title: readString(item.activity_title, 'Untitled activity'),
+                status: readString(item.status),
+                final_position_at: readNullableString(item.final_position_at),
+                allocation_finalized: readBoolean(item.allocation_finalized),
+                priority_finalized_at: readNullableString(item.priority_finalized_at),
+            };
+        }),
+        total_registered: readNumber(source.total_registered),
+        total_waitlisted: readNumber(source.total_waitlisted),
+        total_pending_priority: readNumber(source.total_pending_priority),
+    };
 }
 
 export interface AttendanceWindowDetail {
@@ -391,9 +456,12 @@ const USER_REGISTRATION_STATES = [
     'PREVIOUSLY_WITHDRAWN',
     'PREVIOUSLY_LEFT_WAITLIST',
     'PENDING_APPROVAL',
+    'PENDING_PRIORITY',
+    'NOT_SELECTED',
     'REJECTED',
 ] as const;
 const ACTIVITY_REGISTRATION_STATES = [
+    'REGISTRATION_NOT_STARTED',
     'REGISTRATION_OPEN',
     'PENDING_APPROVAL',
     'CAPACITY_FULL',
@@ -447,6 +515,9 @@ export function mapRegistrationResultResponse(raw: unknown): RegistrationResultR
         is_priority_activity: readBoolean(source.is_priority_activity, false),
         is_student_priority: readBoolean(source.is_student_priority, false),
         final_position_at: readNullableString(source.final_position_at),
+        allocation_finalized: readBoolean(source.allocation_finalized),
+        priority_finalized_at: readNullableString(source.priority_finalized_at),
+        is_student_level_priority: readBoolean(source.is_student_level_priority),
         used_member_invite: readBoolean(source.used_member_invite, false),
     };
 }
@@ -493,6 +564,9 @@ export function mapStudentRegistrationStatus(raw: unknown): StudentRegistrationS
         is_priority_activity: readBoolean(source.is_priority_activity, false),
         is_student_priority: readBoolean(source.is_student_priority, false),
         final_position_at: readNullableString(source.final_position_at),
+        allocation_finalized: readBoolean(source.allocation_finalized),
+        priority_finalized_at: readNullableString(source.priority_finalized_at),
+        is_student_level_priority: readBoolean(source.is_student_level_priority),
         used_member_invite: readBoolean(source.used_member_invite, false),
         block_reason: readNullableString(source.block_reason)?.trim() || null,
     };
@@ -526,6 +600,7 @@ function mapPublicParticipant(raw: unknown): PublicParticipant {
     return {
         student_name: readString(source.student_name, 'Unknown Student'),
         student_department: readNullableString(source.student_department),
+        student_academic_level: readAcademicLevel(source.student_academic_level),
         registered_at: readString(source.registered_at),
     };
 }
@@ -538,6 +613,7 @@ function mapPublicWaitlistEntry(raw: unknown): PublicWaitlistEntry {
         position: readNumber(source.position),
         student_name: readString(source.student_name, 'Unknown Student'),
         student_department: readNullableString(source.student_department),
+        student_academic_level: readAcademicLevel(source.student_academic_level),
         joined_at: readString(source.joined_at),
         status,
     };
@@ -664,6 +740,12 @@ export function mapActivitySummary(raw: unknown): ActivitySummary {
         registration_open: readNullableString(source.registration_open),
         registration_close: readNullableString(source.registration_close),
         priority_departments: readStringArray(source.priority_departments),
+        priority_academic_levels: readStringArray(source.priority_academic_levels).filter(
+            (level): level is AcademicLevel => ['BACHELOR', 'MASTER', 'PHD'].includes(level),
+        ),
+        priority_mode: readEnum(source.priority_mode, ['NONE', 'MAJOR', 'ACADEMIC_LEVEL', 'COMBINED'] as const, 'NONE'),
+        allocation_finalized: readBoolean(source.allocation_finalized),
+        priority_finalized_at: readNullableString(source.priority_finalized_at),
         is_priority_activity: readBoolean(source.is_priority_activity, false),
         start_date: readNullableString(source.start_date),
         end_date: readNullableString(source.end_date),
@@ -695,12 +777,20 @@ export function mapActivityParticipantsResponse(raw: unknown): ActivityParticipa
         max_participants: readNullableNumber(source.max_participants),
         participants: asArray(source.participants).map(mapPublicParticipant),
         participant_count: readNumber(source.participant_count),
+        is_priority_activity: readBoolean(source.is_priority_activity, false),
+        pending_priority: asArray(source.pending_priority).map(mapPublicParticipant),
+        pending_priority_count: readNumber(source.pending_priority_count),
         waitlist_enabled: readBoolean(source.waitlist_enabled, false),
         waitlist: asArray(source.waitlist).map(mapPublicWaitlistEntry),
         waitlist_count: readNumber(source.waitlist_count),
         available_spots: readNullableNumber(source.available_spots),
         is_full: readBoolean(source.is_full, false),
     };
+}
+
+function readAcademicLevel(value: unknown): AcademicLevel | null {
+    return typeof value === 'string' && ['BACHELOR', 'MASTER', 'PHD'].includes(value)
+        ? value as AcademicLevel : null;
 }
 
 export function mapRegistrationInfo(raw: unknown): ActivityRegistrationInfo {
@@ -711,6 +801,7 @@ export function mapRegistrationInfo(raw: unknown): ActivityRegistrationInfo {
         student_name: readString(source.student_name),
         student_university_id: readNullableString(source.student_university_id),
         student_department: readString(source.student_department),
+        student_academic_level: readAcademicLevel(source.student_academic_level),
         status: readString(source.status),
         registered_at: readString(source.registered_at),
         questionnaire_answers: source.questionnaire_answers as Record<string, unknown> | undefined,
@@ -726,6 +817,7 @@ export function mapWaitlistInfo(raw: unknown): ActivityWaitlistInfo {
         student_name: readString(source.student_name),
         student_university_id: readString(source.student_university_id),
         student_department: readString(source.student_department),
+        student_academic_level: readAcademicLevel(source.student_academic_level),
         position: readNumber(source.position),
         status: readString(source.status),
         joined_at: readString(source.joined_at),
@@ -744,6 +836,10 @@ export function mapActivityRegistrationsResponse(raw: unknown): ActivityRegistra
         questionnaire_schema: source.questionnaire_schema as QuestionnaireSchema | undefined,
         registrations: asArray(source.registrations).map(mapRegistrationInfo),
         waitlist_entries: asArray(source.waitlist_entries).map(mapWaitlistInfo),
+        pending_priority_count: readNumber(source.pending_priority_count),
+        allocation_finalized: readBoolean(source.allocation_finalized),
+        priority_finalized_at: readNullableString(source.priority_finalized_at),
+        final_position_at: readNullableString(source.final_position_at),
         registered_count: readNumber(source.registered_count),
         withdrawn_count: readNumber(source.withdrawn_count),
         cancelled_count: readNumber(source.cancelled_count),
