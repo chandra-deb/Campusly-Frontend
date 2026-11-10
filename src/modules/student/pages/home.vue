@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/app/store/auth.store';
+import { ACADEMIC_LEVEL_LABELS } from '@/app/core/utils/priority-registration';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { ApiError } from '@/app/data/api/http.client';
 import type { CompetitionProfile } from '@/app/data/models/competition-profile.model';
@@ -64,6 +65,10 @@ const studentId = computed(
 const department = computed(
   () => account.value?.department || account.value?.student_profile?.department || 'Not provided',
 );
+const academicLevel = computed(() => {
+  const level = account.value?.student_profile?.academic_level ?? account.value?.academic_level;
+  return level ? ACADEMIC_LEVEL_LABELS[level] : 'Unknown';
+});
 const academicYear = computed(() => {
   const year = account.value?.student_profile?.year;
   return year ? `Year ${year}` : 'Not provided';
@@ -443,6 +448,10 @@ onShow(() => {
         <view class="detail-item">
           <text class="detail-label">Academic year</text>
           <text class="detail-value">{{ academicYear }}</text>
+        </view>
+        <view class="detail-item">
+          <text class="detail-label">Academic level</text>
+          <text class="detail-value">{{ academicLevel }}</text>
         </view>
         <view class="detail-item">
           <text class="detail-label">Email</text>
