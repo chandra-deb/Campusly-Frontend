@@ -264,7 +264,13 @@ onPullDownRefresh(handlePullDownRefresh);
     </view>
 
     <view v-else-if="!isLoading" class="content-wrap">
-      <view class="capacity-card">
+      <view v-if="participantsData?.registration_mode === 'TEAM'" class="capacity-card">
+        <text class="section-title">Team capacity</text>
+        <text class="capacity-meta">{{ participantsData.confirmed_team_count ?? 0 }} / {{ participantsData.max_teams ?? 'Unlimited' }} confirmed teams</text>
+        <text class="capacity-chip">{{ participantsData.waitlisted_team_count ?? 0 }} / {{ participantsData.max_waitlisted_teams ?? 'Unlimited' }} waiting teams · {{ totalRegistered }} registered members</text>
+        <text class="capacity-chip">Participants below are individual members.</text>
+      </view>
+      <view v-else class="capacity-card">
         <view class="capacity-head">
           <text class="section-title">Capacity</text>
           <text class="capacity-meta">
