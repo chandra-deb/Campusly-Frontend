@@ -21,6 +21,8 @@ import { getActivePresidentRole, type OrgRoleSummary } from '@/app/data/models/p
 import { hasPresidentShortcut } from '@/app/core/services/president-shortcut.service';
 import { startPendingVerification } from '@/app/core/services/pending-verification.service';
 import type { AuthMeResponse } from '@/app/data/models/auth.models';
+import type { Team } from '@/app/data/models/team.models';
+import { getStudentActivityRegistrations } from '@/app/data/repositories/student-activities.repository';
 import {
   PHONE_COUNTRY_CODE_LABEL,
   PHONE_FORMAT_HINT,
@@ -29,6 +31,39 @@ import {
   toApiPhone,
   toLocalInputValue,
 } from '@/app/core/utils/phone';
+
+const myTeams = ref<Team[]>([]);
+const isLoadingTeams = ref(false);
+const teamsError = ref('');
+const teamStatusLabels: Record<Team['status'], string> = {
+  CONFIRMED: 'Confirmed',
+  GRACE: 'Needs members',
+  WAITLISTED: 'Waitlisted',
+  WITHDRAWN: 'Withdrawn',
+  CANCELLED: 'Cancelled',
+  EXPIRED: 'Expired',
+};
+
+async function loadMyTeams() {
+  if (isLoadingTeams.value) return;
+  isLoadingTeams.value = true;
+  teamsError.value = '';
+  try {
+    const registrations = await getStudentActivityRegistrations();
+    myTeams.value = registrations.team_registrations;
+  } catch {
+    myTeams.value = [];
+    teamsError.value = 'Could not load your teams. Please try again.';
+  } finally {
+    isLoadingTeams.value = false;
+  }
+}
+
+function openTeamActivity(team: Team) {
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_DETAIL)}?id=${team.activity_id}`,
+  });
+}
 
 const volunteerWindow = ref<VolunteerHomeWindowResponse | null>(null);
 const presidentRole = ref<OrgRoleSummary | null>(null);
@@ -402,9 +437,9 @@ onMounted(() => {
   loadAccount();
 });
 
-// navigateBack from the shift page does not remount — refresh on show so the
-// card never goes stale (e.g. "Active now" after the shift ended).
+// Refresh personal entries when returning from an activity or volunteer shift.
 onShow(() => {
+  loadMyTeams();
   loadVolunteerWindow();
   loadAccount();
 });
@@ -512,6 +547,46 @@ onShow(() => {
         <text class="volunteer-hint">Manage activities, sessions, attendance, and registrations.</text>
       </view>
       <button class="volunteer-open-btn" @click="openPresidentArea">Manage</button>
+    </view>
+
+    <view v-if="isLoadingTeams || teamsError || myTeams.length" class="competition-card my-teams-card">
+      <view class="competition-header">
+        <view class="competition-title-row">
+          <text class="competition-title">My teams</text>
+          <text v-if="myTeams.length" class="teams-count">{{ myTeams.length }}</text>
+        </view>
+        <text class="competition-subtitle">Your team activity registrations</text>
+      </view>
+
+      <view v-if="isLoadingTeams && !myTeams.length" class="competition-loading">
+        <up-loading-icon mode="circle" />
+      </view>
+      <view v-else-if="teamsError" class="teams-error" role="alert">
+        <text>{{ teamsError }}</text>
+        <up-button type="primary" plain size="small" :custom-style="{ width: 'auto', margin: '0' }" @click="loadMyTeams">Try again</up-button>
+      </view>
+      <view v-else class="my-teams-list">
+        <view
+          v-for="team in myTeams"
+          :key="team.team_id"
+          class="my-team-row"
+          hover-class="my-team-hover"
+          role="button"
+          :aria-label="`Open ${team.name} for ${team.activity_title}`"
+          @click="openTeamActivity(team)"
+        >
+          <view class="my-team-avatar">{{ team.name.slice(0, 1).toUpperCase() }}</view>
+          <view class="my-team-copy">
+            <text class="my-team-name">{{ team.name }}</text>
+            <text class="my-team-activity">{{ team.activity_title }}</text>
+            <view class="my-team-meta">
+              <text class="my-team-status" :class="`my-team-status-${team.status.toLowerCase()}`">{{ teamStatusLabels[team.status] }}</text>
+              <text>{{ team.member_count }} {{ team.member_count === 1 ? 'member' : 'members' }}{{ team.status === 'WAITLISTED' && team.queue_position != null ? ` · Queue #${team.queue_position}` : '' }}</text>
+            </view>
+          </view>
+          <up-icon name="arrow-right" color="#999999" size="16" />
+        </view>
+      </view>
     </view>
 
     <view class="competition-card">
@@ -1046,6 +1121,109 @@ onShow(() => {
   border-radius: 12rpx;
   padding: 28rpx;
   box-shadow: 0 12rpx 32rpx rgba(24, 24, 27, 0.05);
+}
+
+.my-teams-card {
+  font-family: $font-family;
+}
+
+.teams-count {
+  padding: 6rpx 14rpx;
+  border-radius: $radius-full;
+  background: rgba($primary, 0.1);
+  color: $primary;
+  font-size: 22rpx;
+  font-weight: 700;
+}
+
+.my-teams-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.my-team-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 20rpx 0;
+  border-top: 1rpx solid $divider;
+}
+
+.my-team-hover {
+  opacity: 0.7;
+}
+
+.my-team-avatar {
+  flex-shrink: 0;
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: $radius-full;
+  background: rgba($primary, 0.1);
+  color: $primary;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+  font-weight: 700;
+}
+
+.my-team-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  overflow-wrap: anywhere;
+}
+
+.my-team-name {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: $text-primary;
+}
+
+.my-team-activity {
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: $text-secondary;
+}
+
+.my-team-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx;
+  font-size: 21rpx;
+  color: $text-secondary;
+}
+
+.my-team-status {
+  padding: 4rpx 12rpx;
+  border-radius: $radius-full;
+  background: $surface-container-low;
+  font-size: 20rpx;
+  font-weight: 700;
+}
+
+.my-team-status-confirmed {
+  background: rgba($success, 0.1);
+  color: #16794a;
+}
+
+.my-team-status-grace,
+.my-team-status-waitlisted {
+  background: rgba($warning, 0.1);
+  color: #9a6617;
+}
+
+.teams-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  color: $text-secondary;
+  font-size: 24rpx;
+  line-height: 1.5;
 }
 
 .volunteer-card {
