@@ -1,3 +1,5 @@
+import { mapTeamSettings } from './team.models.ts';
+import type { TeamSettings, MyTeam, Team } from './team.models.ts';
 export type AcademicLevel = 'BACHELOR' | 'MASTER' | 'PHD';
 export type PriorityMode = 'NONE' | 'MAJOR' | 'ACADEMIC_LEVEL' | 'COMBINED';
 
@@ -48,7 +50,7 @@ export interface RegistrationApplicationResponse {
     registration_id: number;
 }
 
-export interface ActivitySummary {
+export interface ActivitySummary extends TeamSettings {
     id: number;
     org_id: number;
     title: string;
@@ -118,6 +120,7 @@ export interface StudentRegistrationStatus {
     priority_finalized_at?: string | null;
     is_student_level_priority?: boolean;
     used_member_invite?: boolean;
+    team_registration?: MyTeam | null;
     /** Set only while the student is blocked by the organization and NOT_REGISTERED. Free text typed by the president. */
     block_reason?: string | null;
 }
@@ -171,7 +174,7 @@ export interface PublicWaitlistEntry {
     status: 'WAITING' | 'EXPIRED';
 }
 
-export interface ActivityParticipantsResponse {
+export interface ActivityParticipantsResponse extends TeamSettings {
     activity_id: number;
     activity_title: string;
     max_participants?: number | null;
@@ -221,7 +224,7 @@ export interface ActivityWaitlistInfo {
     questionnaire_answers?: Record<string, unknown>;
 }
 
-export interface ActivityRegistrationsResponse {
+export interface ActivityRegistrationsResponse extends TeamSettings {
     activity_id: number;
     activity_title: string;
     max_participants?: number | null;
@@ -279,6 +282,7 @@ export interface ParticipationHistoryResponse {
 }
 
 export interface StudentRegistrationInfo {
+    student_id: number;
     id: number;
     activity_id: number;
     activity_title: string;
@@ -289,6 +293,7 @@ export interface StudentRegistrationInfo {
 }
 
 export interface MyRegistrationsResponse {
+    team_registrations: (Team & { student_id: number })[];
     registrations: StudentRegistrationInfo[];
     total_registered: number;
     total_waitlisted: number;
@@ -298,9 +303,11 @@ export interface MyRegistrationsResponse {
 export function mapMyRegistrationsResponse(raw: unknown): MyRegistrationsResponse {
     const source = asRecord(raw);
     return {
+        team_registrations: asArray(source.team_registrations) as (Team & { student_id: number })[],
         registrations: asArray(source.registrations).map((raw) => {
             const item = asRecord(raw);
             return {
+                student_id: readNumber(item.student_id),
                 id: readNumber(item.id),
                 activity_id: readNumber(item.activity_id),
                 activity_title: readString(item.activity_title, 'Untitled activity'),
@@ -555,6 +562,7 @@ export function mapStudentRegistrationStatus(raw: unknown): StudentRegistrationS
     const source = asRecord(raw);
 
     return {
+        team_registration: source.team_registration as MyTeam | undefined,
         user_state: readEnum(source.user_state, USER_REGISTRATION_STATES, 'NOT_REGISTERED'),
         activity_state: readEnum(source.activity_state, ACTIVITY_REGISTRATION_STATES, 'NOT_AVAILABLE'),
         waitlist_position: readNullableNumber(source.waitlist_position),
@@ -722,6 +730,7 @@ export function mapActivitySummary(raw: unknown): ActivitySummary {
     const source = asRecord(raw);
 
     return {
+        ...mapTeamSettings(source),
         id: readNumber(source.id),
         org_id: readNumber(source.org_id),
         title: readString(source.title, 'Untitled Activity'),
@@ -772,6 +781,7 @@ export function mapActivityParticipantsResponse(raw: unknown): ActivityParticipa
     const source = asRecord(raw);
 
     return {
+        ...mapTeamSettings(source),
         activity_id: readNumber(source.activity_id),
         activity_title: readString(source.activity_title, 'Participants'),
         max_participants: readNullableNumber(source.max_participants),
@@ -828,6 +838,7 @@ export function mapWaitlistInfo(raw: unknown): ActivityWaitlistInfo {
 export function mapActivityRegistrationsResponse(raw: unknown): ActivityRegistrationsResponse {
     const source = asRecord(raw);
     return {
+        ...mapTeamSettings(source),
         activity_id: readNumber(source.activity_id),
         activity_title: readString(source.activity_title, ''),
         max_participants: readNullableNumber(source.max_participants),

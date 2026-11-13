@@ -1,3 +1,5 @@
+import { mapTeamSettings } from './team.models.ts';
+import type { TeamSettings } from './team.models.ts';
 import { type AcademicLevel, unwrapApiPayload } from '@/app/data/models/activity.models';
 
 export interface OrgRoleSummary { org_id: number; org_name: string; role: string; is_active: boolean }
@@ -54,11 +56,13 @@ export function getActivePresidentRole(rawRoles: unknown): OrgRoleSummary | null
 }
 export type ActivityStatusFilter = 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
 export interface PresidentActivitySession { id: number; activity_id: number; session_number: number; session_date: string; start_time: string; end_time: string; location?: string; status: string }
-export interface ActivityDetailWithSessions { id: number; title: string; status: string; registration_open?: string | null; registration_close?: string | null; sessions: PresidentActivitySession[] }
+export interface ActivityDetailWithSessions extends TeamSettings { has_waitlist: boolean; max_participants: number | null; waitlist_max: number | null; id: number; title: string; status: string; registration_open?: string | null; registration_close?: string | null; sessions: PresidentActivitySession[] }
 export function mapActivityDetailWithSessions(raw: unknown): ActivityDetailWithSessions {
     const p = unwrapApiPayload<Record<string, unknown>>(raw) ?? {};
     const sessions = Array.isArray(p.sessions) ? p.sessions.map(mapSession).filter(Boolean) as PresidentActivitySession[] : [];
     return {
+        ...mapTeamSettings(p),
+        has_waitlist: Boolean(p.has_waitlist), max_participants: p.max_participants == null ? null : Number(p.max_participants), waitlist_max: p.waitlist_max == null ? null : Number(p.waitlist_max),
         id: Number(p.id ?? 0),
         title: String(p.title ?? ''),
         status: String(p.status ?? ''),
@@ -74,7 +78,7 @@ function mapSession(raw: unknown): PresidentActivitySession | null {
 }
 export type QuestionType = 'text' | 'single_choice' | 'multiple_choice' | 'boolean' | 'url' | 'number';
 export interface CreateQuestionPayload { id: string; type: QuestionType; label: string; required: boolean; max_length?: number; options?: string[]; min?: number; max?: number }
-export interface CreateActivityPayload { org_id: number; title: string; description?: string; category?: string; type: string; required_platform_for_competition?: string; max_participants?: number; has_waitlist: boolean; waitlist_max?: number; registration_open: string; registration_close: string; priority_departments?: string[]; priority_academic_levels?: AcademicLevel[]; requires_approval: boolean; questionnaire_schema?: { questions: CreateQuestionPayload[] }; reviewer_emails?: string[] }
+export interface CreateActivityPayload extends TeamSettings { org_id: number; title: string; description?: string; category?: string; type: string; required_platform_for_competition?: string; max_participants?: number; has_waitlist: boolean; waitlist_max?: number; registration_open: string; registration_close: string; priority_departments?: string[]; priority_academic_levels?: AcademicLevel[]; requires_approval: boolean; questionnaire_schema?: { questions: CreateQuestionPayload[] }; reviewer_emails?: string[] }
 export interface CreateSessionPayload { session_date: string; start_time: string; end_time: string; location?: string }
 export interface SessionMutationResponse { session_id: number; activity_id: number; status?: string; message?: string }
 export interface AttendanceRosterSummary { activity_id: number; activity_title: string; total_sessions: number; total_registered: number; sessions: Array<{ session_number: number; date: string; completed_count: number }> }

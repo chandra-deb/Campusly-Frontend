@@ -100,3 +100,15 @@ export const PRESIDENT_ENDPOINTS = {
     STUDENT_ACTIVITIES: (orgId: number | string, studentId: number | string) =>
         `/organizations/${orgId}/students/${studentId}/activities`,
 } as const;
+
+export const TEAM_ENDPOINTS = {
+    EVENTS: (activityId: number) => `/activities/${activityId}/team-events`,
+    CANCEL_ACTIVITY: (activityId: number) => `/activities/${activityId}/cancel`,
+    CORRECT_SCHEDULE: (activityId: number) => `/activities/${activityId}/correct-team-schedule`,
+    ROOT: (activityId: number) => `/activities/${activityId}/teams`,
+    ME: (activityId: number) => `/activities/${activityId}/teams/me`,
+    DETAIL: (activityId: number, teamId: number) => `/activities/${activityId}/teams/${teamId}`,
+    CANDIDATES: (activityId: number, query: string) => `/activities/${activityId}/team-candidates?q=${encodeURIComponent(query)}&limit=20`,
+    COMMAND: (activityId: number, teamId: number, action: string) => `/activities/${activityId}/teams/${teamId}/${action}`,
+    SETTINGS: (activityId: number) => `/activities/${activityId}/registration-settings`,
+} as const;
