@@ -3,8 +3,8 @@ const AD_SCRIPT_URL = 'https://bicea.org/14/c1c9ae355a0bbceafd849826e8f8d8a7';
 let adScriptLoaded = false;
 
 export function loadAdsterraForTest() {
-  if (!import.meta.env.DEV || typeof document === 'undefined' || !document.body) {
-    console.log('[Adsterra] Not loaded: development mode or document body unavailable');
+  if (typeof document === 'undefined' || !document.body) {
+    console.log('[Adsterra] Not loaded: document body unavailable');
     return;
   }
   if (adScriptLoaded) {
