@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watchEffect } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import {
   getActivityDetailForStudent,
@@ -23,6 +23,8 @@ import { useAuthStore } from '@/app/store/auth.store';
 import { getStoredUserEmail } from '@/app/core/services/token.service';
 import { ACADEMIC_LEVEL_LABELS, priorityAllocationPhase, registrationResultState } from '@/app/core/utils/priority-registration';
 import ApplicationFormModal from '../components/application-form-modal.vue';
+import type { MyTeam } from '@/app/data/models/team.models';
+import TeamRegistrationPanel from '../components/team-registration-panel.vue';
 
 const authStore = useAuthStore();
 const ACTIVITY_DETAIL_PATH = '/modules/student/pages/activity-detail';
@@ -34,6 +36,31 @@ const isActionLoading = ref(false);
 const errorMessage = ref('');
 const detail = ref<ActivityDetailWithStatus | null>(null);
 const showApplicationModal = ref(false);
+const showTeamModal = ref(false);
+const teamState = ref<MyTeam | null>(null);
+const isTeamActivity = computed(() => detail.value?.registration_mode === 'TEAM');
+const teamStatusCard = computed(() => {
+  const team = teamState.value?.team;
+  if (team) {
+    const statuses = {
+      CONFIRMED: { title: 'Team confirmed', message: 'Your team has a confirmed place.', tone: 'success' },
+      GRACE: { title: 'Your team needs members', message: 'Add members before the grace period ends to keep your place.', tone: 'warning' },
+      WAITLISTED: { title: 'Team waitlisted', message: `Waiting team #${team.queue_position ?? '—'}. ${team.promotion_eligible ? 'Eligible for the next available place.' : 'Add members to become eligible.'}`, tone: 'warning' },
+      WITHDRAWN: { title: 'Team withdrawn', message: 'Your team registration has ended.', tone: 'neutral' },
+      CANCELLED: { title: 'Team cancelled', message: 'Your team registration has ended.', tone: 'neutral' },
+      EXPIRED: { title: 'Team expired', message: 'Your team registration has ended.', tone: 'neutral' },
+    };
+    const status = statuses[team.status];
+    return { ...status, message: `${team.name} · ${team.member_count} members. ${status.message}` };
+  }
+  if (isRegistrationClosed.value) return { title: 'Registration closed', message: 'The registration period has ended.', tone: 'neutral' };
+  if (!teamState.value) return { title: 'Team registration', message: 'Open team registration to view your status.', tone: 'info' };
+  return {
+    title: teamState.value.can_create_team ? 'Register as a team' : 'Team registration unavailable',
+    message: teamState.value.can_create_team ? 'Create a team and choose your members to register together.' : 'Open team details to check your membership and registration availability.',
+    tone: 'info',
+  };
+});
 const isReadOnlyModal = ref(false);
 
 const clockNow = ref(Date.now());
@@ -42,6 +69,19 @@ const isPriorityApplication = computed(() => registrationStatus.value?.user_stat
 const hasInviteToken = computed(() => Boolean(inviteToken.value));
 
 const registrationStatus = computed(() => detail.value?.registration_status ?? null);
+const isRegistrationClosed = computed(() =>
+  registrationStatus.value?.activity_state === 'REGISTRATION_CLOSED' ||
+  Boolean(detail.value?.registration_close && clockNow.value >= Date.parse(detail.value.registration_close)),
+);
+
+// Update the team CTA at closing time even while the page stays open.
+watchEffect((onCleanup) => {
+  if (!isTeamActivity.value || !detail.value?.registration_close) return;
+  const remaining = Date.parse(detail.value.registration_close) - clockNow.value;
+  if (!Number.isFinite(remaining) || remaining <= 0) return;
+  const timer = setTimeout(() => { clockNow.value = Date.now(); }, Math.min(remaining, 2_147_483_647));
+  onCleanup(() => clearTimeout(timer));
+});
 
 const isRegistrationOpen = computed(() =>
   registrationStatus.value?.activity_state === 'REGISTRATION_OPEN',
@@ -198,7 +238,7 @@ const sortedSessions = computed(() => {
   return [...sessions].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
 });
 
-type CtaActionKind = 'none' | 'register' | 'withdraw' | 'join_waitlist' | 'leave_waitlist' | 'apply' | 'view_application' | 'review_applications';
+type CtaActionKind = 'team' | 'none' | 'register' | 'withdraw' | 'join_waitlist' | 'leave_waitlist' | 'apply' | 'view_application' | 'review_applications';
 
 type CtaTone = 'green' | 'grey' | 'blueGrey' | 'red' | 'orange' | 'amber' | 'blue' | 'primary';
 
@@ -220,6 +260,27 @@ interface CtaConfig {
 
 const ctaConfig = computed<CtaConfig>(() => {
   const status = registrationStatus.value;
+
+  if (isTeamActivity.value) {
+    if (!teamState.value?.team && isRegistrationClosed.value) {
+      return {
+        text: 'Registration closed',
+        icon: 'lock',
+        tone: 'grey',
+        action: 'none',
+        disabled: true,
+        info: null,
+      };
+    }
+    return {
+      text: teamState.value?.team ? 'View team' : teamState.value?.can_create_team ? 'Create team' : 'Team registration',
+      icon: 'account-fill',
+      tone: 'primary',
+      action: 'team',
+      disabled: false,
+      info: null,
+    };
+  }
 
   if (!status) {
     return {
@@ -493,6 +554,8 @@ const ctaButtonStyle = computed(() => ({
 const statusCard = computed(() => {
   const status = registrationStatus.value;
 
+  if (isTeamActivity.value) return teamStatusCard.value;
+
   if (!status) {
     return {
       title: 'Status unavailable',
@@ -630,6 +693,7 @@ const statusCard = computed(() => {
 const showStatusCard = computed(() => !blockReason.value && statusCard.value.title !== 'Not Available');
 
 const statusHelp = computed(() => {
+  if (isTeamActivity.value) return null;
   if (isPriorityApplication.value) {
     return { label: 'Learn what pending allocation means', open: showPendingHelp };
   }
@@ -766,6 +830,9 @@ async function handleCtaPress() {
   }
 
   switch (ctaConfig.value.action) {
+    case 'team':
+      showTeamModal.value = true;
+      break;
     case 'register':
       await registerAction(activity.id);
       break;
@@ -1434,6 +1501,7 @@ function statusColor(tone: string): string {
 }
 
 onLoad((query = {}) => {
+
   const safeQuery = (query ?? {}) as Record<string, unknown>;
 
   const parsedId = parseActivityId(safeQuery);
@@ -1520,8 +1588,8 @@ onLoad((query = {}) => {
             </view>
             <view class="fact-copy">
               <text class="fact-label">Capacity</text>
-              <text class="fact-value">{{ detail.max_participants ? `Max ${detail.max_participants}` : 'Unlimited' }}</text>
-              <text class="fact-sub">{{ detail.has_waitlist ? `Waitlist ${detail.waitlist_max ?? 'Open'}` : 'No waitlist' }}</text>
+              <text class="fact-value">{{ detail.registration_mode === 'TEAM' ? `${detail.max_teams ?? 'Unlimited'} teams · ${detail.team_size_min}–${detail.team_size_max} members each` : detail.max_participants ? `Max ${detail.max_participants}` : 'Unlimited' }}</text>
+              <text class="fact-sub">{{ detail.has_waitlist ? `Waitlist ${detail.registration_mode === 'TEAM' ? `${detail.max_waitlisted_teams ?? 'Unlimited'} teams` : detail.waitlist_max ?? 'Open'}` : 'No waitlist' }}</text>
             </view>
           </view>
 
@@ -1678,6 +1746,15 @@ onLoad((query = {}) => {
 
     </view>
 
+    <TeamRegistrationPanel
+      v-if="detail && isTeamActivity"
+      :key="detail.id"
+      v-model:visible="showTeamModal"
+      :activity="detail"
+      @loaded="teamState = $event"
+      @changed="loadActivityDetail(detail.id, { silent: true })"
+    />
+
     <ApplicationFormModal
       v-if="detail"
       :visible="showApplicationModal"
@@ -1700,7 +1777,7 @@ onLoad((query = {}) => {
           </view>
         </view>
 
-        <view v-if="hasSubmittedQuestionnaire && ctaConfig.action !== 'view_application'" class="secondary-cta-wrap">
+        <view v-if="!isTeamActivity && hasSubmittedQuestionnaire && ctaConfig.action !== 'view_application'" class="secondary-cta-wrap">
           <up-button
             plain
             type="primary"
@@ -1922,6 +1999,8 @@ onLoad((query = {}) => {
 }
 
 .fact-copy {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-width: 0;
 }
@@ -2361,6 +2440,7 @@ onLoad((query = {}) => {
 }
 
 .cta-btn-inner {
+  font-family: $font-family;
   display: inline-flex;
   align-items: center;
   justify-content: center;
