@@ -1,6 +1,8 @@
+import { mergeTeamRegistrations } from '@/app/data/models/team-client';
 import {
     checkAttendanceEligibility,
     getActivities,
+    getMyRegistrations,
     getActivityParticipants,
     getParticipationHistory,
     joinWaitlist,
@@ -123,4 +125,10 @@ export async function confirmStudentAttendanceByVolunteer(
     payload: VolunteerAttendanceMarkRequest,
 ): Promise<AttendanceMarkResponse> {
     return markAttendance(payload);
+}
+
+
+/** Team memberships win over their per-person compatibility projections. */
+export async function getStudentActivityRegistrations() {
+    return mergeTeamRegistrations(await getMyRegistrations());
 }
