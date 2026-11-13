@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TeamRegistrationManager from '@/modules/president/components/team-registration-manager.vue';
 import { computed, ref } from 'vue';
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
 import { getActivityRegistrations } from '@/app/data/api/activities.api';
@@ -22,6 +23,7 @@ type DisplayRow =
 
 const { load } = usePresidentOrg();
 const activityId = ref<number | null>(null);
+const teamManager = ref<InstanceType<typeof TeamRegistrationManager> | null>(null);
 const data = ref<ActivityRegistrationsResponse | null>(null);
 const isLoading = ref(true);
 const errorMessage = ref('');
@@ -109,7 +111,7 @@ async function loadRegistrations(showLoading = true) {
 }
 
 function handleRefresh() {
-  void loadRegistrations(false).finally(() => {
+  void Promise.all([loadRegistrations(false), teamManager.value?.reload()]).finally(() => {
     uni.stopPullDownRefresh();
   });
 }
@@ -214,6 +216,8 @@ onPullDownRefresh(handleRefresh);
       <text class="state-message">{{ errorMessage }}</text>
       <up-button type="primary" size="small" @click="loadRegistrations">Try Again</up-button>
     </view>
+
+    <TeamRegistrationManager ref="teamManager" v-else-if="!isLoading && data?.registration_mode === 'TEAM' && activityId" :activity-id="activityId" :summary="data" @changed="loadRegistrations(false)" />
 
     <view v-else-if="!isLoading && data" class="content-wrap">
       <view class="page-heading">

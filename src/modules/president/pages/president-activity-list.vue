@@ -183,6 +183,7 @@ function sessionStateClass(status: string): string {
 }
 
 function participantsLabel(activity: ActivitySummary): string {
+  if (activity.registration_mode === 'TEAM') return `${activity.confirmed_team_count ?? 0} / ${activity.max_teams ?? 'Unlimited'} teams · ${activity.registered_member_count ?? 0} members`;
   return activity.max_participants
     ? `${activity.current_participants} / ${activity.max_participants} participants`
     : `${activity.current_participants} participants`;
