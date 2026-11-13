@@ -211,9 +211,9 @@ function handleTabChange(tabIndex: number | string) {
           <view class="meta-row">
             <up-icon name="account" size="14" color="#666666" />
             <text class="activity-meta">
-              Capacity {{ activity.max_participants || 'Unlimited' }}
+              Capacity {{ activity.registration_mode === 'TEAM' ? `${activity.confirmed_team_count ?? 0} / ${activity.max_teams ?? 'Unlimited'} teams` : activity.max_participants || 'Unlimited' }}
               <text class="capacity-text">
-                · Waitlist {{ activity.has_waitlist ? activity.waitlist_max ?? 'Open' : 'None' }}
+                · Waitlist {{ activity.has_waitlist ? activity.registration_mode === 'TEAM' ? `${activity.waitlisted_team_count ?? 0} / ${activity.max_waitlisted_teams ?? 'Unlimited'} teams` : activity.waitlist_max ?? 'Open' : 'None' }}
               </text>
             </text>
           </view>
