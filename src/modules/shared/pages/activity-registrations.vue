@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TeamRegistrationManager from '@/modules/president/components/team-registration-manager.vue';
 import { computed, ref } from 'vue';
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
 import {
@@ -28,6 +29,7 @@ type DisplayRow =
   | { kind: 'waitlist'; data: ActivityWaitlistInfo };
 
 const activityId = ref<number | null>(null);
+const teamManager = ref<InstanceType<typeof TeamRegistrationManager> | null>(null);
 const presidentContext = ref(false);
 const isLoading = ref(true);
 const isRefreshing = ref(false);
@@ -220,13 +222,13 @@ function parseActivityId(query: Record<string, unknown>): number | null {
   return null;
 }
 
-async function loadRegistrations() {
+async function loadRegistrations(showLoading = true) {
   if (!activityId.value) {
     errorMessage.value = 'Missing activity id';
     isLoading.value = false;
     return;
   }
-  isLoading.value = true;
+  if (showLoading) isLoading.value = true;
   errorMessage.value = '';
   try {
     data.value = await getActivityRegistrations(activityId.value);
@@ -303,7 +305,7 @@ async function loadPreviousRegistrations() {
 
 function handleRefresh() {
   isRefreshing.value = true;
-  void loadRegistrations().finally(() => {
+  void Promise.all([loadRegistrations(false), teamManager.value?.reload()]).finally(() => {
     isRefreshing.value = false;
     uni.stopPullDownRefresh();
   });
@@ -568,6 +570,8 @@ onPullDownRefresh(handleRefresh);
       <text class="state-message">{{ errorMessage }}</text>
       <up-button type="primary" size="small" @click="loadRegistrations">Try Again</up-button>
     </view>
+
+    <TeamRegistrationManager ref="teamManager" v-else-if="!isLoading && data?.registration_mode === 'TEAM' && activityId" :activity-id="activityId" :summary="data" @changed="loadRegistrations(false)" />
 
     <view v-else-if="!isLoading && data" class="content-wrap">
       <view class="stats-card">
