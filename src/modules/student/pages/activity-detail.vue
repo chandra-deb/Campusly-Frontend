@@ -21,7 +21,6 @@ import type {
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
 import { getStoredUserEmail } from '@/app/core/services/token.service';
-import { loadAdsterraForTest } from '@/app/core/services/adsterra.ts';
 import { ACADEMIC_LEVEL_LABELS, priorityAllocationPhase, registrationResultState } from '@/app/core/utils/priority-registration';
 import ApplicationFormModal from '../components/application-form-modal.vue';
 
@@ -1435,7 +1434,6 @@ function statusColor(tone: string): string {
 }
 
 onLoad((query = {}) => {
-  loadAdsterraForTest()
   const safeQuery = (query ?? {}) as Record<string, unknown>;
 
   const parsedId = parseActivityId(safeQuery);
