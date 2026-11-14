@@ -1,15 +1,20 @@
 import { defineConfig } from "vite";
 import uni from "@dcloudio/vite-plugin-uni";
 import { VitePWA } from "vite-plugin-pwa";
+import { fileURLToPath } from "node:url";
 
 // https://vitejs.dev/config/
 export default defineConfig({
+  // uni-app defaults to __static__; explicitly copy root-level worker assets.
+  publicDir: fileURLToPath(new URL("./public", import.meta.url)),
   plugins: [
     uni(),
     VitePWA({
       registerType: "prompt",
       injectRegister: null,
       workbox: {
+        // Share the PWA registration with Webpushr instead of replacing it.
+        importScripts: ["/webpushr-sw.js"],
         globPatterns: [
           "**/*.{js,css,html,json,ico,png,jpg,jpeg,svg,webp,gif,woff,woff2,ttf,eot}",
         ],
