@@ -14,18 +14,6 @@
   <link rel="icon" type="image/svg+xml" href="/static/cams-funny-icon.svg" />
   <!--preload-links-->
   <!--app-context-->
-  <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
-  <script>
-    window.OneSignalDeferred = window.OneSignalDeferred || [];
-    window.OneSignalDeferred.push(async function (OneSignal) {
-      await OneSignal.init({
-        appId: "a44d0940-54fc-4051-b87f-11f5014464b3",
-        serviceWorkerPath: "OneSignalSDKWorker.js",
-        // Keep push registration separate from the root-scoped PWA worker.
-        serviceWorkerParam: { scope: "/push/onesignal/" },
-      });
-    });
-  </script>
 </head>
 
 <body>
