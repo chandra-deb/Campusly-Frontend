@@ -56,6 +56,10 @@
 			}
 		},
 		{
+			"path": "modules/student/pages/activity-browse",
+			"style": { "navigationBarTitleText": "All activities", "enablePullDownRefresh": true }
+		},
+		{
 			"path": "modules/student/pages/activity-detail",
 			"style": {
 				"navigationBarTitleText": "Activity Detail"

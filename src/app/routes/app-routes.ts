@@ -7,6 +7,7 @@ export const APP_ROUTES = {
     AUTH_RESET_PASSWORD: 'modules/auth/pages/reset-password',
     STUDENT_HOME: 'modules/student/pages/home',
     STUDENT_ACTIVITY_LIST: 'modules/student/pages/activity-list',
+    STUDENT_ACTIVITY_BROWSE: 'modules/student/pages/activity-browse',
     STUDENT_ACTIVITY_DETAIL: 'modules/student/pages/activity-detail',
     STUDENT_ACTIVITY_PARTICIPANTS: 'modules/student/pages/activity-participants',
     STUDENT_ACTIVITY_RANKINGS: 'modules/student/pages/activity-rankings',
@@ -41,6 +42,7 @@ export const APP_ROUTES = {
 const PROTECTED_ROUTES = new Set<string>([
     APP_ROUTES.STUDENT_HOME,
     APP_ROUTES.STUDENT_ACTIVITY_LIST,
+    APP_ROUTES.STUDENT_ACTIVITY_BROWSE,
     APP_ROUTES.STUDENT_ACTIVITY_DETAIL,
     APP_ROUTES.STUDENT_ACTIVITY_PARTICIPANTS,
     APP_ROUTES.STUDENT_ACTIVITY_RANKINGS,
