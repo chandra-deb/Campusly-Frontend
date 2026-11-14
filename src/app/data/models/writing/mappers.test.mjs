@@ -62,3 +62,10 @@ test('error mapper allowlists exact codes; never retains unknown identity-bearin
     assert.deepEqual(mapWritingError({ details: { code: 'SECRET_STUDENT_ID', field: 'SECRET', sql: 'SECRET', activity_ids: [999] } }).details, {});
     assert.deepEqual(mapWritingError({ details: { code: 'ACTIVITY_NOT_ELIGIBLE', activity_ids: [1, 2] } }).details, { code: 'ACTIVITY_NOT_ELIGIBLE', activity_ids: [1, 2] });
 });
+test('legacy title is ignored while title-free bodies and other names survive', () => {
+    const post = M.mapPublicPostSummary({ ...dirty, title: 'LEGACY TITLE' });
+    assert.equal('title' in post, false);
+    assert.equal(post.excerpt, F.anonymous_post.excerpt);
+    assert.deepEqual(M.mapActivitySummary({ activity_id: 3, title: 'Workshop', unavailable: false }), { activity_id: 3, title: 'Workshop', unavailable: false });
+    assert.throws(() => M.mapPublicPostDetail({ ...dirty, read_threshold_seconds: 15 }), M.WritingContractError);
+});

@@ -34,7 +34,7 @@ export const mapPublicPostSummary: Mapper<W.PublicPostSummary> = value => {
     const s = record(value);
     const anonymous = bool(s.is_anonymous);
     return {
-        id: id(s.id), title: str(s.title), excerpt: str(s.excerpt), body_char_count: count(s.body_char_count), is_anonymous: anonymous,
+        id: id(s.id), excerpt: str(s.excerpt), body_char_count: count(s.body_char_count), is_anonymous: anonymous,
         author: anonymous ? null : mapAuthorSummary(s.author), activities: anonymous ? [] : array(mapActivitySummary)(s.activities),
         published_at: timestamp(s.published_at), edited_at: nullable(timestamp)(s.edited_at),
         like_count: count(s.like_count), read_count: count(s.read_count), comment_count: count(s.comment_count), viewer: mapViewer(s.viewer),
@@ -45,7 +45,7 @@ export const mapPublicPostDetail: Mapper<W.PublicPostDetail> = value => {
     return { ...mapPublicPostSummary(value), body: str(s.body), read_threshold_seconds: id(s.read_threshold_seconds) };
 };
 export const mapOwnerPostDetail = shape<W.OwnerPostDetail>({
-    id, title: str, body: str, body_char_count: count, status: enumeration('DRAFT', 'PUBLISHED'), is_anonymous: bool,
+    id, body: str, body_char_count: count, status: enumeration('DRAFT', 'PUBLISHED'), is_anonymous: bool,
     activity_ids: array(id), activities: array(mapActivitySummary), created_at: timestamp, updated_at: timestamp,
     published_at: nullable(timestamp), edited_at: nullable(timestamp), hidden_at: nullable(timestamp), hidden_reason: nullable(str),
     version: id, like_count: count, read_count: count, comment_count: count, can_publish: bool, next_post_available_at: timestamp,
@@ -70,7 +70,7 @@ export const mapPage = <T>(map: Mapper<T>): Mapper<W.Page<T>> => value => {
     if (result.has_more !== (result.next_cursor !== null) || result.next_cursor === '') invalid();
     return result;
 };
-export const mapWritingLimits = shape<W.WritingLimits>({ title_min_chars: count, title_max_chars: id, body_min_chars: count, body_max_chars: id, comment_min_chars: count, comment_max_chars: id, max_activity_links: count });
+export const mapWritingLimits = shape<W.WritingLimits>({ body_min_chars: count, body_max_chars: id, comment_min_chars: count, comment_max_chars: id, max_activity_links: count });
 export const mapWritingConfig = shape<W.WritingConfig>({ enabled: bool, limits: mapWritingLimits, read_chars_per_minute: id });
 export const mapWritingState = shape<W.WritingState>({ server_now: timestamp, can_publish: bool, next_post_available_at: timestamp, limits: mapWritingLimits });
 export const mapEligibleActivity = shape<W.EligibleActivity>({ activity_id: id, title: str });

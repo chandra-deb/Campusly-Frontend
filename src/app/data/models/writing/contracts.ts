@@ -10,13 +10,13 @@ export interface AuthorSummary { student_id: number; name: string }
 export type ActivitySummary = { activity_id: number; title: string; unavailable: false } | { activity_id: null; title: 'Activity unavailable'; unavailable: true };
 export interface PostViewer { has_liked: boolean; can_edit: boolean; can_delete: boolean; can_hide_comments: boolean }
 export interface PublicPostSummary {
-    id: number; title: string; excerpt: string; body_char_count: number; is_anonymous: boolean;
+    id: number; excerpt: string; body_char_count: number; is_anonymous: boolean;
     author: AuthorSummary | null; activities: ActivitySummary[]; published_at: Timestamp; edited_at: Timestamp | null;
     like_count: number; read_count: number; comment_count: number; viewer: PostViewer;
 }
 export interface PublicPostDetail extends PublicPostSummary { body: string; read_threshold_seconds: number }
 export interface OwnerPostDetail {
-    id: number; title: string; body: string; body_char_count: number; status: PostStatus; is_anonymous: boolean;
+    id: number; body: string; body_char_count: number; status: PostStatus; is_anonymous: boolean;
     activity_ids: number[]; activities: ActivitySummary[]; created_at: Timestamp; updated_at: Timestamp;
     published_at: Timestamp | null; edited_at: Timestamp | null; hidden_at: Timestamp | null; hidden_reason: string | null;
     version: number; like_count: number; read_count: number; comment_count: number;
@@ -34,12 +34,12 @@ export interface PageParams { limit?: number; cursor?: string }
 export interface MyPostsParams extends PageParams { status?: PostStatus }
 export interface ReportListParams extends PageParams { status?: ReportStatus }
 export type AuditListParams = PageParams & ({ target_type: TargetType; target_id: number } | { target_type?: never; target_id?: never });
-export interface WritingLimits { title_min_chars: number; title_max_chars: number; body_min_chars: number; body_max_chars: number; comment_min_chars: number; comment_max_chars: number; max_activity_links: number }
+export interface WritingLimits { body_min_chars: number; body_max_chars: number; comment_min_chars: number; comment_max_chars: number; max_activity_links: number }
 export interface WritingConfig { enabled: boolean; limits: WritingLimits; read_chars_per_minute: number }
 export interface WritingState { server_now: Timestamp; can_publish: boolean; next_post_available_at: Timestamp; limits: WritingLimits }
 export interface EligibleActivity { activity_id: number; title: string }
 export interface WritingProfile { author: AuthorSummary; published_post_count: number; collection_count: number }
-export interface CreatePostRequest { title?: string; body?: string; is_anonymous?: boolean; activity_ids?: number[] }
+export interface CreatePostRequest { body?: string; is_anonymous?: boolean; activity_ids?: number[] }
 export interface UpdatePostRequest extends CreatePostRequest { expected_version: number }
 export interface PublishPostRequest { expected_version: number }
 export interface CreateCommentRequest { body: string; parent_id?: number | null }
