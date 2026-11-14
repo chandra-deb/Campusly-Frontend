@@ -1,6 +1,10 @@
 /** Process memory only. No identity, content, or account IDs are retained here. */
 const resets = new Set<() => void>();
 let generation = 0;
+let revision = 0;
+/** Invalidation signal only; never caches post text or identities. */
+export function invalidateWritingLists(): void { revision++; }
+export function writingListRevision(): number { return revision; }
 
 /** Register synchronously on page/composable creation; unregister on unmount. */
 export function registerWritingStateReset(reset: () => void): () => void {

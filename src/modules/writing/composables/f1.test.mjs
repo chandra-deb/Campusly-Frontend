@@ -106,6 +106,13 @@ test('T21 a visibility error clears existing list and notifies parent', async ()
     const list = scope.run(() => useWritingFeed(async () => { if (++count === 1) return page([{ id: 1 }], 'next'); throw { statusCode: 404 }; }, () => unavailable++));
     await list.load(); await list.load(); assert.equal(unavailable, 1); assert.deepEqual(list.items.value, []); assert.ok(list.error.value); scope.stop();
 });
+test('refresh network failure retains visible posts and their pagination cursor', async () => {
+    const h = harness(), scope = effectScope(); let calls = 0; const params = [];
+    const feed = scope.run(() => h.load('use-writing-feed').useWritingFeed(async p => { params.push(p); if (++calls === 2) throw Error('offline'); return page([{ id: calls }], 'next'); }));
+    await feed.load(); await feed.load(true);
+    assert.deepEqual(feed.items.value.map(p => p.id), [1]); assert.ok(feed.refreshError.value);
+    await feed.load(); assert.equal(params[2].cursor, 'next'); scope.stop();
+});
 test('T21 detail 404 clears stale body, controls and timers; account reset rejects late detail and like', async () => {
     let response = Promise.resolve(post()), like = deferred();
     const h = harness({ getPost: () => response, likePost: () => like.promise, recordPostRead: async () => ({ read_count: 1 }) });

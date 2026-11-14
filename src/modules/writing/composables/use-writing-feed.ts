@@ -23,26 +23,29 @@ export function useWritingFeed<T extends { id: number } = PublicPostSummary>(
 ) {
     const items = ref<T[]>([]) as import('vue').Ref<T[]>;
     const loading = ref(false), error = ref<string | null>(null), hasMore = ref(true);
+    const refreshing = ref(false), refreshError = ref<string | null>(null);
     let cursor: string | null = null, epoch = 0;
-    function reset() { epoch++; items.value = []; cursor = null; hasMore.value = true; loading.value = false; error.value = null; }
+    function reset() { epoch++; items.value = []; cursor = null; hasMore.value = true; loading.value = refreshing.value = false; error.value = refreshError.value = null; }
     async function load(refresh = false) {
-        if (refresh) reset();
-        if (loading.value || !hasMore.value) return;
+        if (refresh && refreshing.value) return;
+        if (refresh) { epoch++; loading.value = false; refreshing.value = true; refreshError.value = null; }
+        if (loading.value || (!refresh && !hasMore.value)) return;
         const request = epoch, generation = writingStateGeneration();
         const current = () => request === epoch && isWritingStateCurrent(generation);
         loading.value = true; error.value = null;
         try {
-            const page = await fetchPage({ limit: 20, ...(cursor ? { cursor } : {}) });
+            const page = await fetchPage({ limit: 20, ...(!refresh && cursor ? { cursor } : {}) });
             if (!current()) return;
-            items.value = mergeCursorPage(items.value, page);
+            items.value = mergeCursorPage(refresh ? [] : items.value, page);
             cursor = page.next_cursor; hasMore.value = page.has_more;
         } catch (e) {
             if (!current()) return;
             if ([401, 403, 404, 503].includes(writingStatus(e))) { reset(); unavailable?.(); }
-            error.value = writingError(e);
-        } finally { if (current()) loading.value = false; }
+            if (refresh && items.value.length) refreshError.value = writingError(e);
+            else error.value = writingError(e);
+        } finally { if (current()) loading.value = refreshing.value = false; }
     }
     const unregister = registerWritingStateReset(reset);
     onScopeDispose(() => { reset(); unregister(); });
-    return { items, loading, error, hasMore, load, reset };
+    return { items, loading, error, hasMore, refreshing, refreshError, load, reset };
 }
