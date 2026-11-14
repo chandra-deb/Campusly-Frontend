@@ -3,28 +3,21 @@
         <text v-if="loading" role="status">Loading post…</text>
         <view v-if="error"><text role="alert">{{ error }}</text><button :disabled="loading" @click="loadPage">Retry post</button></view>
         <view v-if="post" class="detail">
-            <text class="title">{{ post.title }}</text>
-            <author-label :author="post.author" :anonymous="post.is_anonymous" @profile="profile" />
-            <text>{{ formatWritingDate(post.published_at) }}{{ post.edited_at ? ' · Edited ' + formatWritingDate(post.edited_at) : '' }}</text>
+            <view class="post-heading"><author-label :author="post.is_anonymous ? null : post.author" :anonymous="post.is_anonymous" @profile="profile" /><button aria-label="Post options" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen"><up-icon name="more-dot-fill" size="20" color="#666666" /></button></view>
+            <text class="timestamp">{{ formatWritingDate(post.published_at) }}{{ post.edited_at ? ' · Edited' : '' }}</text>
+            <writing-text :text="post.body" />
             <view v-if="!post.is_anonymous" class="activities">
                 <view v-for="(item, index) in post.activities" :key="index">
                     <text v-if="item.unavailable">Activity unavailable</text>
                     <button v-else @click="activity(item.activity_id)">{{ item.title }}</button>
                 </view>
             </view>
-            <writing-text :text="post.body" />
-            <text>{{ post.like_count }} likes · {{ post.read_count }} reads · {{ post.comment_count }} comments</text>
-            <button v-if="student" :disabled="pending" :aria-pressed="post.viewer.has_liked" @click="action('like')">{{ pending ? 'Please wait…' : post.viewer.has_liked ? 'Unlike post' : 'Like post' }}</button>
+            <PostActionRow :like-count="post.like_count" :comment-count="post.comment_count" :read-count="post.read_count" :liked="post.viewer.has_liked" :pending="pending" :can-like="student" @like="action('like')" @comment="scrollComments" />
             <text v-if="actionError" role="alert">{{ actionError }}</text>
-            <view class="actions">
-                <button @click="report(null)">Report post</button>
-                <button v-if="post.viewer.can_edit" :disabled="pending" @click="edit">Edit post</button>
-                <button v-if="post.viewer.can_delete" :disabled="pending" @click="removePost">Delete post</button>
-                <button v-if="post.viewer.can_hide_comments" @click="manage">Manage hidden comments</button>
-            </view>
+            <PostMenu v-if="menuOpen" :viewer="post.viewer" :pending="pending" @edit="edit" @delete="removePost" @report="report(null)" @manage="manage" />
             <report-sheet :open="reportOpen" :post-id="post.id" :comment-id="reportTarget" @close="reportOpen = false" @unavailable="unavailable" />
             <comment-management :open="managementOpen" :comments="thread.hidden.items.value" :loading="thread.hidden.loading.value" :error="thread.hidden.error.value" :has-more="thread.hidden.hasMore.value" :pending="thread.pending.value" @load-more="thread.hidden.load()" @restore="restore" @close="closeManagement" />
-            <text class="section">Discussion</text>
+            <text id="post-discussion" class="section">Discussion</text>
             <text v-if="thread.error.value" role="alert">{{ thread.error.value }}</text>
             <text v-if="!thread.roots.items.value.length && !thread.roots.loading.value && !thread.roots.error.value">No comments yet.</text>
             <comment-thread v-for="comment in thread.roots.items.value" :key="comment.id" :comment="comment" :can-comment="student" :pending="thread.pending.value" :replies="thread.replies.value[comment.id]?.items" :loading-replies="thread.replies.value[comment.id]?.loading" :has-more-replies="thread.replies.value[comment.id]?.more ?? true" :reply-error="thread.replies.value[comment.id]?.error" @replies="thread.loadReplies" @reply="replyTarget = $event" @delete="removeComment" @hide="hideComment" @report="report" @profile="profile" />
@@ -36,7 +29,7 @@
     </view>
 </template>
 <script setup lang="ts">
-import { computed, ref, watch, onScopeDispose } from 'vue';
+import { computed, ref, watch, onScopeDispose, nextTick } from 'vue';
 import { onLoad, onShow, onHide, onPullDownRefresh } from '@dcloudio/uni-app';
 import { getWritingConfig } from '@/app/data/api/writing';
 import type { WritingLimits } from '@/app/data/models/writing';
@@ -53,11 +46,16 @@ import CommentComposer from '../components/comment-composer.vue';
 import CommentManagement from '../components/comment-management.vue';
 import ReportSheet from '../components/report-sheet.vue';
 import CursorListFooter from '../components/cursor-list-footer.vue';
+import PostActionRow from '../components/post-action-row.vue';
+import PostMenu from '../components/post-menu.vue';
 const detail = usePostDetail();
 const { post, loading, error, actionError, pending, action } = detail;
 const auth = useAuthStore(), student = computed(() => auth.user.value?.user_type === 'STUDENT');
 const anonymousAuthor = computed(() => !!post.value?.is_anonymous && !!post.value.viewer.can_edit);
 const reportOpen = ref(false), managementOpen = ref(false), reportTarget = ref<number | null>(null), replyTarget = ref<number | null>(null), composerKey = ref(0);
+const menuOpen = ref(false);
+let targetComments = false, targetMenu = false;
+function scrollComments() { uni.pageScrollTo({ selector: '#post-discussion', duration: 150 }); }
 const limits = ref<WritingLimits | null>(null), configError = ref<string | null>(null), configPending = ref(false);
 let id = 0, epoch = 0, active = false;
 const thread = useCommentThread(() => id, unavailable, () => { void loadPage(); });
@@ -85,6 +83,7 @@ async function loadPage() {
     await detail.load(id);
     if (request !== epoch || !isWritingStateCurrent(generation) || !active || !post.value) return;
     await Promise.all([thread.roots.load(true), loadConfig()]);
+    if (request === epoch && isWritingStateCurrent(generation) && active) { await nextTick(); if (targetComments) { scrollComments(); targetComments = false; } if (targetMenu) { menuOpen.value = true; targetMenu = false; } }
 }
 function report(target: number | null) { reportTarget.value = target; reportOpen.value = true; }
 function manage() { managementOpen.value = true; void thread.hidden.load(true); }
@@ -105,10 +104,10 @@ async function submitComment(body: string) {
     const generation = writingStateGeneration();
     if (await thread.mutate('create', undefined, body, replyTarget.value ?? undefined) && isWritingStateCurrent(generation) && active) { composerKey.value++; replyTarget.value = null; }
 }
-onLoad(query => { id = Number(query?.id); });
+onLoad(query => { id = Number(query?.id); targetComments = query?.comments === '1'; targetMenu = query?.menu === '1'; });
 onShow(() => { active = true; detail.timer.setActive(true); void loadPage(); });
 onHide(() => { active = false; detail.timer.setActive(false); clearLocal(); detail.reset(); });
 onPullDownRefresh(async () => { await loadPage(); uni.stopPullDownRefresh(); });
 const unregister = registerWritingStateReset(clearLocal); onScopeDispose(() => { active = false; clearLocal(); unregister(); });
 </script>
-<style scoped>.page { padding: 28rpx; max-width: 900px; margin: auto; }.detail { display: flex; flex-direction: column; gap: 24rpx; }.title { font-size: 44rpx; font-weight: 700; overflow-wrap: anywhere; }.section { font-size: 36rpx; margin-top: 24rpx; }.actions,.activities { display: flex; flex-wrap: wrap; gap: 12rpx; } button { font-size: 28rpx; }</style>
+<style scoped lang="scss">@import '../styles/social-writing.scss';.detail{background:white;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}.post-heading{display:flex;justify-content:space-between;align-items:center}.post-heading button{margin:0;background:transparent;min-width:44px}.post-heading button::after{border:0}.timestamp{font-size:11px;color:#888;margin:-8px 0 4px 43px}.activities{display:flex;gap:6px;flex-wrap:wrap}.activities button{font-size:12px;background:#fff1ee;color:#a84736;margin:0}.detail :deep(.writing-text){font-size:15px;line-height:1.7}.detail :deep(button){min-height:44px}.detail :deep(textarea){max-width:100%;box-sizing:border-box}</style>

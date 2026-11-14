@@ -50,9 +50,20 @@ test('post-card defends against anonymous fallback identity and stale activity m
     } });
     assert.ok(html.includes('Anonymous'));
     assert.ok(!html.includes('SECRET'));
-    assert.ok(html.includes('&lt;b&gt;Title&lt;/b&gt;'));
+    assert.ok(!html.includes('Title'));
     assert.ok(!html.includes('<img'));
-    assert.ok(html.includes('2 reads'));
+    assert.ok(html.includes('aria-label="2 reads"'));
+});
+test('post action row has accessible zero counts, pressed state and informational reads', async () => {
+    const html = await render('post-action-row', { likeCount: 0, commentCount: 0, readCount: 0, liked: true, pending: true, canLike: true });
+    assert.ok(html.includes('aria-pressed="true"')); assert.ok(html.includes('aria-label="Unlike post, 0 likes"'));
+    assert.ok(html.includes('aria-label="Open comments, 0 comments"')); assert.ok(html.includes('aria-label="0 reads"'));
+    assert.equal((html.match(/<button/g) || []).length, 2); assert.ok(html.includes('disabled'));
+});
+test('post excerpt only offers See more when server counts indicate truncation', async () => {
+    const post = { id: 1, excerpt: 'Hello', body_char_count: 100, is_anonymous: true, activities: [], published_at: '2026-11-15T00:30:00Z', viewer: { has_liked: false }, like_count: 0, read_count: 0, comment_count: 0 };
+    assert.ok((await render('post-card', { post })).includes('See more'));
+    assert.ok(!(await render('post-card', { post: { ...post, body_char_count: 5 } })).includes('See more'));
 });
 test('cursor footer does not offer duplicate actions during loading or on terminal page', async () => {
     const loading = await render('cursor-list-footer', { loading: true, error: 'Retry me', hasMore: true });

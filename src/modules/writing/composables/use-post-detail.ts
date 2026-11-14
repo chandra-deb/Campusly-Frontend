@@ -4,6 +4,7 @@ import type { PublicPostDetail } from '@/app/data/models/writing';
 import { registerWritingStateReset, writingStateGeneration, isWritingStateCurrent } from '../utils';
 import { writingError, writingStatus } from './use-writing-feed';
 import { useReadTimer } from './use-read-timer';
+import { invalidateWritingLists } from '../utils/memory';
 
 export function usePostDetail() {
     const post = ref<PublicPostDetail | null>(null), loading = ref(false), error = ref<string | null>(null), actionError = ref<string | null>(null), pending = ref(false);
@@ -47,6 +48,7 @@ export function usePostDetail() {
                 }
             }
             if (request !== epoch || !isWritingStateCurrent(generation)) return false;
+            invalidateWritingLists();
             if (kind === 'delete') invalidate({ statusCode: 404 });
             return true;
         } catch (e) {
