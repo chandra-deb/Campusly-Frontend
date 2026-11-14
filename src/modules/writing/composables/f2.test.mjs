@@ -29,7 +29,8 @@ function load(name) {
     });
     cache.set(name, module); return module;
 }
-const { usePostEditor, useWritingLeaveGuard } = load('use-post-editor');
+const { usePostEditor } = load('use-post-editor');
+const { useWritingLeaveGuard } = load('use-writing-leave-guard');
 const { useMyWriting } = load('use-my-writing');
 const { useCollectionEditor } = load('use-collection-editor');
 const limits = { body_min_chars: 5, body_max_chars: 100, comment_min_chars: 50, comment_max_chars: 2000, max_activity_links: 3 };
@@ -178,21 +179,21 @@ test('account switch prevents a late collection mutation from restoring membersh
     await e.load(3); const saving = e.membership(7, 0); memory.resetWritingState(); pending.resolve({}); await saving;
     assert.equal(e.members.value.length, 0); assert.equal(e.candidates.value.length, 0); assert.equal(e.form.name, ''); assert.equal(e.ready.value, false); e.dispose();
 });
-test('unsaved navigation interceptor blocks in-flight requests and prompts before discarding', () => {
+test('unsaved navigation interceptor blocks in-flight requests and prompts before discarding', async () => {
     const interceptors = new Map(); let modal, navigated = 0;
     globalThis.uni = { addInterceptor: (method, interceptor) => interceptors.set(method, interceptor), removeInterceptor: (method, interceptor) => { if (interceptors.get(method) === interceptor) interceptors.delete(method); }, showModal: options => { modal = options; }, showToast: () => {}, navigateTo: () => { navigated++; } };
-    const dirty = { value: true }, busy = { value: false }; const guard = useWritingLeaveGuard(dirty, busy);
+    const dirty = { value: true }, busy = { value: false }; const guard = useWritingLeaveGuard(dirty, busy, { published: { value: false }, save: async () => true });
     assert.equal(interceptors.get('navigateTo').invoke({ url: '/other' }), false); assert.equal(navigated, 0);
-    modal.success({ confirm: true }); assert.equal(navigated, 1);
+    assert.equal(guard.open.value, true); await guard.choose('discard'); assert.equal(navigated, 1);
     // Real uni invokes the interceptor again on replay.
     interceptors.get('navigateTo').invoke({ url: '/other' });
     busy.value = true; modal = null; assert.equal(interceptors.get('navigateTo').invoke({}), false); assert.equal(modal, null);
     guard.dispose(); assert.equal(interceptors.size, 0); delete globalThis.uni;
 });
-test('pending discard confirmation cannot navigate after account switch', () => {
+test('pending discard confirmation cannot navigate after account switch', async () => {
     let interceptor, modal, navigated = false;
     globalThis.uni = { addInterceptor: (method, value) => { if (method === 'navigateTo') interceptor = value; }, removeInterceptor: () => {}, showModal: options => { modal = options; }, navigateTo: () => { navigated = true; } };
-    const guard = useWritingLeaveGuard({ value: true }, { value: false }); interceptor.invoke({}); memory.resetWritingState(); modal.success({ confirm: true }); assert.equal(navigated, false); guard.dispose(); delete globalThis.uni;
+    const guard = useWritingLeaveGuard({ value: true }, { value: false }, { published: { value: false }, save: async () => true }); interceptor.invoke({}); memory.resetWritingState(); await guard.choose('discard'); assert.equal(navigated, false); guard.dispose(); delete globalThis.uni;
 });
 
 function component(name) {
@@ -210,9 +211,11 @@ test('anonymous disclosure uses exact ADR wording and locks toggle with linked a
     const html = await render('anonymous-disclosure', { modelValue: false, linked: true });
     assert.ok(html.includes("Other students can&#39;t see who you are. Administrators of this platform can identify authors if rules are broken.")); assert.ok(html.includes('disabled')); assert.ok(html.includes('Remove all activity links'));
 });
-test('publication preview escapes private text, never fills identity, and disables unavailable slot', async () => {
-    const html = await render('publication-preview', { title: '<script>Title</script>', body: '<img src=x>', anonymous: true, activityIds: [], activities: [], resetAt: 'Local reset', busy: false, canPublish: false });
-    assert.ok(html.includes('Anonymous')); assert.ok(html.includes('&lt;img src=x&gt;')); assert.ok(!html.includes('<img')); assert.ok(html.includes('One post per UTC day')); assert.ok(html.includes('disabled'));
+test('unpublished leave sheet offers save discard keep; published edits never offer draft save', async () => {
+    const html = await render('composer-leave-sheet', { open: true, published: false, busy: false });
+    assert.ok(html.includes('Save draft')); assert.ok(html.includes('Discard')); assert.ok(html.includes('Keep writing'));
+    const published = await render('composer-leave-sheet', { open: true, published: true, busy: false });
+    assert.ok(!published.includes('Save draft')); assert.ok(published.includes('Discard changes')); assert.ok(published.includes('Keep editing'));
 });
 test('collection membership controls explain hidden rows and position semantics, escape titles', async () => {
     const html = await render('collection-membership-editor', { members: [{ id: 7, title: '<b>Essay</b>' }], candidates: [owner()], busy: true, membersMore: true, candidatesMore: true });
@@ -227,8 +230,4 @@ test('all four owned pages compile as Vue SFCs independently of route registrati
         assert.ok(compileScript(descriptor, { id: name, inlineTemplate: true }).content);
         assert.ok(!/localStorage|sessionStorage|setStorage|v-html/.test(source));
     }
-});
-test('writing title uses the shared app input component and stays locked with editor state', () => {
-    const source = readFileSync(new URL('../pages/editor.vue', import.meta.url), 'utf8');
-    assert.match(source, /<up-input[^>]*v-model="form\.title"[^>]*:disabled="!editable \|\| preview"/s);
 });

@@ -1,4 +1,4 @@
-import { computed, getCurrentScope, onScopeDispose, reactive, ref, type Ref } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, reactive, ref } from 'vue';
 import * as api from '@/app/data/api/writing';
 import type { OwnerPostDetail, WritingConfig, WritingState } from '@/app/data/models/writing';
 import { normalizeWritingText, validateWritingText } from '@/modules/writing/utils/text';
@@ -24,36 +24,6 @@ export function writingErrorMessage(error: unknown): string {
         INVALID_TEXT: 'Remove unsupported control characters from the text.',
     };
     return messages[code ?? ''] ?? 'Unable to complete this request. Please try again.';
-}
-
-/** H5 unload plus uni-app navigation. Prompts never copy private content. */
-export function useWritingLeaveGuard(dirty: Ref<boolean>, busy: Ref<boolean>) {
-    let active = true, bypass = false, prompting = false;
-    const methods = ['navigateTo', 'redirectTo', 'reLaunch', 'switchTab', 'navigateBack'] as const;
-    const interceptors = methods.map(method => ({
-        invoke(options: Record<string, unknown>) {
-            if (!active || bypass || (!dirty.value && !busy.value)) { bypass = false; return; }
-            if (busy.value) { uni.showToast({ title: 'Wait for the current request.', icon: 'none' }); return false; }
-            if (!prompting) {
-                prompting = true; const generation = writingStateGeneration();
-                uni.showModal({ title: 'Discard unsaved changes?', content: 'Unsaved text exists only in this page memory.', success: result => {
-                    prompting = false;
-                    if (result.confirm && active && isWritingStateCurrent(generation)) { bypass = true; (uni[method] as (options: object) => void)(options); }
-                }, fail: () => { prompting = false; } });
-            }
-            return false;
-        },
-    }));
-    methods.forEach((method, index) => uni.addInterceptor(method, interceptors[index]));
-    const unload = (event: BeforeUnloadEvent) => { if (active && (dirty.value || busy.value)) { event.preventDefault(); event.returnValue = ''; } };
-    if (typeof window !== 'undefined') window.addEventListener('beforeunload', unload);
-    const unregister = registerWritingStateReset(() => { active = false; bypass = prompting = false; });
-    function dispose() { active = false; unregister(); methods.forEach((method, index) => (uni.removeInterceptor as (method: string, interceptor: object) => void)(method, interceptors[index])); if (typeof window !== 'undefined') window.removeEventListener('beforeunload', unload); }
-    if (getCurrentScope()) onScopeDispose(dispose);
-    return { activate: () => { active = true; }, deactivate: () => { active = false; }, back: () => {
-        if (!active || bypass || (!dirty.value && !busy.value)) return false;
-        uni.navigateBack(); return true;
-    }, dispose };
 }
 
 /** Private component memory only. API injection is for tests, never a production fallback. */

@@ -9,4 +9,4 @@ defineEmits<{ 'update:modelValue': [value: boolean] }>();
         <text v-if="linked">Remove all activity links before choosing anonymous. Activity reflections are named.</text>
     </view>
 </template>
-<style scoped>.disclosure { padding: 16px; background: #fff4df; border-radius: 12px; } text { display: block; line-height: 1.6; } button { margin: 12px 0; }</style>
+<style scoped>.disclosure { padding: 10px; background: #fff6ef; border-radius: 12px; } text { display: block; line-height: 1.6;font-size:12px;color:#666 } button { margin: 8px 0 0;min-height:44px;font-size:13px;background:white }button:focus-visible{outline:2px solid #E63946}</style>
