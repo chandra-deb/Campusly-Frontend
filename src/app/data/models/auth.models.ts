@@ -26,6 +26,8 @@ export interface RefreshTokenRequest {
 }
 
 export interface AuthMeResponse {
+    /** Server-backed account type, not an organization role. */
+    user_type?: 'STUDENT' | 'ADMIN';
     id?: number;
     email?: string;
     email_verified?: boolean;
