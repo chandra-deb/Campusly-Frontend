@@ -6,7 +6,7 @@
             <text>{{ profile.published_post_count }} named posts · {{ profile.collection_count }} collections</text>
             <text>Only public, named writing appears here.</text>
             <text class="section">Posts</text>
-            <post-card v-for="post in posts.items.value" :key="post.id" :post="post" @open="openPost" @profile="openProfile" @activity="openActivity" />
+            <post-card v-for="post in posts.items.value" :key="post.id" :post="post" :can-like="social.canLike.value" :pending="social.pending.value[post.id]" :action-error="social.errors.value[post.id]" @open="openPost" @profile="openProfile" @activity="openActivity" @like="social.like" @comment="social.comment" @menu="social.menu" />
             <writing-empty-state v-if="!posts.items.value.length && !posts.loading.value && !posts.error.value" title="No public named posts" />
             <cursor-list-footer :loading="posts.loading.value" :error="posts.error.value" :has-more="posts.hasMore.value" @load-more="posts.load()" @retry="posts.load()" />
             <text class="section">Collections</text>
@@ -27,6 +27,7 @@ import { getWritingProfile, getStudentPosts, getStudentCollections } from '@/app
 import type { WritingProfile, CollectionResponse } from '@/app/data/models/writing';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useWritingFeed, writingError } from '../composables/use-writing-feed';
+import { usePostInteractions } from '../composables/use-post-interactions';
 import { registerWritingStateReset, writingStateGeneration, isWritingStateCurrent } from '../utils';
 import PostCard from '../components/post-card.vue';
 import WritingText from '../components/writing-text.vue';
@@ -36,6 +37,7 @@ const profile = ref<WritingProfile | null>(null), busy = ref(false), error = ref
 let id = 0, epoch = 0;
 function unavailable() { clear(); error.value = 'This writing profile is unavailable.'; }
 const posts = useWritingFeed(params => getStudentPosts(id, params), unavailable);
+const social = usePostInteractions(posts.items);
 const collections = useWritingFeed<CollectionResponse>(params => getStudentCollections(id, params), unavailable);
 function clear() { epoch++; profile.value = null; busy.value = false; error.value = null; posts.reset(); collections.reset(); }
 async function load() {
@@ -58,4 +60,4 @@ onLoad(query => { id = Number(query?.student_id); }); onShow(load); onHide(clear
 onPullDownRefresh(async () => { await load(); uni.stopPullDownRefresh(); });
 const unregister = registerWritingStateReset(clear); onScopeDispose(() => { clear(); unregister(); });
 </script>
-<style scoped>.page { padding: 28rpx; max-width: 900px; margin: auto; }.heading { display: block; font-size: 40rpx; font-weight: 600; }.section { display: block; margin: 32rpx 0 16rpx; font-size: 34rpx; }.collection { padding: 24rpx; background: #f6f7f9; margin-bottom: 16rpx; border-radius: 16rpx; }</style>
+<style scoped lang="scss">@import '../styles/social-writing.scss';.collection{padding:12px;background:white;border-radius:14px;margin-bottom:10px}.collection button{background:transparent;margin:0;font-size:14px}</style>

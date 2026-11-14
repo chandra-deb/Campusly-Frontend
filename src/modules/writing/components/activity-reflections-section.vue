@@ -8,9 +8,11 @@ import { useAuthStore } from '@/app/store/auth.store';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import PostCard from './post-card.vue';
 import CursorListFooter from './cursor-list-footer.vue';
+import { usePostInteractions } from '../composables/use-post-interactions';
 const props = withDefaults(defineProps<{ activityId: number; full?: boolean }>(), { full: false });
 const auth = useAuthStore();
 const items = ref<PublicPostSummary[]>([]), enabled = ref(false), eligible = ref(false), loading = ref(false), eligibilityLoading = ref(false);
+const social = usePostInteractions(items);
 const error = ref(''), eligibilityError = ref(''), cursor = ref<string | null>(null), hasMore = ref(false);
 let epoch = 0, active = false;
 function clear() { epoch++; items.value = []; enabled.value = false; eligible.value = false; loading.value = false; eligibilityLoading.value = false; error.value = ''; eligibilityError.value = ''; cursor.value = null; hasMore.value = false; }
@@ -18,7 +20,7 @@ function stop() { active = false; clear(); }
 const unregister = registerWritingStateReset(stop);
 const validId = () => Number.isSafeInteger(props.activityId) && props.activityId > 0;
 async function checkEligibility(token: number, generation: number) {
-    if (auth.user.value?.user_type === 'ADMIN') return;
+    if (auth.user.value?.user_type !== 'STUDENT') return;
     const current = () => active && token === epoch && isWritingStateCurrent(generation);
     eligibilityLoading.value = true;
     try {
@@ -87,11 +89,11 @@ function write() { if (active && enabled.value && eligible.value) navigate(APP_R
   <text v-if="full && !enabled && !loading && !error">Writing is temporarily unavailable.</text>
   <button v-if="eligible" @click="write">Write a reflection</button><text v-else-if="eligibilityLoading">Checking attendance eligibility…</text>
   <view v-if="eligibilityError"><text role="alert">{{ eligibilityError }}</text><button :disabled="eligibilityLoading || loading" @click="refresh">Retry eligibility</button></view>
-  <PostCard v-for="post in items" :key="post.id" :post="post" @open="navigate(APP_ROUTES.WRITING_POST_DETAIL, 'id', $event)" @profile="navigate(APP_ROUTES.WRITING_PROFILE, 'student_id', $event)" @activity="navigate(APP_ROUTES.STUDENT_ACTIVITY_DETAIL, 'id', $event)" />
+  <PostCard v-for="post in items" :key="post.id" :post="post" :can-like="social.canLike.value" :pending="social.pending.value[post.id]" :action-error="social.errors.value[post.id]" @open="navigate(APP_ROUTES.WRITING_POST_DETAIL, 'id', $event)" @profile="navigate(APP_ROUTES.WRITING_PROFILE, 'student_id', $event)" @activity="navigate(APP_ROUTES.STUDENT_ACTIVITY_DETAIL, 'id', $event)" @like="social.like" @comment="social.comment" @menu="social.menu" />
   <text v-if="enabled && !loading && !error && !items.length">No reflections yet. Eligible attendees can write the first one.</text>
   <button v-if="!full && enabled && !error" @click="navigate(APP_ROUTES.ACTIVITY_REFLECTIONS, 'activityId', activityId)">View all reflections</button>
   <button v-if="full && enabled" :disabled="loading" @click="refresh">Refresh reflections</button>
   <CursorListFooter v-if="full || loading || error" :loading="loading" :has-more="full && hasMore" :error="error || null" @load-more="loadMore" @retry="items.length && hasMore ? loadMore() : refresh()" />
  </view>
 </template>
-<style scoped>.reflections{display:flex;flex-direction:column;gap:14px;background:#f8fafc;padding:18px;border-radius:16px;overflow-wrap:anywhere}.heading{font-size:24px;font-weight:600}</style>
+<style scoped>.reflections{display:flex;flex-direction:column;gap:10px;background:#f5f5f5;padding:12px;border-radius:14px;overflow-wrap:anywhere;font-size:13px;color:#666}.heading{font-size:16px;font-weight:600;color:#262626}.reflections>button{min-height:44px;font-size:13px;background:white}.reflections>button:focus-visible{outline:2px solid #E63946}</style>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 withDefaults(defineProps<{ title?: string; description?: string; actionLabel?: string; disabled?: boolean }>(), {
-    title: 'No writing yet', description: 'Thoughtful, text-only writing from your campus.', actionLabel: '', disabled: false,
+    title: 'No posts yet', description: 'Share something from campus life.', actionLabel: '', disabled: false,
 });
 const emit = defineEmits<{ action: [] }>();
 </script>

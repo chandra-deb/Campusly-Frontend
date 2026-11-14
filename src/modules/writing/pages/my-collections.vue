@@ -22,4 +22,4 @@ function remove(id: number) {
         <button v-if="hasMore" :disabled="busy" @click="list.load()">Load more</button><button :disabled="busy" @click="list.load(true)">{{ error ? 'Retry / refresh' : 'Refresh' }}</button>
     </view>
 </template>
-<style scoped>.page { max-width: 760px; margin: auto; padding: 20px; } text { display: block; line-height: 1.6; margin: 8px 0; } .heading { font-size: 24px; font-weight: 700; } .card { border: 1px solid #ddd; border-radius: 12px; margin-top: 16px; padding: 16px; } .description { white-space: pre-wrap; overflow-wrap: anywhere; } button { margin-top: 8px; }</style>
+<style scoped lang="scss">@import '../styles/social-writing.scss';text{display:block;line-height:1.6;font-size:13px;margin:6px 0}.card{background:white;border-radius:14px;padding:14px;margin-top:10px}.description{white-space:pre-wrap;overflow-wrap:anywhere}button{margin-top:8px;background:white}.heading{font-size:18px}</style>

@@ -153,6 +153,12 @@ test('compiled discussion UI escapes bodies, masks Author/tombstones, and never 
     const visible = await renderToString(createSSRApp({ render: () => h(component, { comment: { ...root, unavailable: false, author_label: 'STUDENT', body: 'Root' }, replies: [reply], canComment: true }) }));
     assert.equal((visible.match(/Reply to comment/g) || []).length, 1);
 });
+test('comment moderation is contextual instead of a permanent row of destructive actions', async () => {
+    const loader = harness(), component = loader.load('../components/comment-thread.vue').default;
+    const comment = { id: 1, parent_id: null, body: 'Campus', author: { student_id: 1, name: 'Student' }, author_label: 'STUDENT', created_at: '2026-11-15T00:00:00Z', unavailable: false, reply_count: 0, viewer: { can_delete: true, can_hide: true } };
+    const html = await renderToString(createSSRApp({ render: () => h(component, { comment, canComment: true }) }));
+    assert.ok(html.includes('Comment options')); assert.ok(!html.includes('Delete this comment')); assert.ok(!html.includes('Report this comment'));
+});
 test('compiled composer enforces server bounds and anonymous reply disclosure; report sheet labels exact target', async () => {
     const loader = harness();
     const composer = loader.load('../components/comment-composer.vue').default;

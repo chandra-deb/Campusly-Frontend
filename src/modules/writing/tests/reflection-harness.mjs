@@ -22,6 +22,9 @@ export function harness(api = {}) {
             if (dependency === '@/modules/writing/utils') return utils;
             if (dependency === '@/app/store/auth.store') return {useAuthStore: () => ({user: Vue.ref({user_type: 'STUDENT'})})};
             if (dependency === '@/app/routes/app-routes') return routes;
+            if (dependency === '../utils' || dependency.endsWith('/utils/memory')) return utils;
+            if (dependency.startsWith('../composables/')) return load(dependency + '.ts');
+            if (dependency.startsWith('./use-')) return load('../composables/' + dependency.slice(2) + '.ts');
             if (dependency.endsWith('.vue')) return {default: {}};
             return require(dependency);
         }, module, module.exports);

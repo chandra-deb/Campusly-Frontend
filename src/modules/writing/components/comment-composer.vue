@@ -20,4 +20,4 @@ watch(() => [props.parentId, props.resetKey], () => { body.value = ''; }, { flus
 const unregister = registerWritingStateReset(() => { body.value = ''; });
 onScopeDispose(unregister);
 </script>
-<style scoped>.composer { display: flex; flex-direction: column; gap: 16rpx; padding: 20rpx; background: #f6f7f9; border-radius: 16rpx; } textarea { width: 100%; box-sizing: border-box; padding: 16rpx; background: white; }</style>
+<style scoped>.composer{display:flex;flex-direction:column;gap:8px;padding:12px;background:#f7f7f7;border-radius:12px;font-size:12px;color:#666}textarea{width:100%;box-sizing:border-box;padding:12px;background:white;min-height:110px;font-size:16px;border-radius:10px;overflow-wrap:anywhere}button{min-height:44px;font-size:13px;background:linear-gradient(135deg,#E63946,#FF8C42);color:white;margin:0}button[disabled]{opacity:.5}button:focus-visible,textarea:focus-visible{outline:2px solid #E63946;outline-offset:2px}</style>

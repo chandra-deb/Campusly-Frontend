@@ -6,4 +6,4 @@ const activityId = ref(0);
 onLoad(query => { const value = String(query?.activityId || ''); activityId.value = /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : 0; });
 </script>
 <template><view class="page"><ActivityReflectionsSection :activity-id="activityId" full /></view></template>
-<style scoped>.page{max-width:800px;margin:auto;padding:20px}</style>
+<style scoped lang="scss">@import '../styles/social-writing.scss';</style>

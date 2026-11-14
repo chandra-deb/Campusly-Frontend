@@ -2,11 +2,13 @@
 import { ref } from 'vue';
 import { onLoad, onShow, onHide, onUnload, onBackPress } from '@dcloudio/uni-app';
 import { useCollectionEditor } from '../composables/use-collection-editor';
-import { useWritingLeaveGuard } from '../composables/use-post-editor';
+import { useWritingLeaveGuard } from '../composables/use-writing-leave-guard';
+import ComposerLeaveSheet from '../components/composer-leave-sheet.vue';
 import CollectionMembershipEditor from '../components/collection-membership-editor.vue';
 const editor = useCollectionEditor();
 const { collection, form, members, candidates, busy, ready, dirty, error, notice, membersMore, candidatesMore } = editor;
-const guard = useWritingLeaveGuard(dirty, busy);
+const guard = useWritingLeaveGuard(dirty, busy, { published: ref(true), save: async () => false });
+const leaveOpen = guard.open;
 let id: number | undefined;
 const validRoute = ref(true);
 onLoad(query => { const param = query?.collection_id ?? query?.id; id = param !== undefined ? Number(param) : undefined; if ((query?.collection_id !== undefined && query?.id !== undefined && query.collection_id !== query.id) || (id !== undefined && (!Number.isSafeInteger(id) || id <= 0))) { validRoute.value = false; error.value = 'Invalid collection link.'; return; } void editor.load(id); });
@@ -27,5 +29,6 @@ onBackPress(event => event.from === 'navigateBack' ? false : guard.back());
             <text v-else>Save the collection before adding posts.</text>
         </template>
     </view>
+    <ComposerLeaveSheet :open="leaveOpen" :published="true" :busy="busy" @choose="guard.choose" />
 </template>
-<style scoped>.page { max-width: 760px; margin: auto; padding: 20px; } text, label { display: block; margin: 10px 0; line-height: 1.6; } .heading { font-size: 24px; font-weight: 700; } input, textarea { width: 100%; box-sizing: border-box; padding: 12px; background: #f1f5f9; border: 1px solid #cad5e2; border-radius: 8px; } textarea { height: 140px; } button { margin: 12px 0; }</style>
+<style scoped lang="scss">@import '../styles/social-writing.scss';text,label{display:block;margin:8px 0;line-height:1.6;font-size:13px}input,textarea{width:100%;box-sizing:border-box;padding:12px;background:white;border:1px solid #e5e5e5;border-radius:10px;font-size:16px}textarea{height:140px}button{margin:10px 0;background:white}.heading{font-size:18px}</style>

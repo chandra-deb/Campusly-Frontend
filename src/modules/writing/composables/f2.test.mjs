@@ -6,6 +6,7 @@ import ts from 'typescript';
 import * as memory from '../utils/memory.ts';
 import * as text from '../utils/text.ts';
 import * as pagination from '../utils/pagination.ts';
+import * as time from '../utils/time.ts';
 import { parse, compileScript } from '@vue/compiler-sfc';
 import { createSSRApp, h } from 'vue';
 import { renderToString } from '@vue/server-renderer';
@@ -20,6 +21,7 @@ function load(name) {
     if (cache.has(name)) return cache.get(name);
     const module = compile(readFileSync(new URL(`./${name}.ts`, import.meta.url), 'utf8'), dependency => {
         if (dependency === 'vue') return require('vue');
+        if (dependency.endsWith('/time')) return time;
         if (dependency === '@/app/data/api/writing') return {};
         if (dependency.endsWith('/memory')) return memory;
         if (dependency.endsWith('/text')) return text;
@@ -202,6 +204,7 @@ function component(name) {
     const script = compileScript(descriptor, { id: name, inlineTemplate: true, templateOptions: { compilerOptions: { isCustomElement: tag => tag === 'view' || tag === 'text' } } });
     return compile(script.content, dependency => {
         if (dependency === 'vue') return require('vue');
+        if (dependency.endsWith('/time')) return time;
         if (dependency.endsWith('.vue')) return { default: component(dependency.slice(2, -4)) };
         throw new Error(`Unexpected dependency ${dependency}`);
     }).default;
@@ -217,11 +220,11 @@ test('unpublished leave sheet offers save discard keep; published edits never of
     const published = await render('composer-leave-sheet', { open: true, published: true, busy: false });
     assert.ok(!published.includes('Save draft')); assert.ok(published.includes('Discard changes')); assert.ok(published.includes('Keep editing'));
 });
-test('collection membership controls explain hidden rows and position semantics, escape titles', async () => {
-    const html = await render('collection-membership-editor', { members: [{ id: 7, title: '<b>Essay</b>' }], candidates: [owner()], busy: true, membersMore: true, candidatesMore: true });
+test('collection membership controls explain hidden rows and position semantics, escape body excerpts', async () => {
+    const html = await render('collection-membership-editor', { members: [{ id: 7, excerpt: '<b>Campus post</b>', published_at: '2026-11-15T00:00:00Z' }], candidates: [owner()], busy: true, membersMore: true, candidatesMore: true });
     assert.ok(html.includes('Hidden members are not shown and remain linked'));
     assert.ok(html.includes('Existing position values are not returned'));
-    assert.ok(html.includes('&lt;b&gt;Essay&lt;/b&gt;')); assert.ok(!html.includes('<b>Essay</b>')); assert.ok(html.includes('disabled'));
+    assert.ok(html.includes('&lt;b&gt;Campus post&lt;/b&gt;')); assert.ok(!html.includes('<b>Campus post</b>')); assert.ok(html.includes('disabled'));
 });
 test('all four owned pages compile as Vue SFCs independently of route registration', () => {
     for (const name of ['editor', 'my-writing', 'my-collections', 'collection-editor']) {
