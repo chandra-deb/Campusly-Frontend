@@ -50,7 +50,7 @@
       ]
     },
     {
-      "source": "/webpushr-sw.js",
+      "source": "/OneSignalSDKWorker.js",
       "headers": [
         {
           "key": "Cache-Control",
