@@ -32,7 +32,7 @@ function load(name) {
 const { usePostEditor, useWritingLeaveGuard } = load('use-post-editor');
 const { useMyWriting } = load('use-my-writing');
 const { useCollectionEditor } = load('use-collection-editor');
-const limits = { title_min_chars: 5, title_max_chars: 150, body_min_chars: 5, body_max_chars: 100, comment_min_chars: 50, comment_max_chars: 2000, max_activity_links: 3 };
+const limits = { body_min_chars: 5, body_max_chars: 100, comment_min_chars: 50, comment_max_chars: 2000, max_activity_links: 3 };
 const state = () => ({ server_now: '2026-11-15T23:59:00Z', can_publish: true, next_post_available_at: '2026-11-15T23:59:00Z', limits: { ...limits } });
 const owner = (overrides = {}) => ({ id: 7, title: 'Title', body: 'My body', body_char_count: 7, status: 'DRAFT', is_anonymous: false, activity_ids: [], activities: [], created_at: '2026-11-15T23:59:00Z', updated_at: '2026-11-15T23:59:00Z', published_at: null, edited_at: null, hidden_at: null, hidden_reason: null, version: 1, like_count: 0, read_count: 0, comment_count: 0, can_publish: true, next_post_available_at: state().next_post_available_at, ...overrides });
 const page = (items, cursor = null) => ({ items, has_more: cursor !== null, next_cursor: cursor });
@@ -44,16 +44,16 @@ test('T01 draft minimum is zero, publication uses actual server limits and norma
     let saves = 0, publishes = 0;
     const e = usePostEditor(client({ createPost: async data => { saves++; return owner(data); }, publishPost: async () => { publishes++; return owner(); } }));
     await e.load(); assert.equal(await e.save(), true); assert.equal(saves, 1);
-    e.form.title = '    '; e.form.body = ' \n '.repeat(10); e.showPreview();
-    assert.equal(e.preview.value, false); assert.match(e.error.value, /shorter/); assert.equal(e.counts.value.body, 0);
-    e.form.title = 'Hello'; e.form.body = '字'.repeat(101); assert.equal(await e.save(), false); assert.equal(publishes, 0); e.dispose();
+    e.form.body = ' \n '.repeat(10); assert.equal(await e.publish(), false);
+    assert.match(e.error.value, /shorter/); assert.equal(e.counts.value.body, 0);
+    e.form.body = '字'.repeat(101); assert.equal(await e.save(), false); assert.equal(publishes, 0); e.dispose();
 });
-test('T06 published save sends only title/body/version and accepts normalized server copy', async () => {
+test('T06 published save sends only body/version and accepts normalized server copy', async () => {
     let request;
-    const e = usePostEditor(client({ getMyPost: async () => owner({ status: 'PUBLISHED', version: 9 }), updatePost: async (id, data) => { request = { id, data }; return owner({ ...data, status: 'PUBLISHED', title: 'Normalized', version: 10 }); } }));
-    await e.load(7); e.form.title = 'Edited'; await e.save();
-    assert.deepEqual(Object.keys(request.data).sort(), ['body', 'expected_version', 'title']); assert.equal(request.data.expected_version, 9);
-    assert.equal(e.form.title, 'Normalized'); assert.equal(e.dirty.value, false); e.dispose();
+    const e = usePostEditor(client({ getMyPost: async () => owner({ status: 'PUBLISHED', version: 9 }), updatePost: async (id, data) => { request = { id, data }; return owner({ ...data, status: 'PUBLISHED', body: 'Normalized', version: 10 }); } }));
+    await e.load(7); e.form.body = 'Edited'; await e.save();
+    assert.deepEqual(Object.keys(request.data).sort(), ['body', 'expected_version']); assert.equal(request.data.expected_version, 9);
+    assert.equal(e.form.body, 'Normalized'); assert.equal(e.dirty.value, false); e.dispose();
 });
 test('T06 stale save preserves edits, blocks overwrite and reload explicitly discards them', async () => {
     let version = 1, writes = 0;
@@ -65,25 +65,25 @@ test('T06 stale save preserves edits, blocks overwrite and reload explicitly dis
 test('T04 publish serializes save version and prevents overlapping publication', async () => {
     const waiting = deferred(); let calls = 0, request;
     const e = usePostEditor(client({ updatePost: async () => owner({ body: 'Edited body', version: 8 }), publishPost: async (id, data) => { calls++; request = { id, data }; return waiting.promise; } }));
-    await e.load(7); e.form.body = 'Edited body'; e.showPreview(); const pending = e.publish(); await Promise.resolve(); await e.publish();
+    await e.load(7); e.form.body = 'Edited body'; const pending = e.publish(); await Promise.resolve(); await e.publish();
     assert.equal(calls, 1); assert.deepEqual(request, { id: 7, data: { expected_version: 8 } });
     waiting.resolve(owner({ status: 'PUBLISHED', version: 9 })); await pending; assert.equal(e.published.value, true); e.dispose();
 });
 test('T04 uncertain publish fetches same private id without creating/re-publishing', async () => {
     let reads = 0, creates = 0, publishes = 0; const ids = [];
     const e = usePostEditor(client({ createPost: async () => { creates++; return owner(); }, getMyPost: async id => { ids.push(id); return owner({ status: ++reads > 1 ? 'PUBLISHED' : 'DRAFT' }); }, publishPost: async () => { publishes++; throw new Error('network'); } }));
-    await e.load(7); e.showPreview(); await e.publish();
+    await e.load(7); await e.publish();
     assert.deepEqual(ids, [7, 7]); assert.equal(e.published.value, true); assert.equal(creates, 0); assert.equal(publishes, 1); e.dispose();
 });
 test('uncertain publication recovery failure blocks retries until same-id check succeeds', async () => {
     let reads = 0, publishes = 0;
     const e = usePostEditor(client({ getMyPost: async () => { if (++reads > 1) throw new Error('network'); return owner(); }, publishPost: async () => { publishes++; throw new Error('network'); } }));
-    await e.load(7); e.showPreview(); await e.publish(); await e.publish(); await e.save();
+    await e.load(7); await e.publish(); await e.publish(); await e.save();
     assert.equal(e.uncertain.value, true); assert.equal(publishes, 1); e.dispose();
 });
 test('T05 daily-limit error keeps saved draft and server reset, permits saving', async () => {
     const e = usePostEditor(client({ publishPost: async () => { throw { ...conflict('DAILY_POST_LIMIT_REACHED'), data: { details: { code: 'DAILY_POST_LIMIT_REACHED', server_now: '2026-11-15T23:59:59Z', next_post_available_at: '2026-11-16T00:00:00Z' } } }; } }));
-    await e.load(7); e.showPreview(); await e.publish();
+    await e.load(7); await e.publish();
     assert.equal(e.post.value.status, 'DRAFT'); assert.equal(e.availability.value.can_publish, false); assert.equal(e.availability.value.next_post_available_at, '2026-11-16T00:00:00Z');
     e.form.body = 'Still editable'; assert.equal(await e.save(), true); e.dispose();
 });
@@ -91,7 +91,7 @@ test('T11 anonymous-linked and max-three invalid states cannot save; publication
     const e = usePostEditor(client({ publishPost: async () => { throw conflict('ACTIVITY_NOT_ELIGIBLE'); } }));
     await e.load(7); e.form.is_anonymous = true; e.form.activity_ids = [1]; assert.equal(await e.save(), false);
     e.form.is_anonymous = false; e.form.activity_ids = [1, 2, 3, 4]; assert.equal(await e.save(), false);
-    e.form.activity_ids = [1, 2, 3]; e.showPreview(); await e.publish(); assert.match(e.error.value, /no longer eligible/); assert.equal(e.post.value.status, 'DRAFT'); e.dispose();
+    e.form.activity_ids = [1, 2, 3]; await e.publish(); assert.match(e.error.value, /no longer eligible/); assert.equal(e.post.value.status, 'DRAFT'); e.dispose();
 });
 test('T21 hidden private post remains inspectable but cannot edit; 404 clears old body', async () => {
     let missing = false;
@@ -145,8 +145,19 @@ test('T17 position validation, NULL membership and reorder reset pagination', as
 test('uncertain draft creation is never repeated by another save or publish', async () => {
     let creates = 0;
     const e = usePostEditor(client({ createPost: async () => { creates++; throw new Error('network'); } }));
-    await e.load(); e.form.title = 'A title'; e.form.body = 'My private body'; await e.save(); await e.save(); e.showPreview(); await e.publish();
+    await e.load(); e.form.body = 'My private body'; await e.save(); await e.save(); await e.publish();
     assert.equal(creates, 1); assert.equal(e.creationUncertain.value, true); assert.equal(e.form.body, 'My private body'); assert.match(e.error.value, /avoid duplicate/); e.dispose();
+});
+test('new writing posts directly without a manual save or preview and omits title', async () => {
+    const calls = [];
+    const e = usePostEditor(client({ createPost: async data => { calls.push(['create', data]); return owner({ ...data, version: 4 }); }, publishPost: async (id, data) => { calls.push(['publish', id, data]); return owner({ status: 'PUBLISHED' }); } }));
+    await e.load(); e.form.body = 'Campus life'; assert.equal(await e.publish(), true);
+    assert.deepEqual(calls, [['create', { body: 'Campus life', is_anonymous: false, activity_ids: [] }], ['publish', 7, { expected_version: 4 }]]); e.dispose();
+});
+test('unavailable posting makes no persistence request but still allows draft saving', async () => {
+    let creates = 0;
+    const e = usePostEditor(client({ getWritingState: async () => ({ ...state(), can_publish: false }), createPost: async data => { creates++; return owner(data); } }));
+    await e.load(); e.form.body = 'Keep composing'; assert.equal(await e.publish(), false); assert.equal(creates, 0); assert.equal(await e.save(), true); e.dispose();
 });
 test('T23 disabled config prevents private API reads and editing', async () => {
     let privateReads = 0;

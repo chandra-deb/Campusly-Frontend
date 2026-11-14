@@ -11,7 +11,7 @@ export function writingErrorMessage(error: unknown): string {
     const code = writingErrorCode(error) || (error as { code?: string })?.code;
     const messages: Record<string, string> = {
         STALE_WRITE: 'This post changed elsewhere. Reload the server copy before saving again; reloading discards your unsaved edits.',
-        DAILY_POST_LIMIT_REACHED: 'Your UTC-day posting slot is used. Your draft is still available to save.',
+        DAILY_POST_LIMIT_REACHED: 'You have already posted today. You can keep writing and save a private draft.',
         ACTIVITY_NOT_ELIGIBLE: 'An activity is no longer eligible. Remove it or refresh the eligible activities and choose again.',
         ANONYMOUS_ACTIVITY_CONFLICT: 'Remove all activity links before choosing anonymous.',
         POST_NOT_EDITABLE: 'This post cannot be edited. Reload to check its status.',
@@ -61,9 +61,9 @@ export function usePostEditor(client = api) {
     const post = ref<OwnerPostDetail | null>(null);
     const config = ref<WritingConfig | null>(null);
     const availability = ref<WritingState | null>(null);
-    const form = reactive({ title: '', body: '', is_anonymous: false, activity_ids: [] as number[] });
+    const form = reactive({ body: '', is_anonymous: false, activity_ids: [] as number[] });
     const busy = ref(false), loading = ref(false), error = ref(''), notice = ref('');
-    const stale = ref(false), uncertain = ref(false), creationUncertain = ref(false), preview = ref(false), blocked = ref(false);
+    const stale = ref(false), uncertain = ref(false), creationUncertain = ref(false), blocked = ref(false);
     let epoch = 0, baseline = JSON.stringify(form), resourceId: number | undefined;
     const snapshot = () => JSON.stringify(form);
     const dirty = computed(() => snapshot() !== baseline);
@@ -71,13 +71,13 @@ export function usePostEditor(client = api) {
     const editable = computed(() => !blocked.value && !!config.value?.enabled && !post.value?.hidden_at && !busy.value && !loading.value && !stale.value && !uncertain.value && !creationUncertain.value);
     const limits = computed(() => availability.value?.limits ?? config.value?.limits);
     const counts = computed(() => {
-        try { return { title: normalizeWritingText(form.title, 'title').char_count, body: normalizeWritingText(form.body).char_count }; }
-        catch { return { title: 'Invalid', body: 'Invalid' }; }
+        try { return { body: normalizeWritingText(form.body).char_count }; }
+        catch { return { body: 'Invalid' }; }
     });
     function reset() {
         epoch++; resourceId = undefined; post.value = null; config.value = null; availability.value = null;
-        Object.assign(form, { title: '', body: '', is_anonymous: false, activity_ids: [] }); baseline = snapshot();
-        busy.value = loading.value = stale.value = uncertain.value = creationUncertain.value = preview.value = false;
+        Object.assign(form, { body: '', is_anonymous: false, activity_ids: [] }); baseline = snapshot();
+        busy.value = loading.value = stale.value = uncertain.value = creationUncertain.value = false;
         blocked.value = true; error.value = notice.value = '';
     }
     const unregister = registerWritingStateReset(reset);
@@ -87,8 +87,8 @@ export function usePostEditor(client = api) {
     function current(t: ReturnType<typeof token>) { return t.epoch === epoch && isWritingStateCurrent(t.generation); }
     function accept(value: OwnerPostDetail) {
         post.value = value; resourceId = value.id;
-        Object.assign(form, { title: value.title, body: value.body, is_anonymous: value.is_anonymous, activity_ids: [...value.activity_ids] });
-        baseline = snapshot(); stale.value = uncertain.value = preview.value = false;
+        Object.assign(form, { body: value.body, is_anonymous: value.is_anonymous, activity_ids: [...value.activity_ids] });
+        baseline = snapshot(); stale.value = uncertain.value = false;
     }
     function handleError(e: unknown) {
         error.value = writingErrorMessage(e);
@@ -123,13 +123,12 @@ export function usePostEditor(client = api) {
     }
     function validate(forPublication: boolean) {
         const l = limits.value; if (!l) throw new Error('Limits unavailable');
-        validateWritingText(form.title, 'title', forPublication ? l.title_min_chars : 0, l.title_max_chars);
         validateWritingText(form.body, 'body', forPublication ? l.body_min_chars : 0, l.body_max_chars);
         if (form.is_anonymous && form.activity_ids.length) throw { code: 'ANONYMOUS_ACTIVITY_CONFLICT' };
         if (new Set(form.activity_ids).size !== form.activity_ids.length || form.activity_ids.length > Math.min(3, l.max_activity_links)) throw new Error('Invalid activity links');
     }
     async function persist(t: ReturnType<typeof token>) {
-        const data = { title: form.title, body: form.body };
+        const data = { body: form.body };
         let result: OwnerPostDetail;
         if (post.value) result = await client.updatePost(post.value.id, { ...data, expected_version: post.value.version, ...(published.value ? {} : { is_anonymous: form.is_anonymous, activity_ids: [...form.activity_ids] }) });
         else {
@@ -150,10 +149,6 @@ export function usePostEditor(client = api) {
         catch (e) { if (current(t)) { handleError(e); if (creationUncertain.value) error.value = 'Draft creation could not be confirmed. To avoid duplicate drafts, creation will not be retried here. Check My Writing for the saved draft. Your text remains in this page memory.'; } return false; }
         finally { if (current(t)) busy.value = false; }
     }
-    function showPreview() {
-        if (!editable.value || published.value) return;
-        try { validate(true); error.value = ''; preview.value = true; } catch (e) { handleError(e); }
-    }
     async function recoverPublication() {
         if (!resourceId || busy.value) return;
         busy.value = true; const t = token(); const id = resourceId;
@@ -164,24 +159,25 @@ export function usePostEditor(client = api) {
         } catch (e) { if (current(t)) { handleError(e); if (current(t)) uncertain.value = true; } }
         finally { if (current(t)) busy.value = false; }
     }
-    async function publish() {
-        if (!editable.value || published.value || !preview.value) return;
+    async function publish(): Promise<boolean> {
+        if (!editable.value || published.value || !availability.value?.can_publish) return false;
         busy.value = true; error.value = notice.value = ''; const t = token(); let publishing = false;
         try {
             validate(true);
             const saved = dirty.value || !post.value ? await persist(t) : post.value;
-            if (!saved || !current(t)) return;
+            if (!saved || !current(t)) return false;
             publishing = true;
             const result = await client.publishPost(saved.id, { expected_version: saved.version });
             if (current(t)) { accept(result); notice.value = 'Published. Identity and activity links are now fixed.'; }
         } catch (e) {
-            if (!current(t)) return;
+            if (!current(t)) return false;
             handleError(e);
             if (creationUncertain.value) error.value = 'Draft creation could not be confirmed. Check My Writing before creating another draft. Your text remains in this page memory.';
             if (current(t) && publishing && (!(e as { statusCode?: number })?.statusCode || (e as { statusCode: number }).statusCode >= 500)) uncertain.value = true;
         } finally { if (current(t)) busy.value = false; }
         if (current(t) && uncertain.value) await recoverPublication();
+        return current(t) && published.value;
     }
     async function reload() { if (!busy.value) await load(resourceId); }
-    return { post, form, config, availability, limits, counts, dirty, published, editable, busy, loading, error, notice, stale, uncertain, creationUncertain, preview, blocked, load, save, showPreview, publish, reload, recoverPublication, refreshAvailability, reset, dispose };
+    return { post, form, config, availability, limits, counts, dirty, published, editable, busy, loading, error, notice, stale, uncertain, creationUncertain, blocked, load, save, publish, reload, recoverPublication, refreshAvailability, reset, dispose };
 }
