@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/app/store/auth.store';
 import { ACADEMIC_LEVEL_LABELS } from '@/app/core/utils/priority-registration';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { ApiError } from '@/app/data/api/http.client';
+import { getWritingConfig } from '@/app/data/api/writing';
+import { isWritingStateCurrent, registerWritingStateReset, writingStateGeneration } from '@/modules/writing/utils/memory';
 import type { CompetitionProfile } from '@/app/data/models/competition-profile.model';
 import {
   fetchStudentCompetitionProfiles,
@@ -34,6 +36,13 @@ const volunteerWindow = ref<VolunteerHomeWindowResponse | null>(null);
 const presidentRole = ref<OrgRoleSummary | null>(null);
 const showPresidentTab = ref(hasPresidentShortcut());
 const account = ref<AuthMeResponse | null>(null);
+const writingEnabled = ref(false);
+const unregisterWritingReset = registerWritingStateReset(() => {
+  writingEnabled.value = false;
+  account.value = null;
+  presidentRole.value = null;
+});
+onUnmounted(unregisterWritingReset);
 const isLoadingAccount = ref(false);
 const isSendingVerification = ref(false);
 const showNameModal = ref(false);
@@ -80,17 +89,30 @@ const phoneDisplay = computed(() =>
 );
 
 async function loadAccount() {
+  const generation = writingStateGeneration();
   showPresidentTab.value = hasPresidentShortcut();
   isLoadingAccount.value = true;
   try {
     const response = await meRequest();
+    if (!isWritingStateCurrent(generation)) return;
     account.value = response;
     presidentRole.value = getActivePresidentRole(response.organization_roles);
   } catch {
+    if (!isWritingStateCurrent(generation)) return;
     account.value = null;
     presidentRole.value = null;
   } finally {
-    isLoadingAccount.value = false;
+    if (isWritingStateCurrent(generation)) isLoadingAccount.value = false;
+  }
+}
+
+async function loadWritingAvailability() {
+  const generation = writingStateGeneration();
+  try {
+    const config = await getWritingConfig();
+    if (isWritingStateCurrent(generation)) writingEnabled.value = config.enabled;
+  } catch {
+    if (isWritingStateCurrent(generation)) writingEnabled.value = false;
   }
 }
 
@@ -215,6 +237,14 @@ async function removePhone() {
 }
 
 function openPresidentArea() {  uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST) });
+}
+
+function openWriting() {
+  uni.navigateTo({ url: toPageUrl(APP_ROUTES.WRITING_FEED) });
+}
+
+function openMyWriting() {
+  uni.navigateTo({ url: toPageUrl(APP_ROUTES.MY_WRITING) });
 }
 
 const showVolunteerCard = computed(() =>
@@ -397,6 +427,7 @@ function logout() {
 }
 
 onMounted(() => {
+  loadWritingAvailability();
   loadCompetitionProfiles();
   loadVolunteerWindow();
   loadAccount();
@@ -405,6 +436,7 @@ onMounted(() => {
 // navigateBack from the shift page does not remount — refresh on show so the
 // card never goes stale (e.g. "Active now" after the shift ended).
 onShow(() => {
+  loadWritingAvailability();
   loadVolunteerWindow();
   loadAccount();
 });
@@ -512,6 +544,16 @@ onShow(() => {
         <text class="volunteer-hint">Manage activities, sessions, attendance, and registrations.</text>
       </view>
       <button class="volunteer-open-btn" @click="openPresidentArea">Manage</button>
+    </view>
+
+    <view v-if="writingEnabled" class="volunteer-card">
+      <view class="volunteer-info">
+        <text class="volunteer-kicker">Campus Writing</text>
+        <text class="volunteer-title">Read, reflect, and discuss</text>
+        <text class="volunteer-hint">Substantial plain-text writing. One post per UTC day.</text>
+      </view>
+      <button class="volunteer-open-btn" @click="openWriting">Read writing</button>
+      <button v-if="account?.user_type === 'STUDENT'" class="volunteer-open-btn" @click="openMyWriting">My Writing</button>
     </view>
 
     <view class="competition-card">
