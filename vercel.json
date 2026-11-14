@@ -33,7 +33,7 @@
             ]
         },
         {
-            "source": "/(sw\\.js|workbox-.*\\.js|manifest\\.webmanifest|registerSW\\.js)",
+            "source": "/(sw\\.js|webpushr-sw\\.js|workbox-.*\\.js|manifest\\.webmanifest|registerSW\\.js)",
             "headers": [
                 {
                     "key": "Cache-Control",
