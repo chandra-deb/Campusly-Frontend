@@ -1,0 +1,20 @@
+import type * as W from '@/app/data/models/writing';
+import * as M from '@/app/data/models/writing';
+import { writingCall as call, writingQuery as query, writingId as id } from './client';
+
+const post = (postId: number) => `/admin/posts/${id(postId)}`;
+const comment = (postId: number, commentId: number) => `${post(postId)}/comments/${id(commentId)}`;
+export const reportPost = (postId: number, data: W.ReportRequest): Promise<W.ReportReceipt> => call(`/posts/${id(postId)}/reports`, 'POST', M.mapReportReceipt, data);
+export const reportComment = (postId: number, commentId: number, data: W.ReportRequest): Promise<W.ReportReceipt> => call(`/posts/${id(postId)}/comments/${id(commentId)}/reports`, 'POST', M.mapReportReceipt, data);
+export const getReports = (params?: W.ReportListParams): Promise<W.Page<W.ReportSummary>> => call(`/admin/writing/reports${query(params)}`, 'GET', M.mapPage(M.mapReportSummary));
+export const getReport = (reportId: number): Promise<W.ReportDetail> => call(`/admin/writing/reports/${id(reportId)}`, 'GET', M.mapReportDetail);
+export const resolveReport = (reportId: number, data: W.ResolveReportRequest): Promise<W.ResolvedReportReceipt> => call(`/admin/writing/reports/${id(reportId)}/resolve`, 'POST', M.mapResolvedReportReceipt, data);
+export const getHiddenPosts = (params?: W.PageParams): Promise<W.Page<W.PostInspection>> => call(`/admin/writing/hidden-posts${query(params)}`, 'GET', M.mapPage(M.mapPostInspection));
+export const inspectPost = (postId: number): Promise<W.PostInspection> => call(post(postId), 'GET', M.mapPostInspection);
+export const hidePost = (postId: number, data: W.ReasonRequest): Promise<W.PostVisibilityResponse> => call(`${post(postId)}/hide`, 'POST', M.mapPostVisibilityResponse, data);
+export const restorePost = (postId: number, data: W.ReasonRequest): Promise<W.PostVisibilityResponse> => call(`${post(postId)}/restore`, 'POST', M.mapPostVisibilityResponse, data);
+export const inspectComment = (postId: number, commentId: number): Promise<W.CommentInspection> => call(comment(postId, commentId), 'GET', M.mapCommentInspection);
+export const hideCommentByAdmin = (postId: number, commentId: number, data: W.ReasonRequest): Promise<W.CommentVisibilityResponse> => call(`${comment(postId, commentId)}/hide`, 'POST', M.mapCommentVisibilityResponse, data);
+export const restoreCommentByAdmin = (postId: number, commentId: number, data: W.ReasonRequest): Promise<W.CommentVisibilityResponse> => call(`${comment(postId, commentId)}/restore`, 'POST', M.mapCommentVisibilityResponse, data);
+export const revealPostAuthor = (postId: number, data: W.ReasonRequest): Promise<W.RevealAuthorResponse> => call(`${post(postId)}/reveal-author`, 'POST', M.mapRevealAuthorResponse, data);
+export const getWritingAuditLog = (params?: W.AuditListParams): Promise<W.Page<W.AuditRow>> => call(`/admin/writing/audit-log${query(params)}`, 'GET', M.mapPage(M.mapAuditRow));
