@@ -113,6 +113,17 @@ test('refresh network failure retains visible posts and their pagination cursor'
     assert.deepEqual(feed.items.value.map(p => p.id), [1]); assert.ok(feed.refreshError.value);
     await feed.load(); assert.equal(params[2].cursor, 'next'); scope.stop();
 });
+test('transient 503 refresh preserves loaded content and exposes retry, not empty disabled state', async () => {
+    const h = harness(), scope = effectScope(); let calls = 0;
+    const feed = scope.run(() => h.load('use-writing-feed').useWritingFeed(async () => { if (++calls > 1) throw { statusCode: 503 }; return page([{ id: 1 }], 'next'); }));
+    await feed.load(); await feed.load(true); assert.deepEqual(feed.items.value.map(p => p.id), [1]); assert.ok(feed.refreshError.value); scope.stop();
+});
+test('refresh reconstructs the loaded window rather than losing posts from later pages', async () => {
+    const h = harness(), scope = effectScope(); let round = 0;
+    const feed = scope.run(() => h.load('use-writing-feed').useWritingFeed(async p => { if (!p.cursor) round++; return p.cursor ? page([{ id: 2, round }]) : page([{ id: 1, round }], 'next'); }));
+    await feed.load(); await feed.load(); await feed.load(true);
+    assert.deepEqual(feed.items.value.map(p => [p.id, p.round]), [[1, 2], [2, 2]]); scope.stop();
+});
 test('T21 detail 404 clears stale body, controls and timers; account reset rejects late detail and like', async () => {
     let response = Promise.resolve(post()), like = deferred();
     const h = harness({ getPost: () => response, likePost: () => like.promise, recordPostRead: async () => ({ read_count: 1 }) });

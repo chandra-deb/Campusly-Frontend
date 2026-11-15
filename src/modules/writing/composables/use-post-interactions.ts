@@ -1,4 +1,4 @@
-import { computed, type Ref } from 'vue';
+import { computed, getCurrentInstance, onMounted, type Ref } from 'vue';
 import { useAuthStore } from '@/app/store/auth.store';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import type { PublicPostSummary } from '@/app/data/models/writing';
@@ -7,6 +7,7 @@ import { usePostActions } from './use-post-actions';
 /** Shared list intents; cards do not fetch or own mutation state. */
 export function usePostInteractions(items: Ref<PublicPostSummary[]>) {
     const actions = usePostActions(), auth = useAuthStore();
+    if (getCurrentInstance()) onMounted(() => { if (!auth.user.value) void auth.hydrateSessionFromServer(); });
     const canLike = computed(() => auth.user.value?.user_type === 'STUDENT');
     const go = (route: string, query: string) => uni.navigateTo({ url: toPageUrl(route) + query });
     const open = (id: number) => go(APP_ROUTES.WRITING_POST_DETAIL, `?id=${id}`);

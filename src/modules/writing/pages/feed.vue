@@ -1,5 +1,5 @@
 <template>
-    <view class="page">
+    <view v-social-controls class="page">
         <view class="heading"><text>Campus posts</text><button v-if="access.canCompose.value" @click="go(APP_ROUTES.WRITING_EDITOR)">Create post</button></view>
         <button v-if="access.canCompose.value" @click="go(APP_ROUTES.MY_WRITING)">My Writing</button>
         <button :disabled="loading" @click="refresh">Refresh writing</button>
@@ -19,6 +19,7 @@ import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useWritingFeed } from '../composables/use-writing-feed';
 import { usePostInteractions } from '../composables/use-post-interactions';
 import { useWritingAccess } from '../composables/use-writing-access';
+import { vSocialControls } from '../utils/controls';
 import PostCard from '../components/post-card.vue';
 import WritingEmptyState from '../components/writing-empty-state.vue';
 import CursorListFooter from '../components/cursor-list-footer.vue';
@@ -34,14 +35,14 @@ let scroll = 0, active = false, epoch = 0;
 onPageScroll(event => { if (active) scroll = event.scrollTop; });
 onShow(async () => {
     active = true; const request = ++epoch, generation = writingStateGeneration(), position = scroll;
-    await access.load(); if (access.enabled.value) await load(true); await nextTick();
+    await access.load(); if (access.enabled.value) await load(true); else if (!access.error.value) reset(); await nextTick();
     if (active && request === epoch && isWritingStateCurrent(generation)) uni.pageScrollTo({ scrollTop: position, duration: 0 });
 });
 onHide(() => { epoch++; active = false; });
 async function refresh() {
-    const request = ++epoch, generation = writingStateGeneration(); scroll = 0; await access.load(); if (access.enabled.value) await load(true);
+    const request = ++epoch, generation = writingStateGeneration(); await access.load(); if (access.enabled.value) await load(true); else if (!access.error.value) reset();
     if (request !== epoch || !isWritingStateCurrent(generation) || !active) return;
-    uni.stopPullDownRefresh(); uni.pageScrollTo({ scrollTop: 0, duration: 0 });
+    uni.stopPullDownRefresh(); if (!refreshError.value && !error.value && !access.error.value) { scroll = 0; uni.pageScrollTo({ scrollTop: 0, duration: 0 }); }
 }
 const unregister = registerWritingStateReset(() => { epoch++; scroll = 0; });
 onScopeDispose(unregister);

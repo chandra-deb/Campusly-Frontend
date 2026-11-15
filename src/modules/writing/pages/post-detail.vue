@@ -1,5 +1,5 @@
 <template>
-    <view class="page">
+    <view v-social-controls class="page">
         <text v-if="loading" role="status">Loading post…</text>
         <view v-if="error"><text role="alert">{{ error }}</text><button :disabled="loading" @click="loadPage">Retry post</button></view>
         <view v-if="post" class="detail">
@@ -48,6 +48,7 @@ import ReportSheet from '../components/report-sheet.vue';
 import CursorListFooter from '../components/cursor-list-footer.vue';
 import PostActionRow from '../components/post-action-row.vue';
 import PostMenu from '../components/post-menu.vue';
+import { vSocialControls } from '../utils/controls';
 const detail = usePostDetail();
 const { post, loading, error, actionError, pending, action } = detail;
 const auth = useAuthStore(), student = computed(() => auth.user.value?.user_type === 'STUDENT');
@@ -105,7 +106,7 @@ async function submitComment(body: string) {
     if (await thread.mutate('create', undefined, body, replyTarget.value ?? undefined) && isWritingStateCurrent(generation) && active) { composerKey.value++; replyTarget.value = null; }
 }
 onLoad(query => { id = Number(query?.id); targetComments = query?.comments === '1'; targetMenu = query?.menu === '1'; });
-onShow(() => { active = true; detail.timer.setActive(true); void loadPage(); });
+onShow(async () => { active = true; const generation = writingStateGeneration(); if (!auth.user.value) await auth.hydrateSessionFromServer(); if (active && isWritingStateCurrent(generation)) { detail.timer.setActive(true); await loadPage(); } });
 onHide(() => { active = false; detail.timer.setActive(false); clearLocal(); detail.reset(); });
 onPullDownRefresh(async () => { await loadPage(); uni.stopPullDownRefresh(); });
 const unregister = registerWritingStateReset(clearLocal); onScopeDispose(() => { active = false; clearLocal(); unregister(); });

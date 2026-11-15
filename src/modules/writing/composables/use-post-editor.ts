@@ -63,7 +63,7 @@ export function usePostEditor(client = api) {
     function handleError(e: unknown) {
         error.value = writingErrorMessage(e);
         const status = (e as { statusCode?: number })?.statusCode;
-        if ([401, 403, 404, 503].includes(status ?? 0)) { reset(); error.value = status === 404 ? 'This post is unavailable.' : writingErrorMessage(e); }
+        if ([401, 403, 404].includes(status ?? 0) || writingErrorCode(e) === 'WRITING_DISABLED') { reset(); error.value = status === 404 ? 'This post is unavailable.' : writingErrorMessage(e); }
         if (writingErrorCode(e) === 'STALE_WRITE') stale.value = true;
         const details = (e as { data?: { details?: { server_now?: string; next_post_available_at?: string } } })?.data?.details;
         if (availability.value && details?.server_now && details.next_post_available_at) {

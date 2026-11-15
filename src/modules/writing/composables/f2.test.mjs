@@ -168,6 +168,10 @@ test('unavailable posting makes no persistence request but still allows draft sa
     const e = usePostEditor(client({ getWritingState: async () => ({ ...state(), can_publish: false }), createPost: async data => { creates++; return owner(data); } }));
     await e.load(); e.form.body = 'Keep composing'; assert.equal(await e.publish(), false); assert.equal(creates, 0); assert.equal(await e.save(), true); e.dispose();
 });
+test('temporary service outage keeps private edits and the same draft resource', async () => {
+    const e = usePostEditor(client({ updatePost: async () => { throw { statusCode: 503 }; } }));
+    await e.load(7); e.form.body = 'My private edits'; await e.save(); assert.equal(e.form.body, 'My private edits'); assert.equal(e.post.value.id, 7); e.dispose();
+});
 test('T23 disabled config prevents private API reads and editing', async () => {
     let privateReads = 0;
     const e = usePostEditor(client({ getWritingConfig: async () => ({ enabled: false, limits, read_chars_per_minute: 600 }), getMyPost: async () => { privateReads++; return owner(); } }));

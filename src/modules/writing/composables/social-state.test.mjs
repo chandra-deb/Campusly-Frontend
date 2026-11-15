@@ -21,3 +21,12 @@ test('writing access distinguishes disabled, config failure and student eligibil
     await access.load(); assert.equal(access.enabled.value, false); assert.equal(access.error.value, ''); assert.equal(access.canCompose.value, false);
     fail = true; await access.load(); assert.ok(access.error.value); assert.equal(access.canCompose.value, false); scope.stop();
 });
+test('persisted session is hydrated before exposing student writing controls and stale account results stay cleared', async () => {
+    const user = ref(null); let resolve;
+    const h = harness({ '@/app/data/api/writing': {}, '@/app/store/auth.store': { useAuthStore: () => ({ user, hydrateSessionFromServer: async () => { user.value = { user_type: 'STUDENT' }; return true; } }) } });
+    const scope = effectScope(); const access = scope.run(() => h.load('modules/writing/composables/use-writing-access.ts').useWritingAccess({ getWritingConfig: async () => ({ enabled: true }) }));
+    await access.load(); assert.equal(access.canCompose.value, true);
+    const late = scope.run(() => h.load('modules/writing/composables/use-writing-access.ts').useWritingAccess({ getWritingConfig: () => new Promise(r => { resolve = r; }) }));
+    const pending = late.load(); h.load('modules/writing/utils/memory.ts').resetWritingState(); resolve({ enabled: true }); await pending;
+    assert.equal(late.canCompose.value, false); scope.stop();
+});

@@ -34,13 +34,25 @@ export function useWritingFeed<T extends { id: number } = PublicPostSummary>(
         const current = () => request === epoch && isWritingStateCurrent(generation);
         loading.value = true; error.value = null;
         try {
-            const page = await fetchPage({ limit: 20, ...(!refresh && cursor ? { cursor } : {}) });
-            if (!current()) return;
-            items.value = mergeCursorPage(refresh ? [] : items.value, page);
-            cursor = page.next_cursor; hasMore.value = page.has_more;
+            const targetSize = refresh ? items.value.length : 0;
+            let staged: T[] = refresh ? [] : items.value;
+            let nextCursor = refresh ? null : cursor;
+            let more = true;
+            const seen = new Set<string>();
+            do {
+                const page = await fetchPage({ limit: 20, ...(nextCursor ? { cursor: nextCursor } : {}) });
+                if (!current()) return;
+                staged = mergeCursorPage(staged, page);
+                nextCursor = page.next_cursor; more = page.has_more;
+                if (more && (!nextCursor || seen.has(nextCursor))) throw new Error('Invalid writing pagination');
+                if (nextCursor) seen.add(nextCursor);
+            } while (refresh && more && staged.length < targetSize);
+            items.value = staged;
+            cursor = nextCursor; hasMore.value = more;
         } catch (e) {
             if (!current()) return;
-            if ([401, 403, 404, 503].includes(writingStatus(e))) { reset(); unavailable?.(); }
+            const code = (e as { data?: { details?: { code?: string } } })?.data?.details?.code;
+            if ([401, 403, 404].includes(writingStatus(e)) || code === 'WRITING_DISABLED') { reset(); unavailable?.(); }
             if (refresh && items.value.length) refreshError.value = writingError(e);
             else error.value = writingError(e);
         } finally { if (current()) loading.value = refreshing.value = false; }

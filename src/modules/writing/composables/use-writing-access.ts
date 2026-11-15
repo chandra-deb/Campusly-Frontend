@@ -14,7 +14,11 @@ export function useWritingAccess(client: Pick<typeof api, 'getWritingConfig'> = 
     async function load() {
         if (loading.value) return;
         const request = epoch, generation = writingStateGeneration(); loading.value = true; error.value = '';
-        try { const value = await client.getWritingConfig(); if (request === epoch && isWritingStateCurrent(generation)) config.value = value; }
+        try {
+            if (!auth.user.value) await auth.hydrateSessionFromServer();
+            if (request !== epoch || !isWritingStateCurrent(generation)) return;
+            const value = await client.getWritingConfig(); if (request === epoch && isWritingStateCurrent(generation)) config.value = value;
+        }
         catch (e) { if (request === epoch && isWritingStateCurrent(generation)) { config.value = null; error.value = writingError(e); } }
         finally { if (request === epoch && isWritingStateCurrent(generation)) loading.value = false; }
     }

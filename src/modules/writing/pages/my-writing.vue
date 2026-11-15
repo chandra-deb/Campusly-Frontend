@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { vSocialControls } from '../utils/controls';
+import { useWritingAccess } from '../composables/use-writing-access';
 import { onShow, onUnload, onPullDownRefresh } from '@dcloudio/uni-app';
 import { useMyWriting } from '../composables/use-my-writing';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { formatWritingDate } from '../utils/time';
 import { writingStateGeneration, isWritingStateCurrent } from '../utils/memory';
 const list = useMyWriting();
+const access = useWritingAccess();
 const optionsId = ref<number | null>(null);
 const { items, filter, busy, error, hasMore } = list;
 const navigate = (path: string) => uni.navigateTo({ url: toPageUrl(path) });
-onShow(() => { void list.load(true); });
+onShow(async () => { await access.load(); if (access.canCompose.value) await list.load(true); else { list.reset(); error.value = access.error.value || 'Writing management is available to student accounts when writing is enabled.'; } });
 onUnload(list.dispose);
 onPullDownRefresh(async () => { await list.load(true); uni.stopPullDownRefresh(); });
 function remove(id: number) {
@@ -18,8 +21,8 @@ function remove(id: number) {
 }
 </script>
 <template>
-    <view class="page">
-        <view class="heading-row"><text class="heading">My Writing</text><button class="new-post" @click="navigate(APP_ROUTES.WRITING_EDITOR)">Create post</button></view><button class="collections-link" @click="navigate(APP_ROUTES.MY_WRITING_COLLECTIONS)">Collections ›</button>
+    <view v-social-controls class="page">
+        <view class="heading-row"><text class="heading">My Writing</text><button v-if="access.canCompose.value" class="new-post" @click="navigate(APP_ROUTES.WRITING_EDITOR)">Create post</button></view><button v-if="access.canCompose.value" class="collections-link" @click="navigate(APP_ROUTES.MY_WRITING_COLLECTIONS)">Collections ›</button>
         <view class="filters"><button :disabled="busy" :aria-pressed="filter === 'DRAFT'" @click="list.select('DRAFT')">Drafts</button><button :disabled="busy" :aria-pressed="filter === 'PUBLISHED'" @click="list.select('PUBLISHED')">Published</button></view>
         <text v-if="error" role="alert">{{ error }}</text><text v-if="busy" role="status">Loading…</text>
         <text v-if="!busy && !error && !items.length">{{ filter === 'DRAFT' ? 'No private drafts yet.' : 'No published writing yet.' }}</text>
