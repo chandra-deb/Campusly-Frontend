@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createSSRApp, h, ref } from 'vue';
 import { renderToString } from '@vue/server-renderer';
 import { harness } from './social-harness.mjs';
@@ -18,6 +20,13 @@ const activity = {
     registration_open: '2026-11-01T00:00:00',
     registration_close: '2026-12-01T00:00:00',
 };
+
+test('activity list root can use the full available page width', () => {
+    const source = readFileSync(fileURLToPath(new URL('../pages/activity-list.vue', import.meta.url)), 'utf8');
+    const rootStyle = source.match(/\.home-page\s*\{([^}]*)\}/)?.[1] ?? '';
+    assert.match(rootStyle, /width\s*:\s*100%/);
+    assert.doesNotMatch(rootStyle, /max-width\s*:/);
+});
 
 async function renderHome(canCompose = true, activities = [activity]) {
     const discovery = {

@@ -79,7 +79,7 @@ function handleTabChange(tabIndex: number | string) {
 
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
-.home-page{box-sizing:border-box;min-height:100vh;max-width:760px;margin:auto;padding:0 0 calc(80px + env(safe-area-inset-bottom));background:#F5F5F5;color:$text-primary;font-family:$font-family}
+.home-page{box-sizing:border-box;width:100%;min-height:100vh;margin:auto;padding:0 0 calc(80px + env(safe-area-inset-bottom));background:#F5F5F5;color:$text-primary;font-family:$font-family}
 .top-block{padding-top:env(safe-area-inset-top);background:#fff}
 .brand-bar{display:flex;align-items:center;gap:9px;padding:15px 14px 10px;background:#fff}
 .brand-logo{width:32px;height:32px;border-radius:9px;flex-shrink:0}
