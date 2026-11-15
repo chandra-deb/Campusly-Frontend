@@ -55,7 +55,7 @@ function handleTabChange(tabIndex: number | string) {
       <view class="brand-bar" aria-label="Campusly">
         <image class="brand-logo" src="/static/cams-funny-icon.svg" mode="aspectFit" />
         <view class="brand-copy"><text class="brand-name">Campusly</text><text class="tagline">Your campus life, one tap away</text></view>
-        <button class="scan-button" aria-label="Scan a campus code" @click="comingSoon"><up-icon name="scan" color="#E63946" size="22" aria-hidden="true" /></button>
+        <button class="scan-button" aria-label="Scan a campus code" @click="comingSoon"><up-icon name="scan" color="#E63946" size="24" aria-hidden="true" /></button>
       </view>
       <button v-if="access.canCompose.value" class="composer-entry" aria-label="Create a post" @click="go(APP_ROUTES.WRITING_EDITOR)"><text class="composer-avatar" aria-hidden="true">{{ initials }}</text><text class="composer-prompt">Any thoughts?</text><up-icon name="plus" color="#E63946" size="20" aria-hidden="true" /></button>
     </view>
@@ -82,7 +82,7 @@ function handleTabChange(tabIndex: number | string) {
 .home-page{box-sizing:border-box;width:100%;min-height:100vh;margin:auto;padding:0 0 calc(80px + env(safe-area-inset-bottom));background:#F5F5F5;color:$text-primary;font-family:$font-family}
 .top-block{padding-top:env(safe-area-inset-top);background:#fff}
 .brand-bar{display:flex;align-items:center;gap:9px;padding:15px 14px 10px;background:#fff}
-.brand-logo{width:32px;height:32px;border-radius:9px;flex-shrink:0}
+.brand-logo{width:40px;height:40px;border-radius:9px;flex-shrink:0}
 .brand-copy{display:flex;flex-direction:column;justify-content:center;min-width:0}
 .brand-name{font-size:18px;font-weight:800;line-height:1.2}
 .tagline{font-size:10px;color:#666;line-height:1.3}

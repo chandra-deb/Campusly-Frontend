@@ -238,8 +238,8 @@ onPullDownRefresh(async () => {
 }
 
 .brand-logo {
-  width: 52rpx;
-  height: 52rpx;
+  width: 80rpx;
+  height: 80rpx;
   border-radius: 14rpx;
   box-shadow: 0 6rpx 14rpx rgba(230, 57, 70, 0.16);
 }
