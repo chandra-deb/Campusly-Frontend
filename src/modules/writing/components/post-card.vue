@@ -5,19 +5,21 @@ import AuthorLabel from './author-label.vue';
 import WritingText from './writing-text.vue';
 import PostActionRow from './post-action-row.vue';
 import { computed, ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
+import { h5Element } from '../utils/h5';
+import { vSocialControls } from '../utils/controls';
 const props = withDefaults(defineProps<{ post: PublicPostSummary; pending?: boolean; actionError?: string; canLike?: boolean }>(), { pending: false, actionError: '', canLike: false });
 const emit = defineEmits<{ open: [postId: number]; profile: [studentId: number]; activity: [activityId: number]; refresh: []; like: [postId: number]; comment: [postId: number]; menu: [postId: number] }>();
-const body = ref<HTMLElement | null>(null), clipped = ref(false);
+const body = ref<unknown>(null), clipped = ref(false);
 const truncated = computed(() => clipped.value || [...props.post.excerpt].length < props.post.body_char_count);
 let observer: ResizeObserver | undefined;
-async function measure() { await nextTick(); const el = body.value; if (el) clipped.value = el.scrollHeight > el.clientHeight + 1; }
-onMounted(() => { void measure(); if (typeof ResizeObserver !== 'undefined' && body.value) { observer = new ResizeObserver(() => { void measure(); }); observer.observe(body.value); } });
+async function measure() { await nextTick(); const el = h5Element(body.value); if (el) clipped.value = el.scrollHeight > el.clientHeight + 1; }
+onMounted(() => { void measure(); const el = h5Element(body.value); if (typeof ResizeObserver !== 'undefined' && el) { observer = new ResizeObserver(() => { void measure(); }); observer.observe(el); } });
 watch(() => props.post.excerpt, measure);
 onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
-    <view class="post-card">
+    <view v-social-controls class="post-card">
         <view class="post-card__meta">
             <AuthorLabel :author="post.is_anonymous ? null : post.author" :anonymous="post.is_anonymous" @profile="emit('profile', $event)" />
             <button class="overflow" aria-label="Post options" @click="emit('menu', post.id)"><up-icon name="more-dot-fill" size="20" color="#666666" /></button>

@@ -7,6 +7,8 @@ import { createSSRApp, h } from 'vue';
 import { renderToString } from '@vue/server-renderer';
 import ts from 'typescript';
 import * as time from './time.ts';
+import * as h5 from './h5.ts';
+import * as controls from './controls.ts';
 
 const require = createRequire(import.meta.url);
 const cache = new Map();
@@ -21,6 +23,8 @@ function component(name) {
     new Function('require', 'module', 'exports', compiled)((name) => {
         if (name === 'vue') return require('vue');
         if (name === '../utils/time') return time;
+        if (name === '../utils/h5') return h5;
+        if (name === '../utils/controls') return controls;
         if (name.endsWith('.vue')) return { default: component(name.replace('./', '').replace('.vue', '')) };
         throw new Error(`Unexpected component dependency: ${name}`);
     }, module, module.exports);

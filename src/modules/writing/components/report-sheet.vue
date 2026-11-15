@@ -10,7 +10,7 @@
         <text v-if="error" role="alert">{{ error }}</text>
         <text v-if="receipt" role="status">Report #{{ receipt.report_id }} · {{ receipt.status }}</text>
         <button :disabled="pending || !valid || !!receipt" @click="submit">{{ pending ? 'Submitting…' : 'Submit report' }}</button>
-        <button @click="close">Close report</button>
+        <button data-dialog-close @click="close">Close report</button>
     </view>
 </template>
 <script setup lang="ts">
@@ -47,6 +47,6 @@ async function submit() {
 }
 </script>
 <style scoped>
-.report-sheet { padding: 24rpx; background: #fff; border: 1px solid #ddd; border-radius: 20rpx; display: flex; flex-direction: column; gap: 18rpx; }
-.heading { font-size: 36rpx; font-weight: 600; }.categories { display: flex; flex-wrap: wrap; gap: 8rpx; } textarea { width: 100%; box-sizing: border-box; background: #f5f5f5; padding: 16rpx; }
+.report-sheet { padding: 12px; background: #fff8f5; border: 1px solid #f3e5df; border-radius: 12px; display: flex; flex-direction: column; gap: 8px;font-size:13px; }
+.heading { font-size: 16px; font-weight: 600; }.categories { display: flex; flex-wrap: wrap; gap: 6px; } textarea { width: 100%; box-sizing: border-box; background: white; padding: 12px;font-size:16px; }.report-sheet button{min-height:44px;font-size:13px;margin:0;background:white}.categories button[aria-pressed="true"]{border:1px solid #E63946;color:#E63946}.report-sheet button:focus-visible,.report-sheet textarea:focus-visible{outline:2px solid #E63946}
 </style>

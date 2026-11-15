@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vSocialControls } from '../utils/controls';
 import { onShow, onUnload, onPullDownRefresh } from '@dcloudio/uni-app';
 import { useMyCollections } from '../composables/use-my-writing';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
@@ -14,7 +15,7 @@ function remove(id: number) {
 }
 </script>
 <template>
-    <view class="page">
+    <view v-social-controls class="page">
         <text class="heading">My collections</text><text>Public collections of your named, published writing. Empty collections are public too.</text>
         <button @click="open()">Create collection</button>
         <text v-if="error" role="alert">{{ error }}</text><text v-if="busy">Loading…</text><text v-if="!busy && !error && !items.length">No collections yet.</text>

@@ -1,5 +1,5 @@
 <template>
-    <view class="page">
+    <view v-social-controls class="page">
         <text v-if="busy" role="status">Loading writing profile…</text>
         <view v-if="profile">
             <text class="heading">{{ profile.author.name }} · Writing</text>
@@ -28,6 +28,7 @@ import type { WritingProfile, CollectionResponse } from '@/app/data/models/writi
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useWritingFeed, writingError } from '../composables/use-writing-feed';
 import { usePostInteractions } from '../composables/use-post-interactions';
+import { vSocialControls } from '../utils/controls';
 import { registerWritingStateReset, writingStateGeneration, isWritingStateCurrent } from '../utils';
 import PostCard from '../components/post-card.vue';
 import WritingText from '../components/writing-text.vue';

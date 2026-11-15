@@ -7,6 +7,9 @@ import * as memory from '../utils/memory.ts';
 import * as text from '../utils/text.ts';
 import * as pagination from '../utils/pagination.ts';
 import * as time from '../utils/time.ts';
+import * as h5 from '../utils/h5.ts';
+import * as history from '../utils/h5-history.ts';
+import * as controls from '../utils/controls.ts';
 import { parse, compileScript } from '@vue/compiler-sfc';
 import { createSSRApp, h } from 'vue';
 import { renderToString } from '@vue/server-renderer';
@@ -22,6 +25,9 @@ function load(name) {
     const module = compile(readFileSync(new URL(`./${name}.ts`, import.meta.url), 'utf8'), dependency => {
         if (dependency === 'vue') return require('vue');
         if (dependency.endsWith('/time')) return time;
+        if (dependency.endsWith('/h5')) return h5;
+        if (dependency.endsWith('/controls')) return controls;
+        if (dependency.endsWith('/h5-history')) return history;
         if (dependency === '@/app/data/api/writing') return {};
         if (dependency.endsWith('/memory')) return memory;
         if (dependency.endsWith('/text')) return text;
@@ -205,6 +211,8 @@ function component(name) {
     return compile(script.content, dependency => {
         if (dependency === 'vue') return require('vue');
         if (dependency.endsWith('/time')) return time;
+        if (dependency.endsWith('/h5')) return h5;
+        if (dependency.endsWith('/controls')) return controls;
         if (dependency.endsWith('.vue')) return { default: component(dependency.slice(2, -4)) };
         throw new Error(`Unexpected dependency ${dependency}`);
     }).default;

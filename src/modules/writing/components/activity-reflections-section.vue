@@ -9,6 +9,7 @@ import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import PostCard from './post-card.vue';
 import CursorListFooter from './cursor-list-footer.vue';
 import { usePostInteractions } from '../composables/use-post-interactions';
+import { vSocialControls } from '../utils/controls';
 const props = withDefaults(defineProps<{ activityId: number; full?: boolean }>(), { full: false });
 const auth = useAuthStore();
 const items = ref<PublicPostSummary[]>([]), enabled = ref(false), eligible = ref(false), loading = ref(false), eligibilityLoading = ref(false);
@@ -84,7 +85,7 @@ function navigate(route: string, key: string, id: number) { uni.navigateTo({url:
 function write() { if (active && enabled.value && eligible.value) navigate(APP_ROUTES.WRITING_EDITOR, 'activity_id', props.activityId); }
 </script>
 <template>
- <view v-if="full || enabled || loading || error" class="reflections">
+ <view v-if="full || enabled || loading || error" v-social-controls class="reflections">
   <text class="heading">Reflections</text><text>Verified attendance reflections. Writing grants no stamps, certificates or attendance credit.</text>
   <text v-if="full && !enabled && !loading && !error">Writing is temporarily unavailable.</text>
   <button v-if="eligible" @click="write">Write a reflection</button><text v-else-if="eligibilityLoading">Checking attendance eligibility…</text>

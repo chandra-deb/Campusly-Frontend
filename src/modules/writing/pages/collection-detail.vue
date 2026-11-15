@@ -1,5 +1,5 @@
 <template>
-    <view class="page">
+    <view v-social-controls class="page">
         <text v-if="busy" role="status">Loading collection…</text>
         <view v-if="collection">
             <text class="heading">{{ collection.name }}</text>
@@ -21,6 +21,7 @@ import type { CollectionResponse } from '@/app/data/models/writing';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useWritingFeed, writingError } from '../composables/use-writing-feed';
 import { usePostInteractions } from '../composables/use-post-interactions';
+import { vSocialControls } from '../utils/controls';
 import { registerWritingStateReset, writingStateGeneration, isWritingStateCurrent } from '../utils';
 import PostCard from '../components/post-card.vue';
 import AuthorLabel from '../components/author-label.vue';

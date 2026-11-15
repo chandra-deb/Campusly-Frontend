@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { vSocialControls } from '../utils/controls';
 import { onLoad, onShow, onHide, onUnload, onBackPress } from '@dcloudio/uni-app';
 import { useCollectionEditor } from '../composables/use-collection-editor';
 import { useWritingLeaveGuard } from '../composables/use-writing-leave-guard';
@@ -16,7 +17,7 @@ onShow(guard.activate); onHide(guard.deactivate); onUnload(() => { guard.dispose
 onBackPress(event => event.from === 'navigateBack' ? false : guard.back());
 </script>
 <template>
-    <view class="page">
+    <view v-social-controls class="page">
         <text class="heading">{{ collection ? 'Edit collection' : 'Create collection' }}</text>
         <text v-if="busy" role="status">Request in progress…</text><text v-if="error" role="alert">{{ error }}</text><text v-if="notice" role="status">{{ notice }}</text>
         <button v-if="validRoute && !ready && !busy" @click="editor.load(id)">Retry loading</button>
