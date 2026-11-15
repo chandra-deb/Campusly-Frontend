@@ -16,8 +16,8 @@ test('student tab bars expose Home, Progress, optional Manage, and Me', () => {
     }
 });
 
-test('fixed tab bar width is based on the viewport inside the responsive page frame', () => {
+test('fixed tab bar keeps uView full-viewport positioning instead of a page-frame override', () => {
     const source = read('../../../App.vue');
     const globalStyle = source.match(/<style lang="scss">([\s\S]*?)<\/style>/)?.[1] ?? '';
-    assert.match(globalStyle, /uni-page\s+\.u-tabbar--fixed\s*\{[^}]*width:\s*min\(100vw,\s*\$app-content-max-width\)/s);
+    assert.doesNotMatch(globalStyle, /\.u-tabbar--fixed/);
 });

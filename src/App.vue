@@ -173,13 +173,6 @@ uni-page {
   background: $background;
 }
 
-uni-page .u-tabbar--fixed {
-  left: 50%;
-  right: auto;
-  width: min(100vw, $app-content-max-width);
-  transform: translateX(-50%);
-}
-
 /* primary buttons follow the DESIGN.md signature gradient
    (plain and disabled states keep uview's flat treatment) */
 .u-button--primary:not(.u-button--plain):not(.u-button--disabled) {
