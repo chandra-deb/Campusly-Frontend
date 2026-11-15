@@ -28,6 +28,17 @@ test('activity list root can use the full available page width', () => {
     assert.doesNotMatch(rootStyle, /max-width\s*:/);
 });
 
+test('activity list feed typography uses shared design tokens', () => {
+    const source = readFileSync(fileURLToPath(new URL('../pages/activity-list.vue', import.meta.url)), 'utf8');
+    const style = source.match(/<style scoped lang="scss">([\s\S]*?)<\/style>/)?.[1] ?? '';
+    assert.match(style, /\.post-card__preview\)[^{]*\{[^}]*font-size:\$body-md-size/);
+    assert.match(style, /\.timestamp\)[^{]*\{[^}]*font-size:\$label-sm-size/);
+    assert.match(style, /\.post-card__activities button\)[^{]*\{[^}]*font-size:\$label-sm-size/);
+    assert.match(style, /\.post-actions \.action\)[^{]*\{[^}]*font-size:\$label-sm-size/);
+    assert.match(style, /\.inline-state\s*\{[^}]*font-size:\$body-md-size/);
+    assert.doesNotMatch(style, /font-size:\d+(?:\.\d+)?(?:px|rpx)/);
+});
+
 async function renderHome(canCompose = true, activities = [activity]) {
     const discovery = {
         preview: ref(activities), loading: ref(false), error: ref(''), now: ref(Date.parse('2026-11-16T09:00:00')),
