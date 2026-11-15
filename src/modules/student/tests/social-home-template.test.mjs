@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSSRApp, h, ref } from 'vue';
+import { renderToString } from '@vue/server-renderer';
+import { harness } from './social-harness.mjs';
+
+const activity = {
+    id: 7,
+    org_id: 1,
+    title: 'Design after hours',
+    type: 'WORKSHOP',
+    status: 'PUBLISHED',
+    start_date: '2026-11-18T12:00:00',
+    end_date: '2026-11-18T14:00:00',
+    max_participants: 30,
+    current_participants: 12,
+    has_waitlist: false,
+    registration_open: '2026-11-01T00:00:00',
+    registration_close: '2026-12-01T00:00:00',
+};
+
+async function renderHome(canCompose = true) {
+    const discovery = {
+        preview: ref([activity]), loading: ref(false), error: ref(''), now: ref(Date.parse('2026-11-16T09:00:00')),
+        load: async () => {}, setVisible: () => {},
+    };
+    const feed = {
+        items: ref([]), loading: ref(false), error: ref(null), hasMore: ref(false), refreshError: ref(null),
+        load: async () => {}, reset: () => {},
+    };
+    const access = {
+        config: ref({ enabled: true }), loading: ref(false), error: ref(''), enabled: ref(true), canCompose: ref(canCompose),
+        load: async () => {}, reset: () => {},
+    };
+    const social = {
+        canLike: ref(true), pending: ref({}), errors: ref({}),
+        activity() {}, open() {}, profile() {}, like() {}, comment() {}, menu() {},
+    };
+    const createHarness = harness({
+        '../composables/use-activity-discovery': { useActivityDiscovery: () => discovery },
+        '@/modules/writing/composables/use-writing-feed': { useWritingFeed: () => feed },
+        '@/modules/writing/composables/use-writing-access': { useWritingAccess: () => access },
+        '@/modules/writing/composables/use-post-interactions': { usePostInteractions: () => social },
+        '@/app/core/services/president-shortcut.service': { hasPresidentShortcut: () => false },
+        '@/app/store/auth.store': { useAuthStore: () => ({ user: ref({ name: 'Aisha M.', user_type: 'STUDENT' }) }) },
+    });
+    const Page = createHarness.load('modules/student/pages/activity-list.vue').default;
+    const app = createSSRApp({ render: () => h(Page) });
+    app.component('up-icon', { props: ['name', 'color', 'size'], setup: () => () => null });
+    app.component('up-tabbar', { setup: (_, { slots }) => () => h('div', null, slots.default?.()) });
+    app.component('up-tabbar-item', { props: ['text'], setup: (props) => () => h('span', props.text) });
+    app.component('scroll-view', { setup: (_, { slots }) => () => h('scroll-view', null, slots.default?.()) });
+    return renderToString(app);
+}
+
+test('activity list composes the branded composer prompt, coming up strip and campus voices feed', async () => {
+    const html = await renderHome();
+    assert.match(html, /Your campus life, one tap away/);
+    assert.match(html, /aria-label="Create a post"/);
+    assert.match(html, /Any thoughts\?/);
+    assert.match(html, /Coming up/);
+    assert.match(html, /Campus voices/);
+    assert.match(html, /My writing/);
+});

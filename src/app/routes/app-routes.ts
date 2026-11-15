@@ -7,6 +7,7 @@ export const APP_ROUTES = {
     AUTH_RESET_PASSWORD: 'modules/auth/pages/reset-password',
     STUDENT_HOME: 'modules/student/pages/home',
     STUDENT_ACTIVITY_LIST: 'modules/student/pages/activity-list',
+    STUDENT_ACTIVITY_BROWSE: 'modules/student/pages/activity-browse',
     STUDENT_ACTIVITY_DETAIL: 'modules/student/pages/activity-detail',
     STUDENT_ACTIVITY_PARTICIPANTS: 'modules/student/pages/activity-participants',
     STUDENT_ACTIVITY_RANKINGS: 'modules/student/pages/activity-rankings',
@@ -27,11 +28,21 @@ export const APP_ROUTES = {
     PRESIDENT_REGISTRATIONS: 'modules/president/pages/president-registrations',
     PRESIDENT_BLOCKS: 'modules/president/pages/president-blocks',
     PRESIDENT_BLOCK_CREATE: 'modules/president/pages/president-block-create',
+    WRITING_FEED: 'modules/writing/pages/feed',
+    WRITING_POST_DETAIL: 'modules/writing/pages/post-detail',
+    WRITING_PROFILE: 'modules/writing/pages/profile',
+    WRITING_COLLECTION_DETAIL: 'modules/writing/pages/collection-detail',
+    WRITING_EDITOR: 'modules/writing/pages/editor',
+    MY_WRITING: 'modules/writing/pages/my-writing',
+    MY_WRITING_COLLECTIONS: 'modules/writing/pages/my-collections',
+    WRITING_COLLECTION_EDITOR: 'modules/writing/pages/collection-editor',
+    ACTIVITY_REFLECTIONS: 'modules/writing/pages/activity-reflections',
 } as const;
 
 const PROTECTED_ROUTES = new Set<string>([
     APP_ROUTES.STUDENT_HOME,
     APP_ROUTES.STUDENT_ACTIVITY_LIST,
+    APP_ROUTES.STUDENT_ACTIVITY_BROWSE,
     APP_ROUTES.STUDENT_ACTIVITY_DETAIL,
     APP_ROUTES.STUDENT_ACTIVITY_PARTICIPANTS,
     APP_ROUTES.STUDENT_ACTIVITY_RANKINGS,
@@ -52,6 +63,15 @@ const PROTECTED_ROUTES = new Set<string>([
     APP_ROUTES.PRESIDENT_REGISTRATIONS,
     APP_ROUTES.PRESIDENT_BLOCKS,
     APP_ROUTES.PRESIDENT_BLOCK_CREATE,
+    APP_ROUTES.WRITING_FEED,
+    APP_ROUTES.WRITING_POST_DETAIL,
+    APP_ROUTES.WRITING_PROFILE,
+    APP_ROUTES.WRITING_COLLECTION_DETAIL,
+    APP_ROUTES.WRITING_EDITOR,
+    APP_ROUTES.MY_WRITING,
+    APP_ROUTES.MY_WRITING_COLLECTIONS,
+    APP_ROUTES.WRITING_COLLECTION_EDITOR,
+    APP_ROUTES.ACTIVITY_REFLECTIONS,
 ]);
 
 export function normalizeRoutePath(urlOrPath: string): string {

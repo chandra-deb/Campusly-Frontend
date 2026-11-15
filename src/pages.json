@@ -56,6 +56,10 @@
 			}
 		},
 		{
+			"path": "modules/student/pages/activity-browse",
+			"style": { "navigationBarTitleText": "All activities", "enablePullDownRefresh": true }
+		},
+		{
 			"path": "modules/student/pages/activity-detail",
 			"style": {
 				"navigationBarTitleText": "Activity Detail"
@@ -150,7 +154,16 @@
 		{
 			"path": "modules/president/pages/president-block-create",
 			"style": { "navigationBarTitleText": "Block Students" }
-		}
+		},
+		{ "path": "modules/writing/pages/feed", "style": { "navigationBarTitleText": "Campus Writing", "enablePullDownRefresh": true } },
+		{ "path": "modules/writing/pages/post-detail", "style": { "navigationBarTitleText": "Writing", "enablePullDownRefresh": true } },
+		{ "path": "modules/writing/pages/profile", "style": { "navigationBarTitleText": "Writing profile", "enablePullDownRefresh": true } },
+		{ "path": "modules/writing/pages/collection-detail", "style": { "navigationBarTitleText": "Writing collection", "enablePullDownRefresh": true } },
+		{ "path": "modules/writing/pages/editor", "style": { "navigationBarTitleText": "Write" } },
+		{ "path": "modules/writing/pages/my-writing", "style": { "navigationBarTitleText": "My Writing", "enablePullDownRefresh": true } },
+		{ "path": "modules/writing/pages/my-collections", "style": { "navigationBarTitleText": "My collections", "enablePullDownRefresh": true } },
+		{ "path": "modules/writing/pages/collection-editor", "style": { "navigationBarTitleText": "Edit collection" } },
+		{ "path": "modules/writing/pages/activity-reflections", "style": { "navigationBarTitleText": "Activity reflections" } }
 	],
 	"globalStyle": {
 		"navigationStyle": "custom",

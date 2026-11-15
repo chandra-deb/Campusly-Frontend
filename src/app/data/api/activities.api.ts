@@ -28,6 +28,7 @@ import {
     mapAttendanceProgressResponse,
     mapParticipationHistoryResponse,
     mapActivitySummary,
+    mapDiscoveryActivitySummary,
     mapLeaveWaitlistResponse,
     mapRegistrationResultResponse,
     mapWithdrawResponse,
@@ -73,14 +74,15 @@ function toQuery(params?: ActivityListParams): string {
     return queryString ? `?${queryString}` : '';
 }
 
-export async function getActivities(params?: ActivityListParams): Promise<ActivitySummary[]> {
+export async function getActivities(params?: ActivityListParams, strict = false): Promise<ActivitySummary[]> {
     const response = await request<unknown>({
         url: `${ACTIVITY_ENDPOINTS.LIST}${toQuery(params)}`,
         method: 'GET',
     });
 
     const rawItems = unwrapApiPayload<unknown[]>(response);
-    return (Array.isArray(rawItems) ? rawItems : []).map(mapActivitySummary);
+    if (strict && !Array.isArray(rawItems)) throw new Error('Invalid activity discovery response.');
+    return (Array.isArray(rawItems) ? rawItems : []).map(strict ? mapDiscoveryActivitySummary : mapActivitySummary);
 }
 
 export async function getParticipationHistory(): Promise<ParticipationHistoryResponse> {

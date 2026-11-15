@@ -26,6 +26,8 @@ const ACTIVITY_TYPE_META: Record<ActivityType, { icon: string; tint: string; col
   GENERAL: { icon: 'list-dot', tint: '#e3f2fd', color: '#1565c0' },
   WORKSHOP: { icon: 'setting', tint: '#fce4cc', color: '#672c00' },
   COMPETITION: { icon: 'star-fill', tint: '#fff3d6', color: '#5b4300' },
+  SEMINAR: { icon: 'bookmark', tint: '#ede7f6', color: '#4527a0' },
+  VOLUNTEER: { icon: 'heart', tint: '#e8f5e9', color: '#2e7d32' },
 };
 
 const { org, load } = usePresidentOrg();

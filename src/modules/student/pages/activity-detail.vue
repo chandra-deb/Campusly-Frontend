@@ -23,6 +23,7 @@ import { useAuthStore } from '@/app/store/auth.store';
 import { getStoredUserEmail } from '@/app/core/services/token.service';
 import { ACADEMIC_LEVEL_LABELS, priorityAllocationPhase, registrationResultState } from '@/app/core/utils/priority-registration';
 import ApplicationFormModal from '../components/application-form-modal.vue';
+import ActivityReflectionsSection from '@/modules/writing/components/activity-reflections-section.vue';
 
 const authStore = useAuthStore();
 const ACTIVITY_DETAIL_PATH = '/modules/student/pages/activity-detail';
@@ -1626,6 +1627,8 @@ onLoad((query = {}) => {
         </view>
         <text class="body-text">{{ detail.description }}</text>
       </view>
+
+      <ActivityReflectionsSection v-if="activityId" :activity-id="activityId" />
 
       <!-- <view v-if="!isRegistrationOpen" class="section-card action-card" @click="openParticipants"> -->
       <view class="section-card action-card" @click="openParticipants">
