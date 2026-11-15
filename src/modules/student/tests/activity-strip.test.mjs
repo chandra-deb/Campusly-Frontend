@@ -23,7 +23,7 @@ const render = (activities, extra = {}) => harness().render('modules/student/com
 
 test('activity strip presents compact date, type, capacity and an honest registration badge', async () => {
     const html = await render([activity]);
-    assert.match(html, /Coming up/);
+    assert.match(html, /Upcoming &amp; ongoing/);
     assert.match(html, /All activities/);
     assert.match(html, /NOV 18 · WED/);
     assert.match(html, /Design after hours/);
@@ -39,6 +39,6 @@ test('activity strip reports unlimited capacity and closed registration without 
 
 test('activity strip keeps its heading and explains when nothing is coming up', async () => {
     const html = await render([]);
-    assert.match(html, /Coming up/);
+    assert.match(html, /Upcoming &amp; ongoing/);
     assert.match(html, /No upcoming activities/);
 });

@@ -1,12 +1,12 @@
 import { ref, computed, getCurrentScope, onScopeDispose } from 'vue';
 import { getDiscoveryActivities } from '@/app/data/repositories/activity-discovery.repository';
 import type { ActivitySummary } from '@/app/data/models/activity.models';
-import { upcomingPreview, nextActivityBoundary } from '../utils/activity-discovery';
+import { activeActivityPreview, nextActivityBoundary } from '../utils/activity-discovery';
 import { registerWritingStateReset } from '@/modules/writing/utils/memory';
 
 export function useActivityDiscovery(fetchAll = getDiscoveryActivities) {
     const items = ref<ActivitySummary[]>([]), loading = ref(false), error = ref(''), now = ref(Date.now());
-    const preview = computed(() => upcomingPreview(items.value, now.value));
+    const preview = computed(() => activeActivityPreview(items.value, now.value));
     let visible = false, disposed = false, epoch = 0, timer: ReturnType<typeof setTimeout> | undefined;
     function stop() { if (timer) clearTimeout(timer); timer = undefined; }
     function schedule() {

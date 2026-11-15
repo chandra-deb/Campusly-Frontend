@@ -59,7 +59,7 @@ function handleTabChange(tabIndex: number | string) {
       </view>
       <button v-if="access.canCompose.value" class="composer-entry" aria-label="Create a post" @click="go(APP_ROUTES.WRITING_EDITOR)"><text class="composer-avatar" aria-hidden="true">{{ initials }}</text><text class="composer-prompt">Any thoughts?</text><up-icon name="plus" color="#E63946" size="20" aria-hidden="true" /></button>
     </view>
-    <ActivityStrip :activities="discovery.preview.value" :loading="discovery.loading.value" :error="discovery.error.value" :now="discovery.now.value" @retry="discovery.load" @browse="go(APP_ROUTES.STUDENT_ACTIVITY_BROWSE)" @open="social.activity" />
+    <ActivityStrip v-if="discovery.preview.value.length" :activities="discovery.preview.value" :loading="discovery.loading.value" :error="discovery.error.value" :now="discovery.now.value" @retry="discovery.load" @browse="go(APP_ROUTES.STUDENT_ACTIVITY_BROWSE)" @open="social.activity" />
     <view class="feed-heading">
       <view class="feed-title-wrap"><text class="feed-title">Campus voices</text><view class="feed-underline" /></view>
       <view class="feed-tools"><button v-if="feed.items.value.length" class="refresh" :disabled="feed.loading.value" aria-label="Refresh campus posts" @click="loadWriting"><up-icon name="reload" size="16" color="#888888" /></button><button v-if="access.canCompose.value" class="my-writing" @click="go(APP_ROUTES.MY_WRITING)">My writing <text aria-hidden="true">›</text></button></view>

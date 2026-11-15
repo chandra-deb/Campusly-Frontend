@@ -20,8 +20,11 @@ export function sortActivities(items: ActivitySummary[], bucket: ActivityBucket)
         return (bucket === 'past' ? bt - at : at - bt) || a.id - b.id;
     });
 }
-export function upcomingPreview(items: ActivitySummary[], now: number): ActivitySummary[] {
-    return sortActivities(items.filter(item => classifyActivity(item, now) === 'upcoming'), 'upcoming').slice(0, 6);
+export function activeActivityPreview(items: ActivitySummary[], now: number): ActivitySummary[] {
+    return sortActivities(items.filter(item => {
+        const bucket = classifyActivity(item, now);
+        return bucket === 'upcoming' || bucket === 'ongoing';
+    }), 'upcoming').slice(0, 6);
 }
 export function nextActivityBoundary(items: ActivitySummary[], now: number): number | null {
     let next = Infinity;

@@ -26,7 +26,7 @@ function places(activity: ActivitySummary): string {
 <template>
   <view class="upcoming">
     <view class="strip-heading">
-      <text class="strip-title">Coming up</text>
+      <text class="strip-title">Upcoming &amp; ongoing</text>
       <button class="browse-link" aria-label="Browse all activities" @click="emit('browse')">All activities <text aria-hidden="true">›</text></button>
     </view>
     <view v-if="loading && !activities.length" role="status" class="strip-state">Loading activities…</view>

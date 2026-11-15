@@ -19,9 +19,9 @@ const activity = {
     registration_close: '2026-12-01T00:00:00',
 };
 
-async function renderHome(canCompose = true) {
+async function renderHome(canCompose = true, activities = [activity]) {
     const discovery = {
-        preview: ref([activity]), loading: ref(false), error: ref(''), now: ref(Date.parse('2026-11-16T09:00:00')),
+        preview: ref(activities), loading: ref(false), error: ref(''), now: ref(Date.parse('2026-11-16T09:00:00')),
         load: async () => {}, setVisible: () => {},
     };
     const feed = {
@@ -58,7 +58,13 @@ test('activity list composes the branded composer prompt, coming up strip and ca
     assert.match(html, /Your campus life, one tap away/);
     assert.match(html, /aria-label="Create a post"/);
     assert.match(html, /Any thoughts\?/);
-    assert.match(html, /Coming up/);
+    assert.match(html, /Upcoming &amp; ongoing/);
     assert.match(html, /Campus voices/);
     assert.match(html, /My writing/);
+});
+
+test('activity list hides the activity strip when there are no active activities', async () => {
+    const html = await renderHome(true, []);
+    assert.doesNotMatch(html, /Upcoming &amp; ongoing/);
+    assert.doesNotMatch(html, /No upcoming activities right now/);
 });
