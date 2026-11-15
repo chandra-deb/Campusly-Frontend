@@ -21,6 +21,7 @@ const initials = computed(() => (auth.user.value?.name || 'S').trim().charAt(0).
 const showPresidentTab = ref(hasPresidentShortcut());
 let active = false, scroll = 0, epoch = 0;
 const go = (route: string) => uni.navigateTo({ url: toPageUrl(route) });
+const comingSoon = () => uni.showToast({ title: 'Coming soon', icon: 'none' });
 async function loadWriting() {
   await access.load();
   if (access.enabled.value) await feed.load(true);
@@ -54,9 +55,9 @@ function handleTabChange(tabIndex: number | string) {
       <view class="brand-bar" aria-label="Campusly">
         <image class="brand-logo" src="/static/cams-funny-icon.svg" mode="aspectFit" />
         <view class="brand-copy"><text class="brand-name">Campusly</text><text class="tagline">Your campus life, one tap away</text></view>
-        <button v-if="access.canCompose.value" class="write-button" aria-label="Write a campus post" @click="go(APP_ROUTES.WRITING_EDITOR)"><up-icon name="plus" color="#FFFFFF" size="14" aria-hidden="true" /><text>Write</text></button>
+        <button class="scan-button" aria-label="Scan a campus code" @click="comingSoon"><up-icon name="scan" color="#E63946" size="22" aria-hidden="true" /></button>
       </view>
-      <button v-if="access.canCompose.value" class="composer-entry" aria-label="Create a post" @click="go(APP_ROUTES.WRITING_EDITOR)"><text class="composer-avatar" aria-hidden="true">{{ initials }}</text><text class="composer-prompt">What's on your mind?</text><up-icon name="plus" color="#E63946" size="20" aria-hidden="true" /></button>
+      <button v-if="access.canCompose.value" class="composer-entry" aria-label="Create a post" @click="go(APP_ROUTES.WRITING_EDITOR)"><text class="composer-avatar" aria-hidden="true">{{ initials }}</text><text class="composer-prompt">Any thoughts?</text><up-icon name="plus" color="#E63946" size="20" aria-hidden="true" /></button>
     </view>
     <ActivityStrip :activities="discovery.preview.value" :loading="discovery.loading.value" :error="discovery.error.value" :now="discovery.now.value" @retry="discovery.load" @browse="go(APP_ROUTES.STUDENT_ACTIVITY_BROWSE)" @open="social.activity" />
     <view class="feed-heading">
@@ -85,8 +86,8 @@ function handleTabChange(tabIndex: number | string) {
 .brand-copy{display:flex;flex-direction:column;justify-content:center;min-width:0}
 .brand-name{font-size:18px;font-weight:800;line-height:1.2}
 .tagline{font-size:10px;color:#666;line-height:1.3}
-.write-button{display:flex;align-items:center;justify-content:center;gap:4px;margin:0 0 0 auto;padding:0 13px;min-height:44px;border-radius:22px;background:linear-gradient(135deg,#E63946,#FF8C42);color:#fff;font-size:12px;font-weight:700;line-height:1.2}
-.write-button::after,.composer-entry::after,.refresh::after,.my-writing::after{border:0}
+.scan-button{display:flex;align-items:center;justify-content:center;width:44px;min-width:44px;height:44px;margin:0 0 0 auto;padding:0;border-radius:50%;background:#fff1ee}
+.scan-button::after,.composer-entry::after,.refresh::after,.my-writing::after{border:0}
 .composer-entry{display:flex;align-items:center;gap:9px;width:100%;margin:0;padding:11px 13px 12px;background:#fff;text-align:left;line-height:1.5;min-height:58px}
 .composer-avatar{display:flex;align-items:center;justify-content:center;width:33px;height:33px;border-radius:50%;background:#ffe8e1;color:#b3402b;font-size:11px;font-weight:700;flex-shrink:0}
 .composer-prompt{flex:1;min-width:0;padding:9px 12px;border:1px solid #eee;border-radius:20px;background:#f5f5f5;color:#777;font-size:12px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
