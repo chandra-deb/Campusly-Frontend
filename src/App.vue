@@ -176,7 +176,7 @@ uni-page {
 uni-page .u-tabbar--fixed {
   left: 50%;
   right: auto;
-  width: min(100%, $app-content-max-width);
+  width: min(100vw, $app-content-max-width);
   transform: translateX(-50%);
 }
 

@@ -128,10 +128,10 @@ function handleTabChange(tabIndex: number | string) {
       activeColor="#E63946"
       @change="handleTabChange"
     >
-      <up-tabbar-item text="Activity" icon="list-dot" :name="0" />
+      <up-tabbar-item text="Home" icon="list-dot" :name="0" />
       <up-tabbar-item text="Progress" icon="clock" :name="1" />
       <up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" />
-      <up-tabbar-item text="Profile" icon="account" :name="2" />
+      <up-tabbar-item text="Me" icon="account" :name="2" />
     </up-tabbar>
   </view>
 </template>
