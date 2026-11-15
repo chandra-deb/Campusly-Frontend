@@ -53,6 +53,10 @@ function formatType(type: string): string {
       return 'Workshop';
     case 'COMPETITION':
       return 'Competition';
+    case 'SEMINAR':
+      return 'Seminar';
+    case 'VOLUNTEER':
+      return 'Volunteer';
     default:
       return type;
   }

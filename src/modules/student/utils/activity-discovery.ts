@@ -4,8 +4,8 @@ export type ActivityBucket = 'upcoming' | 'ongoing' | 'past' | 'tba';
 const time = (value: string | null | undefined) => value ? Date.parse(value) : NaN;
 export function classifyActivity(activity: ActivitySummary, now: number): ActivityBucket | null {
     if (activity.status === 'DRAFT' || activity.status === 'CANCELLED') return null;
-    if (activity.status === 'COMPLETED') return 'past';
-    if (activity.status !== 'PUBLISHED') return null;
+    if (activity.status === 'COMPLETED' || activity.status === 'ARCHIVED') return 'past';
+    if (activity.status !== 'PUBLISHED' && activity.status !== 'ACTIVE') return null;
     const start = time(activity.start_date), end = activity.end_date == null ? start : time(activity.end_date);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 'tba';
     if (end <= now) return 'past';

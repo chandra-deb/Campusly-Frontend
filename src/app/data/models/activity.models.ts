@@ -1,8 +1,8 @@
 export type AcademicLevel = 'BACHELOR' | 'MASTER' | 'PHD';
 export type PriorityMode = 'NONE' | 'MAJOR' | 'ACADEMIC_LEVEL' | 'COMBINED';
 
-export type ActivityType = 'GENERAL' | 'WORKSHOP' | 'COMPETITION';
-export type ActivityStatus = 'DRAFT' | 'PUBLISHED' | 'COMPLETED' | 'CANCELLED';
+export type ActivityType = 'GENERAL' | 'WORKSHOP' | 'COMPETITION' | 'SEMINAR' | 'VOLUNTEER';
+export type ActivityStatus = 'DRAFT' | 'PUBLISHED' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED' | 'CANCELLED';
 
 export type UserRegistrationState =
     | 'NOT_REGISTERED'
@@ -447,8 +447,8 @@ function readEnum<T extends string>(value: unknown, allowed: readonly T[], fallb
     return fallback;
 }
 
-const ACTIVITY_TYPES = ['GENERAL', 'WORKSHOP', 'COMPETITION'] as const;
-const ACTIVITY_STATUSES = ['DRAFT', 'PUBLISHED', 'COMPLETED', 'CANCELLED'] as const;
+const ACTIVITY_TYPES = ['GENERAL', 'WORKSHOP', 'COMPETITION', 'SEMINAR', 'VOLUNTEER'] as const;
+const ACTIVITY_STATUSES = ['DRAFT', 'PUBLISHED', 'ACTIVE', 'COMPLETED', 'ARCHIVED', 'CANCELLED'] as const;
 const USER_REGISTRATION_STATES = [
     'NOT_REGISTERED',
     'REGISTERED',
@@ -752,6 +752,20 @@ export function mapActivitySummary(raw: unknown): ActivitySummary {
         required_platform_for_competition: readNullableString(source.required_platform_for_competition),
         reviewer_emails: readStringArray(source.reviewer_emails),
     };
+}
+
+/** Discovery must not convert corrupted records to harmless-looking empty history. */
+export function mapDiscoveryActivitySummary(raw: unknown): ActivitySummary {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid activity discovery response.');
+    const s = raw as Record<string, unknown>;
+    // Keep this list limited to fields the backend list endpoint always guarantees.
+    // `current_participants` is not part of ActivityResponse and must not be required.
+    if (!Number.isSafeInteger(s.id) || Number(s.id) <= 0 || !Number.isSafeInteger(s.org_id) || Number(s.org_id) <= 0 ||
+        typeof s.title !== 'string' || !ACTIVITY_STATUSES.includes(s.status as ActivityStatus) || !ACTIVITY_TYPES.includes(s.type as ActivityType) ||
+        typeof s.has_waitlist !== 'boolean') {
+        throw new Error('Invalid activity discovery response.');
+    }
+    return mapActivitySummary(raw);
 }
 
 export function mapActivityDetailWithStatus(raw: unknown): ActivityDetailWithStatus {
