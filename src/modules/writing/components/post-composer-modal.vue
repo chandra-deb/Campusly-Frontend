@@ -75,6 +75,10 @@ const submitLabel = computed(() => {
     return 'Post';
 });
 const canSubmit = computed(() => editMode.value ? (editable.value && dirty.value) : canPublish.value);
+// The body paints immediately, so a new post accepts typing while config and
+// state are still in flight. Edits wait for the server copy so a late response
+// cannot overwrite what the student typed.
+const canType = computed(() => editable.value || (loading.value && !editMode.value));
 
 // ─── activity popup ────────────────────────────────────────────────────────────
 const activityPopupOpen = ref(false);
@@ -131,11 +135,23 @@ async function handleLeave(choice: 'save' | 'discard' | 'keep') {
     if (choice === 'keep') { leaveSheetOpen.value = false; return; }
     if (choice === 'save' && !published.value) {
         const generation = writingStateGeneration();
+        // Typing can start before the initial load settles; let it finish
+        // before saving so the draft is not written against empty state.
+        await waitForLoad();
+        if (!active || !isWritingStateCurrent(generation)) return;
         const saved = await editor.save();
         if (!saved || !isWritingStateCurrent(generation)) return;
     }
     leaveSheetOpen.value = false;
     emit('close');
+}
+
+/** Resolve once an in-flight load settles (immediately when nothing is loading). */
+function waitForLoad() {
+    if (!loading.value) return Promise.resolve();
+    return new Promise<void>(resolve => {
+        const stop = watch(loading, value => { if (!value) { stop(); resolve(); } });
+    });
 }
 
 // ─── activity interaction ──────────────────────────────────────────────────────
@@ -212,13 +228,12 @@ function onKeydown(event: KeyboardEvent) {
                 </button>
             </view>
 
-            <!-- ── loading / errors ── -->
-            <text v-if="loading" role="status" class="cmc-status">Loading…</text>
+            <!-- ── errors ── -->
             <text v-if="error" role="alert" class="cmc-error">{{ error }}</text>
             <text v-if="notice" role="status" class="cmc-notice">{{ notice }}</text>
             <button v-if="!loading && blocked" class="cmc-retry" @click="editor.reload()">Retry</button>
 
-            <view v-if="limits" class="composer-modal__body">
+            <view class="composer-modal__body">
                 <!-- ── author row ── -->
                 <view class="cmc-author">
                     <view class="cmc-avatar" :class="{ 'cmc-avatar--anon': form.is_anonymous }" aria-hidden="true">
@@ -236,7 +251,7 @@ function onKeydown(event: KeyboardEvent) {
                     ref="textarea"
                     v-model="form.body"
                     class="cmc-textarea"
-                    :disabled="!editable"
+                    :disabled="!canType"
                     :maxlength="-1"
                     aria-label="Post text"
                     placeholder="Share something from campus life…"
@@ -245,81 +260,84 @@ function onKeydown(event: KeyboardEvent) {
                     auto-height
                 />
 
-                <!-- ── character count ── -->
-                <text class="cmc-count">
+                <!-- ── character count (space held while limits load) ── -->
+                <text v-if="limits" class="cmc-count">
                     {{ counts.body }} / {{ limits.body_max_chars }}
                     <text v-if="typeof counts.body === 'number' && limits.body_min_chars > 0"> · {{ limits.body_min_chars }} min to post</text>
                 </text>
+                <text v-else role="status" class="cmc-count">Loading…</text>
 
-                <!-- ── activity chips (selected) ── -->
-                <view v-if="form.activity_ids.length" class="cmc-chips">
-                    <view v-for="id in form.activity_ids" :key="id" class="cmc-chip">
-                        <text>{{ editor.post.value?.activities.find(a => a.activity_id === id)?.title ?? `Activity ${id}` }}</text>
-                        <button v-if="!published" :disabled="!editable" :aria-label="`Remove activity ${id}`" class="cmc-chip-remove" @click="form.activity_ids = form.activity_ids.filter(v => v !== id)">×</button>
+                <template v-if="limits">
+                    <!-- ── activity chips (selected) ── -->
+                    <view v-if="form.activity_ids.length" class="cmc-chips">
+                        <view v-for="id in form.activity_ids" :key="id" class="cmc-chip">
+                            <text>{{ editor.post.value?.activities.find(a => a.activity_id === id)?.title ?? `Activity ${id}` }}</text>
+                            <button v-if="!published" :disabled="!editable" :aria-label="`Remove activity ${id}`" class="cmc-chip-remove" @click="form.activity_ids = form.activity_ids.filter(v => v !== id)">×</button>
+                        </view>
                     </view>
-                </view>
 
-                <!-- ── publication availability notice ── -->
-                <view v-if="availability && !availability.can_publish && !published" class="cmc-availability">
-                    <text>You can post again {{ resetAt }}.</text>
-                    <button :disabled="busy || loading || blocked" class="cmc-avail-refresh" @click="editor.refreshAvailability()">Check now</button>
-                </view>
-
-                <!-- ── stale / uncertain recovery ── -->
-                <button v-if="stale" :disabled="busy" class="cmc-action-btn" @click="confirmReload">Reload server copy</button>
-                <button v-if="uncertain" :disabled="busy" class="cmc-action-btn" @click="editor.recoverPublication()">Check publication status</button>
-
-                <!-- ── hidden notice ── -->
-                <text v-if="editor.post.value?.hidden_at" class="cmc-error">Hidden by an administrator: {{ editor.post.value.hidden_reason }}</text>
-
-                <!-- ── identity locked note (published edits only) ── -->
-                <text v-if="published && editMode" class="cmc-locked-note">Identity and activity links are fixed after publishing.</text>
-
-                <!-- ── action toolbar — hidden when editing a published post (identity locked) ── -->
-                <view v-if="!published" class="cmc-toolbar">
-                    <!-- anonymous toggle -->
-                    <button
-                        :disabled="!editable || form.activity_ids.length > 0"
-                        :aria-pressed="form.is_anonymous"
-                        :class="['cmc-tool-btn', { 'cmc-tool-btn--active': form.is_anonymous }]"
-                        @click="form.is_anonymous = !form.is_anonymous"
-                    >
-                        <text class="cmc-tool-icon">{{ form.is_anonymous ? '🕵️' : '👤' }}</text>
-                        <text class="cmc-tool-label">{{ form.is_anonymous ? 'Anonymous' : 'Post anonymously' }}</text>
-                    </button>
-
-                    <!-- activity picker trigger -->
-                    <button
-                        :disabled="!editable || form.is_anonymous"
-                        :aria-expanded="activityPopupOpen"
-                        :class="['cmc-tool-btn', { 'cmc-tool-btn--active': form.activity_ids.length > 0 }]"
-                        @click="activityPopupOpen = !activityPopupOpen"
-                    >
-                        <text class="cmc-tool-icon">🎯</text>
-                        <text class="cmc-tool-label">{{ form.activity_ids.length ? `${form.activity_ids.length} activity` : 'Mention activity' }}</text>
-                    </button>
-                </view>
-
-                <!-- ── anonymous disclosure ── -->
-                <view v-if="form.is_anonymous && !published" class="cmc-disclosure">
-                    <text>Other students won't see who you are. Administrators can identify authors if rules are broken. Activity links aren't available on anonymous posts.</text>
-                </view>
-
-                <!-- ── activity picker popup ── -->
-                <view v-if="activityPopupOpen && !form.is_anonymous && !published" class="cmc-activity-popup">
-                    <view class="cap-header">
-                        <text class="cap-title">Select an activity</text>
-                        <button class="cap-close" aria-label="Close activity picker" @click="activityPopupOpen = false">✕</button>
+                    <!-- ── publication availability notice ── -->
+                    <view v-if="availability && !availability.can_publish && !published" class="cmc-availability">
+                        <text>You can post again {{ resetAt }}.</text>
+                        <button :disabled="busy || loading || blocked" class="cmc-avail-refresh" @click="editor.refreshAvailability()">Check now</button>
                     </view>
-                    <text class="cap-hint">Link up to {{ Math.min(3, limits.max_activity_links) }} activities. Requires a valid attendance check.</text>
-                    <ActivityPicker
-                        v-model="form.activity_ids"
-                        :anonymous="form.is_anonymous"
-                        :disabled="!editable"
-                        :max="limits.max_activity_links"
-                        @request-named="turnNamed"
-                    />
-                </view>
+
+                    <!-- ── stale / uncertain recovery ── -->
+                    <button v-if="stale" :disabled="busy" class="cmc-action-btn" @click="confirmReload">Reload server copy</button>
+                    <button v-if="uncertain" :disabled="busy" class="cmc-action-btn" @click="editor.recoverPublication()">Check publication status</button>
+
+                    <!-- ── hidden notice ── -->
+                    <text v-if="editor.post.value?.hidden_at" class="cmc-error">Hidden by an administrator: {{ editor.post.value.hidden_reason }}</text>
+
+                    <!-- ── identity locked note (published edits only) ── -->
+                    <text v-if="published && editMode" class="cmc-locked-note">Identity and activity links are fixed after publishing.</text>
+
+                    <!-- ── action toolbar — hidden when editing a published post (identity locked) ── -->
+                    <view v-if="!published" class="cmc-toolbar">
+                        <!-- anonymous toggle -->
+                        <button
+                            :disabled="!editable || form.activity_ids.length > 0"
+                            :aria-pressed="form.is_anonymous"
+                            :class="['cmc-tool-btn', { 'cmc-tool-btn--active': form.is_anonymous }]"
+                            @click="form.is_anonymous = !form.is_anonymous"
+                        >
+                            <text class="cmc-tool-icon">{{ form.is_anonymous ? '🕵️' : '👤' }}</text>
+                            <text class="cmc-tool-label">{{ form.is_anonymous ? 'Anonymous' : 'Post anonymously' }}</text>
+                        </button>
+
+                        <!-- activity picker trigger -->
+                        <button
+                            :disabled="!editable || form.is_anonymous"
+                            :aria-expanded="activityPopupOpen"
+                            :class="['cmc-tool-btn', { 'cmc-tool-btn--active': form.activity_ids.length > 0 }]"
+                            @click="activityPopupOpen = !activityPopupOpen"
+                        >
+                            <text class="cmc-tool-icon">🎯</text>
+                            <text class="cmc-tool-label">{{ form.activity_ids.length ? `${form.activity_ids.length} activity` : 'Mention activity' }}</text>
+                        </button>
+                    </view>
+
+                    <!-- ── anonymous disclosure ── -->
+                    <view v-if="form.is_anonymous && !published" class="cmc-disclosure">
+                        <text>Other students won't see who you are. Administrators can identify authors if rules are broken. Activity links aren't available on anonymous posts.</text>
+                    </view>
+
+                    <!-- ── activity picker popup ── -->
+                    <view v-if="activityPopupOpen && !form.is_anonymous && !published" class="cmc-activity-popup">
+                        <view class="cap-header">
+                            <text class="cap-title">Select an activity</text>
+                            <button class="cap-close" aria-label="Close activity picker" @click="activityPopupOpen = false">✕</button>
+                        </view>
+                        <text class="cap-hint">Link up to {{ Math.min(3, limits.max_activity_links) }} activities. Requires a valid attendance check.</text>
+                        <ActivityPicker
+                            v-model="form.activity_ids"
+                            :anonymous="form.is_anonymous"
+                            :disabled="!editable"
+                            :max="limits.max_activity_links"
+                            @request-named="turnNamed"
+                        />
+                    </view>
+                </template>
             </view>
         </view>
 
@@ -440,7 +458,6 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 /* ── status / error text ─────────────────────────────────────────────────── */
-.cmc-status { display: block; font-size: 13px; color: #888; padding: 12px 16px; }
 .cmc-error  { display: block; font-size: 13px; color: #b52d37; padding: 4px 16px; }
 .cmc-notice { display: block; font-size: 13px; color: #3c8f3c; padding: 4px 16px; }
 .cmc-retry  { margin: 8px 16px; font-size: 13px; }
