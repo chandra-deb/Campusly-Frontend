@@ -296,7 +296,7 @@ function onKeydown(event: KeyboardEvent) {
                         @click="activityPopupOpen = !activityPopupOpen"
                     >
                         <text class="cmc-tool-icon">🎯</text>
-                        <text class="cmc-tool-label">{{ form.activity_ids.length ? `${form.activity_ids.length} activity` : 'Add activity' }}</text>
+                        <text class="cmc-tool-label">{{ form.activity_ids.length ? `${form.activity_ids.length} activity` : 'Mention activity' }}</text>
                     </button>
                 </view>
 
