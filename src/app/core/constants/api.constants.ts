@@ -100,3 +100,17 @@ export const PRESIDENT_ENDPOINTS = {
     STUDENT_ACTIVITIES: (orgId: number | string, studentId: number | string) =>
         `/organizations/${orgId}/students/${studentId}/activities`,
 } as const;
+
+export const SPECIAL_CHECK_ENDPOINTS = {
+    WINDOW_OPEN: (activityId: number | string) => `/activities/${activityId}/special-checks/window/open`,
+    WINDOW_CLOSE: (activityId: number | string) => `/activities/${activityId}/special-checks/window/close`,
+    WINDOW: (activityId: number | string) => `/activities/${activityId}/special-checks/window`,
+    LIST: (activityId: number | string) => `/activities/${activityId}/special-checks`,
+    MY_QR: (activityId: number | string) => `/activities/${activityId}/special-checks/my-qr`,
+    MY_HISTORY: '/me/special-checks',
+    VOLUNTEER_STATUS: (activityId: number | string) => `/activities/${activityId}/special-checks/volunteer/status`,
+    SCAN: (activityId: number | string) => `/activities/${activityId}/special-checks/scan`,
+    MARK_MANUAL: (activityId: number | string) => `/activities/${activityId}/special-checks/mark-manual`,
+    REGISTERED_STUDENTS: (activityId: number | string, query: string, limit = 20) =>
+        `/activities/${activityId}/special-checks/volunteer/registered-students?q=${encodeURIComponent(query)}&limit=${limit}`,
+} as const;
