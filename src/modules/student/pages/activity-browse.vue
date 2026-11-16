@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { hasPresidentShortcut } from '@/app/core/services/president-shortcut.service';
 import { useActivityDiscovery } from '../composables/use-activity-discovery';
 import {
   classifyActivity,
@@ -15,6 +16,8 @@ import { vSocialControls } from '@/modules/writing/utils/controls';
 
 const discovery = useActivityDiscovery();
 const { items: activities, loading: isLoading, error: errorMessage, now } = discovery;
+
+const showPresidentTab = ref(hasPresidentShortcut());
 
 type DateFilter = Extract<ActivityBucket, 'upcoming' | 'ongoing' | 'past'>;
 
@@ -100,6 +103,7 @@ function openActivityDetail(activity: ActivitySummary) {
 }
 
 onShow(() => {
+  showPresidentTab.value = hasPresidentShortcut();
   discovery.setVisible(true);
   void discovery.load();
 });
@@ -115,6 +119,16 @@ onPullDownRefresh(async () => {
     uni.stopPullDownRefresh();
   }
 });
+
+function handleTabChange(tabIndex: number | string) {
+  const n = Number(tabIndex);
+  const route = n === 0 ? APP_ROUTES.STUDENT_ACTIVITY_LIST
+    : n === 4 ? APP_ROUTES.STUDENT_PROGRESS_LIST
+    : n === 2 ? APP_ROUTES.STUDENT_HOME
+    : n === 3 ? APP_ROUTES.PRESIDENT_ACTIVITY_LIST
+    : null;
+  if (route) uni.redirectTo({ url: toPageUrl(route) });
+}
 </script>
 
 <template>
@@ -215,6 +229,21 @@ onPullDownRefresh(async () => {
     </view>
 
     <up-empty v-else mode="list" text="No activities in this view." />
+
+    <up-tabbar
+      :value="1"
+      :fixed="true"
+      :placeholder="true"
+      :safeAreaInsetBottom="true"
+      activeColor="#E63946"
+      @change="handleTabChange"
+    >
+      <up-tabbar-item text="Home" icon="list-dot" :name="0" />
+      <up-tabbar-item text="Activities" icon="grid" :name="1" />
+      <up-tabbar-item text="Progress" icon="clock" :name="4" />
+      <up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" />
+      <up-tabbar-item text="Me" icon="account" :name="2" />
+    </up-tabbar>
   </view>
 </template>
 
@@ -224,7 +253,7 @@ onPullDownRefresh(async () => {
 .activity-list-page {
   min-height: 100vh;
   padding: $container-margin;
-  padding-bottom: calc(32px + env(safe-area-inset-bottom));
+  padding-bottom: calc(80px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: $spacing-sm;
