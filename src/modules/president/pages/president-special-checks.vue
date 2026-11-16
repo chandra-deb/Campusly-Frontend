@@ -200,6 +200,8 @@ onLoad(async (query = {}) => {
     }
     await loadAll();
 });
+
+onPullDownRefresh(handlePullDownRefresh);
 </script>
 
 <template>
