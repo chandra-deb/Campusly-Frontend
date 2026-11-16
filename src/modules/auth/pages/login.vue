@@ -75,16 +75,13 @@ async function submitLogin() {
 
   try {
     const id = studentId.value.trim();
-    if (!/^\d+$/.test(id) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(id)) {
-      errorMessage.value = 'Enter your student ID or account email';
+    if (!/^\d+$/.test(id)) {
+      errorMessage.value = 'Please enter a valid student ID';
       errorField.value = 'studentId';
       return;
     }
 
-    await authStore.login(/^\d+$/.test(id) ? toStudentEmail(id) : id, password.value);
-    if (!await authStore.hydrateSessionFromServer()) {
-      throw new Error('Could not load your account. Please sign in again.');
-    }
+    await authStore.login(toStudentEmail(id), password.value);
     uni.redirectTo({
       url: returnUrl.value || toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
     });
@@ -98,7 +95,7 @@ async function submitLogin() {
 </script>
 
 <template>
-  <AuthShell title="CAMS Login" subtitle="Sign in to campus activities and writing">
+  <AuthShell title="Student Login" subtitle="Welcome back — sign in to join campus activities">
     <view v-if="pendingPasswordResetStudentId" class="password-reset-reminder">
       <text class="password-reset-reminder-text">Password reset is pending for student ID {{ pendingPasswordResetStudentId }}. Continue resetting your password.</text>
       <up-button size="small" plain @click="continuePasswordReset">Continue password reset</up-button>
@@ -109,9 +106,9 @@ async function submitLogin() {
     </view>
     <up-input
       v-model="studentId"
-      placeholder="Student ID or account email"
+      placeholder="Enter your student ID"
       type="text"
-      inputType="text"
+      inputType="number"
       clearable
       border="surround"
     />

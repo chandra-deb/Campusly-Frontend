@@ -1,5 +1,4 @@
 import { computed, ref } from 'vue';
-import { resetWritingState } from '@/modules/writing/utils/memory';
 import { clearTokens, getTokens, hydrateTokensFromStorage, saveTokens } from '@/app/core/services/token.service';
 import { clearPendingVerification, getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
 import { loginRequest, meRequest, registerStudentRequest, resendVerificationRequest, verifyEmailRequest, forgotPasswordRequest, resetPasswordRequest } from '@/app/data/api/auth.api';
@@ -15,15 +14,12 @@ const user = ref<AuthMeResponse | null>(null);
 const isHydratingSession = ref(false);
 const isAuthenticated = computed(() => Boolean(tokens.value?.accessToken));
 const hasPendingVerification = computed(() => getPendingVerificationStatus().hasRecord);
-let sessionHydration: Promise<boolean> | null = null;
-let sessionGeneration = 0;
 
 function hydrateSession(): void {
     tokens.value = hydrateTokensFromStorage();
 }
 
 async function login(email: string, password: string): Promise<void> {
-    resetWritingState();
     const response = await loginRequest({ email, password });
     const session: AuthTokens = {
         accessToken: response.access_token,
@@ -31,9 +27,6 @@ async function login(email: string, password: string): Promise<void> {
         tokenType: response.token_type ?? 'bearer',
     };
 
-    sessionGeneration += 1;
-    sessionHydration = null;
-    isHydratingSession.value = false;
     saveTokens(session);
     clearPendingVerification();
     tokens.value = session;
@@ -63,38 +56,24 @@ async function resetPassword(email: string, code: string, password: string): Pro
 
 
 async function hydrateSessionFromServer(): Promise<boolean> {
-    if (!tokens.value?.accessToken) {
-        return false;
+    if (!tokens.value?.accessToken || isHydratingSession.value) {
+        return Boolean(tokens.value?.accessToken);
     }
-    // Deep-link page guards must await the same server role hydration as bootstrap.
-    if (sessionHydration) return sessionHydration;
-    const generation = sessionGeneration;
+
     isHydratingSession.value = true;
-    const pending = (async () => {
-        try {
-            const response = await meRequest();
-            if (generation !== sessionGeneration) return false;
-            user.value = response;
-            return true;
-        } catch {
-            if (generation === sessionGeneration) logout();
-            return false;
-        } finally {
-            if (generation === sessionGeneration) {
-                isHydratingSession.value = false;
-                sessionHydration = null;
-            }
-        }
-    })();
-    sessionHydration = pending;
-    return pending;
+
+    try {
+        user.value = await meRequest();
+        return true;
+    } catch {
+        logout();
+        return false;
+    } finally {
+        isHydratingSession.value = false;
+    }
 }
 
 function logout(): void {
-    resetWritingState();
-    sessionGeneration += 1;
-    sessionHydration = null;
-    isHydratingSession.value = false;
     clearPendingVerification();
     clearTokens();
     tokens.value = null;
