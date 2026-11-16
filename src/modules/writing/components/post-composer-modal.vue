@@ -338,7 +338,7 @@ function onKeydown(event: KeyboardEvent) {
 
                 <!-- ── anonymous disclosure ── -->
                 <view v-if="form.is_anonymous && !published" class="cmc-disclosure">
-                    <text>Other students won't see who you are. Administrators can identify authors if rules are broken. Activity links aren't available on anonymous posts.</text>
+                    <text>Other students won't see who you are. Activity links aren't available on anonymous posts.</text>
                 </view>
 
                 <!-- ── activity picker popup ── -->

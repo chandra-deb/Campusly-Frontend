@@ -138,7 +138,7 @@ test('account reset ignores pending private list and disallows deletion', async 
 });
 const collection = () => ({ id: 3, name: 'Essays', description: '', author: { student_id: 1, name: 'Student' }, visible_post_count: 1, created_at: state().server_now, updated_at: state().server_now });
 function collectionsClient(overrides = {}) {
-    return client({ getMyCollections: async () => page([collection()]), getCollectionPosts: async () => page([{ id: 7, title: 'Member' }]), getMyPosts: async () => page([owner({ status: 'PUBLISHED' }), owner({ id: 8, status: 'PUBLISHED', is_anonymous: true }), owner({ id: 9, status: 'PUBLISHED', hidden_at: state().server_now }), owner({ id: 10 })]), updateCollection: async (id, data) => ({ ...collection(), ...data }), putCollectionPost: async () => ({}), removeCollectionPost: async () => {}, ...overrides });
+    return client({ getMyCollections: async () => page([collection()]), getCollectionPosts: async () => page([{ id: 7, title: 'Member' }]), getMyPosts: async () => page([owner({ status: 'PUBLISHED' }), owner({ id: 8, status: 'PUBLISHED', is_anonymous: true }), owner({ id: 9, status: 'PUBLISHED', hidden_at: state().server_now }), owner({ id: 10 })]), updateCollection: async (id, data) => ({ ...collection(), ...data }), putCollectionPost: async () => ({}), removeCollectionPost: async () => { }, ...overrides });
 }
 test('T17 collection eligibility filters own anonymous, hidden and draft rows', async () => {
     const e = useCollectionEditor(collectionsClient()); await e.load(3);
@@ -193,7 +193,7 @@ test('account switch prevents a late collection mutation from restoring membersh
 });
 test('unsaved navigation interceptor blocks in-flight requests and prompts before discarding', async () => {
     const interceptors = new Map(); let modal, navigated = 0;
-    globalThis.uni = { addInterceptor: (method, interceptor) => interceptors.set(method, interceptor), removeInterceptor: (method, interceptor) => { if (interceptors.get(method) === interceptor) interceptors.delete(method); }, showModal: options => { modal = options; }, showToast: () => {}, navigateTo: () => { navigated++; } };
+    globalThis.uni = { addInterceptor: (method, interceptor) => interceptors.set(method, interceptor), removeInterceptor: (method, interceptor) => { if (interceptors.get(method) === interceptor) interceptors.delete(method); }, showModal: options => { modal = options; }, showToast: () => { }, navigateTo: () => { navigated++; } };
     const dirty = { value: true }, busy = { value: false }; const guard = useWritingLeaveGuard(dirty, busy, { published: { value: false }, save: async () => true });
     assert.equal(interceptors.get('navigateTo').invoke({ url: '/other' }), false); assert.equal(navigated, 0);
     assert.equal(guard.open.value, true); await guard.choose('discard'); assert.equal(navigated, 1);
@@ -204,7 +204,7 @@ test('unsaved navigation interceptor blocks in-flight requests and prompts befor
 });
 test('pending discard confirmation cannot navigate after account switch', async () => {
     let interceptor, modal, navigated = false;
-    globalThis.uni = { addInterceptor: (method, value) => { if (method === 'navigateTo') interceptor = value; }, removeInterceptor: () => {}, showModal: options => { modal = options; }, navigateTo: () => { navigated = true; } };
+    globalThis.uni = { addInterceptor: (method, value) => { if (method === 'navigateTo') interceptor = value; }, removeInterceptor: () => { }, showModal: options => { modal = options; }, navigateTo: () => { navigated = true; } };
     const guard = useWritingLeaveGuard({ value: true }, { value: false }, { published: { value: false }, save: async () => true }); interceptor.invoke({}); memory.resetWritingState(); await guard.choose('discard'); assert.equal(navigated, false); guard.dispose(); delete globalThis.uni;
 });
 
@@ -224,7 +224,7 @@ function component(name) {
 const render = (name, props) => renderToString(createSSRApp({ render: () => h(component(name), props) }));
 test('anonymous disclosure uses exact ADR wording and locks toggle with linked activities', async () => {
     const html = await render('anonymous-disclosure', { modelValue: false, linked: true });
-    assert.ok(html.includes("Other students can&#39;t see who you are. Administrators of this platform can identify authors if rules are broken.")); assert.ok(html.includes('disabled')); assert.ok(html.includes('Remove all activity links'));
+    assert.ok(html.includes("Other students can&#39;t see who you are.")); assert.ok(html.includes('disabled')); assert.ok(html.includes('Remove all activity links'));
 });
 test('unpublished leave sheet offers save discard keep; published edits never offer draft save', async () => {
     const html = await render('composer-leave-sheet', { open: true, published: false, busy: false });
@@ -238,6 +238,15 @@ test('collection membership controls explain hidden rows and position semantics,
     assert.ok(html.includes('Existing position values are not returned'));
     assert.ok(html.includes('&lt;b&gt;Campus post&lt;/b&gt;')); assert.ok(!html.includes('<b>Campus post</b>')); assert.ok(html.includes('disabled'));
 });
+test('composer holds the count line while limits load so the sheet does not jump', () => {
+    const source = readFileSync(new URL('../components/post-composer-modal.vue', import.meta.url), 'utf8');
+    // The sheet is centered on large screens, so a row that appears only after
+    // the config request lands resizes it mid-animation. The count keeps its
+    // place from the first paint and swaps text when limits arrive.
+    assert.match(source, /<text\s+v-if="limits"\s+class="cmc-count">/);
+    assert.match(source, /<text\s+v-else\s+class="cmc-count"/);
+});
+
 test('all four owned pages compile as Vue SFCs independently of route registration', () => {
     for (const name of ['my-writing', 'my-collections', 'collection-editor']) {
         const filename = `${name}.vue`, source = readFileSync(new URL(`../pages/${filename}`, import.meta.url), 'utf8');

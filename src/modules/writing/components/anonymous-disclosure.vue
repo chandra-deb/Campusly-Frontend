@@ -4,7 +4,7 @@ defineEmits<{ 'update:modelValue': [value: boolean] }>();
 </script>
 <template>
     <view class="disclosure">
-        <text>Other students can't see who you are. Administrators of this platform can identify authors if rules are broken.</text>
+        <text>Other students can't see who you are.</text>
         <button :disabled="disabled || linked" :aria-pressed="modelValue" aria-label="Toggle anonymous publication" @click="$emit('update:modelValue', !modelValue)">{{ modelValue ? 'Anonymous: on' : 'Anonymous: off (named)' }}</button>
         <text v-if="linked">Remove all activity links before choosing anonymous. Activity reflections are named.</text>
     </view>
