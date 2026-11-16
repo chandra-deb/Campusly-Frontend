@@ -133,14 +133,6 @@ function handleTabChange(tabIndex: number | string) {
 
 <template>
   <view v-social-controls class="activity-list-page">
-    <view class="brand-bar" aria-label="Campusly">
-      <image class="brand-logo" src="/static/cams-funny-icon.svg" mode="aspectFit" />
-      <view class="brand-copy">
-        <text class="brand-name">Campusly</text>
-        <text class="brand-tagline">Your campus life, one tap away</text>
-      </view>
-    </view>
-
     <view class="filter-bar">
       <view class="date-toggle" role="group" aria-label="Activity dates">
         <button
@@ -258,42 +250,6 @@ function handleTabChange(tabIndex: number | string) {
   flex-direction: column;
   gap: $spacing-sm;
   background: $background;
-}
-
-.brand-bar {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-  padding: 4rpx 0;
-}
-
-.brand-logo {
-  width: 80rpx;
-  height: 80rpx;
-  border-radius: 14rpx;
-  box-shadow: 0 6rpx 14rpx rgba(230, 57, 70, 0.16);
-}
-
-.brand-name {
-  color: $text-primary;
-  font-family: $font-family;
-  font-size: 30rpx;
-  font-weight: 800;
-  line-height: 1.1;
-}
-
-.brand-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2rpx;
-}
-
-.brand-tagline {
-  font-family: $font-family;
-  font-size: $body-md-size;
-  font-weight: $body-md-weight;
-  line-height: $body-md-line;
-  color: $text-secondary;
 }
 
 .filter-bar {
