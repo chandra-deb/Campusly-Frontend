@@ -38,14 +38,25 @@ onBeforeUnmount(() => observer?.disconnect());
     </view>
 </template>
 
-<style scoped>
-.post-card { padding: 14px; border-radius: 14px; background: #fff; margin-bottom: 10px; overflow: hidden; color:#262626; }
-.post-card__meta, .post-card__counts, .post-card__activities { display: flex; flex-wrap: wrap; gap: 16rpx; color: #64748b; font-size: 24rpx; }
+<style scoped lang="scss">
+@import '@/styles/design-tokens.scss';
+.post-card { padding: 28rpx; border-radius: 28rpx; background: #fff; margin-bottom: 20rpx; overflow: hidden; color: #262626; }
+.post-card__meta, .post-card__counts, .post-card__activities { display: flex; flex-wrap: wrap; gap: 16rpx; color: #64748b; font-size: $label-bold-size; }
 .post-card__open { display: block; text-align: left; padding: 16rpx 0; margin: 0; border: 0; background: transparent; font: inherit; line-height: inherit; color: #334155; }
 .post-card__open::after { border: 0; }
 .post-card__open:focus-visible { outline: 2px solid #2563eb; }
-.post-card__title { display: block; font-size: 34rpx; font-weight: 600; color: #0f172a; margin-bottom: 12rpx; overflow-wrap: anywhere; }
+.post-card__title { display: block; font-size: $h3-size; font-weight: 600; color: #0f172a; margin-bottom: 12rpx; overflow-wrap: anywhere; }
 .post-card__activities { margin-bottom: 16rpx; }
 .post-card__activities button { font-size: inherit; margin: 0; }
-.post-card__meta{align-items:center;justify-content:space-between}.overflow{margin:0;min-width:44px;min-height:44px;background:transparent;display:flex;align-items:center;justify-content:center}.overflow::after,.see-more::after{border:0}.timestamp{display:block;font-size:11px;color:#888;margin:-5px 0 10px 43px}.post-card__preview{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;font-size:15px;line-height:1.65}.post-card__preview :deep(.writing-text){line-height:1.65}.see-more{background:transparent;color:#777;font-size:13px;text-align:left;min-height:44px;margin:0;padding:0;line-height:44px}.post-card__activities{margin:10px 0 0;gap:6px}.post-card__activities button{border-radius:18px;background:#fff1ee;color:#a84736;font-size:12px;min-height:44px;padding:0 10px;line-height:44px}.action-error{display:block;font-size:12px;color:#b52d37}button:focus-visible{outline:2px solid #E63946}
+.post-card__meta { align-items: center; justify-content: space-between; }
+.overflow { margin: 0; min-width: 44px; min-height: 44px; background: transparent; display: flex; align-items: center; justify-content: center; }
+.overflow::after, .see-more::after { border: 0; }
+.timestamp { display: block; font-size: $label-sm-size; color: #888; margin: -10rpx 0 20rpx 86rpx; }
+.post-card__preview { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; font-size: $body-lg-size; line-height: 1.65; }
+.post-card__preview :deep(.writing-text) { line-height: 1.65; }
+.see-more { background: transparent; color: #777; font-size: $body-md-size; text-align: left; min-height: 44px; margin: 0; padding: 0; line-height: 44px; }
+.post-card__activities { margin: 20rpx 0 0; gap: 12rpx; }
+.post-card__activities button { border-radius: 36rpx; background: #fff1ee; color: #a84736; font-size: $label-bold-size; min-height: 44px; padding: 0 20rpx; line-height: 44px; }
+.action-error { display: block; font-size: $label-bold-size; color: #b52d37; }
+button:focus-visible { outline: 2px solid #E63946; }
 </style>

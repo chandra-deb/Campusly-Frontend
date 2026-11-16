@@ -1,8 +1,8 @@
 @import '@/styles/design-tokens.scss';
-.page { box-sizing: border-box; min-height:100vh; max-width:760px; margin:auto; padding:12px; background:#F5F5F5; color:$text-primary; font-family:$font-family; }
-.heading { display:block; font-size:18px; font-weight:600; margin:8px 0 12px; }
-.section { display:block; font-size:15px; font-weight:600; margin:14px 0 8px; }
-button { min-height:44px; font-size:14px; border-radius:12px; }
-button:focus-visible, textarea:focus-visible, input:focus-visible { outline:2px solid #E63946; outline-offset:2px; }
-text { overflow-wrap:anywhere; }
-.error, [role='alert'] { color:#b52d37; font-size:13px; }
+.page { box-sizing: border-box; width: 100%; min-height: 100vh; max-width: $app-content-max-width; margin: 0 auto; padding: $spacing-sm $container-margin; background: #F5F5F5; color: $text-primary; font-family: $font-family; }
+.heading { display: block; font-size: $h3-size; font-weight: 600; margin: $spacing-xs 0 $spacing-sm; }
+.section { display: block; font-size: $body-lg-size; font-weight: 600; margin: $spacing-sm 0 $spacing-xs; }
+button { min-height: 44px; font-size: $body-md-size; border-radius: 24rpx; }
+button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid #E63946; outline-offset: 2px; }
+text { overflow-wrap: anywhere; }
+.error, [role='alert'] { color: #b52d37; font-size: $label-bold-size; }

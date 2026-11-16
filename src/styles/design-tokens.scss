@@ -143,51 +143,60 @@ $sunset-gradient: $primary-gradient;
 // =============================================================================
 // Typography
 // =============================================================================
+//
+// All font-size tokens use rpx so text scales proportionally with screen width
+// (uni-app: 750rpx = device width, so 1px ≈ 2rpx on a 375px reference screen).
+// Use these tokens everywhere — do NOT write raw px font sizes.
+//
 
 $font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
-$h1-size: 24px;
+$h1-size: 48rpx;    // ≈ 24px on 375px screen
 $h1-weight: 700;
-$h1-line: 32px;
+$h1-line: 1.3;
 
-$h2-size: 20px;
+$h2-size: 40rpx;    // ≈ 20px
 $h2-weight: 700;
-$h2-line: 28px;
+$h2-line: 1.3;
 
-$h3-size: 18px;
+$h3-size: 36rpx;    // ≈ 18px
 $h3-weight: 600;
-$h3-line: 24px;
+$h3-line: 1.4;
 
-$body-lg-size: 16px;
+$body-lg-size: 32rpx;  // ≈ 16px
 $body-lg-weight: 500;
-$body-lg-line: 24px;
+$body-lg-line: 1.6;
 
-$body-md-size: 14px;
+$body-md-size: 28rpx;  // ≈ 14px
 $body-md-weight: 400;
-$body-md-line: 20px;
+$body-md-line: 1.5;
 
-$label-bold-size: 12px;
+$label-bold-size: 24rpx;  // ≈ 12px
 $label-bold-weight: 700;
-$label-bold-line: 16px;
+$label-bold-line: 1.4;
 $label-bold-letter: 0.02em;
 
-$label-sm-size: 11px;
+$label-sm-size: 22rpx;  // ≈ 11px
 $label-sm-weight: 500;
-$label-sm-line: 14px;
+$label-sm-line: 1.4;
 
 // =============================================================================
-// Spacing (4px baseline)
+// Spacing (8rpx baseline — scales with screen width like typography)
 // =============================================================================
+//
+// rpx spacing keeps gutters proportional. Use these for padding/margin/gap.
+// Fixed-pixel layout exceptions (e.g. tabbar height) may still use px.
+//
 
-$spacing-base: 4px;
-$spacing-xs: 8px;
-$spacing-sm: 12px;
-$spacing-md: 16px;
-$spacing-lg: 24px;
-$spacing-xl: 32px;
-$container-margin: 20px;
-$gutter: 16px;
-$app-content-max-width: 900px;
+$spacing-base: 8rpx;   // ≈ 4px
+$spacing-xs: 16rpx;    // ≈ 8px
+$spacing-sm: 24rpx;    // ≈ 12px
+$spacing-md: 32rpx;    // ≈ 16px
+$spacing-lg: 48rpx;    // ≈ 24px
+$spacing-xl: 64rpx;    // ≈ 32px
+$container-margin: 40rpx;  // ≈ 20px — standard page side padding
+$gutter: 32rpx;            // ≈ 16px — column gap
+$app-content-max-width: 900px;  // px intentional — caps layout on wide screens
 
 // =============================================================================
 // Border Radius
