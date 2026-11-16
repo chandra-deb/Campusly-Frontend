@@ -14,6 +14,7 @@ import PostCard from '@/modules/writing/components/post-card.vue';
 import CursorListFooter from '@/modules/writing/components/cursor-list-footer.vue';
 import WritingEmptyState from '@/modules/writing/components/writing-empty-state.vue';
 import { vSocialControls } from '@/modules/writing/utils/controls';
+import PostComposerModal from '@/modules/writing/components/post-composer-modal.vue';
 
 const discovery = useActivityDiscovery(), feed = useWritingFeed(), access = useWritingAccess();
 const social = usePostInteractions(feed.items), auth = useAuthStore();
@@ -22,6 +23,12 @@ const showPresidentTab = ref(hasPresidentShortcut());
 let active = false, scroll = 0, epoch = 0;
 const go = (route: string) => uni.navigateTo({ url: toPageUrl(route) });
 const comingSoon = () => uni.showToast({ title: 'Coming soon', icon: 'none' });
+const composerOpen = ref(false);
+function openComposer() { composerOpen.value = true; }
+async function onPublished() {
+  composerOpen.value = false;
+  await loadWriting();
+}
 async function loadWriting() {
   await access.load();
   if (access.enabled.value) await feed.load(true);
@@ -37,7 +44,7 @@ onShow(async () => {
   await Promise.allSettled([discovery.load(), loadWriting()]); await nextTick();
   if (active && request === epoch && isWritingStateCurrent(generation)) uni.pageScrollTo({ scrollTop: position, duration: 0 });
 });
-onHide(() => { active = false; epoch++; discovery.setVisible(false); });
+onHide(() => { active = false; epoch++; discovery.setVisible(false); composerOpen.value = false; });
 onPageScroll(event => { if (active) scroll = event.scrollTop; });
 onReachBottom(() => { if (access.enabled.value) void feed.load(); });
 onPullDownRefresh(refresh);
@@ -62,7 +69,7 @@ function handleTabChange(tabIndex: number | string) {
         <view class="brand-copy"><text class="brand-name">Campusly</text><text class="tagline">Your campus life, one tap away</text></view>
         <button class="scan-button" aria-label="Scan a campus code" @click="comingSoon"><up-icon name="scan" color="#E63946" size="24" aria-hidden="true" /></button>
       </view>
-      <button v-if="access.canCompose.value" class="composer-entry" aria-label="Create a post" @click="go(APP_ROUTES.WRITING_EDITOR)"><text class="composer-avatar" aria-hidden="true">{{ initials }}</text><text class="composer-prompt">Any thoughts?</text><up-icon name="plus" color="#E63946" size="20" aria-hidden="true" /></button>
+      <button v-if="access.canCompose.value" class="composer-entry" aria-label="Create a post" @click="openComposer"><text class="composer-avatar" aria-hidden="true">{{ initials }}</text><text class="composer-prompt">Any thoughts?</text><up-icon name="plus" color="#E63946" size="20" aria-hidden="true" /></button>
     </view>
     <ActivityStrip v-if="discovery.preview.value.length" :activities="discovery.preview.value" :loading="discovery.loading.value" :error="discovery.error.value" :now="discovery.now.value" @retry="discovery.load" @browse="go(APP_ROUTES.STUDENT_ACTIVITY_BROWSE)" @open="social.activity" />
     <view class="feed-heading">
@@ -73,13 +80,14 @@ function handleTabChange(tabIndex: number | string) {
       <view v-if="access.loading.value && !access.config.value || feed.loading.value && !feed.items.value.length" role="status" aria-label="Loading campus posts"><view v-for="n in 3" :key="n" class="post-skeleton"><view class="skeleton-author" /><view class="skeleton-line" /><view class="skeleton-line short" /></view></view>
       <view v-if="access.error.value" class="inline-state" role="alert"><text>{{ access.error.value }}</text><button @click="loadWriting">Retry writing settings</button></view>
       <text v-else-if="access.config.value && !access.enabled.value" class="inline-state">Writing is currently unavailable. You can still explore activities.</text>
-      <WritingEmptyState v-else-if="access.enabled.value && !feed.loading.value && !feed.error.value && !feed.items.value.length" title="No posts yet" description="Share something from campus life." :action-label="access.canCompose.value ? 'Create post' : ''" @action="go(APP_ROUTES.WRITING_EDITOR)" />
+      <WritingEmptyState v-else-if="access.enabled.value && !feed.loading.value && !feed.error.value && !feed.items.value.length" title="No posts yet" description="Share something from campus life." :action-label="access.canCompose.value ? 'Create post' : ''" @action="openComposer" />
       <PostCard v-for="post in feed.items.value" :key="post.id" :post="post" :can-like="social.canLike.value && access.enabled.value" :pending="social.pending.value[post.id]" :action-error="social.errors.value[post.id]" @open="social.open" @profile="social.profile" @activity="social.activity" @like="social.like" @comment="social.comment" @menu="social.menu" />
       <view v-if="feed.refreshError.value" role="alert" class="inline-state"><text>{{ feed.refreshError.value }}</text><button @click="loadWriting">Retry refresh</button></view>
       <CursorListFooter v-if="access.enabled.value" :loading="feed.loading.value" :error="feed.error.value" :has-more="feed.hasMore.value" :empty="!feed.items.value.length" @load-more="feed.load()" @retry="feed.load()" />
     </view>
     <up-tabbar :value="0" :fixed="true" :placeholder="true" :safeAreaInsetBottom="true" activeColor="#E63946" @change="handleTabChange"><up-tabbar-item text="Home" icon="list-dot" :name="0" /><up-tabbar-item text="Activities" icon="grid" :name="1" /><up-tabbar-item text="Progress" icon="clock" :name="4" /><up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" /><up-tabbar-item text="Me" icon="account" :name="2" /></up-tabbar>
   </view>
+  <PostComposerModal :open="composerOpen" @close="composerOpen = false" @published="onPublished" />
 </template>
 
 <style scoped lang="scss">

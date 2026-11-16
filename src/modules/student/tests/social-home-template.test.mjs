@@ -71,6 +71,7 @@ async function renderHome(canCompose = true, activities = [activity]) {
         '@/modules/writing/composables/use-post-interactions': { usePostInteractions: () => social },
         '@/app/core/services/president-shortcut.service': { hasPresidentShortcut: () => false },
         '@/app/store/auth.store': { useAuthStore: () => ({ user: ref({ name: 'Aisha M.', user_type: 'STUDENT' }) }) },
+        '@/modules/writing/components/post-composer-modal.vue': { default: { setup: () => () => null } },
     });
     const Page = createHarness.load('modules/student/pages/activity-list.vue').default;
     const app = createSSRApp({ render: () => h(Page) });
