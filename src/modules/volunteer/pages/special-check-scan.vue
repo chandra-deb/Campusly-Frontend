@@ -26,6 +26,8 @@ const MANUAL_SEARCH_DEBOUNCE_MS = 300;
 const MANUAL_SEARCH_MIN_CHARS = 2;
 const MANUAL_SEARCH_LIMIT = 20;
 
+const isVisible = ref(false);
+
 const phase = ref<ScanPhase>('loading');
 const errorMessage = ref('');
 const status = ref<VolunteerSpecialStatus | null>(null);
@@ -57,6 +59,7 @@ let manualDebounce: ReturnType<typeof setTimeout> | null = null;
 let manualSearchSeq = 0;
 let busy = false;
 let scanner: Html5Qrcode | null = null;
+const scanError = ref('');
 
 const manualActive = computed((): boolean => manualQuery.value.trim().length >= MANUAL_SEARCH_MIN_CHARS);
 const manualSearchPlaceholder = computed((): string => 'Search by student number or name');
@@ -100,7 +103,9 @@ async function startScanner(): Promise<void> {
     }
     scannerStarting.value = true;
     try {
-        // The container element must exist in the DOM before start() runs.
+        // The container element must exist in the DOM before start() runs — it
+        // stays mounted for the whole open/scan state (spinner overlays via CSS),
+        // so a late start() never races an unmount.
         await nextTick();
         const instance = new Html5Qrcode('special-check-qr-reader');
         scanner = instance;
@@ -146,17 +151,27 @@ async function handleScan(decodedText: string): Promise<void> {
         return;
     }
     busy = true;
+    scanError.value = '';
     try {
         // The decoded text is the raw student QR payload — posted verbatim as
         // qr_payload, with no parsing or re-encoding on the client.
         const result = await scanSpecialQr(activityId.value ?? 0, decodedText);
         applyScanResult(result);
     } catch (error) {
+        const scanErrorMessage =
+            error instanceof ApiError
+                ? extractSpecialCheckMessage(error.data)
+                : error instanceof Error
+                  ? error.message
+                  : '';
         // A 400 means the window closed (or the QR went stale) mid-scan.
         if (error instanceof ApiError && error.statusCode === 400) {
             await stopScanner();
             void loadStatus();
         }
+        // Every scan failure (expired QR, window closed, network…) surfaces the
+        // server message verbatim; the 400 additionally refreshes window state.
+        scanError.value = scanErrorMessage;
     } finally {
         busy = false;
     }
@@ -178,7 +193,7 @@ async function loadStatus(): Promise<void> {
         totalMarked.value = response.totalMarked;
         windowOpen.value = response.windowOpen;
         phase.value = 'ready';
-        if (statusPollTimer === null) {
+        if (statusPollTimer === null && isVisible.value) {
             startStatusPoll();
         }
         if (response.windowOpen) {
@@ -206,6 +221,11 @@ async function loadStatus(): Promise<void> {
 
 function startStatusPoll(): void {
     stopStatusPoll();
+    // Poll only while the page is visible — an in-flight request that resolves
+    // after onHide must not re-arm the interval.
+    if (!isVisible.value) {
+        return;
+    }
     statusPollTimer = setInterval(() => {
         void loadStatus();
     }, STATUS_POLL_INTERVAL_MS);
@@ -259,6 +279,19 @@ async function runManualSearch(query: string): Promise<void> {
         }
     }
 }
+
+watch(
+    activeTab,
+    (tab) => {
+        // Leaving the scan tab stops the camera stream; returning restarts it
+        // against a freshly mounted reader node.
+        if (tab === 'manual') {
+            void stopScanner();
+        } else if (tab === 'scan') {
+            void startScanner();
+        }
+    },
+);
 
 watch(
     manualQuery,
@@ -347,13 +380,17 @@ onLoad((query = {}) => {
 });
 
 onShow(() => {
-    // Poll only while the screen is visible and in an actionable state.
+    // Poll only while the screen is visible and in an actionable state; refresh
+    // immediately so a stale open/closed state is never shown for up to 3s.
+    isVisible.value = true;
     if (phase.value === 'ready') {
+        void loadStatus();
         startStatusPoll();
     }
 });
 
 onHide(() => {
+    isVisible.value = false;
     stopStatusPoll();
 });
 
@@ -414,6 +451,11 @@ onUnmounted(() => {
                     </text>
                 </view>
 
+                <!-- SCAN RESULT / ERROR -->
+                <view v-if="scanError" class="error-box">
+                    <text class="error-box-text">{{ scanError }}</text>
+                </view>
+
                 <!-- CLOSED -->
                 <view v-if="!windowOpen" class="state-card closed-card">
                     <text class="state-emoji">🚪</text>
@@ -443,8 +485,8 @@ onUnmounted(() => {
                     <!-- SCAN PANE -->
                     <view v-if="activeTab === 'scan'" class="pane">
                         <view v-if="!cameraError" class="scanner-frame">
-                            <view v-if="!scannerStarting" id="special-check-qr-reader" class="scanner-container" />
-                            <view v-else class="scanner-loading">
+                            <view id="special-check-qr-reader" class="scanner-container" />
+                            <view v-if="scannerStarting" class="scanner-loading">
                                 <view class="spinner" />
                                 <text class="loading-text">Starting camera…</text>
                             </view>
@@ -700,6 +742,7 @@ onUnmounted(() => {
 }
 
 .scanner-frame {
+    position: relative;
     background: $surface;
     border-radius: $radius-lg;
     padding: $spacing-lg;
@@ -718,11 +761,11 @@ onUnmounted(() => {
 }
 
 .scanner-loading {
-    width: 100%;
-    max-width: 320px;
-    height: 300px;
-    border-radius: $radius-md;
-    background: $surface;
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
