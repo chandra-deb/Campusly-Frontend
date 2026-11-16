@@ -16,7 +16,7 @@ import { vSocialControls } from '@/modules/writing/utils/controls';
 const discovery = useActivityDiscovery();
 const { items: activities, loading: isLoading, error: errorMessage, now } = discovery;
 
-type DateFilter = Extract<ActivityBucket, 'upcoming' | 'ongoing'>;
+type DateFilter = Extract<ActivityBucket, 'upcoming' | 'ongoing' | 'past'>;
 
 const selectedBucket = ref<DateFilter>('upcoming');
 const selectedType = ref<ActivityType | 'ALL'>('ALL');
@@ -24,6 +24,7 @@ const selectedType = ref<ActivityType | 'ALL'>('ALL');
 const buckets: Array<{ value: DateFilter; label: string }> = [
   { value: 'upcoming', label: 'Upcoming' },
   { value: 'ongoing', label: 'Ongoing' },
+  { value: 'past', label: 'Past' },
 ];
 
 // Seminar and volunteer activities still appear under All; the type filter intentionally omits them.
