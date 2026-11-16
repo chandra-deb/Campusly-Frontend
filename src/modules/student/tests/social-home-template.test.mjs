@@ -28,15 +28,23 @@ test('activity list root can use the full available page width', () => {
     assert.doesNotMatch(rootStyle, /max-width\s*:/);
 });
 
-test('activity list feed typography uses shared design tokens', () => {
+test('activity list feed typography uses shared design tokens at the app scale', () => {
     const source = readFileSync(fileURLToPath(new URL('../pages/activity-list.vue', import.meta.url)), 'utf8');
     const style = source.match(/<style scoped lang="scss">([\s\S]*?)<\/style>/)?.[1] ?? '';
-    assert.match(style, /\.post-card__preview\)[^{]*\{[^}]*font-size:\$body-md-size/);
-    assert.match(style, /\.timestamp\)[^{]*\{[^}]*font-size:\$label-sm-size/);
-    assert.match(style, /\.post-card__activities button\)[^{]*\{[^}]*font-size:\$label-sm-size/);
-    assert.match(style, /\.post-actions \.action\)[^{]*\{[^}]*font-size:\$label-sm-size/);
+    assert.match(style, /\.post-card__preview\)[^{]*\{[^}]*font-size:\$body-lg-size/);
+    assert.match(style, /\.timestamp\)[^{]*\{[^}]*font-size:\$label-bold-size/);
+    assert.match(style, /\.post-card__activities button\)[^{]*\{[^}]*font-size:\$label-bold-size/);
+    assert.match(style, /\.post-actions \.action\)[^{]*\{[^}]*font-size:\$label-bold-size/);
+    assert.match(style, /\.post-card__meta\)[^{]*\{[^}]*font-size:\$body-md-size/);
     assert.match(style, /\.inline-state\s*\{[^}]*font-size:\$body-md-size/);
     assert.doesNotMatch(style, /font-size:\d+(?:\.\d+)?(?:px|rpx)/);
+});
+
+test('activity list gutter and card padding match the app rhythm', () => {
+    const source = readFileSync(fileURLToPath(new URL('../pages/activity-list.vue', import.meta.url)), 'utf8');
+    const style = source.match(/<style scoped lang="scss">([\s\S]*?)<\/style>/)?.[1] ?? '';
+    assert.match(style, /\.feed-list\s*\{[^}]*padding:0 32rpx/);
+    assert.match(style, /\.post-card\)[^{]*\{[^}]*padding:32rpx/);
 });
 
 async function renderHome(canCompose = true, activities = [activity]) {

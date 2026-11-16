@@ -44,22 +44,22 @@ function places(activity: ActivitySummary): string {
 </template>
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
-.upcoming{margin:10px 10px 0;padding:11px 0 11px 11px;background:$surface;border-radius:12px;overflow:hidden}
-.strip-heading{display:flex;align-items:center;justify-content:space-between;padding-right:12px;margin-bottom:5px}
-.strip-title{font-size:14px;font-weight:700;color:$text-primary}
-.browse-link{margin:0 0 0 auto;padding:0;background:transparent;color:#666;font-size:10px;font-weight:500;line-height:1.5;min-height:44px;display:flex;align-items:center}
+.upcoming{margin:32rpx 32rpx 0;padding:28rpx 0 28rpx 28rpx;background:$surface;border-radius:14px;overflow:hidden}
+.strip-heading{display:flex;align-items:center;justify-content:space-between;padding-right:28rpx;margin-bottom:16rpx}
+.strip-title{font-size:$body-lg-size;font-weight:700;color:$text-primary}
+.browse-link{margin:0 0 0 auto;padding:0;background:transparent;color:#666;font-size:$label-bold-size;font-weight:500;line-height:1.5;min-height:44px;display:flex;align-items:center}
 .browse-link::after,.retry::after{border:0}
 .strip-scroll{width:100%;white-space:nowrap}
-.strip-row{display:flex;gap:8px;padding:0 11px 2px 0}
-.preview-card{flex:0 0 159px;width:159px;margin:0;padding:9px;text-align:left;white-space:normal;line-height:1.4;border:1px solid #f4dfd9;border-radius:9px;background:linear-gradient(130deg,#fff5f2,#fffaf4)}
+.strip-row{display:flex;gap:20rpx;padding:0 28rpx 4rpx 0}
+.preview-card{flex:0 0 360rpx;width:360rpx;margin:0;padding:24rpx;text-align:left;white-space:normal;line-height:1.5;border:1px solid #f4dfd9;border-radius:12px;background:linear-gradient(130deg,#fff5f2,#fffaf4)}
 .preview-card::after{border:0}
 .preview-card text{display:block;overflow-wrap:anywhere}
-.event-date{font-size:10px;color:#c1121f;font-weight:700}
-.event-title{font-size:12px;font-weight:700;color:$text-primary;margin:3px 0}
-.event-meta{font-size:10px;color:#777}
-.event-badge{display:inline-block;width:auto;max-width:100%;margin-top:6px;padding:1px 5px;border-radius:4px;background:#ffead8;color:#a94a13;font-size:9px;line-height:1.5}
-.strip-state{margin-right:11px;padding:10px 12px;border-radius:9px;background:#fafafa;color:#777;font-size:12px;line-height:1.6}
-.strip-state text{display:block;margin-bottom:2px}
-.retry{margin:6px 0 0;min-height:44px;padding:0 10px;background:#fff1e9;color:#a34418;font-size:12px;line-height:44px}
+.event-date{font-size:$label-bold-size;color:#c1121f;font-weight:700}
+.event-title{font-size:$body-md-size;font-weight:700;color:$text-primary;margin:8rpx 0}
+.event-meta{font-size:$label-bold-size;color:#777}
+.event-badge{display:inline-block;width:auto;max-width:100%;margin-top:12rpx;padding:4rpx 12rpx;border-radius:8rpx;background:#ffead8;color:#a94a13;font-size:$label-sm-size;line-height:1.5}
+.strip-state{margin-right:28rpx;padding:24rpx;border-radius:12px;background:#fafafa;color:#777;font-size:$body-md-size;line-height:1.6}
+.strip-state text{display:block;margin-bottom:4rpx}
+.retry{margin:12rpx 0 0;min-height:44px;padding:0 16rpx;background:#fff1e9;color:#a34418;font-size:$body-md-size;line-height:44px}
 button:focus-visible{outline:2px solid #E63946;outline-offset:2px}
 </style>
