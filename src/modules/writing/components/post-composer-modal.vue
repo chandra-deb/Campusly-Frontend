@@ -278,11 +278,13 @@ function onKeydown(event: KeyboardEvent) {
                     :auto-height="!compactLayout"
                 />
 
-                <!-- ── character count ── -->
+                <!-- ── character count — always present so the centered sheet
+                     keeps its height while limits load ── -->
                 <text v-if="limits" class="cmc-count">
                     {{ counts.body }} / {{ limits.body_max_chars }}
                     <text v-if="typeof counts.body === 'number' && limits.body_min_chars > 0"> · {{ limits.body_min_chars }} min to post</text>
                 </text>
+                <text v-else class="cmc-count" aria-hidden="true">{{ counts.body }} / —</text>
 
                 <template v-if="limits">
                     <!-- ── activity chips (selected) ── -->
