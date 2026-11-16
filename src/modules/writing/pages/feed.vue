@@ -63,7 +63,7 @@
     />
 </template>
 <script setup lang="ts">
-import { computed, nextTick, onScopeDispose } from 'vue';
+import { computed, nextTick, onScopeDispose, ref } from 'vue';
 import { onShow, onHide, onPullDownRefresh, onReachBottom, onPageScroll } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/app/store/auth.store';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
@@ -72,7 +72,6 @@ import { usePostInteractions } from '../composables/use-post-interactions';
 import { useWritingAccess } from '../composables/use-writing-access';
 import { vSocialControls } from '../utils/controls';
 import { writingStateGeneration, isWritingStateCurrent, registerWritingStateReset } from '../utils';
-import { ref } from 'vue';
 import PostCard from '../components/post-card.vue';
 import WritingEmptyState from '../components/writing-empty-state.vue';
 import CursorListFooter from '../components/cursor-list-footer.vue';

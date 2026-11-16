@@ -80,7 +80,13 @@ watch(() => props.open, async (isOpen) => {
             return;
         }
         await editor.load(undefined, props.initialActivityId);
-        if (isWritingStateCurrent(generation)) schedule();
+        if (!isWritingStateCurrent(generation)) return;
+        schedule();
+        // Focus the textarea once the modal is painted
+        await nextTick();
+        await nextTick();
+        const ta = h5Element(textarea.value) ?? h5Element(backdropEl.value)?.querySelector<HTMLElement>('textarea');
+        ta?.focus();
     } else {
         active = false;
         stopTimer();
@@ -131,6 +137,7 @@ function turnNamed(activityId: number) {
 
 // ─── submit ────────────────────────────────────────────────────────────────────
 const textarea = ref<unknown>(null);
+const backdropEl = ref<unknown>(null);
 
 async function submit() {
     const generation = writingStateGeneration();
@@ -151,19 +158,6 @@ function confirmReload() {
         success: result => { if (result.confirm && active && isWritingStateCurrent(generation)) void editor.reload(); }
     });
 }
-
-// ─── focus management ──────────────────────────────────────────────────────────
-const backdropEl = ref<unknown>(null);
-
-watch(() => props.open, async (open) => {
-    if (!open) return;
-    await nextTick();
-    // Focus the textarea once the modal is painted
-    await nextTick();
-    const ta = h5Element(textarea.value) ?? (h5Element(backdropEl.value)?.querySelector<HTMLElement>('textarea'));
-    ta?.focus();
-});
-
 // Close on backdrop click (but not on content click)
 function onBackdropClick(event: MouseEvent) {
     const content = h5Element(backdropEl.value)?.querySelector('.composer-modal__content');
@@ -257,7 +251,7 @@ function onKeydown(event: KeyboardEvent) {
                         :class="['cmc-tool-btn', { 'cmc-tool-btn--active': form.is_anonymous }]"
                         @click="form.is_anonymous = !form.is_anonymous"
                     >
-                        <text class="cmc-tool-icon">{{ form.is_anonymous ? '👤' : '👤' }}</text>
+                        <text class="cmc-tool-icon">{{ form.is_anonymous ? '🕵️' : '👤' }}</text>
                         <text class="cmc-tool-label">{{ form.is_anonymous ? 'Anonymous' : 'Post anonymously' }}</text>
                     </button>
 
