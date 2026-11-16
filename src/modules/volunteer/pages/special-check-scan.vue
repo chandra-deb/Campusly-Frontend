@@ -101,6 +101,13 @@ async function startScanner(): Promise<void> {
     if (scanner || scannerStarting.value || cameraError.value) {
         return;
     }
+    // The reader container only exists while the scan tab is mounted; never
+    // attempt a start from another tab (e.g. a status-poll refresh while the
+    // volunteer is on the manual tab) — that would throw on the missing node and
+    // flip the screen into the camera-error fallback.
+    if (activeTab.value !== 'scan') {
+        return;
+    }
     scannerStarting.value = true;
     try {
         // The container element must exist in the DOM before start() runs — it
@@ -766,6 +773,7 @@ onUnmounted(() => {
     left: 0;
     right: 0;
     bottom: 0;
+    background: $surface;
     display: flex;
     flex-direction: column;
     align-items: center;
