@@ -121,6 +121,17 @@ const windowMapped = {
     openedByUserId: 'u-123',
     totalMarked: 2,
 };
+// The authoritative API contract wraps the window for both open and close:
+// `{ message, window }` and `{ message, window, total_marked }` respectively.
+const windowOpenRaw = {
+    message: 'Special check window opened. Students can now show their QR codes.',
+    window: windowRaw,
+};
+const windowCloseRaw = {
+    message: 'Special check window closed. All student QR codes were invalidated.',
+    window: windowRaw,
+    total_marked: 2,
+};
 const listRaw = {
     activity_id: 789,
     activity_title: 'Annual Hackathon',
@@ -266,8 +277,8 @@ const searchMapped = {
 };
 
 const cases = [
-    ['openSpecialCheckWindow', [789], 'POST', '/activities/789/special-checks/window/open', undefined, windowRaw, windowMapped],
-    ['closeSpecialCheckWindow', [789], 'POST', '/activities/789/special-checks/window/close', undefined, windowRaw, windowMapped],
+    ['openSpecialCheckWindow', [789], 'POST', '/activities/789/special-checks/window/open', undefined, windowOpenRaw, windowMapped],
+    ['closeSpecialCheckWindow', [789], 'POST', '/activities/789/special-checks/window/close', undefined, windowCloseRaw, windowMapped],
     ['getSpecialCheckWindow', [789], 'GET', '/activities/789/special-checks/window', undefined, windowRaw, windowMapped],
     ['getSpecialChecks', [789], 'GET', '/activities/789/special-checks', undefined, listRaw, listMapped],
     ['activateMySpecialQr', [789], 'POST', '/activities/789/special-checks/my-qr', undefined, qrRaw, qrMapped],
@@ -290,6 +301,16 @@ for (const [name, args, method, url, data, payload, expected] of cases) {
         assert.notEqual(result, payload, 'wrapper must return a freshly mapped object');
     });
 }
+
+test('window open maps the nested window, never the "never opened" defaults', async () => {
+    response = windowOpenRaw;
+    requestFailure = null;
+    const result = await api.openSpecialCheckWindow(789);
+    assert.equal(result.isOpen, true);
+    assert.equal(result.id, windowRaw.id);
+    assert.notEqual(result.id, 0);
+    assert.equal(result.totalMarked, windowRaw.total_marked);
+});
 
 test('scanSpecialQr forwards the decoded QR text byte-for-byte as qr_payload', async () => {
     const verbatim = ' 456 : 789 : 40af\t9f9f  \n : odd ';

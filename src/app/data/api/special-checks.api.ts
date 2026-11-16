@@ -46,7 +46,11 @@ export async function openSpecialCheckWindow(activityId: number): Promise<Specia
         url: SPECIAL_CHECK_ENDPOINTS.WINDOW_OPEN(activityId),
         method: 'POST',
     });
-    return mapSpecialCheckWindow(response);
+    // The backend wraps the window in `{ message, window }`. Map the window
+    // sub-object (a flat body is tolerated defensively); `unwrapApiPayload`
+    // would not help here as it only knows data/result/results/item.
+    const raw = response as { window?: unknown } | null | undefined;
+    return mapSpecialCheckWindow(raw?.window ?? response);
 }
 
 /** POST /activities/{id}/special-checks/window/close — close the window and invalidate all QRs. */
@@ -55,7 +59,10 @@ export async function closeSpecialCheckWindow(activityId: number): Promise<Speci
         url: SPECIAL_CHECK_ENDPOINTS.WINDOW_CLOSE(activityId),
         method: 'POST',
     });
-    return mapSpecialCheckWindow(response);
+    // Close wraps the window as `{ message, window, total_marked }` — same
+    // unwrapping rule as open, with a flat body tolerated defensively.
+    const raw = response as { window?: unknown } | null | undefined;
+    return mapSpecialCheckWindow(raw?.window ?? response);
 }
 
 /** GET /activities/{id}/special-checks/window — current (or most recent) window. */
