@@ -245,6 +245,7 @@ function handleTabChange(tabIndex: number | string) {
 .activity-list-page {
   min-height: 100vh;
   padding: $container-margin;
+  padding-top: 0;
   padding-bottom: calc(80px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
@@ -261,6 +262,7 @@ function handleTabChange(tabIndex: number | string) {
   gap: $spacing-xs;
   margin: 0 (-$container-margin);
   padding: $spacing-xs $container-margin;
+  padding-top: calc(#{$spacing-xs} + env(safe-area-inset-top));
   background: rgba(255, 255, 255, 0.97);
   box-shadow: 0 1px 0 $divider, 0 2px 8px rgba(0, 0, 0, 0.03);
 }
