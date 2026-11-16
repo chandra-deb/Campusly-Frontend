@@ -79,6 +79,13 @@ function handleTabChange(tabIndex: number | string) {
     return;
   }
 
+  if (tabIndex === 1 || tabIndex === '1') {
+    uni.redirectTo({
+      url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_BROWSE),
+    });
+    return;
+  }
+
   if (tabIndex === 2 || tabIndex === '2') {
     uni.redirectTo({
       url: toPageUrl(APP_ROUTES.STUDENT_HOME),
@@ -90,6 +97,7 @@ function handleTabChange(tabIndex: number | string) {
     uni.redirectTo({
       url: toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST),
     });
+    return;
   }
 }
 </script>
@@ -121,7 +129,7 @@ function handleTabChange(tabIndex: number | string) {
     <up-empty v-else mode="list" text="No registered activities yet" />
 
     <up-tabbar
-      :value="1"
+      :value="4"
       :fixed="true"
       :placeholder="true"
       :safeAreaInsetBottom="true"
@@ -129,7 +137,8 @@ function handleTabChange(tabIndex: number | string) {
       @change="handleTabChange"
     >
       <up-tabbar-item text="Home" icon="list-dot" :name="0" />
-      <up-tabbar-item text="Progress" icon="clock" :name="1" />
+      <up-tabbar-item text="Activities" icon="grid" :name="1" />
+      <up-tabbar-item text="Progress" icon="clock" :name="4" />
       <up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" />
       <up-tabbar-item text="Me" icon="account" :name="2" />
     </up-tabbar>

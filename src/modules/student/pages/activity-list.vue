@@ -44,7 +44,12 @@ onPullDownRefresh(refresh);
 const unregister = registerWritingStateReset(() => { epoch++; scroll = 0; });
 onScopeDispose(unregister);
 function handleTabChange(tabIndex: number | string) {
-  const route = Number(tabIndex) === 1 ? APP_ROUTES.STUDENT_PROGRESS_LIST : Number(tabIndex) === 2 ? APP_ROUTES.STUDENT_HOME : Number(tabIndex) === 3 ? APP_ROUTES.PRESIDENT_ACTIVITY_LIST : null;
+  const n = Number(tabIndex);
+  const route = n === 4 ? APP_ROUTES.STUDENT_PROGRESS_LIST
+    : n === 2 ? APP_ROUTES.STUDENT_HOME
+    : n === 3 ? APP_ROUTES.PRESIDENT_ACTIVITY_LIST
+    : n === 1 ? APP_ROUTES.STUDENT_ACTIVITY_BROWSE
+    : null;
   if (route) uni.redirectTo({ url: toPageUrl(route) });
 }
 </script>
@@ -73,7 +78,7 @@ function handleTabChange(tabIndex: number | string) {
       <view v-if="feed.refreshError.value" role="alert" class="inline-state"><text>{{ feed.refreshError.value }}</text><button @click="loadWriting">Retry refresh</button></view>
       <CursorListFooter v-if="access.enabled.value" :loading="feed.loading.value" :error="feed.error.value" :has-more="feed.hasMore.value" :empty="!feed.items.value.length" @load-more="feed.load()" @retry="feed.load()" />
     </view>
-    <up-tabbar :value="0" :fixed="true" :placeholder="true" :safeAreaInsetBottom="true" activeColor="#E63946" @change="handleTabChange"><up-tabbar-item text="Home" icon="list-dot" :name="0" /><up-tabbar-item text="Progress" icon="clock" :name="1" /><up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" /><up-tabbar-item text="Me" icon="account" :name="2" /></up-tabbar>
+    <up-tabbar :value="0" :fixed="true" :placeholder="true" :safeAreaInsetBottom="true" activeColor="#E63946" @change="handleTabChange"><up-tabbar-item text="Home" icon="list-dot" :name="0" /><up-tabbar-item text="Activities" icon="grid" :name="1" /><up-tabbar-item text="Progress" icon="clock" :name="4" /><up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" /><up-tabbar-item text="Me" icon="account" :name="2" /></up-tabbar>
   </view>
 </template>
 

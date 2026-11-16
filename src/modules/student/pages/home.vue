@@ -377,7 +377,7 @@ function handleTabChange(tabIndex: number | string) {
 
   if (tabIndex === 1 || tabIndex === '1') {
     uni.redirectTo({
-      url: toPageUrl(APP_ROUTES.STUDENT_PROGRESS_LIST),
+      url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_BROWSE),
     });
     return;
   }
@@ -385,6 +385,13 @@ function handleTabChange(tabIndex: number | string) {
   if (tabIndex === 3 || tabIndex === '3') {
     uni.redirectTo({
       url: toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_LIST),
+    });
+    return;
+  }
+
+  if (tabIndex === 4 || tabIndex === '4') {
+    uni.redirectTo({
+      url: toPageUrl(APP_ROUTES.STUDENT_PROGRESS_LIST),
     });
   }
 }
@@ -734,7 +741,8 @@ onShow(() => {
       @change="handleTabChange"
     >
       <up-tabbar-item text="Home" icon="list-dot" :name="0" />
-      <up-tabbar-item text="Progress" icon="clock" :name="1" />
+      <up-tabbar-item text="Activities" icon="grid" :name="1" />
+      <up-tabbar-item text="Progress" icon="clock" :name="4" />
       <up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" />
       <up-tabbar-item text="Me" icon="account" :name="2" />
     </up-tabbar>
