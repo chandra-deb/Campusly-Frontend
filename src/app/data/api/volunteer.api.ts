@@ -1,4 +1,5 @@
-import { VOLUNTEER_ENDPOINTS } from '@/app/core/constants/api.constants';
+import { ACTIVITY_ENDPOINTS, VOLUNTEER_ENDPOINTS } from '@/app/core/constants/api.constants';
+import { getActivities } from '@/app/data/api/activities.api';
 import { request } from '@/app/data/api/http.client';
 import type {
     ManualMarkResponse,
@@ -20,6 +21,32 @@ import {
     unwrapApiPayload,
 } from '@/app/data/models/volunteer.models';
 
+/**
+ * Session-only Home/public links have no owning activity ID. Both activity
+ * discovery and GET /activities/{id} are authorized for any authenticated user
+ * (unlike president-only session-management endpoints). Match the exact session
+ * in the detail response; titles and session IDs are never activity-ID guesses.
+ */
+export async function resolveVolunteerActivityId(sessionId: number): Promise<number | null> {
+    const statuses = ['PUBLISHED', 'ACTIVE', 'COMPLETED', 'ARCHIVED', 'CANCELLED', 'DRAFT'] as const;
+    const limit = 100;
+    for (const status of statuses) {
+        for (let skip = 0; ; skip += limit) {
+            const activities = await getActivities({ status, skip, limit }, true);
+            for (const candidate of activities) {
+                if (candidate.id <= 0) continue;
+                const response = await request<unknown>({ url: ACTIVITY_ENDPOINTS.DETAIL(candidate.id), method: 'GET' });
+                const detail = unwrapApiPayload<{ id?: unknown; sessions?: Array<{ id?: unknown }> }>(response);
+                if (Number(detail?.id) === candidate.id && Array.isArray(detail?.sessions) &&
+                    detail.sessions.some(session => Number(session.id) === sessionId)) {
+                    return candidate.id;
+                }
+            }
+            if (activities.length < limit) break;
+        }
+    }
+    return null;
+}
 /** GET /sessions/{id}/volunteer/start — returns shift info incl. secret key. */
 export async function startVolunteerShift(sessionId: number): Promise<VolunteerShiftInfo> {
     const response = await request<unknown>({

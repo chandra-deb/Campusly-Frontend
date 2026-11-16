@@ -28,6 +28,8 @@ const errorMessage = ref('');
 const activityId = ref<number | null>(null);
 const qr = ref<ActivateSpecialQr | null>(null);
 const history = ref<MySpecialChecksList | null>(null);
+const historyLoading = ref(false);
+const historyError = ref('');
 const secretKey = ref('');
 const serverTimeSec = ref(0);
 const localSyncMs = ref(0);
@@ -49,6 +51,10 @@ const studentDisplayId = computed(
 const activityTitle = computed(() => qr.value?.activityTitle || 'Special Check');
 
 let rotationTimer: ReturnType<typeof setInterval> | null = null;
+let disposed = false;
+let activationGeneration = 0;
+let renderGeneration = 0;
+let historyGeneration = 0;
 
 function stopRotationTimer(): void {
     if (rotationTimer !== null) {
@@ -59,6 +65,7 @@ function stopRotationTimer(): void {
 
 function startRotationTimer(): void {
     stopRotationTimer();
+    if (disposed || phase.value !== 'active') return;
     rotationTimer = setInterval(() => {
         void tickRotation();
     }, 1000);
@@ -66,7 +73,7 @@ function startRotationTimer(): void {
 
 /** 1s visual tick: advance the local clock, recompute countdown, rotate on slot change. */
 async function tickRotation(): Promise<void> {
-    if (phase.value !== 'active') {
+    if (disposed || isRefreshing.value || phase.value !== 'active') {
         return;
     }
     nowMs.value = Date.now();
@@ -87,12 +94,25 @@ async function tickRotation(): Promise<void> {
 /** Derive the token from the server-anchored interval and re-render the QR. */
 async function rotateQr(): Promise<void> {
     const activeQr = qr.value;
-    if (!activeQr || !secretKey.value) {
+    if (disposed || !activeQr || !secretKey.value) {
         return;
     }
-    const token = await specialQrToken(secretKey.value, activeQr.studentId, activeQr.activityId, currentInterval.value);
-    currentQrPayload.value = specialQrPayload(activeQr.studentId, activeQr.activityId, token);
-    renderQrCode();
+    const activation = activationGeneration;
+    const render = ++renderGeneration;
+    const interval = currentInterval.value;
+    const isCurrent = () => !disposed && activation === activationGeneration && render === renderGeneration &&
+        interval === currentInterval.value;
+    try {
+        const token = await specialQrToken(secretKey.value, activeQr.studentId, activeQr.activityId, interval);
+        if (!isCurrent()) return;
+        currentQrPayload.value = specialQrPayload(activeQr.studentId, activeQr.activityId, token);
+        renderQrCode();
+    } catch {
+        if (!isCurrent()) return;
+        currentQrPayload.value = '';
+        qrModules.value = [];
+        qrRenderError.value = true;
+    }
 }
 
 function renderQrCode(): void {
@@ -116,10 +136,22 @@ function renderQrCode(): void {
 }
 
 async function loadQr(): Promise<void> {
+    if (disposed || !activityId.value) return;
+    const generation = ++activationGeneration;
+    renderGeneration += 1;
+    stopRotationTimer();
+    // Refresh invalidates the previous server secret: never keep showing its QR
+    // while activation or a replacement HMAC is pending.
+    secretKey.value = '';
+    qr.value = null;
+    currentQrPayload.value = '';
+    qrModules.value = [];
+    phase.value = 'loading';
     isRefreshing.value = true;
     errorMessage.value = '';
     try {
         const response = await activateMySpecialQr(activityId.value ?? 0);
+        if (disposed || generation !== activationGeneration) return;
         qr.value = response;
         secretKey.value = response.secretKey;
         serverTimeSec.value = response.serverTime;
@@ -133,9 +165,11 @@ async function loadQr(): Promise<void> {
             SPECIAL_QR_INTERVAL_SECONDS,
         );
         await rotateQr();
+        if (disposed || generation !== activationGeneration) return;
         phase.value = 'active';
         startRotationTimer();
     } catch (error) {
+        if (disposed || generation !== activationGeneration) return;
         stopRotationTimer();
         phase.value = 'error';
         errorMessage.value =
@@ -148,24 +182,34 @@ async function loadQr(): Promise<void> {
             errorMessage.value = 'Unable to activate your Special Check right now.';
         }
     } finally {
-        isRefreshing.value = false;
+        if (!disposed && generation === activationGeneration) isRefreshing.value = false;
     }
 }
 
 async function refreshNow(): Promise<void> {
     // Shared retry/refresh entry: re-calls `my-qr` (fresh secret invalidates the
     // old QR) and is a no-op while a request is already in flight.
-    if (isRefreshing.value) {
+    if (disposed || isRefreshing.value) {
         return;
     }
     await loadQr();
 }
 
 async function loadHistory(): Promise<void> {
+    if (disposed) return;
+    const generation = ++historyGeneration;
+    historyLoading.value = true;
+    historyError.value = '';
     try {
-        history.value = await getMySpecialCheckHistory();
-    } catch {
-        // History is supportive context; keep whatever list we already have.
+        const response = await getMySpecialCheckHistory();
+        if (disposed || generation !== historyGeneration) return;
+        history.value = response;
+    } catch (error) {
+        if (disposed || generation !== historyGeneration) return;
+        historyError.value = (error instanceof ApiError ? extractSpecialCheckMessage(error.data) :
+            error instanceof Error ? error.message : '') || 'Unable to load history.';
+    } finally {
+        if (!disposed && generation === historyGeneration) historyLoading.value = false;
     }
 }
 
@@ -200,6 +244,7 @@ function parseNumberParam(query: Record<string, unknown>, key: string): number |
 }
 
 onLoad((query = {}) => {
+    void loadHistory();
     const parsedActivityId = parseNumberParam(query as Record<string, unknown>, 'activityId');
     activityId.value = parsedActivityId;
     if (!parsedActivityId) {
@@ -208,14 +253,19 @@ onLoad((query = {}) => {
         return;
     }
     void loadQr();
-    void loadHistory();
 });
 
 onUnmounted(() => {
+    disposed = true;
+    activationGeneration += 1;
+    renderGeneration += 1;
+    historyGeneration += 1;
     stopRotationTimer();
     secretKey.value = '';
     qr.value = null;
     currentQrPayload.value = '';
+    qrModules.value = [];
+    history.value = null;
 });
 </script>
 
@@ -281,22 +331,28 @@ onUnmounted(() => {
                 </view>
             </view>
 
-            <view class="history-card">
-                <text class="section-title">My Special Check history</text>
-                <view v-if="history && history.checks.length" class="history-list">
-                    <view v-for="(check, index) in history.checks" :key="index" class="history-item">
-                        <view class="history-main">
-                            <text class="history-activity">{{ check.activityTitle }}</text>
-                            <text class="history-meta">{{ formatMarkedAt(check.markedAt) }} · {{ check.method }}</text>
-                        </view>
-                        <view class="history-badge">
-                            <text class="history-badge-text">Marked Special</text>
-                        </view>
+        </template>
+
+        <view class="history-card">
+            <text class="section-title">My Special Check history</text>
+            <text v-if="historyLoading" class="history-empty">Loading history…</text>
+            <view v-else-if="historyError" class="error-box">
+                <text class="error-box-text">{{ historyError }}</text>
+                <up-button size="small" @click="loadHistory">Retry history</up-button>
+            </view>
+            <view v-if="history && history.checks.length" class="history-list">
+                <view v-for="(check, index) in history.checks" :key="index" class="history-item">
+                    <view class="history-main">
+                        <text class="history-activity">{{ check.activityTitle }}</text>
+                        <text class="history-meta">{{ formatMarkedAt(check.markedAt) }} · {{ check.method }}</text>
+                    </view>
+                    <view class="history-badge">
+                        <text class="history-badge-text">Marked Special</text>
                     </view>
                 </view>
-                <text v-else class="history-empty">No special checks yet.</text>
             </view>
-        </template>
+            <text v-else-if="!historyLoading && !historyError" class="history-empty">No special checks yet.</text>
+        </view>
     </view>
 </template>
 

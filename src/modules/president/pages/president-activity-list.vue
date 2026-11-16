@@ -373,17 +373,18 @@ function createActivity() { uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT
 function findStudent() { uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_STUDENT_LOOKUP) }); }
 function openBlocks() { uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_BLOCKS) }); }
 function showShiftQr() {
-  if (!prioritySession.value) return;
-  uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${prioritySession.value.id}` });
+  if (!prioritySession.value || !priorityActivity.value) return;
+  uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${prioritySession.value.id}&activityId=${priorityActivity.value.id}` });
 }
 
 function copyVolunteerShiftLink() {
   const session = prioritySession.value;
-  if (!session) return;
+  const activityId = priorityActivity.value?.id;
+  if (!session || !activityId) return;
 
   const url = typeof window !== 'undefined' && window.location.origin
-    ? `${window.location.origin}/volunteer?sessionId=${session.id}`
-    : `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${session.id}`;
+    ? `${window.location.origin}/volunteer?sessionId=${session.id}&activityId=${activityId}`
+    : `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${session.id}&activityId=${activityId}`;
 
   uni.setClipboardData({
     data: url,

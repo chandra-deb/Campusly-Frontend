@@ -399,7 +399,9 @@ function toggleWindow(session: PresidentActivitySession, windowItem: AttendanceW
 }
 
 function showQr(session: PresidentActivitySession) {
-  uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${session.id}` });
+  const activityId = activity.value?.id;
+  if (!activityId) return;
+  uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${session.id}&activityId=${activityId}` });
 }
 
 function toggleDetails(session: PresidentActivitySession) {

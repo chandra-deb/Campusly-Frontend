@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onUnmounted, ref } from 'vue';
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
 import { ApiError } from '@/app/data/api/http.client';
 import {
@@ -22,6 +22,8 @@ const checks = ref<SpecialChecksList | null>(null);
 const isLoading = ref(true);
 const errorMessage = ref('');
 const isActioning = ref(false);
+let loadSequence = 0;
+let disposed = false;
 
 /**
  * Window lifecycle phase: 'never' (backend id 0 sentinel) | 'open' | 'closed'.
@@ -68,6 +70,8 @@ function parseNumberParam(query: Record<string, unknown>, key: string): number |
  * `onPullDownRefresh` and every open/close action refresh — no auto-polling.
  */
 async function loadAll(): Promise<void> {
+    if (disposed) return;
+    const sequence = ++loadSequence;
     if (!activityId.value) {
         errorMessage.value = 'Missing activity id.';
         isLoading.value = false;
@@ -80,9 +84,11 @@ async function loadAll(): Promise<void> {
             getSpecialCheckWindow(activityId.value),
             getSpecialChecks(activityId.value),
         ]);
+        if (disposed || sequence !== loadSequence) return;
         specialCheckWindow.value = currentWindow;
         checks.value = list;
     } catch (error) {
+        if (disposed || sequence !== loadSequence) return;
         errorMessage.value =
             error instanceof ApiError
                 ? extractSpecialCheckMessage(error.data)
@@ -90,7 +96,7 @@ async function loadAll(): Promise<void> {
                   ? error.message
                   : 'Unable to load Special Check right now.';
     } finally {
-        isLoading.value = false;
+        if (!disposed && sequence === loadSequence) isLoading.value = false;
     }
 }
 
@@ -101,14 +107,16 @@ function handlePullDownRefresh(): void {
 }
 
 async function openWindow(): Promise<void> {
-    if (isActioning.value) {
+    if (disposed || isActioning.value) {
         return;
     }
     isActioning.value = true;
     try {
         await openSpecialCheckWindow(activityId.value ?? 0);
+        if (disposed) return;
         await loadAll();
     } catch (error) {
+        if (disposed) return;
         if (error instanceof ApiError && error.statusCode === 409) {
             // A window is already open for this activity — just refresh state.
             uni.showToast({ title: 'A special check window is already open', icon: 'none' });
@@ -122,12 +130,12 @@ async function openWindow(): Promise<void> {
                   ? error.message
                   : 'Unable to open Special Check right now.';
     } finally {
-        isActioning.value = false;
+        if (!disposed) isActioning.value = false;
     }
 }
 
 function requestClose(): void {
-    if (isActioning.value) {
+    if (disposed || isActioning.value) {
         return;
     }
     uni.showModal({
@@ -142,14 +150,16 @@ function requestClose(): void {
 }
 
 async function confirmClose(): Promise<void> {
-    if (isActioning.value) {
+    if (disposed || isActioning.value) {
         return;
     }
     isActioning.value = true;
     try {
         await closeSpecialCheckWindow(activityId.value ?? 0);
+        if (disposed) return;
         await loadAll();
     } catch (error) {
+        if (disposed) return;
         if (error instanceof ApiError && error.statusCode === 400) {
             // Nothing to close — refresh state and surface the server message.
             await loadAll();
@@ -163,7 +173,7 @@ async function confirmClose(): Promise<void> {
                   ? error.message
                   : 'Unable to close Special Check right now.';
     } finally {
-        isActioning.value = false;
+        if (!disposed) isActioning.value = false;
     }
 }
 
@@ -202,6 +212,10 @@ onLoad(async (query = {}) => {
 });
 
 onPullDownRefresh(handlePullDownRefresh);
+onUnmounted(() => {
+    disposed = true;
+    loadSequence += 1;
+});
 </script>
 
 <template>

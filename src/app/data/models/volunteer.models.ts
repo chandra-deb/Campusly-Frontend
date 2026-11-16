@@ -27,8 +27,6 @@ export interface VolunteerShiftInfo {
     secretKey: string;
     sessionId: number;
     sessionNumber: number;
-    /** Activity the shift belongs to — USE THIS for activity-scoped special checks. */
-    activityId: number;
     activityTitle: string;
     activeWindows: ActiveWindow[];
     /** ISO-8601 UTC server time at shift start, or null when absent. */
@@ -336,7 +334,6 @@ export function mapVolunteerShiftInfo(raw: unknown): VolunteerShiftInfo {
         secretKey: readString(source.secret_key),
         sessionId: readNumber(source.session_id),
         sessionNumber: readNumber(source.session_number),
-        activityId: readNumber(source.activity_id),
         activityTitle: readString(source.activity_title, 'Activity'),
         activeWindows: windows,
         serverTime:

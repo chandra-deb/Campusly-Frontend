@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
 import { Html5Qrcode } from 'html5-qrcode';
 import { ApiError } from '@/app/data/api/http.client';
@@ -27,6 +27,8 @@ const MANUAL_SEARCH_MIN_CHARS = 2;
 const MANUAL_SEARCH_LIMIT = 20;
 
 const isVisible = ref(false);
+const mounted = ref(false);
+const disposed = ref(false);
 
 const phase = ref<ScanPhase>('loading');
 const errorMessage = ref('');
@@ -57,9 +59,18 @@ let statusPollTimer: ReturnType<typeof setInterval> | null = null;
 let bannerTimer: ReturnType<typeof setTimeout> | null = null;
 let manualDebounce: ReturnType<typeof setTimeout> | null = null;
 let manualSearchSeq = 0;
-let busy = false;
+const scanBusy = ref(false);
 let scanner: Html5Qrcode | null = null;
+let scannerTransition: Promise<void> = Promise.resolve();
+let scannerGeneration = 0;
+let statusSequence = 0;
+let statusRequests = 0;
+let needsRevalidation = false;
 const scanError = ref('');
+const actionable = computed(() => mounted.value && !disposed.value && isVisible.value &&
+    phase.value === 'ready' && windowOpen.value && status.value?.isOnShift === true);
+const scannerEligible = computed(() => actionable.value && activeTab.value === 'scan' && !cameraError.value);
+const actionBusy = computed(() => scanBusy.value || isMarking.value);
 
 const manualActive = computed((): boolean => manualQuery.value.trim().length >= MANUAL_SEARCH_MIN_CHARS);
 const manualSearchPlaceholder = computed((): string => 'Search by student number or name');
@@ -70,6 +81,7 @@ const manualSearchHint = computed((): string =>
 // --- Result banner (MARKED green / ALREADY_MARKED neutral info, auto-dismiss) ---
 
 function applyScanResult(result: ScanResult): void {
+    if (disposed.value || !isVisible.value) return;
     resultBanner.value = result;
     if (bannerTimer !== null) {
         clearTimeout(bannerTimer);
@@ -98,49 +110,47 @@ function formatMarkedAt(value: string): string {
 // --- Scanner lifecycle (html5-qrcode v2, single instance, busy-locked decode) ---
 
 async function startScanner(): Promise<void> {
-    if (scanner || scannerStarting.value || cameraError.value) {
-        return;
-    }
-    // The reader container only exists while the scan tab is mounted; never
-    // attempt a start from another tab (e.g. a status-poll refresh while the
-    // volunteer is on the manual tab) — that would throw on the missing node and
-    // flip the screen into the camera-error fallback.
-    if (activeTab.value !== 'scan') {
-        return;
-    }
-    scannerStarting.value = true;
-    try {
-        // The container element must exist in the DOM before start() runs — it
-        // stays mounted for the whole open/scan state (spinner overlays via CSS),
-        // so a late start() never races an unmount.
-        await nextTick();
-        const instance = new Html5Qrcode('special-check-qr-reader');
-        scanner = instance;
-        await scanner.start(
-            { facingMode: 'environment' },
-            { fps: 10, qrbox: 250 },
-            async (decodedText: string) => {
-                await handleScan(decodedText);
-            },
-            () => {},
-        );
-        cameraError.value = false;
-    } catch {
-        // Camera unavailable / permission denied / no camera — fall back to manual.
-        cameraError.value = true;
-        activeTab.value = 'manual';
-        cameraNotice.value = 'Camera unavailable — mark manually instead.';
-    } finally {
-        scannerStarting.value = false;
-    }
+    const generation = scannerGeneration;
+    scannerTransition = scannerTransition.then(async () => {
+        if (!scannerEligible.value || generation !== scannerGeneration || scanner) return;
+        scannerStarting.value = true;
+        let instance: Html5Qrcode | null = null;
+        let started = false;
+        try {
+            await nextTick();
+            if (!scannerEligible.value || generation !== scannerGeneration) return;
+            instance = new Html5Qrcode('special-check-qr-reader');
+            scanner = instance;
+            await instance.start(
+                { facingMode: 'environment' },
+                { fps: 10, qrbox: 250 },
+                async (decodedText: string) => {
+                    if (scanner === instance && generation === scannerGeneration && scannerEligible.value) {
+                        await handleScan(decodedText);
+                    }
+                },
+                () => {},
+            );
+            started = true;
+        } catch {
+            if (scannerEligible.value && generation === scannerGeneration) {
+                cameraError.value = true;
+                activeTab.value = 'manual';
+                cameraNotice.value = 'Camera unavailable — mark manually instead.';
+            }
+        } finally {
+            // html5-qrcode cannot stop while start/permission is pending. Keep
+            // ownership until it settles, then clean this exact canceled owner.
+            if (instance && (!started || !scannerEligible.value || generation !== scannerGeneration)) {
+                await releaseScanner(instance);
+            }
+            if (!disposed.value) scannerStarting.value = false;
+        }
+    });
+    return scannerTransition;
 }
 
-async function stopScanner(): Promise<void> {
-    const instance = scanner;
-    scanner = null;
-    if (!instance) {
-        return;
-    }
+async function releaseScanner(instance: Html5Qrcode): Promise<void> {
     try {
         await instance.stop();
     } catch {
@@ -151,20 +161,34 @@ async function stopScanner(): Promise<void> {
     } catch {
         // Best-effort cleanup only.
     }
+    if (scanner === instance) scanner = null;
+}
+
+function stopScanner(): Promise<void> {
+    // Invalidate callbacks/startup immediately; release ownership only after all
+    // previously queued start/stop operations have completed.
+    scannerGeneration += 1;
+    scannerTransition = scannerTransition.then(async () => {
+        if (scanner) await releaseScanner(scanner);
+    });
+    return scannerTransition;
 }
 
 async function handleScan(decodedText: string): Promise<void> {
-    if (busy) {
+    if (!scannerEligible.value || actionBusy.value) {
         return;
     }
-    busy = true;
+    const generation = scannerGeneration;
+    scanBusy.value = true;
     scanError.value = '';
     try {
         // The decoded text is the raw student QR payload — posted verbatim as
         // qr_payload, with no parsing or re-encoding on the client.
         const result = await scanSpecialQr(activityId.value ?? 0, decodedText);
+        if (disposed.value || !scannerEligible.value || generation !== scannerGeneration) return;
         applyScanResult(result);
     } catch (error) {
+        if (disposed.value || !scannerEligible.value || generation !== scannerGeneration) return;
         const scanErrorMessage =
             error instanceof ApiError
                 ? extractSpecialCheckMessage(error.data)
@@ -173,28 +197,35 @@ async function handleScan(decodedText: string): Promise<void> {
                   : '';
         // A 400 means the window closed (or the QR went stale) mid-scan.
         if (error instanceof ApiError && error.statusCode === 400) {
-            await stopScanner();
+            // Leave eligibility while revalidating so an open response also
+            // restarts a fresh reader (an expired QR need not mean closure).
+            phase.value = 'loading';
             void loadStatus();
         }
         // Every scan failure (expired QR, window closed, network…) surfaces the
         // server message verbatim; the 400 additionally refreshes window state.
         scanError.value = scanErrorMessage;
     } finally {
-        busy = false;
+        if (!disposed.value) scanBusy.value = false;
     }
 }
 
 // --- Status load + 3s poll while visible ---
 
 async function loadStatus(): Promise<void> {
+    if (disposed.value) return;
+    const sequence = ++statusSequence;
     const id = activityId.value;
     if (id == null) {
         phase.value = 'error';
         errorMessage.value = 'Missing activity id.';
         return;
     }
+    statusRequests += 1;
     try {
         const response = await getVolunteerSpecialStatus(id);
+        if (disposed.value || sequence !== statusSequence) return;
+        errorMessage.value = '';
         status.value = response;
         activityTitle.value = response.activityTitle;
         totalMarked.value = response.totalMarked;
@@ -203,12 +234,11 @@ async function loadStatus(): Promise<void> {
         if (statusPollTimer === null && isVisible.value) {
             startStatusPoll();
         }
-        if (response.windowOpen) {
-            await startScanner();
-        } else {
-            await stopScanner();
-        }
     } catch (error) {
+        if (disposed.value || sequence !== statusSequence) return;
+        errorMessage.value = error instanceof ApiError ? extractSpecialCheckMessage(error.data) :
+            error instanceof Error ? error.message : 'Unable to load Special Check right now.';
+        stopStatusPoll();
         if (error instanceof ApiError && (error.statusCode === 403 || error.statusCode === 404)) {
             phase.value = 'no-permission';
             return;
@@ -223,6 +253,8 @@ async function loadStatus(): Promise<void> {
         if (!errorMessage.value) {
             errorMessage.value = 'Unable to load Special Check right now.';
         }
+    } finally {
+        statusRequests -= 1;
     }
 }
 
@@ -230,11 +262,13 @@ function startStatusPoll(): void {
     stopStatusPoll();
     // Poll only while the page is visible — an in-flight request that resolves
     // after onHide must not re-arm the interval.
-    if (!isVisible.value) {
+    if (!isVisible.value || disposed.value) {
         return;
     }
     statusPollTimer = setInterval(() => {
-        void loadStatus();
+        // Do not let a slow network make each poll supersede the one before it.
+        // Explicit refreshes (including post-mutation) always issue a new load.
+        if (statusRequests === 0) void loadStatus();
     }, STATUS_POLL_INTERVAL_MS);
 }
 
@@ -261,7 +295,7 @@ function closeManualSearch(): void {
 
 async function runManualSearch(query: string): Promise<void> {
     const id = activityId.value;
-    if (id == null) {
+    if (id == null || disposed.value || !isVisible.value) {
         return;
     }
     manualSearchSeq += 1;
@@ -270,39 +304,32 @@ async function runManualSearch(query: string): Promise<void> {
     manualSearchError.value = '';
     try {
         const response = await searchSpecialCheckStudents(id, query, MANUAL_SEARCH_LIMIT);
-        if (seq !== manualSearchSeq) {
+        if (disposed.value || !isVisible.value || seq !== manualSearchSeq) {
             return;
         }
         manualResults.value = response.results;
     } catch (error) {
-        if (seq !== manualSearchSeq) {
+        if (disposed.value || !isVisible.value || seq !== manualSearchSeq) {
             return;
         }
         manualResults.value = [];
         manualSearchError.value = error instanceof ApiError ? extractSpecialCheckMessage(error.data) : 'Search failed.';
     } finally {
-        if (seq === manualSearchSeq) {
+        if (!disposed.value && seq === manualSearchSeq) {
             manualSearching.value = false;
         }
     }
 }
 
-watch(
-    activeTab,
-    (tab) => {
-        // Leaving the scan tab stops the camera stream; returning restarts it
-        // against a freshly mounted reader node.
-        if (tab === 'manual') {
-            void stopScanner();
-        } else if (tab === 'scan') {
-            void startScanner();
-        }
-    },
-);
+watch(scannerEligible, (eligible) => {
+    if (eligible) void startScanner();
+    else void stopScanner();
+}, { flush: 'sync' });
 
 watch(
     manualQuery,
     (value) => {
+        if (disposed.value) return;
         if (manualDebounce !== null) {
             clearTimeout(manualDebounce);
             manualDebounce = null;
@@ -324,6 +351,7 @@ watch(
 );
 
 function requestManualMark(student: SpecialCheckStudent): void {
+    if (!actionable.value || actionBusy.value) return;
     manualTarget.value = student;
     markError.value = '';
     uni.showModal({
@@ -331,15 +359,14 @@ function requestManualMark(student: SpecialCheckStudent): void {
         content: `Mark ${student.name} as Special?`,
         success: (result) => {
             if (result.confirm) {
-                confirmManualMark();
+                confirmManualMark(student);
             }
         },
     });
 }
 
-function confirmManualMark(): void {
-    const student = manualTarget.value;
-    if (!student || isMarking.value) {
+function confirmManualMark(student: SpecialCheckStudent | null = manualTarget.value): void {
+    if (!student || !actionable.value || actionBusy.value) {
         return;
     }
     isMarking.value = true;
@@ -347,11 +374,14 @@ function confirmManualMark(): void {
     void (async () => {
         try {
             const result = await markSpecialManually(activityId.value ?? 0, student.universityId);
+            if (disposed.value || !isVisible.value) return;
             applyScanResult(result);
         } catch (error) {
+            if (disposed.value || !isVisible.value) return;
             markError.value = error instanceof ApiError ? extractSpecialCheckMessage(error.data) : 'Could not mark Special. Please try again.';
+            void loadStatus();
         } finally {
-            isMarking.value = false;
+            if (!disposed.value) isMarking.value = false;
         }
     })();
 }
@@ -389,19 +419,35 @@ onLoad((query = {}) => {
 onShow(() => {
     // Poll only while the screen is visible and in an actionable state; refresh
     // immediately so a stale open/closed state is never shown for up to 3s.
+    if (disposed.value) return;
+    const shouldReload = needsRevalidation || phase.value !== 'loading';
+    needsRevalidation = false;
+    if (shouldReload) phase.value = 'loading';
     isVisible.value = true;
-    if (phase.value === 'ready') {
+    if (shouldReload) {
         void loadStatus();
-        startStatusPoll();
     }
 });
 
 onHide(() => {
+    needsRevalidation = true;
     isVisible.value = false;
     stopStatusPoll();
+    closeManualSearch();
+    if (bannerTimer !== null) {
+        clearTimeout(bannerTimer);
+        bannerTimer = null;
+    }
 });
 
+onMounted(() => { mounted.value = true; });
+
 onUnmounted(() => {
+    disposed.value = true;
+    mounted.value = false;
+    isVisible.value = false;
+    statusSequence += 1;
+    manualSearchSeq += 1;
     stopStatusPoll();
     if (manualDebounce !== null) {
         clearTimeout(manualDebounce);
@@ -429,7 +475,8 @@ onUnmounted(() => {
         <view v-else-if="phase === 'no-permission'" class="state-card">
             <text class="state-emoji">🔒</text>
             <text class="state-title">No Permission</text>
-            <text class="state-subtitle">You are not allowed to run a Special Check for this activity.</text>
+            <text class="state-subtitle">{{ errorMessage || 'You are not allowed to run a Special Check for this activity.' }}</text>
+            <button @click="loadStatus">Try again</button>
         </view>
 
         <!-- ERROR -->
@@ -437,6 +484,7 @@ onUnmounted(() => {
             <text class="state-emoji">⚠️</text>
             <text class="state-title">Special Check Unavailable</text>
             <text class="error-box-text">{{ errorMessage }}</text>
+            <button @click="loadStatus">Try again</button>
         </view>
 
         <!-- READY -->
@@ -464,10 +512,10 @@ onUnmounted(() => {
                 </view>
 
                 <!-- CLOSED -->
-                <view v-if="!windowOpen" class="state-card closed-card">
+                <view v-if="!windowOpen || !status?.isOnShift" class="state-card closed-card">
                     <text class="state-emoji">🚪</text>
-                    <text class="state-title">Special Check Closed</text>
-                    <text class="state-subtitle">The special check window is currently closed. {{ totalMarked }} marked so far.</text>
+                    <text class="state-title">{{ status?.isOnShift ? 'Special Check Closed' : 'Shift Required' }}</text>
+                    <text class="state-subtitle">{{ status?.isOnShift ? `The special check window is currently closed. ${totalMarked} marked so far.` : 'Start your volunteer shift to run a Special Check.' }}</text>
                 </view>
 
                 <!-- OPEN: tabs + active pane -->
@@ -475,6 +523,7 @@ onUnmounted(() => {
                     <view class="tab-row">
                         <button
                             class="tab-btn"
+                            :disabled="actionBusy"
                             :class="{ 'tab-btn-active': activeTab === 'scan' }"
                             @click="activeTab = 'scan'"
                         >
@@ -482,6 +531,7 @@ onUnmounted(() => {
                         </button>
                         <button
                             class="tab-btn"
+                            :disabled="actionBusy"
                             :class="{ 'tab-btn-active': activeTab === 'manual' }"
                             @click="activeTab = 'manual'"
                         >
