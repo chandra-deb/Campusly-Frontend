@@ -159,7 +159,6 @@
 		{ "path": "modules/writing/pages/post-detail", "style": { "navigationBarTitleText": "Writing", "enablePullDownRefresh": true } },
 		{ "path": "modules/writing/pages/profile", "style": { "navigationBarTitleText": "Writing profile", "enablePullDownRefresh": true } },
 		{ "path": "modules/writing/pages/collection-detail", "style": { "navigationBarTitleText": "Writing collection", "enablePullDownRefresh": true } },
-		{ "path": "modules/writing/pages/editor", "style": { "navigationBarTitleText": "Write" } },
 		{ "path": "modules/writing/pages/my-writing", "style": { "navigationBarTitleText": "My Writing", "enablePullDownRefresh": true } },
 		{ "path": "modules/writing/pages/my-collections", "style": { "navigationBarTitleText": "My collections", "enablePullDownRefresh": true } },
 		{ "path": "modules/writing/pages/collection-editor", "style": { "navigationBarTitleText": "Edit collection" } },

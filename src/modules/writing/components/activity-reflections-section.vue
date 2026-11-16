@@ -10,6 +10,7 @@ import PostCard from './post-card.vue';
 import CursorListFooter from './cursor-list-footer.vue';
 import { usePostInteractions } from '../composables/use-post-interactions';
 import { vSocialControls } from '../utils/controls';
+import PostComposerModal from './post-composer-modal.vue';
 const props = withDefaults(defineProps<{ activityId: number; full?: boolean }>(), { full: false });
 const auth = useAuthStore();
 const items = ref<PublicPostSummary[]>([]), enabled = ref(false), eligible = ref(false), loading = ref(false), eligibilityLoading = ref(false);
@@ -17,7 +18,7 @@ const social = usePostInteractions(items);
 const error = ref(''), eligibilityError = ref(''), cursor = ref<string | null>(null), hasMore = ref(false);
 let epoch = 0, active = false;
 function clear() { epoch++; items.value = []; enabled.value = false; eligible.value = false; loading.value = false; eligibilityLoading.value = false; error.value = ''; eligibilityError.value = ''; cursor.value = null; hasMore.value = false; }
-function stop() { active = false; clear(); }
+function stop() { active = false; clear(); composerOpen.value = false; }
 const unregister = registerWritingStateReset(stop);
 const validId = () => Number.isSafeInteger(props.activityId) && props.activityId > 0;
 async function checkEligibility(token: number, generation: number) {
@@ -82,7 +83,9 @@ onMounted(start); onShow(start); onHide(stop);
 onUnmounted(() => { stop(); unregister(); });
 watch(() => [props.activityId, props.full], () => { if (active) void refresh(); else clear(); });
 function navigate(route: string, key: string, id: number) { uni.navigateTo({url: `${toPageUrl(route)}?${key}=${id}`}); }
-function write() { if (active && enabled.value && eligible.value) navigate(APP_ROUTES.WRITING_EDITOR, 'activity_id', props.activityId); }
+const composerOpen = ref(false);
+function write() { if (active && enabled.value && eligible.value) composerOpen.value = true; }
+function onReflectionPublished() { composerOpen.value = false; void refresh(); }
 </script>
 <template>
  <view v-if="full || enabled || loading || error" v-social-controls class="reflections">
@@ -96,5 +99,12 @@ function write() { if (active && enabled.value && eligible.value) navigate(APP_R
   <button v-if="full && enabled" :disabled="loading" @click="refresh">Refresh reflections</button>
   <CursorListFooter v-if="full || loading || error" :loading="loading" :has-more="full && hasMore" :error="error || null" @load-more="loadMore" @retry="items.length && hasMore ? loadMore() : refresh()" />
  </view>
+ <PostComposerModal
+     v-if="eligible"
+     :open="composerOpen"
+     :initial-activity-id="activityId"
+     @close="composerOpen = false"
+     @published="onReflectionPublished"
+ />
 </template>
 <style scoped>.reflections{display:flex;flex-direction:column;gap:10px;background:#f5f5f5;padding:12px;border-radius:14px;overflow-wrap:anywhere;font-size:13px;color:#666}.heading{font-size:16px;font-weight:600;color:#262626}.reflections>button{min-height:44px;font-size:13px;background:white}.reflections>button:focus-visible{outline:2px solid #E63946}</style>

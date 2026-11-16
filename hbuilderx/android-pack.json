@@ -1,0 +1,16 @@
+{
+    "project": ".",
+    "platform": "android",
+    "iscustom": false,
+    "safemode": false,
+    "android": {
+        "packagename": "com.campusly.app",
+        "androidpacktype": "3",
+        "channels": ""
+    },
+    "isconfusion": false,
+    "splashads": false,
+    "rpads": false,
+    "pushads": false,
+    "exchange": false
+}

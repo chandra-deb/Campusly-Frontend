@@ -5,7 +5,7 @@ import { APP_ROUTES, isProtectedRoute } from './app-routes.ts';
 
 test('all student writing routes require login, including deep links', () => {
     const routes = Object.values(APP_ROUTES).filter((path) => path.startsWith('modules/writing'));
-    assert.equal(routes.length, 9);
+    assert.equal(routes.length, 8);
     assert.equal(routes.some(route => route.startsWith('modules/writing-admin')), false);
     for (const route of routes) {
         assert.equal(isProtectedRoute(route), true, route);

@@ -27,6 +27,13 @@
             <view v-if="configError"><text role="alert">{{ configError }}</text><button :disabled="configPending" @click="loadConfig">Retry comment settings</button></view>
         </view>
     </view>
+    <PostComposerModal
+        v-if="post"
+        :open="editorOpen"
+        :initial-post-id="id"
+        @close="editorOpen = false"
+        @saved="onEditorSaved"
+    />
 </template>
 <script setup lang="ts">
 import { computed, ref, watch, onScopeDispose, nextTick } from 'vue';
@@ -48,6 +55,7 @@ import ReportSheet from '../components/report-sheet.vue';
 import CursorListFooter from '../components/cursor-list-footer.vue';
 import PostActionRow from '../components/post-action-row.vue';
 import PostMenu from '../components/post-menu.vue';
+import PostComposerModal from '../components/post-composer-modal.vue';
 import { vSocialControls } from '../utils/controls';
 const detail = usePostDetail();
 const { post, loading, error, actionError, pending, action } = detail;
@@ -92,7 +100,9 @@ function closeManagement() { managementOpen.value = false; thread.hidden.reset()
 const go = (route: string, query: string) => uni.navigateTo({ url: toPageUrl(route) + query });
 const profile = (id: number) => go(APP_ROUTES.WRITING_PROFILE, `?student_id=${id}`);
 const activity = (id: number) => go(APP_ROUTES.STUDENT_ACTIVITY_DETAIL, `?id=${id}`);
-function edit() { if (post.value?.viewer.can_edit) go(APP_ROUTES.WRITING_EDITOR, `?post_id=${id}`); }
+const editorOpen = ref(false);
+function edit() { if (post.value?.viewer.can_edit) editorOpen.value = true; }
+function onEditorSaved() { editorOpen.value = false; void loadPage(); }
 function confirm(title: string, content: string, run: () => void) {
     const request = epoch, generation = writingStateGeneration();
     uni.showModal({ title, content, success: result => { if (result.confirm && active && request === epoch && isWritingStateCurrent(generation)) run(); } });
@@ -107,7 +117,7 @@ async function submitComment(body: string) {
 }
 onLoad(query => { id = Number(query?.id); targetComments = query?.comments === '1'; targetMenu = query?.menu === '1'; });
 onShow(async () => { active = true; const generation = writingStateGeneration(); if (!auth.user.value) await auth.hydrateSessionFromServer(); if (active && isWritingStateCurrent(generation)) { detail.timer.setActive(true); await loadPage(); } });
-onHide(() => { active = false; detail.timer.setActive(false); clearLocal(); detail.reset(); });
+onHide(() => { active = false; detail.timer.setActive(false); clearLocal(); detail.reset(); editorOpen.value = false; });
 onPullDownRefresh(async () => { await loadPage(); uni.stopPullDownRefresh(); });
 const unregister = registerWritingStateReset(clearLocal); onScopeDispose(() => { active = false; clearLocal(); unregister(); });
 </script>

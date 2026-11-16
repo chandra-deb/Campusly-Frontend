@@ -2,18 +2,21 @@
 /**
  * Post composer modal.
  *
- * Opens over the feed without navigating to a separate page.
- * Wraps usePostEditor and mirrors the full feature set of editor.vue:
- * body text, anonymous toggle, activity selection, draft protection, and
- * publish with feed invalidation on success.
+ * Opens over any page without navigating away.
+ * Wraps usePostEditor and covers all three use cases:
+ *   - New post (no props)
+ *   - New post pre-linked to an activity (initialActivityId)
+ *   - Edit existing draft or published post (initialPostId)
  *
  * Props:
- *   open         — controls visibility; parent binds this
- *   initialActivityId — pre-select an activity when opening (optional)
+ *   open              — controls visibility; parent binds this
+ *   initialPostId     — load an existing post for editing (optional)
+ *   initialActivityId — pre-select an activity on new posts (optional)
  *
  * Emits:
- *   close        — user dismissed the modal
- *   published    — a post was successfully published (no payload needed)
+ *   close     — user dismissed the modal
+ *   published — a new post was successfully published
+ *   saved     — an existing post was saved (draft or edit)
  */
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { usePostEditor } from '../composables/use-post-editor';
@@ -27,11 +30,13 @@ import ComposerLeaveSheet from './composer-leave-sheet.vue';
 
 const props = defineProps<{
     open: boolean;
+    initialPostId?: number;
     initialActivityId?: number;
 }>();
 const emit = defineEmits<{
     close: [];
     published: [];
+    saved: [];
 }>();
 
 const editor = usePostEditor();
@@ -57,6 +62,19 @@ onBeforeUnmount(stopTimer);
 
 const resetAt = computed(() => formatWritingDate(availability.value?.next_post_available_at ?? ''));
 const canPublish = computed(() => !!availability.value?.can_publish && editable.value && !published.value);
+// In edit mode (initialPostId set) the submit button saves changes to a
+// published post or saves a draft; in create mode it publishes.
+const editMode = computed(() => !!props.initialPostId);
+const modalTitle = computed(() => {
+    if (!editMode.value) return 'Create post';
+    return published.value ? 'Edit post' : 'Edit draft';
+});
+const submitLabel = computed(() => {
+    if (busy.value) return editMode.value ? 'Saving…' : 'Posting…';
+    if (editMode.value) return published.value ? 'Save changes' : 'Save draft';
+    return 'Post';
+});
+const canSubmit = computed(() => editMode.value ? (editable.value && dirty.value) : canPublish.value);
 
 // ─── activity popup ────────────────────────────────────────────────────────────
 const activityPopupOpen = ref(false);
@@ -79,7 +97,7 @@ watch(() => props.open, async (isOpen) => {
             editor.error.value = 'Posting is available to student accounts.';
             return;
         }
-        await editor.load(undefined, props.initialActivityId);
+        await editor.load(props.initialPostId, props.initialPostId ? undefined : props.initialActivityId);
         if (!isWritingStateCurrent(generation)) return;
         schedule();
         // Focus the textarea once the modal is painted
@@ -141,12 +159,24 @@ const backdropEl = ref<unknown>(null);
 
 async function submit() {
     const generation = writingStateGeneration();
-    const success = await editor.publish();
-    if (success && active && isWritingStateCurrent(generation) && editor.post.value?.status === 'PUBLISHED') {
-        invalidateWritingLists();
-        uni.showToast({ title: 'Posted!', icon: 'success' });
-        emit('published');
-        emit('close');
+    if (editMode.value) {
+        // Edit mode: save the draft or save changes to a published post
+        const success = await editor.save();
+        if (success && active && isWritingStateCurrent(generation)) {
+            invalidateWritingLists();
+            uni.showToast({ title: 'Saved', icon: 'success' });
+            emit('saved');
+            emit('close');
+        }
+    } else {
+        // Create mode: publish
+        const success = await editor.publish();
+        if (success && active && isWritingStateCurrent(generation) && editor.post.value?.status === 'PUBLISHED') {
+            invalidateWritingLists();
+            uni.showToast({ title: 'Posted!', icon: 'success' });
+            emit('published');
+            emit('close');
+        }
     }
 }
 
@@ -171,14 +201,14 @@ function onKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-    <view v-if="open" v-social-controls ref="backdropEl" class="composer-modal__backdrop" role="dialog" aria-modal="true" aria-label="Create post" @click="onBackdropClick" @keydown="onKeydown">
+    <view v-if="open" v-social-controls ref="backdropEl" class="composer-modal__backdrop" role="dialog" aria-modal="true" :aria-label="modalTitle" @click="onBackdropClick" @keydown="onKeydown">
         <view class="composer-modal__content" :inert="leaveSheetOpen ? true : undefined">
             <!-- ── header bar ── -->
             <view class="composer-modal__bar">
                 <button class="cmb-close" aria-label="Close" data-dialog-close @click="attemptClose">✕</button>
-                <text class="cmb-title">Create post</text>
-                <button class="cmb-post" :disabled="!canPublish" @click="submit">
-                    {{ busy ? 'Posting…' : 'Post' }}
+                <text class="cmb-title">{{ modalTitle }}</text>
+                <button class="cmb-post" :disabled="!canSubmit" @click="submit">
+                    {{ submitLabel }}
                 </button>
             </view>
 
@@ -242,8 +272,11 @@ function onKeydown(event: KeyboardEvent) {
                 <!-- ── hidden notice ── -->
                 <text v-if="editor.post.value?.hidden_at" class="cmc-error">Hidden by an administrator: {{ editor.post.value.hidden_reason }}</text>
 
-                <!-- ── action toolbar ── -->
-                <view class="cmc-toolbar">
+                <!-- ── identity locked note (published edits only) ── -->
+                <text v-if="published && editMode" class="cmc-locked-note">Identity and activity links are fixed after publishing.</text>
+
+                <!-- ── action toolbar — hidden when editing a published post (identity locked) ── -->
+                <view v-if="!published" class="cmc-toolbar">
                     <!-- anonymous toggle -->
                     <button
                         :disabled="!editable || form.activity_ids.length > 0"
@@ -268,12 +301,12 @@ function onKeydown(event: KeyboardEvent) {
                 </view>
 
                 <!-- ── anonymous disclosure ── -->
-                <view v-if="form.is_anonymous" class="cmc-disclosure">
+                <view v-if="form.is_anonymous && !published" class="cmc-disclosure">
                     <text>Other students won't see who you are. Administrators can identify authors if rules are broken. Activity links aren't available on anonymous posts.</text>
                 </view>
 
                 <!-- ── activity picker popup ── -->
-                <view v-if="activityPopupOpen && !form.is_anonymous" class="cmc-activity-popup">
+                <view v-if="activityPopupOpen && !form.is_anonymous && !published" class="cmc-activity-popup">
                     <view class="cap-header">
                         <text class="cap-title">Select an activity</text>
                         <button class="cap-close" aria-label="Close activity picker" @click="activityPopupOpen = false">✕</button>
@@ -531,6 +564,8 @@ function onKeydown(event: KeyboardEvent) {
 .cmc-avail-refresh::after { border: 0; }
 
 .cmc-action-btn { display: block; margin: 6px 0; font-size: 13px; }
+
+.cmc-locked-note { display: block; font-size: 11px; color: #999; margin-top: 10px; }
 
 /* ── toolbar ─────────────────────────────────────────────────────────────── */
 .cmc-toolbar {

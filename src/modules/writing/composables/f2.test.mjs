@@ -239,10 +239,15 @@ test('collection membership controls explain hidden rows and position semantics,
     assert.ok(html.includes('&lt;b&gt;Campus post&lt;/b&gt;')); assert.ok(!html.includes('<b>Campus post</b>')); assert.ok(html.includes('disabled'));
 });
 test('all four owned pages compile as Vue SFCs independently of route registration', () => {
-    for (const name of ['editor', 'my-writing', 'my-collections', 'collection-editor']) {
+    for (const name of ['my-writing', 'my-collections', 'collection-editor']) {
         const filename = `${name}.vue`, source = readFileSync(new URL(`../pages/${filename}`, import.meta.url), 'utf8');
         const { descriptor, errors } = parse(source, { filename }); assert.deepEqual(errors, []);
         assert.ok(compileScript(descriptor, { id: name, inlineTemplate: true }).content);
         assert.ok(!/localStorage|sessionStorage|setStorage|v-html/.test(source));
     }
+    // Post creation is now a modal component; verify it compiles too
+    const compSource = readFileSync(new URL('../components/post-composer-modal.vue', import.meta.url), 'utf8');
+    const { descriptor: compDesc, errors: compErrs } = parse(compSource, { filename: 'post-composer-modal.vue' }); assert.deepEqual(compErrs, []);
+    assert.ok(compileScript(compDesc, { id: 'post-composer-modal', inlineTemplate: true }).content);
+    assert.ok(!/localStorage|sessionStorage|setStorage|v-html/.test(compSource));
 });
