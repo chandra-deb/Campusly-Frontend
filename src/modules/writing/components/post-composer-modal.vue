@@ -47,6 +47,19 @@ const auth = useAuthStore();
 const identity = computed(() => form.is_anonymous ? 'Anonymous' : (auth.user.value?.name ?? 'You'));
 const avatarChar = computed(() => form.is_anonymous ? '?' : (auth.user.value?.name?.charAt(0).toUpperCase() ?? '?'));
 
+// ─── responsive layout ────────────────────────────────────────────────────────
+// On mobile the composer is full screen and the editor fills the space above
+// the bottom toolbar, so the textarea must scroll internally instead of growing.
+const compactLayout = ref(false);
+let media: MediaQueryList | undefined;
+function onMediaChange(event: MediaQueryListEvent) { compactLayout.value = event.matches; }
+if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    media = window.matchMedia('(max-width: 640px)');
+    compactLayout.value = media.matches;
+    media.addEventListener('change', onMediaChange);
+}
+onBeforeUnmount(() => media?.removeEventListener('change', onMediaChange));
+
 // ─── publication availability timer ───────────────────────────────────────────
 let timer: ReturnType<typeof setTimeout> | undefined;
 function stopTimer() { if (timer) clearTimeout(timer); timer = undefined; }
@@ -204,21 +217,26 @@ function confirmReload() {
         success: result => { if (result.confirm && active && isWritingStateCurrent(generation)) void editor.reload(); }
     });
 }
-// Close on backdrop click (but not on content click)
-function onBackdropClick(event: MouseEvent) {
-    const content = h5Element(backdropEl.value)?.querySelector('.composer-modal__content');
-    if (content && !content.contains(event.target as Node)) attemptClose();
+// Close on backdrop click. The content stops propagation, so only taps on the
+// backdrop itself reach this handler — uni-h5 hands us a synthetic event whose
+// `target` is not a DOM node, so we must not call contains() on it.
+function onBackdropClick() {
+    attemptClose();
 }
 
 // Keyboard: Escape closes
 function onKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && !leaveSheetOpen.value) { event.preventDefault(); attemptClose(); }
+    if (event.key !== 'Escape' || leaveSheetOpen.value) return;
+    event.preventDefault();
+    // The activity picker is a layer on mobile; close it before the composer.
+    if (activityPopupOpen.value) { activityPopupOpen.value = false; return; }
+    attemptClose();
 }
 </script>
 
 <template>
     <view v-if="open" v-social-controls ref="backdropEl" class="composer-modal__backdrop" role="dialog" aria-modal="true" :aria-label="modalTitle" @click="onBackdropClick" @keydown="onKeydown">
-        <view class="composer-modal__content" :inert="leaveSheetOpen ? true : undefined">
+        <view class="composer-modal__content" :inert="leaveSheetOpen ? true : undefined" @click.stop>
             <!-- ── header bar ── -->
             <view class="composer-modal__bar">
                 <button class="cmb-close" aria-label="Close" data-dialog-close @click="attemptClose">✕</button>
@@ -257,15 +275,14 @@ function onKeydown(event: KeyboardEvent) {
                     placeholder="Share something from campus life…"
                     :adjust-position="true"
                     :cursor-spacing="24"
-                    auto-height
+                    :auto-height="!compactLayout"
                 />
 
-                <!-- ── character count (space held while limits load) ── -->
+                <!-- ── character count ── -->
                 <text v-if="limits" class="cmc-count">
                     {{ counts.body }} / {{ limits.body_max_chars }}
                     <text v-if="typeof counts.body === 'number' && limits.body_min_chars > 0"> · {{ limits.body_min_chars }} min to post</text>
                 </text>
-                <text v-else role="status" class="cmc-count">Loading…</text>
 
                 <template v-if="limits">
                     <!-- ── activity chips (selected) ── -->
@@ -291,53 +308,54 @@ function onKeydown(event: KeyboardEvent) {
 
                     <!-- ── identity locked note (published edits only) ── -->
                     <text v-if="published && editMode" class="cmc-locked-note">Identity and activity links are fixed after publishing.</text>
-
-                    <!-- ── action toolbar — hidden when editing a published post (identity locked) ── -->
-                    <view v-if="!published" class="cmc-toolbar">
-                        <!-- anonymous toggle -->
-                        <button
-                            :disabled="!editable || form.activity_ids.length > 0"
-                            :aria-pressed="form.is_anonymous"
-                            :class="['cmc-tool-btn', { 'cmc-tool-btn--active': form.is_anonymous }]"
-                            @click="form.is_anonymous = !form.is_anonymous"
-                        >
-                            <text class="cmc-tool-icon">{{ form.is_anonymous ? '🕵️' : '👤' }}</text>
-                            <text class="cmc-tool-label">{{ form.is_anonymous ? 'Anonymous' : 'Post anonymously' }}</text>
-                        </button>
-
-                        <!-- activity picker trigger -->
-                        <button
-                            :disabled="!editable || form.is_anonymous"
-                            :aria-expanded="activityPopupOpen"
-                            :class="['cmc-tool-btn', { 'cmc-tool-btn--active': form.activity_ids.length > 0 }]"
-                            @click="activityPopupOpen = !activityPopupOpen"
-                        >
-                            <text class="cmc-tool-icon">🎯</text>
-                            <text class="cmc-tool-label">{{ form.activity_ids.length ? `${form.activity_ids.length} activity` : 'Mention activity' }}</text>
-                        </button>
-                    </view>
-
-                    <!-- ── anonymous disclosure ── -->
-                    <view v-if="form.is_anonymous && !published" class="cmc-disclosure">
-                        <text>Other students won't see who you are. Administrators can identify authors if rules are broken. Activity links aren't available on anonymous posts.</text>
-                    </view>
-
-                    <!-- ── activity picker popup ── -->
-                    <view v-if="activityPopupOpen && !form.is_anonymous && !published" class="cmc-activity-popup">
-                        <view class="cap-header">
-                            <text class="cap-title">Select an activity</text>
-                            <button class="cap-close" aria-label="Close activity picker" @click="activityPopupOpen = false">✕</button>
-                        </view>
-                        <text class="cap-hint">Link up to {{ Math.min(3, limits.max_activity_links) }} activities. Requires a valid attendance check.</text>
-                        <ActivityPicker
-                            v-model="form.activity_ids"
-                            :anonymous="form.is_anonymous"
-                            :disabled="!editable"
-                            :max="limits.max_activity_links"
-                            @request-named="turnNamed"
-                        />
-                    </view>
                 </template>
+
+                <!-- ── action toolbar — shown immediately on new posts; hidden when
+                     editing a published post (identity locked) ── -->
+                <view v-if="!published && !(editMode && loading)" class="cmc-toolbar">
+                    <!-- anonymous toggle -->
+                    <button
+                        :disabled="!editable || form.activity_ids.length > 0"
+                        :aria-pressed="form.is_anonymous"
+                        :class="['cmc-tool-btn', { 'cmc-tool-btn--active': form.is_anonymous }]"
+                        @click="form.is_anonymous = !form.is_anonymous"
+                    >
+                        <text class="cmc-tool-icon">{{ form.is_anonymous ? '🕵️' : '👤' }}</text>
+                        <text class="cmc-tool-label">{{ form.is_anonymous ? 'Anonymous' : 'Post anonymously' }}</text>
+                    </button>
+
+                    <!-- activity picker trigger -->
+                    <button
+                        :disabled="!editable || form.is_anonymous"
+                        :aria-expanded="activityPopupOpen"
+                        :class="['cmc-tool-btn', { 'cmc-tool-btn--active': form.activity_ids.length > 0 }]"
+                        @click="activityPopupOpen = !activityPopupOpen"
+                    >
+                        <text class="cmc-tool-icon">🎯</text>
+                        <text class="cmc-tool-label">{{ form.activity_ids.length ? `${form.activity_ids.length} activity` : 'Mention activity' }}</text>
+                    </button>
+                </view>
+
+                <!-- ── anonymous disclosure ── -->
+                <view v-if="form.is_anonymous && !published" class="cmc-disclosure">
+                    <text>Other students won't see who you are. Administrators can identify authors if rules are broken. Activity links aren't available on anonymous posts.</text>
+                </view>
+
+                <!-- ── activity picker popup ── -->
+                <view v-if="limits && activityPopupOpen && !form.is_anonymous && !published" class="cmc-activity-popup">
+                    <view class="cap-header">
+                        <text class="cap-title">Select an activity</text>
+                        <button class="cap-close" aria-label="Close activity picker" @click="activityPopupOpen = false">Done</button>
+                    </view>
+                    <text class="cap-hint">Link up to {{ Math.min(3, limits.max_activity_links) }} activities. Requires a valid attendance check.</text>
+                    <ActivityPicker
+                        v-model="form.activity_ids"
+                        :anonymous="form.is_anonymous"
+                        :disabled="!editable"
+                        :max="limits.max_activity_links"
+                        @request-named="turnNamed"
+                    />
+                </view>
             </view>
         </view>
 
@@ -371,6 +389,7 @@ function onKeydown(event: KeyboardEvent) {
 /* ── content sheet ──────────────────────────────────────────────────────── */
 .composer-modal__content {
     cursor: default;
+    box-sizing: border-box;
     width: 100%;
     max-width: 640px;
     max-height: 92dvh;
@@ -384,13 +403,27 @@ function onKeydown(event: KeyboardEvent) {
     box-shadow: 0 -4px 32px rgba(0, 0, 0, 0.15);
 }
 
-@media (min-height: 700px) {
+@media (min-height: 700px) and (min-width: 641px) {
     .composer-modal__backdrop {
         align-items: center;
     }
     .composer-modal__content {
         border-radius: 20px;
         max-height: 88dvh;
+    }
+}
+
+/* ── mobile: the composer owns the whole screen ─────────────────────────── */
+@media (max-width: 640px) {
+    .composer-modal__backdrop {
+        align-items: stretch;
+    }
+    .composer-modal__content {
+        width: 100%;
+        max-width: none;
+        height: 100%;
+        max-height: none;
+        border-radius: 0;
     }
 }
 
@@ -652,22 +685,97 @@ function onKeydown(event: KeyboardEvent) {
 .cap-close {
     margin: 0;
     background: transparent;
-    color: #888;
+    color: $primary;
     font-size: 14px;
+    font-weight: 600;
     min-height: 32px;
-    min-width: 32px;
-    padding: 0;
+    padding: 0 10px;
+    border-radius: 16px;
     display: flex;
     align-items: center;
     justify-content: center;
 }
 .cap-close::after { border: 0; }
+.cap-close:focus-visible { outline: 2px solid $primary; outline-offset: 2px; }
 .cap-hint {
     display: block;
     font-size: 11px;
     color: #888;
     padding: 0 14px 8px;
     line-height: 1.5;
+}
+
+/* Mobile: the picker becomes a full-height layer over the composer, so the
+   activity list scrolls once instead of nested inside the modal body. */
+@media (max-width: 640px) {
+    .cmc-activity-popup {
+        position: fixed;
+        inset: 0;
+        z-index: 300;
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+        background: #fff;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    .cap-header {
+        flex-shrink: 0;
+        padding: 10px 16px;
+        padding-top: calc(10px + env(safe-area-inset-top, 0px));
+        border-bottom: 1px solid #f0f0f0;
+    }
+    .cap-title { font-size: 16px; }
+    .cap-hint {
+        flex-shrink: 0;
+        padding: 10px 16px;
+        font-size: 12px;
+    }
+    .cmc-activity-popup :deep(.ap-root) {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        padding: 0;
+    }
+    .cmc-activity-popup :deep(.ap-list) {
+        flex: 1;
+        min-height: 0;
+        max-height: none;
+        padding: 0 16px;
+        gap: 8px;
+        overscroll-behavior: contain;
+    }
+    .cmc-activity-popup :deep(.ap-item) { font-size: 15px; }
+    .cmc-activity-popup :deep(.ap-footer) {
+        flex-shrink: 0;
+        padding: 10px 16px;
+        border-top: 1px solid #f3f3f3;
+    }
+    .cmc-activity-popup :deep(.ap-error),
+    .cmc-activity-popup :deep(.ap-loading),
+    .cmc-activity-popup :deep(.ap-empty) { padding: 12px 16px; }
+}
+
+/* ── mobile layout: the editor fills the space above the bottom toolbar ──── */
+@media (max-width: 640px) {
+    .composer-modal__body {
+        display: flex;
+        flex-direction: column;
+    }
+    /* Auto-height is off on mobile, so the textarea keeps this height and
+       scrolls its own text instead of pushing the toolbar down. */
+    .cmc-textarea {
+        flex: 1;
+        min-height: 120px;
+        max-height: none;
+    }
+    /* Notes and chips stay under the editor; count and tool buttons sit last. */
+    .cmc-count { order: 1; }
+    .cmc-disclosure { order: 2; }
+    .cmc-toolbar { order: 3; }
 }
 
 /* ── safe area ──────────────────────────────────────────────────────────── */
