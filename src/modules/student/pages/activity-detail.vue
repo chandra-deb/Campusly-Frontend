@@ -698,6 +698,16 @@ function openProgress() {
   });
 }
 
+function openSpecialCheck() {
+  if (!activityId.value) {
+    return;
+  }
+
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.STUDENT_SPECIAL_CHECK_QR)}?activityId=${activityId.value}`,
+  });
+}
+
 function openParticipants() {
   if (!detail.value) {
     return;
@@ -1651,6 +1661,14 @@ onLoad((query = {}) => {
         <view class="action-copy">
           <text class="action-title">My Progress</text>
           <text class="action-sub">View attendance and stamp status</text>
+        </view>
+        <up-icon name="arrow-right" size="20" color="#94a3b8"></up-icon>
+      </view>
+
+      <view v-if="isRegistered" class="section-card action-card" @click="openSpecialCheck">
+        <view class="action-copy">
+          <text class="action-title">Special Check</text>
+          <text class="action-sub">An organizer-only flag for this activity</text>
         </view>
         <up-icon name="arrow-right" size="20" color="#94a3b8"></up-icon>
       </view>

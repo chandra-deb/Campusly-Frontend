@@ -486,6 +486,7 @@ onUnload(() => {
       <view class="links">
         <up-button :plain="true" @click="go(APP_ROUTES.PRESIDENT_REGISTRATIONS, `activityId=${id}`)">Registrations</up-button>
         <up-button :plain="true" :disabled="!activity" @click="openAttendanceRoster">Attendance roster</up-button>
+        <up-button :plain="true" :disabled="!id" @click="go(APP_ROUTES.PRESIDENT_SPECIAL_CHECKS, `activityId=${id}`)">Special Checks</up-button>
         <up-button :plain="true" :disabled="activity?.status !== 'PUBLISHED'" @click="copyActivityLink">
           <view class="link-button-content"><up-icon name="share" size="16" /><text>Share activity</text></view>
         </up-button>
@@ -493,6 +494,7 @@ onUnload(() => {
           <view class="link-button-content"><up-icon name="lock" size="16" /><text>Block students</text></view>
         </up-button>
       </view>
+      <text class="muted">Special Checks: an organizer-only flag for this activity</text>
 
       <view class="section-head"><view><text class="section">Sessions</text><text class="section-hint">Attendance and stats stay with each session</text></view><up-button size="small" type="primary" @click="edit()">+ Add</up-button></view>
       <up-empty v-if="activity && !sessions.length" mode="list" text="No sessions yet" />
