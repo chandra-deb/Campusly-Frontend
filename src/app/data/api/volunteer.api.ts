@@ -2,7 +2,6 @@ import { ACTIVITY_ENDPOINTS, VOLUNTEER_ENDPOINTS } from '@/app/core/constants/ap
 import { getActivities } from '@/app/data/api/activities.api';
 import { request } from '@/app/data/api/http.client';
 import type {
-    CurrentVolunteerAssignmentResponse,
     ManualMarkResponse,
     RegisteredStudentsResponse,
     ShiftEndResponse,
@@ -11,6 +10,7 @@ import type {
     VolunteerScansResponse,
     VolunteerShiftInfo,
 } from '@/app/data/models/volunteer.models';
+import type { CurrentVolunteerAssignmentResponse } from '@/app/data/models/volunteer-current-assignment.models';
 import { mapCurrentVolunteerAssignmentResponse } from '@/app/data/models/volunteer-current-assignment.models';
 import {
     mapManualMarkResponse,
