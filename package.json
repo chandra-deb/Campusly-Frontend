@@ -41,6 +41,7 @@
     "build:quickapp-webview-huawei": "uni build -p quickapp-webview-huawei",
     "build:quickapp-webview-union": "uni build -p quickapp-webview-union",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"src/**/*.test.mjs\"",
+    "test:push": "npm run build:h5 && node --test tests/webpushr-build.test.mjs",
     "type-check": "vue-tsc --noEmit"
   },
   "dependencies": {
