@@ -124,6 +124,25 @@ export async function scanSpecialQr(activityId: number, qrPayload: string): Prom
 }
 
 /**
+ * POST /activities/{id}/special-checks/preview — resolve a scanned QR into the
+ * student's identifying detail WITHOUT creating a mark.
+ *
+ * The backend runs exactly the same validation as `scanSpecialQr` (window open,
+ * payload format, active secret, HMAC token, registration) but only reads. The
+ * volunteer confirms these details before `scanSpecialQr` performs the real mark
+ * with the same raw payload. `status` is `ELIGIBLE` or `ALREADY_MARKED`; the
+ * mapped shape matches `ScanResult`, so no separate mapper is needed.
+ */
+export async function previewSpecialQr(activityId: number, qrPayload: string): Promise<ScanResult> {
+    const response = await request<unknown>({
+        url: SPECIAL_CHECK_ENDPOINTS.PREVIEW(activityId),
+        method: 'POST',
+        data: { qr_payload: qrPayload },
+    });
+    return mapScanResult(response);
+}
+
+/**
  * POST /activities/{id}/special-checks/mark-manual — manual fallback using the
  * university ID string (`student_number`), never the internal numeric id.
  */

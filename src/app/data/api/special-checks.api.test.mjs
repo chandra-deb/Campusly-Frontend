@@ -98,6 +98,7 @@ assert.deepEqual(Object.keys(api).sort(), [
     'getVolunteerSpecialStatus',
     'markSpecialManually',
     'openSpecialCheckWindow',
+    'previewSpecialQr',
     'scanSpecialQr',
     'searchSpecialCheckStudents',
 ]);
@@ -286,6 +287,8 @@ const cases = [
     ['getVolunteerSpecialStatus', [789], 'GET', '/activities/789/special-checks/volunteer/status', undefined, statusRaw, statusMapped],
     ['scanSpecialQr', [789, '456:789:40af9f9fa1d99b1a'], 'POST', '/activities/789/special-checks/scan',
         { qr_payload: '456:789:40af9f9fa1d99b1a' }, markedRaw, markedMapped],
+    ['previewSpecialQr', [789, '456:789:40af9f9fa1d99b1a'], 'POST', '/activities/789/special-checks/preview',
+        { qr_payload: '456:789:40af9f9fa1d99b1a' }, markedRaw, markedMapped],
     ['markSpecialManually', [789, 'STU-2023-0042'], 'POST', '/activities/789/special-checks/mark-manual',
         { student_number: 'STU-2023-0042' }, markedRaw, markedMapped],
     ['searchSpecialCheckStudents', [789, 'STU-2023'], 'GET',
@@ -312,14 +315,16 @@ test('window open maps the nested window, never the "never opened" defaults', as
     assert.equal(result.totalMarked, windowRaw.total_marked);
 });
 
-test('scanSpecialQr forwards the decoded QR text byte-for-byte as qr_payload', async () => {
-    const verbatim = ' 456 : 789 : 40af\t9f9f  \n : odd ';
-    response = markedRaw;
-    requestFailure = null;
-    await api.scanSpecialQr(789, verbatim);
-    assert.equal(requests.at(-1).data.qr_payload, verbatim);
-    assert.deepEqual(requests.at(-1).data, { qr_payload: verbatim });
-});
+for (const name of ['scanSpecialQr', 'previewSpecialQr']) {
+    test(`${name} forwards the decoded QR text byte-for-byte as qr_payload`, async () => {
+        const verbatim = ' 456 : 789 : 40af\t9f9f  \n : odd ';
+        response = markedRaw;
+        requestFailure = null;
+        await api[name](789, verbatim);
+        assert.equal(requests.at(-1).data.qr_payload, verbatim);
+        assert.deepEqual(requests.at(-1).data, { qr_payload: verbatim });
+    });
+}
 
 test('ApiError propagates unchanged (status 409 + envelope intact)', async () => {
     const envelope = {

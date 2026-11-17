@@ -110,6 +110,7 @@ export const SPECIAL_CHECK_ENDPOINTS = {
     MY_HISTORY: '/me/special-checks',
     VOLUNTEER_STATUS: (activityId: number | string) => `/activities/${activityId}/special-checks/volunteer/status`,
     SCAN: (activityId: number | string) => `/activities/${activityId}/special-checks/scan`,
+    PREVIEW: (activityId: number | string) => `/activities/${activityId}/special-checks/preview`,
     MARK_MANUAL: (activityId: number | string) => `/activities/${activityId}/special-checks/mark-manual`,
     REGISTERED_STUDENTS: (activityId: number | string, query: string, limit = 20) =>
         `/activities/${activityId}/special-checks/volunteer/registered-students?q=${encodeURIComponent(query)}&limit=${limit}`,
