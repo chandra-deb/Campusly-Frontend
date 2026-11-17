@@ -1,27 +1,32 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
+import { onHide, onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { Html5Qrcode } from 'html5-qrcode';
 import { ApiError } from '@/app/data/api/http.client';
 import {
     getVolunteerSpecialStatus,
     markSpecialManually,
+    previewSpecialQr,
     scanSpecialQr,
     searchSpecialCheckStudents,
 } from '@/app/data/api/special-checks.api';
 import {
     extractSpecialCheckMessage,
-    scanStatusTone,
     type ScanResult,
     type SpecialCheckStudent,
     type VolunteerSpecialStatus,
 } from '@/app/data/models/special-check.models';
 
 type ScanPhase = 'loading' | 'ready' | 'no-permission' | 'error';
-type ScanTab = 'scan' | 'manual';
+
+/** One row of the local "Recently Marked" feed — built from this device's marks. */
+interface MarkedEntry {
+    universityId: string;
+    name: string;
+    markedAt: string;
+}
 
 const STATUS_POLL_INTERVAL_MS = 3000;
-const RESULT_BANNER_AUTO_DISMISS_MS = 6000;
 const MANUAL_SEARCH_DEBOUNCE_MS = 300;
 const MANUAL_SEARCH_MIN_CHARS = 2;
 const MANUAL_SEARCH_LIMIT = 20;
@@ -37,26 +42,33 @@ const activityTitle = ref('Special Check');
 const totalMarked = ref(0);
 const windowOpen = ref(false);
 
-const activeTab = ref<ScanTab>('scan');
 const cameraError = ref(false);
 const cameraNotice = ref('Camera unavailable — mark manually instead.');
 const scannerStarting = ref(false);
 
-const resultBanner = ref<ScanResult | null>(null);
-const resultBannerTone = computed((): 'success' | 'info' => scanStatusTone(resultBanner.value?.status ?? ''));
+// Recently marked feed (session-local: volunteers cannot read the activity-wide list).
+const recentMarks = ref<MarkedEntry[]>([]);
 
 const manualQuery = ref('');
 const manualResults = ref<SpecialCheckStudent[]>([]);
 const manualSearching = ref(false);
 const manualSearchError = ref('');
 const manualTarget = ref<SpecialCheckStudent | null>(null);
+const showMarkConfirm = ref(false);
 const isMarking = ref(false);
 const markError = ref('');
+
+// The confirmation modal is shared by manual entry and QR scanning. For a scan,
+// `scanPayload` holds the exact decoded QR text (posted verbatim on Confirm) and
+// `confirmSource` distinguishes which mutation to run.
+type ConfirmSource = 'manual' | 'scan';
+const confirmSource = ref<ConfirmSource>('manual');
+const scanPayload = ref('');
+const alreadyMarkedAt = ref('');
 
 const activityId = ref<number | null>(null);
 
 let statusPollTimer: ReturnType<typeof setInterval> | null = null;
-let bannerTimer: ReturnType<typeof setTimeout> | null = null;
 let manualDebounce: ReturnType<typeof setTimeout> | null = null;
 let manualSearchSeq = 0;
 const scanBusy = ref(false);
@@ -69,42 +81,79 @@ let needsRevalidation = false;
 const scanError = ref('');
 const actionable = computed(() => mounted.value && !disposed.value && isVisible.value &&
     phase.value === 'ready' && windowOpen.value && status.value?.isOnShift === true);
-const scannerEligible = computed(() => actionable.value && activeTab.value === 'scan' && !cameraError.value);
+// While the "Mark as Special?" ask popup is open the camera is released; the
+// existing watcher stops/clears the reader and restarts a fresh one on close.
+const scannerEligible = computed(() => actionable.value && !cameraError.value && !showMarkConfirm.value);
 const actionBusy = computed(() => scanBusy.value || isMarking.value);
 
-const manualActive = computed((): boolean => manualQuery.value.trim().length >= MANUAL_SEARCH_MIN_CHARS);
-const manualSearchPlaceholder = computed((): string => 'Search by student number or name');
-const manualSearchHint = computed((): string =>
-    manualQuery.value.trim().length < MANUAL_SEARCH_MIN_CHARS ? 'Type at least 2 characters to search.' : '',
-);
+const isOnShift = computed((): boolean => status.value?.isOnShift === true);
+/** Marking is only possible while the president's window is open and on shift. */
+const canMark = computed((): boolean => phase.value === 'ready' && windowOpen.value && isOnShift.value);
+const canManualMark = computed((): boolean => canMark.value && !actionBusy.value);
 
-// --- Result banner (MARKED green / ALREADY_MARKED neutral info, auto-dismiss) ---
+const visibleMarks = computed((): MarkedEntry[] => recentMarks.value.slice(0, 10));
+
+const manualActive = computed((): boolean => manualQuery.value.trim().length >= MANUAL_SEARCH_MIN_CHARS);
+
+const manualSearchPlaceholder = computed((): string => {
+    if (phase.value !== 'ready') {
+        return 'Search by student number or name';
+    }
+    if (!isOnShift.value) {
+        return 'Start your shift to mark';
+    }
+    if (!windowOpen.value) {
+        return 'No open window to mark';
+    }
+    return 'Search by student number or name';
+});
+
+const manualSearchHint = computed((): string => {
+    if (phase.value !== 'ready') {
+        return '';
+    }
+    if (!isOnShift.value) {
+        return 'Start your volunteer shift to run a Special Check.';
+    }
+    if (!windowOpen.value) {
+        return 'Manual entry works only while the special check window is open.';
+    }
+    return '';
+});
+
+// --- Result feedback (matches the shift page: toast + feed row) ---
 
 function applyScanResult(result: ScanResult): void {
     if (disposed.value || !isVisible.value) return;
-    resultBanner.value = result;
-    if (bannerTimer !== null) {
-        clearTimeout(bannerTimer);
-        bannerTimer = null;
+    const student = result.student;
+    if (result.status === 'MARKED' && student?.universityId) {
+        const entry: MarkedEntry = {
+            universityId: student.universityId,
+            name: student.name,
+            markedAt: result.markedAt,
+        };
+        recentMarks.value = [
+            entry,
+            ...recentMarks.value.filter((mark) => mark.universityId !== entry.universityId),
+        ].slice(0, 10);
     }
-    bannerTimer = setTimeout(() => {
-        resultBanner.value = null;
-    }, RESULT_BANNER_AUTO_DISMISS_MS);
+    uni.showToast({
+        title: result.message || 'Marked Special',
+        icon: result.status === 'MARKED' ? 'success' : 'none',
+    });
     // Marks move the headline count — resync through the same poll path.
     void loadStatus();
 }
 
-function formatMarkedAt(value: string): string {
-    if (!value) {
-        return '';
+function studentSubtitle(student: SpecialCheckStudent): string {
+    const parts = [student.universityId];
+    if (student.department) {
+        parts.push(student.department);
     }
-    const parsed = Date.parse(value);
-    if (!Number.isFinite(parsed)) {
-        return value;
+    if (student.year > 0) {
+        parts.push(`Year ${student.year}`);
     }
-    const date = new Date(parsed);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    return parts.join(' · ');
 }
 
 // --- Scanner lifecycle (html5-qrcode v2, single instance, busy-locked decode) ---
@@ -123,7 +172,15 @@ async function startScanner(): Promise<void> {
             scanner = instance;
             await instance.start(
                 { facingMode: 'environment' },
-                { fps: 10, qrbox: 250 },
+                {
+                    fps: 10,
+                    // No `qrbox`: html5-qrcode throws from getShadedRegionBounds()
+                    // when the box is larger than the video surface (the old fixed
+                    // 250px box did exactly that on a 240px surface), leaving the
+                    // camera previewing but foreverScan() never started. Decoding
+                    // the whole frame also means everything visible is scannable,
+                    // even when the preview is clipped to the card.
+                },
                 async (decodedText: string) => {
                     if (scanner === instance && generation === scannerGeneration && scannerEligible.value) {
                         await handleScan(decodedText);
@@ -135,7 +192,6 @@ async function startScanner(): Promise<void> {
         } catch {
             if (scannerEligible.value && generation === scannerGeneration) {
                 cameraError.value = true;
-                activeTab.value = 'manual';
                 cameraNotice.value = 'Camera unavailable — mark manually instead.';
             }
         } finally {
@@ -182,11 +238,18 @@ async function handleScan(decodedText: string): Promise<void> {
     scanBusy.value = true;
     scanError.value = '';
     try {
-        // The decoded text is the raw student QR payload — posted verbatim as
-        // qr_payload, with no parsing or re-encoding on the client.
-        const result = await scanSpecialQr(activityId.value ?? 0, decodedText);
+        // Resolve the QR into student detail first — NO mark is created here.
+        // The raw decoded text is sent verbatim, with no client-side parsing.
+        const preview = await previewSpecialQr(activityId.value ?? 0, decodedText);
         if (disposed.value || !scannerEligible.value || generation !== scannerGeneration) return;
-        applyScanResult(result);
+        // Opening the ask popup flips `scannerEligible` to false synchronously,
+        // so the existing watcher stops/releases the camera while it is open.
+        scanPayload.value = decodedText;
+        manualTarget.value = preview.student;
+        confirmSource.value = 'scan';
+        alreadyMarkedAt.value = preview.status === 'ALREADY_MARKED' ? preview.markedAt : '';
+        markError.value = '';
+        showMarkConfirm.value = true;
     } catch (error) {
         if (disposed.value || !scannerEligible.value || generation !== scannerGeneration) return;
         const scanErrorMessage =
@@ -236,20 +299,24 @@ async function loadStatus(): Promise<void> {
         }
     } catch (error) {
         if (disposed.value || sequence !== statusSequence) return;
-        errorMessage.value = error instanceof ApiError ? extractSpecialCheckMessage(error.data) :
-            error instanceof Error ? error.message : 'Unable to load Special Check right now.';
+        errorMessage.value = error instanceof ApiError ? extractSpecialCheckMessage(error.data) : '';
         stopStatusPoll();
         if (error instanceof ApiError && (error.statusCode === 403 || error.statusCode === 404)) {
             phase.value = 'no-permission';
+            if (!errorMessage.value) {
+                errorMessage.value = 'You are not allowed to run a Special Check for this activity.';
+            }
             return;
         }
         phase.value = 'error';
-        errorMessage.value =
-            error instanceof ApiError
-                ? extractSpecialCheckMessage(error.data)
-                : error instanceof Error
-                  ? error.message
-                  : '';
+        if (!errorMessage.value) {
+            errorMessage.value =
+                error instanceof ApiError
+                    ? error.message
+                    : error instanceof Error
+                      ? error.message
+                      : 'Unable to load Special Check right now.';
+        }
         if (!errorMessage.value) {
             errorMessage.value = 'Unable to load Special Check right now.';
         }
@@ -277,6 +344,12 @@ function stopStatusPoll(): void {
         clearInterval(statusPollTimer);
         statusPollTimer = null;
     }
+}
+
+function manualRefresh(): void {
+    scanError.value = '';
+    void loadStatus();
+    uni.stopPullDownRefresh();
 }
 
 // --- Manual marking fallback ---
@@ -350,43 +423,95 @@ watch(
     },
 );
 
-function requestManualMark(student: SpecialCheckStudent): void {
-    if (!actionable.value || actionBusy.value) return;
-    manualTarget.value = student;
-    markError.value = '';
-    uni.showModal({
-        title: 'Mark as Special?',
-        content: `Mark ${student.name} as Special?`,
-        success: (result) => {
-            if (result.confirm) {
-                confirmManualMark(student);
-            }
-        },
-    });
+/** Department / year shown under the name in the confirm popup (ID is in the body). */
+function studentDetail(student: SpecialCheckStudent): string {
+    const parts: string[] = [];
+    if (student.department) {
+        parts.push(student.department);
+    }
+    if (student.year > 0) {
+        parts.push(`Year ${student.year}`);
+    }
+    return parts.join(' · ');
 }
 
-function confirmManualMark(student: SpecialCheckStudent | null = manualTarget.value): void {
-    if (!student || !actionable.value || actionBusy.value) {
+function formatMarkedAt(value: string): string {
+    if (!value) {
+        return '';
+    }
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed)
+        ? new Date(parsed).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : value;
+}
+
+function resetMarkConfirm(): void {
+    showMarkConfirm.value = false;
+    manualTarget.value = null;
+    confirmSource.value = 'manual';
+    scanPayload.value = '';
+    alreadyMarkedAt.value = '';
+    markError.value = '';
+}
+
+function selectStudent(student: SpecialCheckStudent): void {
+    if (!actionable.value || actionBusy.value) return;
+    manualTarget.value = student;
+    confirmSource.value = 'manual';
+    scanPayload.value = '';
+    alreadyMarkedAt.value = '';
+    markError.value = '';
+    showMarkConfirm.value = true;
+}
+
+function cancelMark(): void {
+    if (isMarking.value) {
+        return;
+    }
+    resetMarkConfirm();
+}
+
+async function confirmMark(): Promise<void> {
+    const student = manualTarget.value;
+    const source = confirmSource.value;
+    if (!student || !actionable.value || actionBusy.value || alreadyMarkedAt.value) {
         return;
     }
     isMarking.value = true;
     markError.value = '';
-    void (async () => {
-        try {
-            const result = await markSpecialManually(activityId.value ?? 0, student.universityId);
-            if (disposed.value || !isVisible.value) return;
-            applyScanResult(result);
-        } catch (error) {
-            if (disposed.value || !isVisible.value) return;
-            markError.value = error instanceof ApiError ? extractSpecialCheckMessage(error.data) : 'Could not mark Special. Please try again.';
-            void loadStatus();
-        } finally {
-            if (!disposed.value) isMarking.value = false;
+    try {
+        // A scan reuses the SAME raw payload the preview validated; a manual
+        // mark uses the university ID string. The server always re-validates.
+        const result = source === 'scan'
+            ? await scanSpecialQr(activityId.value ?? 0, scanPayload.value)
+            : await markSpecialManually(activityId.value ?? 0, student.universityId);
+        if (disposed.value || !isVisible.value) return;
+        resetMarkConfirm();
+        if (source === 'manual') {
+            closeManualSearch();
         }
-    })();
+        applyScanResult(result);
+    } catch (error) {
+        if (disposed.value || !isVisible.value) return;
+        // A 400 while confirming (window closed / QR went stale) revalidates
+        // context, matching the preview failure path.
+        if (error instanceof ApiError && error.statusCode === 400) {
+            phase.value = 'loading';
+            void loadStatus();
+        }
+        markError.value = error instanceof ApiError
+            ? extractSpecialCheckMessage(error.data) || 'Could not mark Special. Please try again.'
+            : 'Could not mark Special. Please try again.';
+    } finally {
+        if (!disposed.value) isMarking.value = false;
+    }
 }
 
 // --- Lifecycle hooks ---
+
+function goBack(): void {
+    uni.navigateBack();
+}
 
 function parseNumberParam(query: Record<string, unknown>, key: string): number | null {
     const value = query[key];
@@ -434,10 +559,11 @@ onHide(() => {
     isVisible.value = false;
     stopStatusPoll();
     closeManualSearch();
-    if (bannerTimer !== null) {
-        clearTimeout(bannerTimer);
-        bannerTimer = null;
-    }
+    resetMarkConfirm();
+});
+
+onPullDownRefresh(() => {
+    manualRefresh();
 });
 
 onMounted(() => { mounted.value = true; });
@@ -453,125 +579,121 @@ onUnmounted(() => {
         clearTimeout(manualDebounce);
         manualDebounce = null;
     }
-    if (bannerTimer !== null) {
-        clearTimeout(bannerTimer);
-        bannerTimer = null;
-    }
     void stopScanner();
 });
 </script>
 
 <template>
     <view class="special-check-scan-page">
-        <!-- LOADING -->
-        <view v-if="phase === 'loading'" class="state-card loading-card">
-            <view class="loading-row">
-                <view class="spinner" />
-                <text class="loading-text">Checking Special Check…</text>
+        <!-- PRE: LOADING / NO PERMISSION / ERROR -->
+        <template v-if="phase !== 'ready'">
+            <view class="hero-banner primary-banner">
+                <view class="hero-icon-container">
+                    <text class="hero-emoji">🎯</text>
+                </view>
+                <text class="hero-title">
+                    {{ phase === 'loading' ? 'Special Check' : phase === 'no-permission' ? 'No Permission' : 'Special Check Unavailable' }}
+                </text>
+                <text class="hero-subtitle">Your phone scans a student's rotating QR code to mark them special for this activity.</text>
             </view>
-        </view>
 
-        <!-- NO PERMISSION -->
-        <view v-else-if="phase === 'no-permission'" class="state-card">
-            <text class="state-emoji">🔒</text>
-            <text class="state-title">No Permission</text>
-            <text class="state-subtitle">{{ errorMessage || 'You are not allowed to run a Special Check for this activity.' }}</text>
-            <button @click="loadStatus">Try again</button>
-        </view>
-
-        <!-- ERROR -->
-        <view v-else-if="phase === 'error'" class="state-card">
-            <text class="state-emoji">⚠️</text>
-            <text class="state-title">Special Check Unavailable</text>
-            <text class="error-box-text">{{ errorMessage }}</text>
-            <button @click="loadStatus">Try again</button>
-        </view>
-
-        <!-- READY -->
-        <template v-else>
-            <view class="content-wrap">
-                <view class="page-header">
-                    <view class="page-header-copy">
-                        <text class="page-title">{{ activityTitle }}</text>
-                        <text class="page-subtitle">Special Check · {{ totalMarked }} marked</text>
-                    </view>
+            <view class="status-card">
+                <view v-if="phase === 'loading'" class="loading-row">
+                    <view class="spinner" />
+                    <text class="loading-text">Checking Special Check…</text>
                 </view>
 
-                <!-- RESULT BANNER -->
-                <view v-if="resultBanner" class="result-banner" :class="resultBannerTone">
-                    <text class="result-banner-title">Marked Special</text>
-                    <text class="result-banner-message">{{ resultBanner.message }}</text>
-                    <text v-if="resultBanner.markedAt" class="result-banner-meta">
-                        Marked at {{ formatMarkedAt(resultBanner.markedAt) }}{{ resultBanner.markedByName ? ` by ${resultBanner.markedByName}` : '' }}
+                <view v-if="phase === 'error' || phase === 'no-permission'" class="error-box">
+                    <text class="error-box-text">
+                        {{ errorMessage || 'You are not allowed to run a Special Check for this activity.' }}
                     </text>
                 </view>
 
-                <!-- SCAN RESULT / ERROR -->
-                <view v-if="scanError" class="error-box">
-                    <text class="error-box-text">{{ scanError }}</text>
+                <view v-if="phase !== 'loading'" class="instructions">
+                    <view class="instruction-row">
+                        <text class="instruction-icon">📸</text>
+                        <text class="instruction-text">Scan the student's QR with your camera</text>
+                    </view>
+                    <view class="instruction-row">
+                        <text class="instruction-icon">🔄</text>
+                        <text class="instruction-text">Student QR rotates every 30 seconds</text>
+                    </view>
+                    <view class="instruction-row">
+                        <text class="instruction-icon">🔎</text>
+                        <text class="instruction-text">No QR? Search the student by number or name</text>
+                    </view>
                 </view>
 
-                <!-- CLOSED -->
-                <view v-if="!windowOpen || !status?.isOnShift" class="state-card closed-card">
-                    <text class="state-emoji">🚪</text>
-                    <text class="state-title">{{ status?.isOnShift ? 'Special Check Closed' : 'Shift Required' }}</text>
-                    <text class="state-subtitle">{{ status?.isOnShift ? `The special check window is currently closed. ${totalMarked} marked so far.` : 'Start your volunteer shift to run a Special Check.' }}</text>
-                </view>
+                <button v-if="phase !== 'loading'" class="gradient-btn" @click="loadStatus">Try again</button>
+                <button v-if="phase !== 'loading'" class="outline-btn" @click="goBack">Back</button>
+            </view>
+        </template>
 
-                <!-- OPEN: tabs + active pane -->
-                <template v-else>
-                    <view class="tab-row">
-                        <button
-                            class="tab-btn"
-                            :disabled="actionBusy"
-                            :class="{ 'tab-btn-active': activeTab === 'scan' }"
-                            @click="activeTab = 'scan'"
-                        >
-                            Scan
-                        </button>
-                        <button
-                            class="tab-btn"
-                            :disabled="actionBusy"
-                            :class="{ 'tab-btn-active': activeTab === 'manual' }"
-                            @click="activeTab = 'manual'"
-                        >
-                            Mark as Special
-                        </button>
+        <!-- READY -->
+        <template v-else>
+            <view class="shift-body">
+                <view class="shift-main">
+                    <!-- NOT ON SHIFT -->
+                    <view v-if="!isOnShift" class="state-card closed-card">
+                        <text class="state-emoji">🚪</text>
+                        <text class="state-title">Shift Required</text>
+                        <text class="state-subtitle">Start your volunteer shift to run a Special Check.</text>
+                        <button class="gradient-btn" @click="goBack">Back</button>
                     </view>
 
-                    <!-- SCAN PANE -->
-                    <view v-if="activeTab === 'scan'" class="pane">
-                        <view v-if="!cameraError" class="scanner-frame">
-                            <view id="special-check-qr-reader" class="scanner-container" />
+                    <!-- WINDOW CLOSED -->
+                    <view v-else-if="!windowOpen" class="state-card closed-card">
+                        <text class="state-emoji">🏁</text>
+                        <text class="state-title">Special Check Closed</text>
+                        <text class="state-subtitle">The special check window is currently closed. {{ totalMarked }} marked so far.</text>
+                        <button class="gradient-btn" @click="goBack">Back</button>
+                    </view>
+
+                    <!-- SCANNER -->
+                    <view v-else class="qr-section">
+                        <view class="qr-card">
+                            <view v-if="!cameraError" id="special-check-qr-reader" class="scanner-container" />
                             <view v-if="scannerStarting" class="scanner-loading">
                                 <view class="spinner" />
                                 <text class="loading-text">Starting camera…</text>
                             </view>
+                            <view v-if="cameraError" class="camera-notice">
+                                <text class="camera-notice-text">{{ cameraNotice }}</text>
+                            </view>
                         </view>
-                        <view v-else class="camera-notice">{{ cameraNotice }}</view>
+                        <view v-if="scanError" class="banner drift-severe">
+                            <text class="banner-text">{{ scanError }}</text>
+                        </view>
+                    </view>
+                </view>
+
+                <!-- MARK FEED + MANUAL ENTRY -->
+                <view class="feed-section">
+                    <!-- Manual-entry search sits on top of the marked-student list -->
+                    <view class="manual-search" :class="{ 'manual-search-disabled': !canMark }">
+                        <text class="manual-search-icon">🔎</text>
+                        <input
+                            v-model="manualQuery"
+                            class="manual-search-input"
+                            type="text"
+                            :disabled="!canMark"
+                            :placeholder="manualSearchPlaceholder"
+                            confirm-type="search"
+                        />
+                        <text v-if="manualActive" class="manual-search-clear" @click="closeManualSearch">✕</text>
+                    </view>
+                    <text v-if="!canMark && manualSearchHint" class="manual-search-hint">{{ manualSearchHint }}</text>
+
+                    <view class="feed-header">
+                        <text class="feed-title">{{ manualActive ? 'Registered Students' : 'Recently Marked' }}</text>
+                        <view v-if="!manualActive" class="feed-count">
+                            <text class="feed-count-text">{{ totalMarked }}</text>
+                        </view>
+                        <button v-if="!manualActive" class="feed-refresh" @click="manualRefresh">Refresh</button>
                     </view>
 
-                    <!-- MANUAL PANE -->
-                    <view v-else class="pane">
-                        <view v-if="cameraError" class="camera-notice">{{ cameraNotice }}</view>
-
-                        <view class="manual-search">
-                            <text class="manual-search-icon">🔎</text>
-                            <input
-                                v-model="manualQuery"
-                                class="manual-search-input"
-                                type="text"
-                                :placeholder="manualSearchPlaceholder"
-                                confirm-type="search"
-                            />
-                            <text v-if="manualActive" class="manual-search-clear" @click="closeManualSearch">✕</text>
-                        </view>
-                        <text v-if="manualSearchHint" class="manual-hint">{{ manualSearchHint }}</text>
-
-                        <view v-if="markError" class="error-box">
-                            <text class="error-box-text">{{ markError }}</text>
-                        </view>
-
+                    <!-- SEARCH RESULTS: replaces the marked feed while searching -->
+                    <view v-if="manualActive" class="feed-list">
                         <view v-if="manualSearching" class="feed-empty">
                             <text class="feed-empty-subtitle">Searching…</text>
                         </view>
@@ -587,19 +709,65 @@ onUnmounted(() => {
                             v-for="student in manualResults"
                             :key="student.studentId"
                             class="feed-item manual-result"
-                            @click="requestManualMark(student)"
+                            @click="selectStudent(student)"
                         >
                             <view class="feed-avatar manual-avatar">
                                 <text class="feed-check">＋</text>
                             </view>
                             <view class="feed-meta">
                                 <text class="feed-name">{{ student.name }}</text>
-                                <text class="feed-id">{{ student.universityId }} · {{ student.department }} · Year {{ student.year }}</text>
+                                <text class="feed-id">{{ studentSubtitle(student) }}</text>
                             </view>
                             <text class="manual-mark-cta">Mark</text>
                         </view>
                     </view>
-                </template>
+
+                    <!-- MARKED FEED -->
+                    <view v-else class="feed-list">
+                        <view v-if="!visibleMarks.length" class="feed-empty">
+                            <text class="feed-empty-title">No marks yet</text>
+                            <text class="feed-empty-subtitle">Students you mark special will appear here</text>
+                        </view>
+                        <view v-for="mark in visibleMarks" :key="mark.universityId" class="feed-item">
+                            <view class="feed-avatar">
+                                <text class="feed-check">✓</text>
+                            </view>
+                            <view class="feed-meta">
+                                <text class="feed-name">{{ mark.name }}</text>
+                                <text class="feed-id">{{ mark.universityId }}</text>
+                            </view>
+                        </view>
+                    </view>
+                </view>
+            </view>
+
+            <!-- MARK CONFIRM — shared by manual entry and QR scanning -->
+            <view v-if="showMarkConfirm && manualTarget" class="modal-overlay">
+                <view class="modal-card">
+                    <text class="modal-title">Mark as Special?</text>
+                    <text class="modal-body">
+                        {{ manualTarget.name }} ({{ manualTarget.universityId }})
+                        — an organizer-only flag for this activity.
+                    </text>
+                    <text v-if="studentDetail(manualTarget)" class="modal-detail">{{ studentDetail(manualTarget) }}</text>
+                    <view v-if="alreadyMarkedAt" class="mark-info-box">
+                        <text class="mark-info-text">Already marked at {{ formatMarkedAt(alreadyMarkedAt) }}.</text>
+                    </view>
+                    <view v-else-if="markError" class="error-box">
+                        <text class="error-box-text">{{ markError }}</text>
+                    </view>
+                    <button
+                        v-if="!alreadyMarkedAt"
+                        class="gradient-btn"
+                        :disabled="isMarking || !actionable"
+                        @click="confirmMark"
+                    >
+                        {{ isMarking ? 'Marking…' : 'Mark as Special' }}
+                    </button>
+                    <button class="outline-btn" :disabled="isMarking" @click="cancelMark">
+                        {{ alreadyMarkedAt ? 'Close' : 'Cancel' }}
+                    </button>
+                </view>
             </view>
         </template>
     </view>
@@ -610,52 +778,53 @@ onUnmounted(() => {
 
 .special-check-scan-page {
     min-height: 100vh;
-    background: $background;
-    padding: $spacing-lg $container-margin calc($spacing-lg + env(safe-area-inset-bottom));
-    box-sizing: border-box;
+    background: linear-gradient(180deg, #fef2f2 0%, $background 50%, #f0fdf4 100%);
 }
 
-.content-wrap {
+.hero-banner {
+    padding: 10vh $spacing-lg 52px;
+    text-align: center;
+}
+
+.primary-banner {
+    background: $primary-gradient;
+}
+
+.hero-icon-container {
+    width: 56px;
+    height: 56px;
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 18px;
     display: flex;
-    flex-direction: column;
-    gap: $spacing-sm;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto $spacing-sm;
 }
 
-.page-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: $spacing-sm;
+.hero-emoji {
+    font-size: 28px;
 }
 
-.page-header-copy {
-    min-width: 0;
-}
-
-.page-title {
+.hero-title {
     display: block;
+    color: $text-on-primary;
     font-size: $h2-size;
     font-weight: $h2-weight;
-    color: $text-primary;
+    margin-bottom: 4px;
 }
 
-.page-subtitle {
+.hero-subtitle {
     display: block;
-    margin-top: 2px;
+    color: rgba(255, 255, 255, 0.8);
     font-size: $body-md-size;
-    color: $text-secondary;
 }
 
-.state-card {
-    background: $card;
-    border-radius: $radius-lg;
+.status-card {
+    background: $surface;
+    border-radius: $radius-md;
     padding: $spacing-lg;
+    margin: -28px $spacing-md 0;
     box-shadow: $shadow-ambient;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    gap: $spacing-sm;
 }
 
 .loading-row {
@@ -671,7 +840,7 @@ onUnmounted(() => {
     border: 3px solid rgba(0, 0, 0, 0.12);
     border-top-color: $primary;
     border-radius: 50%;
-    animation: special-check-spin 1s linear infinite;
+    animation: spin 1s linear infinite;
 }
 
 .loading-text {
@@ -683,138 +852,93 @@ onUnmounted(() => {
     background: #fef2f2;
     border-radius: $radius-md;
     padding: $spacing-md;
+    margin-bottom: $spacing-md;
 }
 
 .error-box-text {
     font-size: $body-md-size;
     color: #b91c1c;
-    line-height: 1.5;
+    line-height: 1.4;
 }
 
-.state-emoji {
-    font-size: 40px;
-}
-
-.state-title {
-    display: block;
-    font-size: $h3-size;
-    font-weight: $h3-weight;
-    color: $text-primary;
-}
-
-.state-subtitle {
-    display: block;
-    font-size: $body-md-size;
-    color: $text-secondary;
-    line-height: 1.5;
-}
-
-.closed-card {
-    background: $card;
-    border: 1px solid $divider;
-    border-radius: $radius-lg;
-    padding: $spacing-lg;
-    box-shadow: $shadow-ambient;
+.instructions {
     display: flex;
     flex-direction: column;
+    gap: $spacing-sm;
+    margin-bottom: $spacing-lg;
+}
+
+.instruction-row {
+    display: flex;
     align-items: center;
-    text-align: center;
     gap: $spacing-sm;
 }
 
-.result-banner {
-    background: $surface;
+.instruction-icon {
+    font-size: 20px;
+}
+
+.instruction-text {
+    font-size: $body-md-size;
+    color: $text-primary;
+}
+
+.gradient-btn {
+    width: 100%;
+    box-sizing: border-box;
+    background: $button-gradient;
+    color: $text-on-primary;
+    border: none;
     border-radius: $radius-lg;
     padding: $spacing-md;
-    box-shadow: $shadow-ambient;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    border-left: 4px solid $info;
+    font-size: $body-lg-size;
+    font-weight: $body-lg-weight;
+    box-shadow: $shadow-interactive;
+    margin-top: $spacing-md;
 }
 
-.result-banner.success {
-    border-left-color: $success;
-}
-
-.result-banner.info {
-    border-left-color: $info;
-}
-
-.result-banner-title {
-    display: block;
-    font-size: $h3-size;
-    font-weight: $h3-weight;
-    color: $text-primary;
-}
-
-.result-banner.success .result-banner-title {
-    color: $success;
-}
-
-.result-banner.info .result-banner-title {
-    color: $info;
-}
-
-.result-banner-message {
-    display: block;
-    font-size: $body-md-size;
-    color: $text-primary;
-    line-height: 1.5;
-}
-
-.result-banner-meta {
-    display: block;
-    font-size: $label-sm-size;
-    color: $text-secondary;
-}
-
-.tab-row {
-    display: flex;
-    gap: $spacing-sm;
-}
-
-.tab-btn {
-    flex: 1;
+.outline-btn {
+    width: 100%;
     box-sizing: border-box;
-    height: 44px;
-    border-radius: $radius-md;
-    border: 1px solid $border;
-    background: $surface;
+    background: transparent;
     color: $text-secondary;
+    border: 1px solid $border;
+    border-radius: $radius-lg;
+    padding: $spacing-md;
     font-size: $body-md-size;
-    font-weight: 600;
+    margin-top: $spacing-sm;
 }
 
-.tab-btn-active {
-    background: $primary-gradient;
-    border-color: transparent;
-    color: $text-on-primary;
+// Mobile-first wrapper: stacked below 900px, side-by-side on desktop.
+.shift-body {
+    display: block;
 }
 
-.pane {
+.shift-main {
+    display: block;
+    min-width: 0;
+}
+
+.qr-section {
     display: flex;
     flex-direction: column;
-    gap: $spacing-sm;
+    align-items: stretch;
+    padding: 0;
 }
 
-.scanner-frame {
+// Edge-to-edge camera preview pinned to the top of the screen.
+.qr-card {
     position: relative;
-    background: $surface;
-    border-radius: $radius-lg;
-    padding: $spacing-lg;
-    box-shadow: $shadow-ambient;
-    display: flex;
-    justify-content: center;
+    width: 100%;
+    box-sizing: border-box;
+    background: #000000;
 }
 
 .scanner-container {
     width: 100%;
-    max-width: 320px;
-    height: 300px;
-    border-radius: $radius-md;
+    height: 45vh;
     overflow: hidden;
-    background: #ffffff;
+    background: #000000;
 }
 
 .scanner-loading {
@@ -823,7 +947,7 @@ onUnmounted(() => {
     left: 0;
     right: 0;
     bottom: 0;
-    background: $surface;
+    background: #ffffff;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -832,11 +956,130 @@ onUnmounted(() => {
 }
 
 .camera-notice {
+    width: 100%;
+    height: 45vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: $spacing-md;
+    box-sizing: border-box;
+    background: #ffffff;
+}
+
+.camera-notice-text {
+    font-size: $body-md-size;
+    color: $text-secondary;
+    text-align: center;
+    line-height: 1.5;
+}
+
+.banner {
+    margin: $spacing-sm $spacing-md 0;
+    border-radius: $radius-md;
+    padding: $spacing-sm $spacing-md;
+}
+
+.banner-text {
+    display: block;
+    font-size: $body-md-size;
+    font-weight: 600;
+    text-align: center;
+}
+
+.drift-severe {
+    background: #fef2f2;
+    border: 1px solid #fca5a5;
+}
+
+.drift-severe .banner-text {
+    color: #991b1b;
+}
+
+.state-card {
     background: $surface;
+    border-radius: $radius-md;
+    padding: $spacing-xl $spacing-lg;
+    margin: $spacing-md;
+    box-shadow: $shadow-ambient;
+    text-align: center;
+}
+
+.closed-card {
+    border: 1px solid $border;
+}
+
+.state-emoji {
+    font-size: 48px;
+}
+
+.state-title {
+    display: block;
+    font-size: $h3-size;
+    font-weight: $h3-weight;
+    color: $text-primary;
+    margin-top: $spacing-sm;
+}
+
+.state-subtitle {
+    display: block;
+    font-size: $body-md-size;
+    color: $text-secondary;
+    margin-top: $spacing-xs;
+    line-height: 1.5;
+}
+
+.feed-section {
+    background: $surface;
+    border-radius: $radius-md;
+    margin: $spacing-md;
+    padding: $spacing-md;
+    box-shadow: $shadow-ambient;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.feed-list {
+    min-height: 0;
+    overflow-y: auto;
+    max-height: 300px;
+}
+
+.feed-header {
+    display: flex;
+    align-items: center;
+    gap: $spacing-sm;
+    padding-bottom: $spacing-sm;
+    border-bottom: 1px solid $divider;
+}
+
+.feed-title {
+    font-size: $body-md-size;
+    font-weight: 700;
+    color: $text-primary;
+    flex: 1;
+}
+
+.feed-count {
+    background: rgba(230, 57, 70, 0.1);
+    border-radius: 8px;
+    padding: 2px 10px;
+}
+
+.feed-count-text {
+    color: $primary;
+    font-weight: 700;
+    font-size: $label-sm-size;
+}
+
+.feed-refresh {
+    background: transparent;
     border: 1px solid $border;
     border-radius: $radius-md;
-    padding: $spacing-md;
-    text-align: center;
+    color: $text-secondary;
+    font-size: $label-sm-size;
+    padding: 4px 10px;
+    margin: 0;
 }
 
 .manual-search {
@@ -847,6 +1090,11 @@ onUnmounted(() => {
     border: 1px solid $border;
     border-radius: $radius-md;
     padding: 4px $spacing-sm;
+    margin-bottom: $spacing-sm;
+}
+
+.manual-search-disabled {
+    opacity: 0.6;
 }
 
 .manual-search-icon {
@@ -869,10 +1117,21 @@ onUnmounted(() => {
     padding: 0 4px;
 }
 
-.manual-hint {
+.manual-search-hint {
     display: block;
     font-size: $label-sm-size;
     color: $text-hint;
+    margin-bottom: $spacing-sm;
+}
+
+.manual-avatar {
+    background: $primary;
+}
+
+.manual-mark-cta {
+    font-size: $label-sm-size;
+    font-weight: 700;
+    color: $primary;
 }
 
 .feed-empty {
@@ -902,14 +1161,6 @@ onUnmounted(() => {
     border-bottom: 1px solid $divider;
 }
 
-.feed-item:last-child {
-    border-bottom: none;
-}
-
-.manual-result {
-    cursor: pointer;
-}
-
 .feed-avatar {
     width: 32px;
     height: 32px;
@@ -919,10 +1170,6 @@ onUnmounted(() => {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-}
-
-.manual-avatar {
-    background: $primary;
 }
 
 .feed-check {
@@ -948,15 +1195,147 @@ onUnmounted(() => {
     color: $text-secondary;
 }
 
-.manual-mark-cta {
-    font-size: $label-sm-size;
-    font-weight: 700;
-    color: $primary;
+.modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 60;
+    padding: $spacing-lg;
+    box-sizing: border-box;
 }
 
-@keyframes special-check-spin {
+.modal-card {
+    background: $surface;
+    border-radius: $radius-md;
+    padding: $spacing-lg;
+    width: 100%;
+    max-width: 360px;
+}
+
+.modal-title {
+    display: block;
+    font-size: $h3-size;
+    font-weight: $h3-weight;
+    color: $text-primary;
+    margin-bottom: $spacing-xs;
+}
+
+.modal-body {
+    display: block;
+    font-size: $body-md-size;
+    color: $text-secondary;
+    line-height: 1.5;
+}
+
+.modal-detail {
+    display: block;
+    font-size: $label-sm-size;
+    color: $text-hint;
+    margin-top: 4px;
+}
+
+.mark-info-box {
+    background: #eff6ff;
+    border-radius: $radius-md;
+    padding: $spacing-md;
+    margin-top: $spacing-md;
+}
+
+.mark-info-text {
+    font-size: $body-md-size;
+    color: #1d4ed8;
+    line-height: 1.4;
+}
+
+@keyframes spin {
     to {
         transform: rotate(360deg);
+    }
+}
+
+// Big screens (>=900px): mirror the shift page — scanner left, feed right.
+@media (min-width: 900px) {
+    .special-check-scan-page {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .status-card {
+        max-width: 560px;
+        margin-left: auto;
+        margin-right: auto;
+    }
+
+    .banner {
+        max-width: 1120px;
+        margin-left: auto;
+        margin-right: auto;
+    }
+
+    .shift-body {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: $spacing-md;
+        max-width: 1120px;
+        width: 100%;
+        margin: 0 auto;
+        padding: $spacing-md $spacing-md $spacing-lg;
+        box-sizing: border-box;
+    }
+
+    .shift-main {
+        flex: 5;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-width: 0;
+    }
+
+    .shift-main .qr-section,
+    .shift-main .state-card {
+        width: 100%;
+    }
+
+    .shift-main .state-card {
+        margin: 0;
+        align-self: center;
+        max-width: 480px;
+    }
+
+    .qr-section {
+        padding: 0;
+        justify-content: flex-start;
+    }
+
+    .scanner-container {
+        max-width: none;
+        height: 45vh;
+    }
+
+    .camera-notice {
+        max-width: none;
+        height: 45vh;
+    }
+
+    .feed-section {
+        flex: 4;
+        min-width: 0;
+        margin: 0;
+        align-self: center;
+        height: 560px;
+        max-height: calc(100vh - 220px);
+    }
+
+    .feed-list {
+        flex: 1;
+        max-height: none;
     }
 }
 </style>

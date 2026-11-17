@@ -124,7 +124,8 @@
 		{
 			"path": "modules/volunteer/pages/special-check-scan",
 			"style": {
-				"navigationBarTitleText": "Special Check"
+				"navigationBarTitleText": "Special Check",
+				"enablePullDownRefresh": true
 			}
 		},
 		{

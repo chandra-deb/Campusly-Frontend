@@ -26,6 +26,11 @@ function fixture(api = {}, options = {}) {
         'html5-qrcode': { Html5Qrcode: Scanner },
         '@/app/data/api/special-checks.api': {
             getVolunteerSpecialStatus: async () => snapshot(),
+            previewSpecialQr: async () => ({
+                status: 'ELIGIBLE',
+                student: { studentId: 456, universityId: 'STU-1', name: 'A' },
+                markedAt: '',
+            }),
             scanSpecialQr: async (id, payload) => { posts.push({ id, payload }); return { status: 'MARKED' }; },
             ...api,
         },
@@ -35,7 +40,7 @@ function fixture(api = {}, options = {}) {
     return { ...h, instances, posts };
 }
 
-for (const transition of ['tab', 'hide', 'close', 'unmount']) {
+for (const transition of ['camera', 'hide', 'close', 'unmount']) {
     test(`I3 pending permission + ${transition} cleans the exact instance after start settles`, async () => {
         const start = deferred();
         const h = fixture({}, { start });
@@ -43,7 +48,7 @@ for (const transition of ['tab', 'hide', 'close', 'unmount']) {
         const loading = h.state.loadStatus(); await flush();
         assert.equal(h.instances.length, 1);
         const first = h.instances[0];
-        if (transition === 'tab') h.state.activeTab.value = 'manual';
+        if (transition === 'camera') h.state.cameraError.value = true;
         if (transition === 'hide') await h.fire('onHide');
         if (transition === 'close') h.state.windowOpen.value = false;
         if (transition === 'unmount') await h.fire('unmount');
@@ -53,19 +58,19 @@ for (const transition of ['tab', 'hide', 'close', 'unmount']) {
         start.resolve(); await loading; await flush();
         assert.equal(first.running, false);
         assert.equal(first.cleared, true);
-        if (transition === 'tab') {
-            h.state.activeTab.value = 'scan'; await flush();
+        if (transition === 'camera') {
+            h.state.cameraError.value = false; await flush();
             assert.equal(h.instances.length, 2);
         }
         await h.fire('unmount');
     });
 }
 
-test('I3 stop/start cannot overlap on rapid scan/manual/scan changes', async () => {
+test('I3 stop/start cannot overlap on rapid camera-fallback/scanner changes', async () => {
     const stop = deferred(), h = fixture({}, { stop });
     await h.fire('onShow'); await h.state.loadStatus(); await flush();
-    h.state.activeTab.value = 'manual'; await flush();
-    h.state.activeTab.value = 'scan'; await flush();
+    h.state.cameraError.value = true; await flush();
+    h.state.cameraError.value = false; await flush();
     assert.equal(h.instances.length, 1, 'retain owner until asynchronous stop finishes');
     stop.resolve(); await flush();
     assert.equal(h.instances[0].cleared, true);
@@ -140,25 +145,28 @@ for (const failure of ['network', '403', 'closed', 'off-shift', 'hide']) {
     });
 }
 
-test('I4 late scan and manual responses after unmount create no banner or timers', async () => {
+test('I4 late preview and manual responses after unmount add no marks and no timers', async () => {
     for (const method of ['scan', 'manual']) {
         const mutation = deferred();
-        const h = fixture({ scanSpecialQr: () => mutation.promise, markSpecialManually: () => mutation.promise });
-        await h.fire('onShow'); await h.state.loadStatus();
-        if (method === 'scan') void h.state.handleScan('unchanged:payload');
-        else { h.state.manualTarget.value = { universityId: 'U1' }; h.state.confirmManualMark(); }
+        const h = fixture({
+            previewSpecialQr: () => mutation.promise,
+            markSpecialManually: () => mutation.promise,
+        });
+        await h.fire('onShow'); await h.state.loadStatus(); await flush();
+        if (method === 'scan') void h.instances[0].decode('unchanged:payload');
+        else { h.state.manualTarget.value = { universityId: 'U1' }; h.state.confirmMark(); }
         await h.fire('unmount');
         mutation.resolve({ status: 'MARKED' }); await flush();
-        assert.equal(h.state.resultBanner.value, null);
+        assert.equal(h.state.recentMarks.value.length, 0);
         assert.equal(h.timers.size, 0);
     }
 });
 
-test('I3 permission pending across rapid manual/scan changes never creates a second live owner', async () => {
+test('I3 permission pending across rapid camera-fallback/scanner changes never creates a second live owner', async () => {
     const start = deferred(), h = fixture({}, { start });
     await h.fire('onShow'); await h.state.loadStatus(); await flush();
-    h.state.activeTab.value = 'manual'; await flush();
-    h.state.activeTab.value = 'scan'; await flush();
+    h.state.cameraError.value = true; await flush();
+    h.state.cameraError.value = false; await flush();
     assert.equal(h.instances.length, 1);
     assert.equal(h.instances[0].cleared, false);
     start.resolve(); await flush();
@@ -185,33 +193,49 @@ test('camera denial cleans owned instance and preserves mandatory manual fallbac
     await h.fire('onShow'); await h.state.loadStatus(); await flush();
     start.reject(new Error('Permission denied')); await flush();
     assert.equal(h.state.cameraError.value, true);
-    assert.equal(h.state.activeTab.value, 'manual');
+    assert.equal(h.state.canMark.value, true, 'manual search stays available without the camera');
     assert.equal(h.instances[0].cleared, true);
     assert.equal(h.instances[0].running, false);
     await h.fire('unmount');
 });
 
-test('visible scanner submits raw payload once while busy, and post-mark status refresh runs', async () => {
-    const mutation = deferred(); let posts = 0, refreshes = 0;
+test('preview is called once while busy, and confirming posts the raw payload with a status refresh', async () => {
+    const mutation = deferred(); let previews = 0, scans = 0, refreshes = 0;
     const h = fixture({
         getVolunteerSpecialStatus: async () => { refreshes++; return snapshot(); },
+        previewSpecialQr: (id, payload) => {
+            assert.equal(id, 789); assert.equal(payload, '456:789:UNCHANGED');
+            previews++; return mutation.promise;
+        },
         scanSpecialQr: (id, payload) => {
             assert.equal(id, 789); assert.equal(payload, '456:789:UNCHANGED');
-            posts++; return mutation.promise;
+            scans++;
+            return {
+                status: 'MARKED', message: 'Marked',
+                student: { universityId: 'STU-1', name: 'A' },
+                markedAt: '2026-11-16T15:02:11Z',
+            };
         },
     });
     await h.fire('onShow'); await h.state.loadStatus(); await flush();
     const a = h.instances[0].decode('456:789:UNCHANGED');
     const b = h.instances[0].decode('456:789:UNCHANGED');
-    assert.equal(posts, 1);
-    mutation.resolve({ status: 'MARKED' }); await Promise.all([a, b]); await flush();
+    assert.equal(previews, 1, 'busy lock guards duplicate decodes');
+    mutation.resolve({
+        status: 'ELIGIBLE', student: { studentId: 1, universityId: 'STU-1', name: 'A' }, markedAt: '',
+    });
+    await Promise.all([a, b]); await flush();
+    assert.equal(h.state.showMarkConfirm.value, true);
+    await h.state.confirmMark(); await flush();
+    assert.equal(scans, 1);
     assert.equal(refreshes, 2);
-    assert.equal(h.state.resultBanner.value.status, 'MARKED');
+    assert.equal(h.state.recentMarks.value.length, 1);
+    assert.equal(h.state.recentMarks.value[0].universityId, 'STU-1');
     await h.fire('unmount');
 });
 
-test('expired scan 400 revalidates context and restarts the reader when the window remains open', async () => {
-    const h = fixture({ scanSpecialQr: async () => { throw new ApiError('Expired', 400, { message: 'QR expired' }); } });
+test('expired QR 400 during preview revalidates context and restarts the reader when the window remains open', async () => {
+    const h = fixture({ previewSpecialQr: async () => { throw new ApiError('Expired', 400, { message: 'QR expired' }); } });
     await h.fire('onShow'); await h.state.loadStatus(); await flush();
     const first = h.instances[0];
     await first.decode('expired-payload'); await flush();
