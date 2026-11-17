@@ -1,4 +1,5 @@
 import { API_CONFIG, AUTH_ENDPOINTS } from '@/app/core/constants/api.constants';
+import { rememberWebpushrUser } from '@/app/core/services/webpushr.service';
 import { request } from '@/app/data/api/http.client';
 import type {
     ApiMessageResponse,
@@ -38,20 +39,24 @@ export async function loginRequest(payload: {
 }
 
 export async function meRequest(): Promise<AuthMeResponse> {
-    return request<AuthMeResponse>({
+    const profile = await request<AuthMeResponse>({
         url: AUTH_ENDPOINTS.ME,
         method: 'GET',
     });
+    rememberWebpushrUser(profile);
+    return profile;
 }
 
 export async function updateProfileRequest(
     payload: UpdateProfileRequest,
 ): Promise<AuthMeResponse> {
-    return request<AuthMeResponse>({
+    const profile = await request<AuthMeResponse>({
         url: AUTH_ENDPOINTS.UPDATE_ME,
         method: 'PATCH',
         data: payload,
     });
+    rememberWebpushrUser(profile);
+    return profile;
 }
 
 /** Back-compat alias for the name-only call site. */

@@ -26,7 +26,8 @@ export interface RefreshTokenRequest {
 }
 
 export interface AuthMeResponse {
-    id?: number;
+    /** CAMS User.id — a UUID string (matches `student.user_id` in the backend). */
+    id?: string;
     email?: string;
     email_verified?: boolean;
     name?: string;
