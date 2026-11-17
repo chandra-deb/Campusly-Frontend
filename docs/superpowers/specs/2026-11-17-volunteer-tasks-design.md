@@ -1,225 +1,212 @@
-# Design: Decouple Volunteer Tasks from the Attendance Window
+# Design: Current Volunteer Assignment and Special Check
 
 - **Date:** 2026-11-17
-- **Status:** Approved for spec review (no implementation yet)
-- **Scope:** Frontend contract + homepage entry point; backend contract request
+- **Status:** Revised for review; no implementation yet
+- **Scope:** Current-assignment discovery, Home entry, and Special Check shift lifecycle
 
-## 1. Context and problem
+## Problem
 
-The Special Check feature is governed by its own **activity-wide, president-opened
-window** and requires the volunteer to be **on shift** for a session of that
-activity. It has no dependency on the **attendance window** (the session-scoped
-window used by the normal attendance-checking QR flow). This is documented in
-`docs/FRONTEND_SPECIAL_CHECKS_API_GUIDELINE.md` (§1, §3.3, permission matrix).
+Special Check has an activity-wide, president-controlled window. It requires an
+active, on-shift volunteer assignment for a session of the activity, but does
+not require an attendance window. The current Home entry is nested inside the
+attendance card, which depends on `/me/volunteer-window`; consequently a
+volunteer cannot discover Special Check when there is no attendance window.
 
-The current uncommitted frontend work moved the Special Check entry **out of**
-`volunteer-shift.vue` and onto the student homepage. `volunteer-shift.vue` was
-returned to its original attendance-only flow. The new test
-`src/modules/volunteer/tests/special-check-entry.test.mjs` encodes this intent:
-*"the Special Check entry lives on Home, not on the shift QR page"* asserts
-`assert.doesNotMatch(shift, /Special Check|VOLUNTEER_SPECIAL_CHECK_SCAN/)`.
+Volunteers work on one activity at a time. Home needs one current assignment,
+with both attendance and Special Check options when they are available for that
+activity. A general task-grant system is unnecessary for this MVP.
 
-**The defect:** on the homepage, both "Show attendance QR" and "Special Check"
-live inside one `v-if="showVolunteerCard"` block
-(`src/modules/student/pages/home.vue`, around line 594). That block's visibility
-comes from `hasActiveVolunteerWindow(...)`, which is `true` only when
-`GET /me/volunteer-window` reports status `ready` or `upcoming` — i.e. only when
-the president created an attendance window. Consequently Special Check is hidden
-whenever no attendance window exists, and `openSpecialCheck()` additionally
-returns early because `volunteerWindow.sessionId` is `null`.
+## Decisions and scope
 
-**Broader concern:** "volunteer" is a role that can carry several distinct tasks
-(attendance checking and Special Check today, others later). Tasks are siblings;
-none should depend on the attendance window. The president should eventually be
-able to grant different tasks to different volunteers.
+- Add one backend discovery endpoint returning at most one current assignment.
+- Keep the existing authorization rule: an active assignment and an active shift
+  for a session of the activity permit Special Check. No task grants, grant
+  management, or grant migration are introduced.
+- Show Special Check independently of the presence of an attendance window.
+  Home displays both options when the selected assignment has a usable attendance
+  window and its activity has a Special Check window.
+- Before entering the scanner, the volunteer sees a start-shift screen, as in
+  the attendance flow. Starting the shift is an explicit user action.
+- The scanner attempts to end that session's shift when the volunteer leaves.
+  This is best effort: closing a browser or losing connectivity can prevent the
+  request from reaching the server.
+- Existing attendance QR behavior and the current start/end APIs remain in use.
+  Remove the existing Special Check entry from the attendance shift page so
+  Home is the entry point for this flow.
 
-## 2. Goals
+## Backend: current assignment
 
-1. Special Check entry on the homepage is visible for a volunteer regardless of
-   whether any attendance window exists.
-2. Introduce a general **volunteer task** mechanism that can carry future task
-   types without a new discovery endpoint per task.
-3. Leave the existing volunteer shift / attendance QR flow completely unchanged
-   in this work.
-4. Keep the current Special Check UX: tapping the entry starts the volunteer
-   shift if needed, then opens the scanner.
-
-## 3. Non-goals (explicitly out of scope)
-
-- No changes to `src/modules/volunteer/pages/volunteer-shift.vue`.
-- No president-side UI to toggle task grants (follow-up).
-- No migration of the attendance card to the new tasks endpoint (follow-up).
-- No changes to special-check scanner/QR pages or their tests.
-
-## 4. Decisions
-
-| # | Decision | Rationale |
-|---|---|---|
-| D1 | Add one generic backend endpoint `GET /me/volunteer/tasks` | One round trip; future task types need no new endpoint |
-| D2 | Tasks are **explicit grants per assignment**, not derived from "is assigned" | Lets the president give different tasks to different volunteers |
-| D3 | New assignments default to granting all current task types | Preserves current behavior until a grant is narrowed |
-| D4 | A task whose own window is closed still appears; only removing the grant/assignment removes the card | Assignment decides visibility; state decides affordance |
-| D5 | Homepage renders an independent Special Check card sourced from the tasks endpoint; attendance card stays on `/me/volunteer-window` | Unblocks Special Check without touching attendance behavior |
-| D6 | Keep `openSpecialCheck()` start-shift-then-open-scanner behavior, but take IDs from the task, not from the attendance window | Avoids the expensive `resolveVolunteerActivityId()` activity scan |
-| D7 | Backend grant storage now; president toggle UI later | Smallest change that makes future differentiation possible |
-
-## 5. Backend contract to request
-
-### 5.1 Endpoint
-
-```
-GET /api/me/volunteer/tasks
-```
-
-Response (shape proposed; exact field names negotiable with backend):
+Proposed endpoint: `GET /api/me/volunteer/current`. The application's existing
+API prefix and response envelope apply. Names are subject to backend agreement.
+Return `assignment: null` when no eligible assignment exists. Otherwise return
+one object with at least:
 
 ```json
 {
-  "tasks": [
-    {
-      "type": "ATTENDANCE | SPECIAL_CHECK | <future>",
-      "activity_id": 789,
-      "activity_title": "Annual Hackathon",
-      "org_name": "Green Club",
-      "session_id": 12,
-      "session_number": 1,
-      "is_on_shift": false,
-      "state": {
-        "...": "task-specific payload"
+  "server_time": "2026-11-17T10:30:00Z",
+  "assignment": {
+    "activity_id": 789,
+    "activity_title": "Annual Hackathon",
+    "org_name": "Green Club",
+    "session_id": 12,
+    "session_number": 1,
+    "activity_ends_at": "2026-11-17T12:00:00Z",
+    "attendance": {
+      "status": "ready",
+      "window": {
+        "id": 45,
+        "starts_at": "2026-11-17T10:00:00Z",
+        "ends_at": "2026-11-17T11:00:00Z"
       }
-    }
-  ]
+    },
+    "special_check": { "window_open": true }
+  }
 }
 ```
 
-For `SPECIAL_CHECK`, `state` at minimum: `{ "window_open": boolean,
-"total_marked": number }`.
+Include `server_time` even when `assignment` is null. Attendance status is
+`ready`, `upcoming`, or `none`; its window is null for
+`none`. An eligible assignment is returned even if there is no attendance
+window and Special Check is closed. The response contains no shift secret.
 
-### 5.2 Rules the backend must guarantee
+### Eligibility and selection
 
-- Only tasks the current user is **granted** for an active volunteer assignment
-  are returned.
-- A task is returned even when its own window is closed; only an inactive
-  assignment or a removed grant hides it.
-- `session_id` is a session of the activity to which the volunteer is assigned;
-  needed by the frontend to start a shift.
-- A newly created assignment grants all current task types by default (D3).
-- The president must be able to write grants per assignment via an endpoint or
-  an extension of the existing assignment endpoint (UI comes later, D7).
+Use the backend's UTC server time and normalize activity ends, session starts,
+and attendance window times with `ensure_timezone_aware`, as in the attendance
+service. Consider only the current student's active assignments, excluding
+cancelled sessions and `DRAFT`, `CANCELLED`, or `ARCHIVED` activities. Allow
+`PUBLISHED`, `ACTIVE`, and `COMPLETED` activities, subject to the cutoff.
+Following the attendance window's inclusive closing boundary, an assignment is
+eligible through `activity.end_date + 1 hour` and becomes ineligible when
+`now > activity.end_date + 1 hour`, including when a Special Check window is
+still open. This is the end of the whole
+activity, not the end of the assigned session. The backend currently derives
+`activity.end_date` from the latest session end. If the activity end is missing,
+exclude that assignment and log the invalid data; do not retain it indefinitely.
 
-### 5.3 Behaviors to confirm with backend
+Rank eligible assignments in this order:
 
-1. `GET /sessions/{id}/volunteer/start` succeeds with **zero attendance windows**
-   in the response (`activeWindows: []`).
-2. The new tasks endpoint returns an assigned session even when no attendance
-   window exists.
+1. An assignment with a currently open volunteer attendance window for its
+   session, or an open Special Check window for its activity.
+2. Otherwise, an assignment whose session has not started, ordered by earliest
+   session start.
+3. Otherwise, an assignment with a started session, ordered by most recent
+   session start. This covers an in-progress activity and the one-hour period
+   after it ends, including when both windows are closed.
 
-If either is false, full decoupling is impossible and the design must be
-revisited with the backend team before implementation.
+Within the first group, prefer a ready attendance window, so an activity with
+both windows open exposes both options when the volunteer is assigned to more
+than one of its sessions. Then prefer sessions that have started, ordered by
+most recent start; if none has started, use the earliest upcoming start. Break
+ties by session ID ascending. For all other ties use session ID ascending. An
+attendance window is ready only when active, volunteer-mode, and within its
+opening and closing times inclusive; upcoming means active, volunteer-mode, and not yet
+opened. Select the earliest upcoming window for the chosen session. If several
+are ready, select the one with the earliest opening time, then lowest window ID.
 
-## 6. Frontend design
+The selected `session_id` must belong to the returned active assignment. An
+activity-wide Special Check window may make multiple assigned sessions for the
+same activity candidates; the same ordering chooses one. The attendance state
+must describe that selected session, so both Home options use consistent
+activity/session context rather than combining independently selected results.
 
-### 6.1 Data layer — new files / additions
+The cutoff controls discovery for new entry; it does not change existing
+Special Check authorization or automatically terminate a scanner already open.
 
-- `src/app/data/models/volunteer-tasks.models.ts` (new file): a discriminated
-  union `VolunteerTask` keyed by `type`, with defensive mappers following the
-  existing `mapVolunteer*` conventions in `volunteer.models.ts` (`readString`,
-  `readNumber`, nullable helpers).
-- `src/app/core/constants/api.constants.ts`: add `MY_TASKS: '/me/volunteer/tasks'`
-  to `VOLUNTEER_ENDPOINTS`.
-- `src/app/data/api/volunteer.api.ts`: add `getMyVolunteerTasks(): Promise<VolunteerTask[]>`
-  using `unwrapApiPayload`.
-- A small composable at `src/modules/volunteer/composables/use-volunteer-tasks.ts`
-  that loads on `onShow`, refreshes on demand, and yields an empty list on any
-  failure (background entry check; no toast).
+## Frontend
 
-Existing `VolunteerHomeWindowResponse`, `hasActiveVolunteerWindow`,
-`isVolunteerWindowReady`, `isVolunteerWindowUpcoming`, `getMyVolunteerWindow`,
-and the attendance countdown/card copy in `home.vue` **remain unchanged** (D5).
+### Home
 
-### 6.2 Homepage — `src/modules/student/pages/home.vue`
+- Load the current-assignment endpoint on Home show, replacing the separate
+  attendance-window discovery for this card. Handle failures as a silent
+  background check, without displaying stale data from another assignment.
+- Display activity and session context. Show attendance when its status is
+  `ready` or `upcoming`, retaining the existing attendance countdown and route.
+  Use discovery `server_time` and elapsed time for the countdown, refreshing on
+  Home show, so the device clock does not decide the server's window state.
+- Show the Special Check entry for the selected assignment even when its window
+  is closed; indicate the window state. Its visibility must not depend on the
+  attendance state. Disable Start while closed and provide a way to refresh.
+- Pass both activity and session IDs to the Special Check start screen. Keep
+  guards against repeated navigation and refresh data when Home is shown again.
 
-- Add an independent Special Check card **outside** the `showVolunteerCard`
-  block, rendered when the tasks list contains a granted `SPECIAL_CHECK` task.
-  It is not nested in, or conditioned by, the attendance card.
-- Card content: activity/org/session context from the task, plus copy reflecting
-  `state.window_open` (window open vs. closed). The card itself is always shown
-  for a granted task (D4).
-- Replace `openSpecialCheck()` (current lines ~307–349):
-  - Read `activityId` and `sessionId` directly from the triggering task.
-  - Drop `resolveVolunteerActivityId()`, `cachedSpecialCheckActivity`, and the
-    null-`sessionId` early return.
-  - Still call `startVolunteerShift(sessionId)` and treat
-    `ALREADY_ON_SHIFT` as success; show server/other errors as a toast.
-  - Keep the `isOpeningSpecialCheck` guard against double taps.
-  - Navigate to `VOLUNTEER_SPECIAL_CHECK_SCAN?activityId=<activityId>`.
-- Load the tasks list in the existing `onShow` handler alongside
-  `loadVolunteerWindow()`.
-- Remove only `resolveVolunteerActivityId` and `extractErrorCode` from the
-  `volunteer.api.ts` / `volunteer.models.ts` imports. Keep `ApiError`,
-  `startVolunteerShift`, `getMyVolunteerWindow`, `hasActiveVolunteerWindow`,
-  and `isVolunteerWindowReady` — the attendance card and countdown still use
-  them. Delete `cachedSpecialCheckActivity`.
+### Start and scanner
 
-### 6.3 `volunteer-shift.vue`
+- Provide a Special Check start screen or reusable start component. The current
+  attendance shift page cannot be used unchanged because it treats an empty
+  attendance-window list as an error.
+- Refresh the window state close to the Start action; if the assignment changed,
+  the window is closed, or the refresh fails, do not start the shift. Return to
+  or refresh Home so the volunteer can retry with the current assignment. The
+  scanner still handles the window closing after the check.
+- On explicit Start, call `GET /sessions/{session_id}/volunteer/start`. An empty
+  `active_windows` list is valid for Special Check. On success, navigate to the
+  scanner with both IDs. Do not navigate after a start failure; show an error and
+  allow retry. If navigation fails after a successful start, attempt to end the
+  shift. If cleanup succeeds, retry begins a new shift; if it fails, show the
+  uncertain state rather than automatically starting or retrying cleanup.
+- When the scanner is left, attempt `POST /sessions/{session_id}/volunteer/end`
+  once for the shift started by this flow. Avoid ending merely because the page
+  is temporarily hidden, such as during a permission prompt or app backgrounding.
+  Ensure an in-flight start or navigation cannot leave an unhandled shift when
+  the user backs out. A failed cleanup must not be represented as guaranteed
+  success. An interrupted app may leave a shift active on the server.
+- Cleanup applies only to the selected session. Another on-shift assignment for
+  the same activity is not ended and can still satisfy activity-wide Special
+  Check authorization. The end API identifies a session, not a shift instance:
+  a delayed end request can end a newer shift for that session. Do not schedule
+  delayed automatic retries; a shift identifier is a possible follow-up.
+- Use normal in-app navigation cleanup. An H5 `pagehide`/authenticated
+  `fetch` with `keepalive` may improve browser-close cleanup if supported, but
+  does not guarantee it. Do not rely on `sendBeacon` for the current Bearer
+  authentication, and do not end on ordinary backgrounding or visibility change.
+- The current start API generates a new secret every time and end invalidates
+  it. The shift is shared with attendance for the same session: starting or
+  ending Special Check affects an attendance QR that is already active. Make
+  that consequence clear in the start flow; returning to attendance requires
+  starting its shift again. No promise is made to preserve a pre-existing shift.
+- Remove the duplicate Special Check entry currently present in
+  `volunteer-shift.vue`; preserve its attendance flow.
 
-No changes.
+## Validation
 
-## 7. Error handling
+Backend tests should cover:
 
-- Tasks endpoint failure → empty list, no toast (consistent with the existing
-  silent volunteer-window background check).
-- Unknown `type` values → skip rendering a card, so an older app version never
-  shows a broken entry for a task it cannot perform.
-- Shift-start failure: `ALREADY_ON_SHIFT` → proceed; other `ApiError` → show
-  `error.message` or a generic toast; network/other → generic toast.
+- No assignments; inactive assignments; cancelled sessions; excluded and allowed
+  activity statuses; missing activity end; multiple eligible assignments and
+  deterministic ties, including a started session and a near-future session.
+- An open Special Check window without any attendance window; an open attendance
+  window without Special Check; both open for the selected activity/session.
+- Open-window priority over upcoming sessions, nearest upcoming selection, and
+  fallback for started sessions with closed windows.
+- Immediately before, exactly at, and after the activity-end-plus-one-hour
+  cutoff (eligible at the boundary), including a multi-session activity and an
+  open Special Check window. Test naive and aware timestamps.
+- Multiple on-shift sessions: ending the selected session leaves another shift
+  active and does not change the existing activity-wide authorization rule.
+- A shift starts successfully with an empty attendance-window list.
 
-## 8. Tests
+Frontend tests should cover:
 
-- `src/modules/volunteer/tests/special-check-entry.test.mjs`:
-  - Replace the stale *"Home hides Special Check when the volunteer has no
-    active window"* assertion with the inverse: a granted `SPECIAL_CHECK` task
-    produces a visible Home entry even when `/me/volunteer-window` status is
-    `none`.
-  - Update the harness to mock the tasks API (alongside the existing
-    `getMyVolunteerWindow` mock) and assert navigation uses task-provided IDs,
-    with no `resolveVolunteerActivityId` calls.
-  - Keep the assertion that `volunteer-shift.vue` contains no Special Check
-    entry.
-- Add mapper tests for the new `VolunteerTask` union (window open/closed,
-  unknown type, malformed payloads).
-- Leave `special-check-scan-lifecycle.test.mjs`,
-  `special-check-scan-confirm.test.mjs`, and `special-check-qr-lifecycle.test.mjs`
-  untouched.
+- Home renders Special Check without an attendance window, reflects a closed
+  window, and shows both options with the same selected activity/session.
+- Closed-window Start is disabled; a changed assignment or failed refresh does
+  not start a shift. A window closing after refresh is handled by the scanner.
+  Test server-time countdowns.
+- Explicit start, empty attendance windows, errors, double taps, navigation
+  failure, scanner exit, cleanup failure, and temporary page hiding.
+- The scanner receives the correct activity and session IDs; the attendance
+  shift page no longer contains the duplicate Special Check entry.
+- Existing attendance and Special Check scanner/QR behavior remains covered.
 
-## 9. Draft message to backend team
+## Acceptance criteria
 
-> We are decoupling Special Check from the attendance window. The frontend has
-> no way to discover "which volunteer tasks do I have" without an attendance
-> window: `/me/volunteer-window` is attendance-only, `/auth/me` carries no
-> volunteer data, and `volunteer/status` requires an `activityId` up front.
-> Could you add `GET /api/me/volunteer/tasks` returning the granted tasks for
-> the current user, each with `type`, activity/session context, `is_on_shift`
-> and task-specific `state` (for `SPECIAL_CHECK`: `window_open`, `total_marked`)?
-> Grants should be per assignment, defaulting to all current task types so
-> nothing changes for existing volunteers, and a task should still be returned
-> when its own window is closed. Please also expose a way to write those grants
-> (UI on our side later). Two things to confirm: does
-> `/sessions/{id}/volunteer/start` work when `activeWindows` is empty, and will
-> the tasks endpoint return an assigned session when no attendance window
-> exists?
-
-## 10. Follow-ups (not in this plan)
-
-1. Migrate the attendance card / volunteer shift QR onto the tasks model.
-2. Add president UI to toggle task grants per volunteer.
-3. Remove `/me/volunteer-window` and its model/predicates once nothing uses them.
-
-## 11. Acceptance criteria
-
-- A volunteer with a granted `SPECIAL_CHECK` task and **no attendance window**
-  sees the Special Check entry on the homepage.
-- Tapping it starts the shift (or tolerates `ALREADY_ON_SHIFT`) and opens the
-  Special Check scanner with the task's `activityId`.
-- The attendance card and `volunteer-shift.vue` behave exactly as before.
-- All existing scanner and QR tests pass; updated entry tests pass.
+- A volunteer can discover and start Special Check without an attendance window.
+- Home presents at most one current assignment, selected by the rules above;
+  assignments become ineligible after activity end plus one hour, using the
+  same inclusive closing boundary as attendance windows.
+- Attendance and Special Check options for the selected assignment are both
+  accessible when available.
+- Starting is explicit, and leaving the scanner attempts to end the shift.
+- The existing attendance flow remains functional, with the duplicate Special
+  Check entry removed from its shift page.
