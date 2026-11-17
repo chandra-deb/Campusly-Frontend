@@ -10,6 +10,8 @@ import type {
     VolunteerScansResponse,
     VolunteerShiftInfo,
 } from '@/app/data/models/volunteer.models';
+import type { CurrentVolunteerAssignmentResponse } from '@/app/data/models/volunteer-current-assignment.models';
+import { mapCurrentVolunteerAssignmentResponse } from '@/app/data/models/volunteer-current-assignment.models';
 import {
     mapManualMarkResponse,
     mapRegisteredStudentsResponse,
@@ -82,6 +84,18 @@ export async function getVolunteerRecentScans(
         method: 'GET',
     });
     return mapVolunteerScansResponse(unwrapApiPayload<unknown>(response));
+}
+
+/**
+ * GET /me/volunteer/current — at most one eligible current assignment.
+ * Callers treat ANY error as "no assignment" (background entry check).
+ */
+export async function getMyCurrentVolunteerAssignment(): Promise<CurrentVolunteerAssignmentResponse> {
+    const response = await request<unknown>({
+        url: VOLUNTEER_ENDPOINTS.MY_CURRENT_ASSIGNMENT,
+        method: 'GET',
+    });
+    return mapCurrentVolunteerAssignmentResponse(unwrapApiPayload<unknown>(response));
 }
 
 /**

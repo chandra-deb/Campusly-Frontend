@@ -129,6 +129,12 @@
 			}
 		},
 		{
+			"path": "modules/volunteer/pages/special-check-start",
+			"style": {
+				"navigationBarTitleText": "Start Special Check"
+			}
+		},
+		{
 			"path": "modules/president/pages/president-activity-list",
 			"style": { "navigationBarTitleText": "My Activities", "enablePullDownRefresh": true }
 		},

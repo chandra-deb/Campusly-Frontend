@@ -12,17 +12,11 @@ import {
   fetchStudentCompetitionProfiles,
   linkCompetitionProfile,
 } from '@/app/data/repositories/competition-profiles.repository';
+import { useCurrentAssignment } from '@/modules/volunteer/composables/use-current-assignment';
 import {
-  getMyVolunteerWindow,
-  resolveVolunteerActivityId,
-  startVolunteerShift,
-} from '@/app/data/api/volunteer.api';
-import type { VolunteerHomeWindowResponse } from '@/app/data/models/volunteer.models';
-import {
-  extractErrorCode,
-  hasActiveVolunteerWindow,
-  isVolunteerWindowReady,
-} from '@/app/data/models/volunteer.models';
+  currentServerNowMs,
+  hasCurrentAttendanceWindow,
+} from '@/app/data/models/volunteer-current-assignment.models';
 import { meRequest, updateProfileNameRequest, updateProfileRequest } from '@/app/data/api/auth.api';
 import { getActivePresidentRole, type OrgRoleSummary } from '@/app/data/models/president.models';
 import { hasPresidentShortcut } from '@/app/core/services/president-shortcut.service';
@@ -37,7 +31,11 @@ import {
   toLocalInputValue,
 } from '@/app/core/utils/phone';
 
-const volunteerWindow = ref<VolunteerHomeWindowResponse | null>(null);
+const {
+  data: currentAssignmentData,
+  syncedAtMs,
+  load: loadCurrentAssignment,
+} = useCurrentAssignment();
 const presidentRole = ref<OrgRoleSummary | null>(null);
 const showPresidentTab = ref(hasPresidentShortcut());
 const account = ref<AuthMeResponse | null>(null);
@@ -252,44 +250,43 @@ function openMyWriting() {
   uni.navigateTo({ url: toPageUrl(APP_ROUTES.MY_WRITING) });
 }
 
-const showVolunteerCard = computed(() =>
-  hasActiveVolunteerWindow(
-    volunteerWindow.value ?? ({ status: 'none' } as VolunteerHomeWindowResponse),
-  ),
+const currentAssignment = computed(() => currentAssignmentData.value.assignment);
+const showVolunteerCard = computed(() => currentAssignment.value !== null);
+const showAttendanceOption = computed(() => hasCurrentAttendanceWindow(currentAssignment.value));
+const specialCheckWindowOpen = computed(
+  () => currentAssignment.value?.specialCheckWindowOpen === true,
 );
+const isOpeningSpecialCheck = ref(false);
 
 const volunteerCardTitle = computed(() => {
-  const window = volunteerWindow.value;
-  const activity = window?.activityTitle ? `${window.activityTitle}` : '';
-  const session = window?.sessionNumber ? `Session ${window.sessionNumber}` : '';
-  const state = window && isVolunteerWindowReady(window) ? 'Active now' : volunteerCountdown.value;
-  return [activity, session, state].filter(Boolean).join(' · ');
+  const a = currentAssignment.value;
+  if (!a) return '';
+  const session = a.sessionNumber ? `Session ${a.sessionNumber}` : '';
+  return [a.activityTitle, a.orgName, session].filter(Boolean).join(' · ');
 });
 
-const volunteerCountdown = computed(() => {
-  const startsAt = volunteerWindow.value?.window?.startsAt;
-  if (!startsAt) {
-    return 'Opens soon';
-  }
-  const mins = Math.max(0, Math.round((Date.parse(startsAt) - Date.now()) / 60000));
-  if (mins < 1) {
-    return 'Opens in under a minute';
-  }
+const attendanceOpensInLabel = computed(() => {
+  const a = currentAssignment.value;
+  if (!a || !hasCurrentAttendanceWindow(a)) return '';
+  if (a.attendance.status === 'ready') return 'Active now';
+  const startsAt = a.attendance.window?.startsAt;
+  if (!startsAt) return 'Opens soon';
+  const startsMs = Date.parse(startsAt);
+  if (!Number.isFinite(startsMs)) return 'Opens soon';
+  const mins = Math.max(
+    0,
+    Math.round((startsMs - currentServerNowMs(currentAssignmentData.value, syncedAtMs.value)) / 60000),
+  );
+  if (mins < 1) return 'Opens in under a minute';
   return `Opens in ${mins}m`;
 });
 
-async function loadVolunteerWindow() {
-  try {
-    const response = await getMyVolunteerWindow();
-    volunteerWindow.value = hasActiveVolunteerWindow(response) ? response : null;
-  } catch {
-    // Background entry check — any failure hides the card silently.
-    volunteerWindow.value = null;
-  }
+function refreshCurrentAssignment() {
+  void loadCurrentAssignment();
 }
 
 function openVolunteerShift() {
-  const sessionId = volunteerWindow.value?.sessionId;
+  const sessionId = currentAssignment.value?.sessionId;
   if (!sessionId) {
     return;
   }
@@ -298,52 +295,19 @@ function openVolunteerShift() {
   });
 }
 
-// Special Check is activity-wide, so the session's owning activity has to be
-// resolved before opening the scanner. Cache it per session — the lookup walks
-// the activity list and is not worth repeating.
-let cachedSpecialCheckActivity: { sessionId: number; activityId: number } | null = null;
-const isOpeningSpecialCheck = ref(false);
-
 async function openSpecialCheck() {
-  const sessionId = volunteerWindow.value?.sessionId;
-  if (!sessionId || isOpeningSpecialCheck.value) {
+  const a = currentAssignment.value;
+  if (!a || !specialCheckWindowOpen.value || isOpeningSpecialCheck.value) {
     return;
   }
   isOpeningSpecialCheck.value = true;
   try {
-    let activityId =
-      cachedSpecialCheckActivity?.sessionId === sessionId
-        ? cachedSpecialCheckActivity.activityId
-        : null;
-    if (activityId === null) {
-      activityId = await resolveVolunteerActivityId(sessionId);
-      if (activityId) {
-        cachedSpecialCheckActivity = { sessionId, activityId };
-      }
-    }
-    if (!activityId) {
-      uni.showToast({ title: 'Special Check is unavailable for this activity', icon: 'none' });
-      return;
-    }
-    // Special Check needs an active shift; start it here so the scanner is
-    // usable straight away. The returned secret stays untouched — the QR page
-    // manages its own shift secret.
-    try {
-      await startVolunteerShift(sessionId);
-    } catch (error) {
-      const alreadyOnShift =
-        error instanceof ApiError && extractErrorCode(error.data) === 'ALREADY_ON_SHIFT';
-      if (!alreadyOnShift) {
-        const message = error instanceof ApiError ? error.message : '';
-        uni.showToast({ title: message || 'Could not start your shift', icon: 'none' });
-        return;
-      }
-    }
     uni.navigateTo({
-      url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SPECIAL_CHECK_SCAN)}?activityId=${activityId}`,
+      url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SPECIAL_CHECK_START)}?activityId=${a.activityId}&sessionId=${a.sessionId}`,
     });
-  } catch {
-    uni.showToast({ title: 'Could not open Special Check', icon: 'none' });
+    // Keep the guard up across the navigation call so a second synchronous tap
+    // cannot push the start page twice.
+    await Promise.resolve();
   } finally {
     isOpeningSpecialCheck.value = false;
   }
@@ -492,7 +456,7 @@ function logout() {
 onMounted(() => {
   loadWritingAvailability();
   loadCompetitionProfiles();
-  loadVolunteerWindow();
+  void loadCurrentAssignment();
   loadAccount();
 });
 
@@ -500,7 +464,7 @@ onMounted(() => {
 // card never goes stale (e.g. "Active now" after the shift ended).
 onShow(() => {
   loadWritingAvailability();
-  loadVolunteerWindow();
+  void loadCurrentAssignment();
   loadAccount();
 });
 </script>
@@ -593,19 +557,29 @@ onShow(() => {
 
     <view v-if="showVolunteerCard" class="volunteer-card">
       <view class="volunteer-info">
-        <text class="volunteer-kicker">Volunteer duty · Attendance checking</text>
+        <text class="volunteer-kicker">Volunteer duty</text>
         <text class="volunteer-title">{{ volunteerCardTitle }}</text>
-        <text class="volunteer-hint">Show your QR to check students in — or mark a Special Check.</text>
       </view>
       <view class="volunteer-actions">
-        <button class="volunteer-open-btn" @click="openVolunteerShift">Show attendance QR</button>
-        <button
-          class="volunteer-open-btn volunteer-special-btn"
-          :disabled="isOpeningSpecialCheck"
-          @click="openSpecialCheck"
-        >
-          {{ isOpeningSpecialCheck ? 'Opening…' : 'Special Check' }}
-        </button>
+        <view v-if="showAttendanceOption" class="volunteer-task">
+          <text class="volunteer-task-label">Attendance · {{ attendanceOpensInLabel }}</text>
+          <button class="volunteer-open-btn" @click="openVolunteerShift">Show attendance QR</button>
+        </view>
+        <view class="volunteer-task">
+          <text class="volunteer-task-label">
+            Special Check · {{ specialCheckWindowOpen ? 'Window open' : 'Window closed' }}
+          </text>
+          <button
+            class="volunteer-open-btn volunteer-special-btn"
+            :disabled="!specialCheckWindowOpen || isOpeningSpecialCheck"
+            @click="openSpecialCheck"
+          >
+            Special Check
+          </button>
+          <button class="volunteer-open-btn volunteer-refresh-btn" @click="refreshCurrentAssignment">
+            Refresh
+          </button>
+        </view>
       </view>
     </view>
 
@@ -1206,6 +1180,24 @@ onShow(() => {
   flex-shrink: 0;
   flex-direction: column;
   gap: 10rpx;
+}
+
+.volunteer-task {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.volunteer-task-label {
+  font-size: 20rpx;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.volunteer-refresh-btn {
+  background: transparent;
+  border: 1rpx solid rgba(255, 255, 255, 0.6);
+  color: #ffffff;
 }
 
 .volunteer-open-btn {

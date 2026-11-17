@@ -5,7 +5,7 @@ import ts from 'typescript';
 import * as mappers from '../../models/writing/mappers.ts';
 import * as errors from '../../models/writing/errors.ts';
 
-const F = JSON.parse(readFileSync(new URL('../../../../../../CAMS/docs/specs/fixtures/writing/privacy.json', import.meta.url), 'utf8'));
+const F = JSON.parse(readFileSync(new URL('../../../../test-fixtures/writing/privacy.json', import.meta.url), 'utf8'));
 let response;
 let requestFailure;
 const requests = [];
