@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as M from './mappers.ts';
 import { mapWritingError } from './errors.ts';
 
-const F = JSON.parse(readFileSync(new URL('../../../../../../CAMS/docs/specs/fixtures/writing/privacy.json', import.meta.url), 'utf8'));
+const F = JSON.parse(readFileSync(new URL('../../../../test-fixtures/writing/privacy.json', import.meta.url), 'utf8'));
 const identity = { student_id: 9999, name: 'MUST NOT LEAK', user_id: 'SECRET', email: 'SECRET' };
 const dirty = { ...F.anonymous_post, author: identity, student_id: 9999, user_id: 'SECRET', owner: identity,
     activities: [{ activity_id: 99, title: 'SECRET', unavailable: false }], viewer: { ...F.anonymous_post.viewer, author: identity } };

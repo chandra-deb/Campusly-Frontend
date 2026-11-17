@@ -6,7 +6,7 @@ import { readThresholdSeconds, publicationWaitMilliseconds, formatWritingDate } 
 import { mergeCursorPage, createWritingRequestGate } from './pagination.ts';
 import { registerWritingStateReset, resetWritingState, writingStateGeneration, isWritingStateCurrent } from './memory.ts';
 
-const fixtures = JSON.parse(readFileSync(new URL('../../../../../CAMS/docs/specs/fixtures/writing/normalization.json', import.meta.url), 'utf8'));
+const fixtures = JSON.parse(readFileSync(new URL('../../../test-fixtures/writing/normalization.json', import.meta.url), 'utf8'));
 
 for (const fixture of fixtures.cases) {
     test(`T02 shared normalization: ${fixture.id}`, () => {
