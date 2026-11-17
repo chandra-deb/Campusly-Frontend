@@ -148,6 +148,21 @@ function readNumber(value: unknown, fallback = 0): number {
 
 // --- Status / message helpers ---
 
+/**
+ * Find the student's mark for one activity inside their `/me/special-checks`
+ * history. A student can only be marked once per activity, so the first match
+ * is authoritative. Returns null for empty history or a missing activity id.
+ */
+export function findSpecialCheckForActivity(
+    history: MySpecialChecksList | null,
+    activityId: number | null,
+): MySpecialCheck | null {
+    if (!history || activityId === null) {
+        return null;
+    }
+    return history.checks.find((check) => check.activityId === activityId) ?? null;
+}
+
 /** `MARKED` is the only success tone; duplicates and unknown statuses are neutral info. */
 export function scanStatusTone(status: string): 'success' | 'info' {
     return status === 'MARKED' ? 'success' : 'info';

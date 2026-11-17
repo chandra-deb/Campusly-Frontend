@@ -12,6 +12,20 @@ test('every mapper tolerates missing, null and wrong-typed fields', () => {
   assert.deepEqual(M.mapSpecialCheckStudentSearch(null), { query: '', results: [], total: 0 });
   assert.deepEqual(M.mapMySpecialChecks({ checks: null }), { total: 0, checks: [] });
 });
+test('findSpecialCheckForActivity matches only the requested activity and tolerates empty input', () => {
+  const campus = { activityId: 789, activityTitle: 'Campus', method: 'QR', markedAt: '2026-11-17', markedByName: 'Vol' };
+  const history = {
+    total: 2,
+    checks: [
+      { activityId: 11, activityTitle: 'Other', method: 'MANUAL', markedAt: '2026-01-01', markedByName: null },
+      campus,
+    ],
+  };
+  assert.equal(M.findSpecialCheckForActivity(history, 789), campus);
+  assert.equal(M.findSpecialCheckForActivity(history, 999), null);
+  assert.equal(M.findSpecialCheckForActivity(null, 789), null);
+  assert.equal(M.findSpecialCheckForActivity(history, null), null);
+});
 test('search mapper keeps its own top-level results/query/total', () => {
   const body = { query: 'STU-2023', results: [{ student_id: 42, university_id: 'STU-2023-0042', name: 'John Doe', department: 'CS', year: 3 }], total: 1 };
   assert.deepEqual(M.mapSpecialCheckStudentSearch(body).results, [{
