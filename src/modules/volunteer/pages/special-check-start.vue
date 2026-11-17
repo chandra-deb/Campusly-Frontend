@@ -115,6 +115,9 @@ async function start(): Promise<void> {
     }
 
     startedSessionId = sid;
+    // Each newly started shift gets its own single cleanup attempt; a previous
+    // retry's guard must not suppress cleanup for this one.
+    cleanupAttempted = false;
     activityTitle.value = a.activityTitle;
     sessionNumber.value = a.sessionNumber;
     if (disposed) {

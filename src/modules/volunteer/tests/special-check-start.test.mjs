@@ -101,6 +101,19 @@ test('navigation failure ends the started shift once; cleanup failure shows the 
   }
 });
 
+test('a retry after a recovered navigation failure gets its own cleanup attempt', async () => {
+  const h = fixture({ navFail: true });
+  await h.fire('onLoad', { activityId: '789', sessionId: '12' });
+  await h.state.start(); await flush();
+  assert.deepEqual(h.starts, [12]);
+  assert.deepEqual(h.ends, [12]);
+  assert.equal(h.state.phase.value, 'ready');
+  await h.state.start(); await flush();
+  assert.deepEqual(h.starts, [12, 12]);
+  assert.deepEqual(h.ends, [12, 12], 'the retried shift must also be ended once');
+  assert.equal(h.state.phase.value, 'ready');
+});
+
 test('backing out while start is in flight ends the shift when the start resolves', async () => {
   const start = deferred();
   const h = fixture({ start });
