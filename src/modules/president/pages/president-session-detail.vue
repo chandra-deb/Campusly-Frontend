@@ -293,7 +293,7 @@ function goStats() {
 }
 
 function goShift() {
-    uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${sessionId}` });
+    uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${sessionId}&activityId=${activityId}` });
 }
 
 onLoad(async (query) => {

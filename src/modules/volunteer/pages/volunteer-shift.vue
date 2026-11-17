@@ -18,6 +18,7 @@ import {
     buildVolunteerAttendanceLink,
     resolveQrBaseUrl,
 } from '@/app/core/utils/attendance-links';
+import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import type {
     ActiveWindow,
     ClockDriftInfo,
@@ -703,6 +704,14 @@ function goBack(): void {
     uni.navigateBack();
 }
 
+function openSpecialCheck(): void {
+    const activityId = shiftInfo.value?.activityId;
+    if (phase.value !== 'active' || !activityId) return;
+    uni.navigateTo({
+        url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SPECIAL_CHECK_SCAN)}?activityId=${activityId}`,
+    });
+}
+
 function manualRefresh(): void {
     void fetchScans();
     uni.stopPullDownRefresh();
@@ -827,6 +836,14 @@ onUnmounted(() => {
                 <button class="end-shift-btn" :disabled="isEndingShift" @click="requestEndShift">
                     {{ isEndingShift ? 'Ending…' : 'End Shift' }}
                 </button>
+            </view>
+
+            <view v-if="phase === 'active' && shiftInfo?.activityId" class="special-check-card" @click="openSpecialCheck">
+                <view class="special-check-copy">
+                    <text class="special-check-title">Special Check</text>
+                    <text class="special-check-sub">An organizer-only flag for this activity</text>
+                </view>
+                <text class="special-check-arrow">›</text>
             </view>
 
             <!-- UPCOMING + QR + FEED: side-by-side on desktop (>=900px), stacked on mobile -->
@@ -1359,6 +1376,42 @@ onUnmounted(() => {
     font-weight: 600;
 }
 
+.special-check-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $spacing-md;
+    background: $surface;
+    border-radius: $radius-md;
+    padding: $spacing-md;
+    margin: $spacing-sm $spacing-md 0;
+    box-shadow: $shadow-ambient;
+}
+
+.special-check-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.special-check-title {
+    font-size: $body-md-size;
+    font-weight: 600;
+    color: $text-primary;
+}
+
+.special-check-sub {
+    font-size: $label-sm-size;
+    color: $text-secondary;
+    margin-top: 2px;
+}
+
+.special-check-arrow {
+    font-size: 20px;
+    line-height: 1;
+    color: $text-hint;
+}
+
 .state-card {
     background: $surface;
     border-radius: $radius-md;
@@ -1658,6 +1711,12 @@ onUnmounted(() => {
 
     .shift-title-block {
         flex: 1;
+    }
+
+    .special-check-card {
+        max-width: 1120px;
+        margin: $spacing-sm auto 0;
+        box-sizing: border-box;
     }
 
     .shift-meta {

@@ -102,6 +102,12 @@
 			}
 		},
 		{
+			"path": "modules/student/pages/special-check-qr",
+			"style": {
+				"navigationBarTitleText": "Special Check"
+			}
+		},
+		{
 			"path": "modules/shared/pages/activity-registrations",
 			"style": {
 				"navigationBarTitleText": "Review Applications",
@@ -112,6 +118,13 @@
 			"path": "modules/volunteer/pages/volunteer-shift",
 			"style": {
 				"navigationBarTitleText": "Volunteer Mode",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "modules/volunteer/pages/special-check-scan",
+			"style": {
+				"navigationBarTitleText": "Special Check",
 				"enablePullDownRefresh": true
 			}
 		},
@@ -154,6 +167,10 @@
 		{
 			"path": "modules/president/pages/president-block-create",
 			"style": { "navigationBarTitleText": "Block Students" }
+		},
+		{
+			"path": "modules/president/pages/president-special-checks",
+			"style": { "navigationBarTitleText": "Special Checks", "enablePullDownRefresh": true }
 		},
 		{ "path": "modules/writing/pages/feed", "style": { "navigationBarTitleText": "Campus Writing", "enablePullDownRefresh": true } },
 		{ "path": "modules/writing/pages/post-detail", "style": { "navigationBarTitleText": "Writing", "enablePullDownRefresh": true } },

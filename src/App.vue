@@ -135,8 +135,10 @@ function handleH5VolunteerShiftLink() {
     return;
   }
 
+  const rawActivityId = new URLSearchParams(window.location.search).get('activityId') ?? '';
+  const activityQuery = /^\d+$/.test(rawActivityId) && Number(rawActivityId) > 0 ? `&activityId=${rawActivityId}` : '';
   uni.reLaunch({
-    url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${rawSessionId}`,
+    url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${rawSessionId}${activityQuery}`,
   });
 }
 
