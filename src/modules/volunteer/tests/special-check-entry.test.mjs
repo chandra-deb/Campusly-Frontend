@@ -1,108 +1,128 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { ref } from 'vue';
 import { ApiError, pageHarness, flush } from './special-check-harness.mjs';
 
-const path = 'src/modules/volunteer/pages/volunteer-shift.vue';
-// Real StartShiftResponse shape: intentionally NO activity_id.
-const shift = windows => ({
-    assignment_id: 3, student_id: 456, secret_key: 'memory-only',
-    session_id: 12, session_number: 1, activity_title: 'Identical title',
-    active_windows: windows, server_time: Math.floor(Date.now() / 1000),
+const homePath = 'src/modules/student/pages/home.vue';
+
+const readyWindow = () => ({
+    status: 'ready', sessionId: 12, studentId: 456,
+    activityTitle: 'Tree planting', orgName: 'Green Club', sessionNumber: 1,
+    window: {
+        id: 41,
+        startsAt: new Date(Date.now() - 60000).toISOString(),
+        endsAt: new Date(Date.now() + 600000).toISOString(),
+    },
+    message: null,
 });
-const attendanceWindow = () => ({ id: 41, window_number: 1,
-    opens_at: new Date(Date.now() - 60000).toISOString(), closes_at: new Date(Date.now() + 600000).toISOString() });
 
-function fixture({ windows = [], known = false, match = true, fail = false } = {}) {
-    const calls = [], navigation = [], ends = [];
-    let failing = fail;
-    const request = async ({ url }) => {
-        calls.push(url);
-        if (url.endsWith('/volunteer/start')) return shift(windows);
-        if (url.endsWith('/volunteer/end')) { ends.push(url); return { stats: {} }; }
-        if (url.includes('/volunteer/scans')) return { scans: [] };
-        if (failing) throw new Error('Context offline');
-        if (url.startsWith('/activities?')) {
-            const q = new URLSearchParams(url.split('?')[1]);
-            if (q.get('status') !== 'PUBLISHED') return [];
-            // Force pagination; the target is not in the first page.
-            return q.get('skip') === '0'
-                ? Array.from({ length: 100 }, (_, i) => ({ id: i + 100, title: 'Identical title', org_id: 1,
-                    status: 'PUBLISHED', type: 'GENERAL', has_waitlist: false }))
-                : [{ id: 789, title: 'Identical title', org_id: 1, status: 'PUBLISHED', type: 'GENERAL', has_waitlist: false }];
-        }
-        if (url.startsWith('/activities/')) {
-            const id = Number(url.split('/')[2]);
-            return { id, sessions: [{ id: id === 789 && match ? 12 : id + 1000 }] };
-        }
-        throw new Error(`Unexpected URL ${url}`);
-    };
-    const h = pageHarness(path, {
-        '@/app/data/api/http.client': { ApiError, request },
-        '@/app/core/crypto/hmac': { currentInterval: () => 1, volunteerToken: async () => 'token' },
-        uqrcodejs: { default: class { make() { this.modules = [[{ isBlack: true }]]; } } },
-        uni: { navigateTo: options => navigation.push(options.url) },
+function homeFixture({ window: volunteerWindow = readyWindow(), resolved = 789, fail = false, startFail = false, startCode = '' } = {}) {
+    const navigation = [], toasts = [], resolvedFor = [], starts = [];
+    const h = pageHarness(homePath, {
+        '@/app/store/auth.store': { useAuthStore: () => ({ user: ref(null), logout() {} }) },
+        '@/modules/writing/utils/memory': {
+            isWritingStateCurrent: () => true,
+            registerWritingStateReset: () => () => {},
+            writingStateGeneration: () => 1,
+        },
+        '@/app/core/services/president-shortcut.service': { hasPresidentShortcut: () => false },
+        '@/app/core/services/pending-verification.service': { startPendingVerification: () => ({}) },
+        '@/app/data/api/writing': { getWritingConfig: async () => ({ enabled: false }) },
+        '@/app/data/api/auth.api': {
+            meRequest: async () => ({ email: 'volunteer@example.com', name: 'Volunteer', email_verified: true }),
+            updateProfileNameRequest: async () => ({}),
+            updateProfileRequest: async () => ({}),
+        },
+        '@/app/data/repositories/competition-profiles.repository': {
+            fetchStudentCompetitionProfiles: async () => [],
+            linkCompetitionProfile: async () => ({}),
+        },
+        '@/app/data/api/volunteer.api': {
+            getMyVolunteerWindow: async () => volunteerWindow,
+            resolveVolunteerActivityId: async sessionId => {
+                resolvedFor.push(sessionId);
+                if (fail) throw new Error('Context offline');
+                return resolved;
+            },
+            startVolunteerShift: async sessionId => {
+                starts.push(sessionId);
+                if (startCode) throw new ApiError('Already on shift', 400, { error_code: startCode });
+                if (startFail) throw new ApiError('You are not assigned as a volunteer for this session.', 403, {});
+                return { secretKey: 'memory-only' };
+            },
+        },
+        uni: {
+            navigateTo: options => navigation.push(options.url),
+            showToast: options => toasts.push(options.title),
+        },
     });
-    return { ...h, calls, navigation, ends, known, recover() { failing = false; } };
+    return { ...h, navigation, toasts, resolvedFor, starts };
 }
 
-for (const known of [true, false]) {
-    for (const hasAttendance of [true, false]) {
-        test(`I1/I2 ${known ? 'known activity' : 'session-only Home/deep link'} reaches Special Check ${hasAttendance ? 'with' : 'without'} attendance windows`, async () => {
-            const h = fixture({ known, windows: hasAttendance ? [attendanceWindow()] : [] });
-            await h.fire('onLoad', { sessionId: '12', ...(known ? { activityId: '789' } : {}) });
-            await h.state.startShift(); await h.state.loadSpecialCheckContext(); await flush();
-            const html = await h.html();
-            assert.match(html, /Special Check/);
-            if (!hasAttendance) assert.match(html, /No attendance window is available/);
-            h.state.openSpecialCheck();
-            assert.match(h.navigation.at(-1) ?? '', /special-check-scan\?activityId=789$/);
-            assert.doesNotMatch(h.navigation.at(-1), /activityId=12$/);
-            h.state.requestEndShift();
-            assert.match(await h.html(), /Are you sure\?/);
-            if (known) assert.equal(h.calls.some(url => url.startsWith('/activities?')), false);
-            else assert.ok(h.calls.some(url => url.includes('skip=100')), 'resolve beyond first activity page');
-            await h.fire('unmount');
-            assert.equal(h.ends.length, 1, 'acquired no-window shifts must also be released');
-        });
-    }
-}
+test('the Special Check entry lives on Home, not on the shift QR page', () => {
+    const home = readFileSync(new URL('../../student/pages/home.vue', import.meta.url), 'utf8');
+    assert.match(home, /@click="openSpecialCheck"/);
+    assert.match(home, /Special Check/);
+    const shift = readFileSync(new URL('../pages/volunteer-shift.vue', import.meta.url), 'utf8');
+    assert.doesNotMatch(shift, /Special Check|VOLUNTEER_SPECIAL_CHECK_SCAN/);
+});
 
-test('I1 unmatched activity context is honest, cannot navigate, and offers retry', async () => {
-    const h = fixture({ match: false });
-    await h.fire('onLoad', { sessionId: '12' });
-    await h.state.startShift(); await h.state.loadSpecialCheckContext(); await flush();
-    h.state.openSpecialCheck();
+test('Home Special Check resolves the activity, starts the shift, then opens the scanner', async () => {
+    const h = homeFixture();
+    await h.fire('mount');
+    await flush();
+    await h.state.openSpecialCheck();
+    assert.deepEqual(h.resolvedFor, [12]);
+    assert.deepEqual(h.starts, [12], 'special check auto-starts the shift for the session');
+    assert.match(h.navigation.at(-1) ?? '', /special-check-scan\?activityId=789$/);
+    assert.doesNotMatch(h.navigation.at(-1), /activityId=12$/);
+    await h.state.openSpecialCheck();
+    assert.deepEqual(h.resolvedFor, [12], 'resolved activity is cached per session');
+});
+
+test('Home Special Check tolerates an already-started shift', async () => {
+    const h = homeFixture({ startCode: 'ALREADY_ON_SHIFT' });
+    await h.fire('mount');
+    await flush();
+    await h.state.openSpecialCheck();
+    assert.match(h.navigation.at(-1) ?? '', /special-check-scan\?activityId=789$/);
+});
+
+test('Home Special Check stays put when the shift cannot be started', async () => {
+    const h = homeFixture({ startFail: true });
+    await h.fire('mount');
+    await flush();
+    await h.state.openSpecialCheck();
     assert.equal(h.navigation.length, 0);
-    const html = await h.html();
-    assert.match(html, /Activity context unavailable/);
-    assert.match(html, /Retry context/);
-    await h.fire('unmount');
+    assert.equal(h.toasts.at(-1), 'You are not assigned as a volunteer for this session.');
 });
 
-test('I1 context lookup failure retries without reacquiring an already acquired shift', async () => {
-    const h = fixture({ fail: true });
-    await h.fire('onLoad', { sessionId: '12' });
-    await h.state.startShift(); await h.state.loadSpecialCheckContext(); await flush();
-    assert.match(await h.html(), /Context offline/);
-    h.recover();
-    await h.state.loadSpecialCheckContext();
-    h.state.openSpecialCheck();
-    assert.match(h.navigation.at(-1), /activityId=789$/);
-    assert.equal(h.calls.filter(url => url.endsWith('/volunteer/start')).length, 1);
-    await h.fire('unmount');
+test('Home hides Special Check when the volunteer has no active window', async () => {
+    const h = homeFixture({ window: { ...readyWindow(), status: 'none', sessionId: null } });
+    await h.fire('mount');
+    await flush();
+    assert.equal(h.state.showVolunteerCard.value, false);
+    await h.state.openSpecialCheck();
+    assert.equal(h.navigation.length, 0);
 });
 
-test('I2 failed shift acquisition never exposes actionable Special Check', async () => {
-    const h = pageHarness(path, {
-        '@/app/data/api/volunteer.api': { startVolunteerShift: async () => { throw new Error('Not assigned'); } },
-        uni: { navigateTo() { assert.fail('must not navigate'); } },
-    });
-    await h.fire('onLoad', { sessionId: '12', activityId: '789' });
-    await h.state.startShift();
-    h.state.openSpecialCheck();
-    assert.doesNotMatch(await h.html(), /special-check-card/);
-    await h.fire('unmount');
+test('Home Special Check reports an unresolved activity and stays put', async () => {
+    const h = homeFixture({ resolved: null });
+    await h.fire('mount');
+    await flush();
+    await h.state.openSpecialCheck();
+    assert.equal(h.navigation.length, 0);
+    assert.equal(h.toasts.at(-1), 'Special Check is unavailable for this activity');
+});
+
+test('Home Special Check reports a resolver failure and stays put', async () => {
+    const h = homeFixture({ fail: true });
+    await h.fire('mount');
+    await flush();
+    await h.state.openSpecialCheck();
+    assert.equal(h.navigation.length, 0);
+    assert.equal(h.toasts.at(-1), 'Could not open Special Check');
 });
 
 test('I1 known president activity-detail caller carries activityId into shift navigation', async () => {

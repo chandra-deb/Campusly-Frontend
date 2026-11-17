@@ -12,9 +12,14 @@ import {
   fetchStudentCompetitionProfiles,
   linkCompetitionProfile,
 } from '@/app/data/repositories/competition-profiles.repository';
-import { getMyVolunteerWindow } from '@/app/data/api/volunteer.api';
+import {
+  getMyVolunteerWindow,
+  resolveVolunteerActivityId,
+  startVolunteerShift,
+} from '@/app/data/api/volunteer.api';
 import type { VolunteerHomeWindowResponse } from '@/app/data/models/volunteer.models';
 import {
+  extractErrorCode,
   hasActiveVolunteerWindow,
   isVolunteerWindowReady,
 } from '@/app/data/models/volunteer.models';
@@ -293,6 +298,57 @@ function openVolunteerShift() {
   });
 }
 
+// Special Check is activity-wide, so the session's owning activity has to be
+// resolved before opening the scanner. Cache it per session — the lookup walks
+// the activity list and is not worth repeating.
+let cachedSpecialCheckActivity: { sessionId: number; activityId: number } | null = null;
+const isOpeningSpecialCheck = ref(false);
+
+async function openSpecialCheck() {
+  const sessionId = volunteerWindow.value?.sessionId;
+  if (!sessionId || isOpeningSpecialCheck.value) {
+    return;
+  }
+  isOpeningSpecialCheck.value = true;
+  try {
+    let activityId =
+      cachedSpecialCheckActivity?.sessionId === sessionId
+        ? cachedSpecialCheckActivity.activityId
+        : null;
+    if (activityId === null) {
+      activityId = await resolveVolunteerActivityId(sessionId);
+      if (activityId) {
+        cachedSpecialCheckActivity = { sessionId, activityId };
+      }
+    }
+    if (!activityId) {
+      uni.showToast({ title: 'Special Check is unavailable for this activity', icon: 'none' });
+      return;
+    }
+    // Special Check needs an active shift; start it here so the scanner is
+    // usable straight away. The returned secret stays untouched — the QR page
+    // manages its own shift secret.
+    try {
+      await startVolunteerShift(sessionId);
+    } catch (error) {
+      const alreadyOnShift =
+        error instanceof ApiError && extractErrorCode(error.data) === 'ALREADY_ON_SHIFT';
+      if (!alreadyOnShift) {
+        const message = error instanceof ApiError ? error.message : '';
+        uni.showToast({ title: message || 'Could not start your shift', icon: 'none' });
+        return;
+      }
+    }
+    uni.navigateTo({
+      url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SPECIAL_CHECK_SCAN)}?activityId=${activityId}`,
+    });
+  } catch {
+    uni.showToast({ title: 'Could not open Special Check', icon: 'none' });
+  } finally {
+    isOpeningSpecialCheck.value = false;
+  }
+}
+
 const authStore = useAuthStore();
 
 const competitionProfiles = ref<CompetitionProfile[]>([]);
@@ -539,9 +595,18 @@ onShow(() => {
       <view class="volunteer-info">
         <text class="volunteer-kicker">Volunteer duty · Attendance checking</text>
         <text class="volunteer-title">{{ volunteerCardTitle }}</text>
-        <text class="volunteer-hint">Show your QR — students scan it to check in.</text>
+        <text class="volunteer-hint">Show your QR to check students in — or mark a Special Check.</text>
       </view>
-      <button class="volunteer-open-btn" @click="openVolunteerShift">Show attendance QR</button>
+      <view class="volunteer-actions">
+        <button class="volunteer-open-btn" @click="openVolunteerShift">Show attendance QR</button>
+        <button
+          class="volunteer-open-btn volunteer-special-btn"
+          :disabled="isOpeningSpecialCheck"
+          @click="openSpecialCheck"
+        >
+          {{ isOpeningSpecialCheck ? 'Opening…' : 'Special Check' }}
+        </button>
+      </view>
     </view>
 
     <view v-if="showPresidentCard" class="volunteer-card president-card">
@@ -1136,6 +1201,13 @@ onShow(() => {
   line-height: 1.4;
 }
 
+.volunteer-actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
 .volunteer-open-btn {
   flex-shrink: 0;
   background: #ffffff;
@@ -1146,6 +1218,16 @@ onShow(() => {
   font-size: 26rpx;
   font-weight: 700;
   margin: 0;
+}
+
+.volunteer-special-btn {
+  background: rgba(255, 255, 255, 0.18);
+  border: 1rpx solid rgba(255, 255, 255, 0.6);
+  color: #ffffff;
+}
+
+.volunteer-special-btn[disabled] {
+  opacity: 0.65;
 }
 
 .competition-header {

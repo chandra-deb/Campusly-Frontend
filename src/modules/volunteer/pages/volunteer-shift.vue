@@ -9,7 +9,6 @@ import {
     markManualAttendance,
     searchRegisteredStudents,
     startVolunteerShift,
-    resolveVolunteerActivityId,
 } from '@/app/data/api/volunteer.api';
 import {
     currentInterval,
@@ -44,12 +43,6 @@ type ShiftPhase = 'pre' | 'starting' | 'active' | 'error';
 const QR_SIZE = 248;
 
 const sessionId = ref<number | null>(null);
-const activityId = ref<number | null>(null);
-const shiftAcquired = ref(false);
-const contextLoading = ref(false);
-const contextError = ref('');
-let contextRequest: Promise<void> | null = null;
-let disposed = false;
 const phase = ref<ShiftPhase>('pre');
 const errorMessage = ref('');
 const canTakeOver = ref(false);
@@ -622,7 +615,6 @@ async function startShift(): Promise<void> {
     canTakeOver.value = false;
     try {
         const info = await startVolunteerShift(sessionId.value);
-        if (disposed) return;
         // Memory only: secret + ids never leave these refs except into HMAC/QR.
         secretKey.value = info.secretKey;
         studentId.value = info.studentId;
@@ -630,8 +622,6 @@ async function startShift(): Promise<void> {
         localSyncMs.value = now;
         nowMs.value = now;
         shiftInfo.value = info;
-        shiftAcquired.value = true;
-        void loadSpecialCheckContext();
         const window = pickDisplayWindow(info.activeWindows, now);
         if (!window) {
             phase.value = 'error';
@@ -681,7 +671,6 @@ async function confirmEndShift(): Promise<void> {
     isEndingShift.value = true;
     try {
         const result = await endVolunteerShift(sessionId.value);
-        shiftAcquired.value = false;
         endedCleanly.value = true;
         stopRotationTimer();
         stopFeedPolling();
@@ -695,7 +684,6 @@ async function confirmEndShift(): Promise<void> {
         summaryScans.value = result.totalScans;
         showSummary.value = true;
     } catch (error) {
-        shiftAcquired.value = false;
         // Timers already stopped; secret cleared — offer retry only.
         stopRotationTimer();
         stopFeedPolling();
@@ -717,33 +705,11 @@ function goBack(): void {
 }
 
 function openSpecialCheck(): void {
-    if (disposed || !shiftAcquired.value || !activityId.value || isEndingShift.value) return;
+    const activityId = shiftInfo.value?.activityId;
+    if (phase.value !== 'active' || !activityId) return;
     uni.navigateTo({
-        url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SPECIAL_CHECK_SCAN)}?activityId=${activityId.value}`,
+        url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SPECIAL_CHECK_SCAN)}?activityId=${activityId}`,
     });
-}
-
-function loadSpecialCheckContext(): Promise<void> {
-    if (contextRequest) return contextRequest;
-    const id = sessionId.value;
-    if (disposed || !shiftAcquired.value || !id || activityId.value) return Promise.resolve();
-    contextLoading.value = true;
-    contextError.value = '';
-    contextRequest = (async () => {
-        try {
-            const resolved = await resolveVolunteerActivityId(id);
-            if (disposed || !shiftAcquired.value || sessionId.value !== id) return;
-            activityId.value = resolved;
-            if (!resolved) contextError.value = 'Activity context unavailable. Retry or reopen this shift from its activity.';
-        } catch (error) {
-            if (disposed || !shiftAcquired.value) return;
-            contextError.value = readErrorMessage(error);
-        } finally {
-            if (!disposed) contextLoading.value = false;
-            contextRequest = null;
-        }
-    })();
-    return contextRequest;
 }
 
 function manualRefresh(): void {
@@ -756,8 +722,6 @@ onLoad((query = {}) => {
     const raw = safeQuery.sessionId ?? safeQuery.session_id ?? safeQuery.w;
     const parsed = typeof raw === 'string' ? Number.parseInt(raw, 10) : Number(raw);
     sessionId.value = Number.isFinite(parsed) ? (parsed as number) : null;
-    const owningActivity = Number(safeQuery.activityId);
-    activityId.value = Number.isSafeInteger(owningActivity) && owningActivity > 0 ? owningActivity : null;
     if (typeof window !== 'undefined') {
         isOnline.value = window.navigator.onLine !== false;
     }
@@ -775,7 +739,6 @@ onPullDownRefresh(() => {
 });
 
 onUnmounted(() => {
-    disposed = true;
     stopRotationTimer();
     stopFeedPolling();
     if (manualDebounce !== null) {
@@ -790,7 +753,7 @@ onUnmounted(() => {
         window.removeEventListener('offline', handleOffline);
     }
     // Best-effort auto-end if the volunteer left mid-shift.
-    if (shiftAcquired.value && !endedCleanly.value && sessionId.value != null) {
+    if (phase.value === 'active' && !endedCleanly.value && sessionId.value != null) {
         const id = sessionId.value;
         void endVolunteerShift(id).catch(() => undefined);
     }
@@ -803,25 +766,13 @@ onUnmounted(() => {
 
 <template>
     <view class="volunteer-shift-page">
-        <!-- Independent of normal attendance-window availability. -->
-        <view v-if="shiftAcquired && !showSummary" class="special-check-card">
-            <view v-if="activityId" class="special-check-copy" @click="openSpecialCheck">
-                <text class="special-check-title">Special Check</text>
-                <text class="special-check-sub">An organizer-only flag for this activity ›</text>
-            </view>
-            <view v-else class="special-check-copy">
-                <text class="special-check-title">Special Check</text>
-                <text class="special-check-sub">{{ contextLoading ? 'Finding activity context…' : contextError }}</text>
-                <button v-if="!contextLoading" class="outline-btn" @click="loadSpecialCheckContext">Retry context</button>
-            </view>
-        </view>
         <!-- PRE-SHIFT / STARTING -->
         <template v-if="phase === 'pre' || phase === 'starting' || phase === 'error'">
             <view class="hero-banner primary-banner">
                 <view class="hero-icon-container">
                     <text class="hero-emoji">📷</text>
                 </view>
-                <text class="hero-title">{{ shiftAcquired ? 'On Shift' : phase === 'error' ? 'Shift Not Started' : 'Ready to Volunteer?' }}</text>
+                <text class="hero-title">{{ phase === 'error' ? 'Shift Not Started' : 'Ready to Volunteer?' }}</text>
                 <text class="hero-subtitle">Your phone will display a rotating QR code. Students scan it to check in.</text>
             </view>
 
@@ -851,9 +802,8 @@ onUnmounted(() => {
                 </view>
 
                 <button v-if="phase !== 'starting'" class="gradient-btn" @click="startShift">
-                    {{ shiftAcquired ? 'Retry attendance QR' : canTakeOver ? 'Take Over Shift' : 'Start Shift' }}
+                    {{ canTakeOver ? 'Take Over Shift' : 'Start Shift' }}
                 </button>
-                <button v-if="shiftAcquired" class="outline-btn" :disabled="isEndingShift" @click="requestEndShift">End Shift</button>
                 <button v-if="phase !== 'starting'" class="outline-btn" @click="goBack">Back</button>
             </view>
         </template>
@@ -886,6 +836,14 @@ onUnmounted(() => {
                 <button class="end-shift-btn" :disabled="isEndingShift" @click="requestEndShift">
                     {{ isEndingShift ? 'Ending…' : 'End Shift' }}
                 </button>
+            </view>
+
+            <view v-if="phase === 'active' && shiftInfo?.activityId" class="special-check-card" @click="openSpecialCheck">
+                <view class="special-check-copy">
+                    <text class="special-check-title">Special Check</text>
+                    <text class="special-check-sub">An organizer-only flag for this activity</text>
+                </view>
+                <text class="special-check-arrow">›</text>
             </view>
 
             <!-- UPCOMING + QR + FEED: side-by-side on desktop (>=900px), stacked on mobile -->
@@ -1048,26 +1006,25 @@ onUnmounted(() => {
                 </view>
             </view>
 
+            <!-- END-SHIFT CONFIRM -->
+            <view v-if="showEndConfirm" class="modal-overlay">
+                <view class="modal-card">
+                    <text class="modal-title">End Shift?</text>
+                    <text class="modal-body">Are you sure? {{ totalScanCount }} students checked in so far.</text>
+                    <button class="gradient-btn" @click="confirmEndShift">End Shift</button>
+                    <button class="outline-btn" @click="cancelEndShift">Cancel</button>
+                </view>
+            </view>
+
+            <!-- SHIFT SUMMARY -->
+            <view v-if="showSummary" class="modal-overlay">
+                <view class="modal-card">
+                    <text class="modal-title">Shift Complete 🎉</text>
+                    <text class="modal-body">{{ summaryScans }} check-ins · {{ summaryDuration }} minutes</text>
+                    <button class="gradient-btn" @click="finishSummary">Done</button>
+                </view>
+            </view>
         </template>
-
-        <!-- End/summary remain available for acquired shifts without attendance windows. -->
-        <view v-if="showEndConfirm" class="modal-overlay">
-            <view class="modal-card">
-                <text class="modal-title">End Shift?</text>
-                <text class="modal-body">Are you sure? {{ totalScanCount }} students checked in so far.</text>
-                <button class="gradient-btn" @click="confirmEndShift">End Shift</button>
-                <button class="outline-btn" @click="cancelEndShift">Cancel</button>
-            </view>
-        </view>
-
-        <!-- SHIFT SUMMARY -->
-        <view v-if="showSummary" class="modal-overlay">
-            <view class="modal-card">
-                <text class="modal-title">Shift Complete 🎉</text>
-                <text class="modal-body">{{ summaryScans }} check-ins · {{ summaryDuration }} minutes</text>
-                <button class="gradient-btn" @click="finishSummary">Done</button>
-            </view>
-        </view>
     </view>
 </template>
 
