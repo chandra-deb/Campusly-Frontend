@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue';
+import { rememberWebpushrUser } from '@/app/core/services/webpushr.service';
 import { clearTokens, getTokens, hydrateTokensFromStorage, saveTokens } from '@/app/core/services/token.service';
 import { clearPendingVerification, getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
 import { loginRequest, meRequest, registerStudentRequest, resendVerificationRequest, verifyEmailRequest, forgotPasswordRequest, resetPasswordRequest } from '@/app/data/api/auth.api';
@@ -31,6 +32,7 @@ async function login(email: string, password: string): Promise<void> {
     clearPendingVerification();
     tokens.value = session;
     user.value = null;
+    rememberWebpushrUser(null);
 }
 
 async function registerStudent(payload: RegisterStudentRequest): Promise<ApiMessageResponse> {
@@ -78,6 +80,7 @@ function logout(): void {
     clearTokens();
     tokens.value = null;
     user.value = null;
+    rememberWebpushrUser(null);
 }
 
 export function useAuthStore() {
