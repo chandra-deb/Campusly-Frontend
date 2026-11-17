@@ -10,6 +10,20 @@
       '<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0' +
       (coverSupport ? ', viewport-fit=cover' : '') + '" />')
   </script>
+  <!-- Webpushr keeps showing a "notification preferences" bell even to subscribers.
+       Hide it for browsers Webpushr already marked as subscribed so it never flashes. -->
+  <script>
+    function _webpushrHideBell() {
+      if (document.getElementById('webpushr-hide-bell-style')) return;
+      var style = document.createElement('style');
+      style.id = 'webpushr-hide-bell-style';
+      style.textContent = '#webpushr-prompt-wrapper { display: none !important; }';
+      (document.head || document.documentElement).appendChild(style);
+    }
+    if (/(?:^|;\s*)_webpushrSubscriberID=[^;]+/.test(document.cookie)) {
+      _webpushrHideBell();
+    }
+  </script>
   <title>Campusly</title>
   <link rel="icon" type="image/svg+xml" href="/static/cams-funny-icon.svg" />
   <!--preload-links-->
@@ -25,6 +39,9 @@
        on every identity change (see webpushr.service.ts). -->
   <script>
     function _webpushrScriptReady() {
+      // Webpushr calls this on subscribe success and on load for existing
+      // subscribers; hide the bell in both cases (no reload required).
+      _webpushrHideBell();
       var user = window.__CAMS_CURRENT_USER__;
       if (user && user.id && typeof webpushr === 'function') {
         webpushr('attributes', { cams_user_id: String(user.id) });
