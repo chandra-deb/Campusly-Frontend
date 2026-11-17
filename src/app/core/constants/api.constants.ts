@@ -55,6 +55,7 @@ export const VOLUNTEER_ENDPOINTS = {
     END_SHIFT: (sessionId: number | string) => `/sessions/${sessionId}/volunteer/end`,
     SCANS: (sessionId: number | string) => `/sessions/${sessionId}/volunteer/scans`,
     MY_WINDOW: '/me/volunteer-window',
+    MY_CURRENT_ASSIGNMENT: '/me/volunteer/current',
     SESSION_VOLUNTEERS: (sessionId: number | string) => `/sessions/${sessionId}/volunteers`,
     SESSION_VOLUNTEER: (sessionId: number | string, studentId: number | string) => `/sessions/${sessionId}/volunteers/${studentId}`,
     REGISTERED_STUDENTS: (sessionId: number | string, query: string, limit = 20) =>
