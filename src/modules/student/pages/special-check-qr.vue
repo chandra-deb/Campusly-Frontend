@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue';
-import { onLoad } from '@dcloudio/uni-app';
+import { onHide, onLoad, onShow } from '@dcloudio/uni-app';
 import UQRCode from 'uqrcodejs';
 import { ApiError } from '@/app/data/api/http.client';
 import { activateMySpecialQr, getMySpecialCheckHistory } from '@/app/data/api/special-checks.api';
 import {
     extractSpecialCheckMessage,
+    findSpecialCheckForActivity,
     type ActivateSpecialQr,
-    type MySpecialChecksList,
+    type MySpecialCheck,
 } from '@/app/data/models/special-check.models';
 import {
     SPECIAL_QR_INTERVAL_SECONDS,
@@ -17,20 +18,21 @@ import {
     specialQrToken,
 } from '@/app/core/crypto/special-check';
 import { useAuthStore } from '@/app/store/auth.store';
+import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 
-type SpecialCheckPhase = 'loading' | 'active' | 'error';
+type SpecialCheckPhase = 'loading' | 'active' | 'recognized' | 'error';
 
 /** QR canvas size in px (~260px per the design spec). */
 const QR_SIZE = 260;
+/** How often we re-check `/me/special-checks` while the page is open. */
+const RECOGNITION_POLL_INTERVAL_MS = 1000;
 
 const phase = ref<SpecialCheckPhase>('loading');
 const errorMessage = ref('');
 const activityId = ref<number | null>(null);
 const qr = ref<ActivateSpecialQr | null>(null);
-const history = ref<MySpecialChecksList | null>(null);
-const historyLoading = ref(false);
-const historyError = ref('');
 const secretKey = ref('');
+const recognizedTitle = ref('');
 const serverTimeSec = ref(0);
 const localSyncMs = ref(0);
 const nowMs = ref(Date.now());
@@ -51,10 +53,12 @@ const studentDisplayId = computed(
 const activityTitle = computed(() => qr.value?.activityTitle || 'Special Check');
 
 let rotationTimer: ReturnType<typeof setInterval> | null = null;
+let recognitionTimer: ReturnType<typeof setInterval> | null = null;
 let disposed = false;
 let activationGeneration = 0;
 let renderGeneration = 0;
-let historyGeneration = 0;
+let recognitionGeneration = 0;
+let recognitionCheckInFlight = false;
 
 function stopRotationTimer(): void {
     if (rotationTimer !== null) {
@@ -69,6 +73,74 @@ function startRotationTimer(): void {
     rotationTimer = setInterval(() => {
         void tickRotation();
     }, 1000);
+}
+
+function stopRecognitionPoll(): void {
+    if (recognitionTimer !== null) {
+        clearInterval(recognitionTimer);
+        recognitionTimer = null;
+    }
+}
+
+function startRecognitionPoll(): void {
+    stopRecognitionPoll();
+    if (disposed || phase.value !== 'active') return;
+    recognitionTimer = setInterval(() => {
+        void handleRecognitionCheck();
+    }, RECOGNITION_POLL_INTERVAL_MS);
+}
+
+/**
+ * One read of the student's special-check history. A matching entry means a
+ * volunteer has marked them for this activity. Failures are swallowed: a
+ * flaky request must not disturb the QR or stop the poll.
+ */
+async function fetchMyRecognition(): Promise<MySpecialCheck | null> {
+    if (disposed || recognitionCheckInFlight) return null;
+    recognitionCheckInFlight = true;
+    const generation = ++recognitionGeneration;
+    try {
+        const response = await getMySpecialCheckHistory();
+        if (disposed || generation !== recognitionGeneration) return null;
+        return findSpecialCheckForActivity(response, activityId.value);
+    } catch {
+        return null;
+    } finally {
+        if (generation === recognitionGeneration) recognitionCheckInFlight = false;
+    }
+}
+
+/** Poll callback: recognize the student the moment their mark shows up. */
+async function handleRecognitionCheck(): Promise<void> {
+    const check = await fetchMyRecognition();
+    if (check && !disposed && phase.value === 'active') {
+        onRecognized(check);
+    }
+}
+
+function onRecognized(check: MySpecialCheck): void {
+    recognitionGeneration += 1;
+    stopRotationTimer();
+    stopRecognitionPoll();
+    secretKey.value = '';
+    qr.value = null;
+    currentQrPayload.value = '';
+    qrModules.value = [];
+    recognizedTitle.value = check.activityTitle;
+    phase.value = 'recognized';
+}
+
+function goProgress(): void {
+    const title = recognizedTitle.value || activityTitle.value;
+    uni.navigateTo({
+        url: `${toPageUrl(APP_ROUTES.STUDENT_PROGRESS_DETAIL)}?activityId=${activityId.value}&title=${encodeURIComponent(title)}`,
+    });
+}
+
+function goHome(): void {
+    uni.navigateTo({
+        url: toPageUrl(APP_ROUTES.STUDENT_HOME),
+    });
 }
 
 /** 1s visual tick: advance the local clock, recompute countdown, rotate on slot change. */
@@ -171,6 +243,7 @@ async function loadQr(): Promise<void> {
     } catch (error) {
         if (disposed || generation !== activationGeneration) return;
         stopRotationTimer();
+        stopRecognitionPoll();
         phase.value = 'error';
         errorMessage.value =
             error instanceof ApiError
@@ -195,37 +268,6 @@ async function refreshNow(): Promise<void> {
     await loadQr();
 }
 
-async function loadHistory(): Promise<void> {
-    if (disposed) return;
-    const generation = ++historyGeneration;
-    historyLoading.value = true;
-    historyError.value = '';
-    try {
-        const response = await getMySpecialCheckHistory();
-        if (disposed || generation !== historyGeneration) return;
-        history.value = response;
-    } catch (error) {
-        if (disposed || generation !== historyGeneration) return;
-        historyError.value = (error instanceof ApiError ? extractSpecialCheckMessage(error.data) :
-            error instanceof Error ? error.message : '') || 'Unable to load history.';
-    } finally {
-        if (!disposed && generation === historyGeneration) historyLoading.value = false;
-    }
-}
-
-function formatMarkedAt(value: string): string {
-    if (!value) {
-        return '';
-    }
-    const parsed = Date.parse(value);
-    if (!Number.isFinite(parsed)) {
-        return value;
-    }
-    const date = new Date(parsed);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 function parseNumberParam(query: Record<string, unknown>, key: string): number | null {
     const value = query[key];
     let raw: string | number | undefined;
@@ -243,8 +285,22 @@ function parseNumberParam(query: Record<string, unknown>, key: string): number |
     return Number.isFinite(parsed) ? parsed : null;
 }
 
+/**
+ * Check for an existing mark before activating the QR: a student can only be
+ * marked once per activity, so a reopened page goes straight to recognition.
+ */
+async function initialize(): Promise<void> {
+    const check = await fetchMyRecognition();
+    if (disposed) return;
+    if (check) {
+        onRecognized(check);
+        return;
+    }
+    await loadQr();
+    if (!disposed && phase.value === 'active') startRecognitionPoll();
+}
+
 onLoad((query = {}) => {
-    void loadHistory();
     const parsedActivityId = parseNumberParam(query as Record<string, unknown>, 'activityId');
     activityId.value = parsedActivityId;
     if (!parsedActivityId) {
@@ -252,20 +308,31 @@ onLoad((query = {}) => {
         errorMessage.value = 'Missing activity id.';
         return;
     }
-    void loadQr();
+    void initialize();
+});
+
+onShow(() => {
+    // onShow may fire before initialize() reaches the active phase; this is a
+    // no-op until then and idempotent afterwards.
+    if (!disposed) startRecognitionPoll();
+});
+
+onHide(() => {
+    stopRecognitionPoll();
 });
 
 onUnmounted(() => {
     disposed = true;
     activationGeneration += 1;
     renderGeneration += 1;
-    historyGeneration += 1;
+    recognitionGeneration += 1;
     stopRotationTimer();
+    stopRecognitionPoll();
     secretKey.value = '';
     qr.value = null;
     currentQrPayload.value = '';
     qrModules.value = [];
-    history.value = null;
+    recognizedTitle.value = '';
 });
 </script>
 
@@ -289,70 +356,61 @@ onUnmounted(() => {
             </view>
         </template>
 
-        <!-- ACTIVE -->
-        <template v-else>
-            <view class="content-wrap">
-                <view class="page-header">
-                    <view class="page-header-copy">
-                        <text class="page-title">Special Check</text>
-                        <text class="page-subtitle">{{ activityTitle }}</text>
+        <!-- RECOGNIZED -->
+        <template v-else-if="phase === 'recognized'">
+            <view class="recognition-overlay">
+                <view class="spotlight">
+                    <view class="check-ring">
+                        <text class="check-glyph">✓</text>
                     </view>
                 </view>
-
-                <view class="qr-card">
-                    <view v-if="qrModules.length && !qrRenderError" class="qr-grid">
-                        <view v-for="(row, rowIndex) in qrModules" :key="rowIndex" class="qr-row">
-                            <view
-                                v-for="(module, moduleIndex) in row"
-                                :key="`${rowIndex}-${moduleIndex}`"
-                                class="qr-cell"
-                                :class="{ 'qr-cell-dark': module.isBlack }"
-                            />
-                        </view>
-                    </view>
-                    <view v-else-if="qrRenderError" class="qr-error">
-                        <text class="qr-error-text">Special Check QR failed to render — refresh to retry</text>
-                    </view>
-                    <text class="qr-student">{{ studentDisplayName }}</text>
-                    <text class="qr-student-id">University ID {{ studentDisplayId }}</text>
-                    <text class="countdown-text">Refreshes in {{ remainingSeconds }}s</text>
-                    <text class="qr-instruction">Show this QR to a volunteer</text>
-                    <up-button
-                        plain
-                        type="primary"
-                        size="small"
-                        :disabled="isRefreshing"
-                        @click="refreshNow"
-                    >
-                        Refresh now
-                    </up-button>
-                    <text class="qr-hint">Don't use a screenshot — the code changes every 30s</text>
-                    <text class="qr-explainer">An organizer-only flag for this activity</text>
-                </view>
+                <text class="recognition-title">You are recognized as Special!</text>
+                <text class="recognition-subtitle">{{ recognizedTitle || activityTitle }}</text>
+                <text class="recognition-hint">An organizer-only flag for this activity</text>
+                <up-button type="primary" class="recognition-cta" @click="goProgress">View my progress</up-button>
+                <up-button plain type="primary" class="recognition-home" @click="goHome">Go home</up-button>
             </view>
-
         </template>
 
-        <view class="history-card">
-            <text class="section-title">My Special Check history</text>
-            <text v-if="historyLoading" class="history-empty">Loading history…</text>
-            <view v-else-if="historyError" class="error-box">
-                <text class="error-box-text">{{ historyError }}</text>
-                <up-button size="small" @click="loadHistory">Retry history</up-button>
-            </view>
-            <view v-if="history && history.checks.length" class="history-list">
-                <view v-for="(check, index) in history.checks" :key="index" class="history-item">
-                    <view class="history-main">
-                        <text class="history-activity">{{ check.activityTitle }}</text>
-                        <text class="history-meta">{{ formatMarkedAt(check.markedAt) }} · {{ check.method }}</text>
-                    </view>
-                    <view class="history-badge">
-                        <text class="history-badge-text">Marked Special</text>
+        <!-- ACTIVE -->
+        <template v-else>
+            <view class="qr-layout">
+                <view class="qr-hero">
+                    <text class="hero-title">Special Check</text>
+                    <text class="hero-subtitle">{{ activityTitle }}</text>
+                </view>
+
+                <view class="content-wrap">
+                    <view class="qr-card">
+                        <view class="qr-panel">
+                            <view v-if="qrModules.length && !qrRenderError" class="qr-grid">
+                                <view v-for="(row, rowIndex) in qrModules" :key="rowIndex" class="qr-row">
+                                    <view
+                                        v-for="(module, moduleIndex) in row"
+                                        :key="`${rowIndex}-${moduleIndex}`"
+                                        class="qr-cell"
+                                        :class="{ 'qr-cell-dark': module.isBlack }"
+                                    />
+                                </view>
+                            </view>
+                            <view v-else-if="qrRenderError" class="qr-error">
+                                <text class="qr-error-text">Could not display your QR — please reopen this page.</text>
+                            </view>
+                        </view>
+
+                        <view class="student-block">
+                            <text class="qr-student">{{ studentDisplayName }}</text>
+                            <text class="qr-student-id">University ID {{ studentDisplayId }}</text>
+                        </view>
+
+                        <view class="countdown-pill">
+                            <text class="countdown-text">Refreshes in {{ remainingSeconds }}s</text>
+                        </view>
+                        <text class="qr-instruction">Show this QR to a volunteer</text>
                     </view>
                 </view>
             </view>
-            <text v-else-if="!historyLoading && !historyError" class="history-empty">No special checks yet.</text>
-        </view>
+        </template>
     </view>
 </template>
 
@@ -361,40 +419,47 @@ onUnmounted(() => {
 
 .special-check-qr-page {
     min-height: 100vh;
-    background: $background;
-    padding: $spacing-lg $container-margin calc($spacing-lg + env(safe-area-inset-bottom));
+    background: linear-gradient(180deg, rgba(230, 57, 70, 0.1) 0%, $background 42%);
+    font-family: $font-family;
+    padding-bottom: calc($spacing-lg + env(safe-area-inset-bottom));
     box-sizing: border-box;
 }
 
-.content-wrap {
+.qr-layout {
+    min-height: calc(100vh - $spacing-lg - env(safe-area-inset-bottom));
     display: flex;
     flex-direction: column;
-    gap: $spacing-sm;
 }
 
-.page-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: $spacing-sm;
+.qr-hero {
+    background: $primary-gradient;
+    border-radius: 0 0 $radius-xl $radius-xl;
+    padding: $spacing-xl $container-margin calc($spacing-xl + $spacing-lg);
+    box-shadow: 0 8px 24px rgba(230, 57, 70, 0.18);
 }
 
-.page-header-copy {
-    min-width: 0;
-}
-
-.page-title {
+.hero-title {
     display: block;
-    font-size: $h2-size;
-    font-weight: $h2-weight;
-    color: $text-primary;
+    font-size: $h1-size;
+    font-weight: $h1-weight;
+    color: $text-on-primary;
 }
 
-.page-subtitle {
+.hero-subtitle {
     display: block;
-    margin-top: 2px;
+    margin-top: 4rpx;
     font-size: $body-md-size;
-    color: $text-secondary;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.content-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0 $container-margin;
+    margin-top: -$spacing-xl;
 }
 
 .state-card {
@@ -459,13 +524,24 @@ onUnmounted(() => {
 }
 
 .qr-card {
+    width: 100%;
+    max-width: 720px;
     background: $surface;
     border-radius: $radius-xl;
-    padding: $spacing-lg;
-    box-shadow: $shadow-ambient;
+    padding: $spacing-md;
+    box-shadow: $shadow-elevated;
     display: flex;
     flex-direction: column;
     align-items: center;
+    box-sizing: border-box;
+}
+
+.qr-panel {
+    background: #ffffff;
+    border: 1px solid $divider;
+    border-radius: $radius-lg;
+    padding: $spacing-xs;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
 }
 
 .qr-grid {
@@ -506,12 +582,19 @@ onUnmounted(() => {
     text-align: center;
 }
 
+.student-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: $spacing-md;
+}
+
 .qr-student {
     display: block;
-    margin-top: $spacing-md;
     font-size: $h3-size;
     font-weight: $h3-weight;
     color: $text-primary;
+    text-align: center;
 }
 
 .qr-student-id {
@@ -519,120 +602,142 @@ onUnmounted(() => {
     margin-top: 2px;
     font-size: $label-sm-size;
     color: $text-secondary;
+    text-align: center;
+}
+
+.countdown-pill {
+    margin-top: $spacing-md;
+    background: rgba(230, 57, 70, 0.08);
+    border-radius: $radius-full;
+    padding: $spacing-xs $spacing-lg;
 }
 
 .countdown-text {
     display: block;
-    margin-top: $spacing-sm;
     font-size: $body-lg-size;
     font-weight: $body-lg-weight;
-    color: $text-primary;
+    color: $primary;
     font-variant-numeric: tabular-nums;
+    text-align: center;
 }
 
 .qr-instruction {
     display: block;
-    margin-top: $spacing-sm;
+    margin-top: $spacing-md;
     font-size: $body-md-size;
     color: $text-secondary;
     text-align: center;
 }
 
-.qr-hint {
-    display: block;
-    margin-top: $spacing-sm;
-    font-size: $label-sm-size;
-    color: $text-hint;
-    text-align: center;
-}
-
-.qr-explainer {
-    display: block;
-    margin-top: $spacing-xs;
-    font-size: $label-sm-size;
-    color: $text-hint;
-    text-align: center;
-}
-
-.history-card {
-    background: $surface;
-    border-radius: $radius-lg;
-    padding: $spacing-lg;
-    box-shadow: $shadow-ambient;
+.recognition-overlay {
+    min-height: 100vh;
     display: flex;
     flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: $spacing-lg;
+    box-sizing: border-box;
+    text-align: center;
     gap: $spacing-sm;
 }
 
-.section-title {
-    display: block;
-    font-size: $h3-size;
-    font-weight: $h3-weight;
-    color: $text-primary;
-    line-height: $h3-line;
-}
-
-.history-list {
-    display: flex;
-    flex-direction: column;
-}
-
-.history-item {
+.spotlight {
+    width: 220px;
+    height: 220px;
+    border-radius: 50%;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: $spacing-sm;
-    padding: $spacing-sm 0;
-    border-bottom: 1px solid $divider;
+    justify-content: center;
+    margin-bottom: $spacing-lg;
+    background: radial-gradient(circle, rgba(76, 175, 80, 0.28) 0%, rgba(76, 175, 80, 0.08) 45%, transparent 70%);
+    animation: recognition-glow 2.4s ease-in-out infinite;
 }
 
-.history-item:last-child {
-    border-bottom: none;
+.check-ring {
+    width: 112px;
+    height: 112px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #4caf50 0%, #2e7d32 100%);
+    box-shadow: 0 0 0 12px rgba(76, 175, 80, 0.14), 0 18px 40px rgba(46, 125, 50, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: recognition-pop 600ms cubic-bezier(0.18, 1.4, 0.4, 1) both;
 }
 
-.history-main {
-    min-width: 0;
+.check-glyph {
+    color: #ffffff;
+    font-size: 64px;
+    font-weight: 700;
+    line-height: 1;
 }
 
-.history-activity {
+.recognition-title {
     display: block;
-    font-size: $body-md-size;
-    font-weight: 600;
+    font-size: $h2-size;
+    font-weight: $h2-weight;
     color: $text-primary;
+    line-height: 1.3;
 }
 
-.history-meta {
+.recognition-subtitle {
     display: block;
-    margin-top: 2px;
-    font-size: $label-sm-size;
-    color: $text-secondary;
-}
-
-.history-badge {
-    flex-shrink: 0;
-    background: rgba(76, 175, 80, 0.12);
-    border-radius: $radius-full;
-    padding: 4px 14px;
-}
-
-.history-badge-text {
-    display: block;
-    font-size: $label-sm-size;
+    font-size: $body-lg-size;
     font-weight: 600;
     color: $success;
 }
 
-.history-empty {
+.recognition-hint {
     display: block;
-    font-size: $body-md-size;
+    font-size: $label-sm-size;
     color: $text-hint;
-    text-align: center;
-    padding: $spacing-sm 0;
+}
+
+.recognition-cta {
+    width: 100%;
+    max-width: 320px;
+    margin-top: $spacing-lg;
+}
+
+.recognition-home {
+    width: 100%;
+    max-width: 320px;
+}
+
+@keyframes recognition-glow {
+    0%,
+    100% {
+        transform: scale(1);
+        opacity: 0.85;
+    }
+    50% {
+        transform: scale(1.12);
+        opacity: 1;
+    }
+}
+
+@keyframes recognition-pop {
+    0% {
+        transform: scale(0.4);
+        opacity: 0;
+    }
+    100% {
+        transform: scale(1);
+        opacity: 1;
+    }
 }
 
 @keyframes special-check-spin {
     to {
         transform: rotate(360deg);
+    }
+}
+
+@media (max-width: 360px) {
+    .qr-grid,
+    .qr-error {
+        width: 220px;
+        height: 220px;
     }
 }
 </style>
