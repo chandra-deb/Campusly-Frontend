@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
-import { hasPresidentShortcut } from '@/app/core/services/president-shortcut.service';
+import { usePresidentShortcutTab } from '../composables/use-president-shortcut-tab';
 import { useActivityDiscovery } from '../composables/use-activity-discovery';
 import {
   classifyActivity,
@@ -17,7 +17,7 @@ import { vSocialControls } from '@/modules/writing/utils/controls';
 const discovery = useActivityDiscovery();
 const { items: activities, loading: isLoading, error: errorMessage, now } = discovery;
 
-const showPresidentTab = ref(hasPresidentShortcut());
+const { isVisible: showPresidentTab, refresh: refreshPresidentShortcut } = usePresidentShortcutTab();
 
 type DateFilter = Extract<ActivityBucket, 'upcoming' | 'ongoing' | 'past'>;
 
@@ -103,7 +103,7 @@ function openActivityDetail(activity: ActivitySummary) {
 }
 
 onShow(() => {
-  showPresidentTab.value = hasPresidentShortcut();
+  void refreshPresidentShortcut();
   discovery.setVisible(true);
   void discovery.load();
 });

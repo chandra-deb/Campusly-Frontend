@@ -37,7 +37,7 @@ const {
   load: loadCurrentAssignment,
 } = useCurrentAssignment();
 const presidentRole = ref<OrgRoleSummary | null>(null);
-const showPresidentTab = ref(hasPresidentShortcut());
+const showPresidentTab = ref(false);
 const account = ref<AuthMeResponse | null>(null);
 const writingEnabled = ref(false);
 const unregisterWritingReset = registerWritingStateReset(() => {
@@ -93,17 +93,18 @@ const phoneDisplay = computed(() =>
 
 async function loadAccount() {
   const generation = writingStateGeneration();
-  showPresidentTab.value = hasPresidentShortcut();
   isLoadingAccount.value = true;
   try {
     const response = await meRequest();
     if (!isWritingStateCurrent(generation)) return;
     account.value = response;
     presidentRole.value = getActivePresidentRole(response.organization_roles);
+    showPresidentTab.value = hasPresidentShortcut(response);
   } catch {
     if (!isWritingStateCurrent(generation)) return;
     account.value = null;
     presidentRole.value = null;
+    showPresidentTab.value = false;
   } finally {
     if (isWritingStateCurrent(generation)) isLoadingAccount.value = false;
   }

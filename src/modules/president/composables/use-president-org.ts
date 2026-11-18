@@ -14,7 +14,7 @@ export function usePresidentOrg(): { org: Ref<PresidentOrgContext | null>; isLoa
             const me = await meRequest();
             const role = getActivePresidentRole(me.organization_roles);
             org.value = role ? { orgId: role.org_id, orgName: role.org_name } : null;
-            if (role) rememberPresidentShortcut();
+            if (role) rememberPresidentShortcut(me);
             return org.value;
         } catch {
             org.value = null;

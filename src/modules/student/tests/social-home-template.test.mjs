@@ -70,6 +70,7 @@ async function renderHome(canCompose = true, activities = [activity]) {
         '@/modules/writing/composables/use-writing-access': { useWritingAccess: () => access },
         '@/modules/writing/composables/use-post-interactions': { usePostInteractions: () => social },
         '@/app/core/services/president-shortcut.service': { hasPresidentShortcut: () => false },
+        '../composables/use-president-shortcut-tab': { usePresidentShortcutTab: () => ({ isVisible: ref(false), refresh: async () => {} }) },
         '@/app/store/auth.store': { useAuthStore: () => ({ user: ref({ name: 'Aisha M.', user_type: 'STUDENT' }) }) },
         '@/modules/writing/components/post-composer-modal.vue': { default: { setup: () => () => null } },
     });
