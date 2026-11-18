@@ -22,7 +22,7 @@ const initials = computed(() => (auth.user.value?.name || 'S').trim().charAt(0).
 const { isVisible: showPresidentTab, refresh: refreshPresidentShortcut } = usePresidentShortcutTab();
 let active = false, scroll = 0, epoch = 0;
 const go = (route: string) => uni.navigateTo({ url: toPageUrl(route) });
-const comingSoon = () => uni.showToast({ title: 'Coming soon', icon: 'none' });
+const openAttendanceScanner = () => go(APP_ROUTES.STUDENT_ATTENDANCE_SCAN);
 const composerOpen = ref(false);
 function openComposer() { composerOpen.value = true; }
 async function onPublished() {
@@ -67,7 +67,7 @@ function handleTabChange(tabIndex: number | string) {
       <view class="brand-bar" aria-label="Campusly">
         <image class="brand-logo" src="/static/cams-funny-icon.svg" mode="aspectFit" />
         <view class="brand-copy"><text class="brand-name">Campusly</text><text class="tagline">Your campus life, one tap away</text></view>
-        <button class="scan-button" aria-label="Scan a campus code" @click="comingSoon"><up-icon name="scan" color="#E63946" size="24" aria-hidden="true" /></button>
+        <button class="scan-button" aria-label="Scan a campus code" @click="openAttendanceScanner"><up-icon name="scan" color="#E63946" size="24" aria-hidden="true" /></button>
       </view>
       <button v-if="access.canCompose.value" class="composer-entry" aria-label="Create a post" @click="openComposer"><text class="composer-avatar" aria-hidden="true">{{ initials }}</text><text class="composer-prompt">Any thoughts?</text><up-icon name="plus" color="#E63946" size="20" aria-hidden="true" /></button>
     </view>

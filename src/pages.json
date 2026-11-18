@@ -102,6 +102,12 @@
 			}
 		},
 		{
+			"path": "modules/student/pages/attendance-scan",
+			"style": {
+				"navigationBarTitleText": "Scan Attendance QR"
+			}
+		},
+		{
 			"path": "modules/student/pages/special-check-qr",
 			"style": {
 				"navigationBarTitleText": "Special Check"
