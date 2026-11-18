@@ -44,18 +44,10 @@ test('desktop QR fills the viewport and the feed runs its full height', () => {
     assert.match(desktopStyle, /\.feed-section\s*\{[^}]*max-height:\s*none/s);
 });
 
-test('desktop attendance meter replaces the QR hints and keeps mobile hidden', () => {
-    assert.match(pageStyle, /\.attendance-progress\s*\{[^}]*display:\s*none/s);
-    assert.match(desktopStyle, /\.countdown-row,\s*\.brightness-hint\s*\{[^}]*display:\s*none/s);
-    assert.match(desktopStyle, /\.attendance-progress\s*\{[^}]*display:\s*block/s);
-    assert.match(pageStyle, /@keyframes attendance-shimmer/);
-    assert.match(pageStyle, /\.attendance-fill\s*\{[^}]*background:\s*\$button-gradient/s);
-    assert.match(pageStyle, /\.attendance-fill\s*\{[^}]*box-shadow:[^}]*0 0 34px/s);
-
-    assert.match(pageSource, /const attendancePercent = computed/);
-    assert.match(pageSource, /Math\.min\(100, Math\.round\(\(totalScanCount\.value \/ registeredCount\.value\) \* 100\)\)/);
-    assert.match(pageSource, /loadRegisteredCount\(\)/);
-    assert.match(pageSource, /getActivityDetailForStudent\(id\)/);
-    assert.match(pageSource, /\{\{ attendancePercent \}\}%<\/text>/);
-    assert.match(pageSource, /registeredCount \|\| '—'/);
+test('attendance meter is fully removed and the QR hints are kept on desktop', () => {
+    assert.doesNotMatch(pageSource, /attendance-progress|attendancePercent|registeredCount|loadRegisteredCount/);
+    assert.doesNotMatch(pageStyle, /attendance-progress|attendance-fill|attendance-shimmer/);
+    assert.match(pageSource, /class="countdown-row"/);
+    assert.match(pageSource, /class="brightness-hint"/);
+    assert.doesNotMatch(desktopStyle, /\.brightness-hint\s*\{\s*display:\s*none/);
 });
