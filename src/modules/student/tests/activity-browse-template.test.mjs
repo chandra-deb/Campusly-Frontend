@@ -18,6 +18,7 @@ function renderBrowse() {
         // environment concern for this template test, so stub the service the
         // same way social-home.test.mjs does.
         '@/app/core/services/president-shortcut.service': { hasPresidentShortcut: () => false },
+        '../composables/use-president-shortcut-tab': { usePresidentShortcutTab: () => ({ isVisible: ref(false), refresh: async () => {} }) },
     });
     return createHarness.render('modules/student/pages/activity-browse.vue');
 }

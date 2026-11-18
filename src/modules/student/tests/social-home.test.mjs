@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ref, effectScope } from 'vue';
 import { harness } from './social-harness.mjs';
 function home(api, discovery = async () => []) {
-    return harness({ '@/app/data/repositories/student-activities.repository': { getPublishedActivities: async () => [] }, '@/app/data/api/writing': api, '@/app/data/repositories/activity-discovery.repository': { getDiscoveryActivities: discovery }, '@/app/store/auth.store': { useAuthStore: () => ({ user: ref({ user_type: 'STUDENT', name: 'Student' }) }) }, '@/app/core/services/president-shortcut.service': { hasPresidentShortcut: () => true } });
+    return harness({ '@/app/data/repositories/student-activities.repository': { getPublishedActivities: async () => [] }, '@/app/data/api/writing': api, '@/app/data/repositories/activity-discovery.repository': { getDiscoveryActivities: discovery }, '@/app/store/auth.store': { useAuthStore: () => ({ user: ref({ user_type: 'STUDENT', name: 'Student' }) }) }, '@/app/core/services/president-shortcut.service': { hasPresidentShortcut: () => true }, '../composables/use-president-shortcut-tab': { usePresidentShortcutTab: () => ({ isVisible: ref(true), refresh: async () => {} }) } });
 }
 test('Home loads posts despite activity failure and disables entries on config failure without claiming empty feed', async () => {
     const h = home({ getWritingConfig: async () => ({ enabled: true }), getPosts: async () => ({ items: [{ id: 1 }], has_more: false, next_cursor: null }) }, async () => { throw Error('Activities offline'); });

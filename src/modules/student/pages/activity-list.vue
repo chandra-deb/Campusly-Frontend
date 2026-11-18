@@ -2,7 +2,7 @@
 import { computed, ref, nextTick, onScopeDispose } from 'vue';
 import { onShow, onHide, onPullDownRefresh, onReachBottom, onPageScroll } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
-import { hasPresidentShortcut } from '@/app/core/services/president-shortcut.service';
+import { usePresidentShortcutTab } from '../composables/use-president-shortcut-tab';
 import { useAuthStore } from '@/app/store/auth.store';
 import { useActivityDiscovery } from '../composables/use-activity-discovery';
 import { useWritingFeed } from '@/modules/writing/composables/use-writing-feed';
@@ -19,7 +19,7 @@ import PostComposerModal from '@/modules/writing/components/post-composer-modal.
 const discovery = useActivityDiscovery(), feed = useWritingFeed(), access = useWritingAccess();
 const social = usePostInteractions(feed.items), auth = useAuthStore();
 const initials = computed(() => (auth.user.value?.name || 'S').trim().charAt(0).toUpperCase());
-const showPresidentTab = ref(hasPresidentShortcut());
+const { isVisible: showPresidentTab, refresh: refreshPresidentShortcut } = usePresidentShortcutTab();
 let active = false, scroll = 0, epoch = 0;
 const go = (route: string) => uni.navigateTo({ url: toPageUrl(route) });
 const comingSoon = () => uni.showToast({ title: 'Coming soon', icon: 'none' });
@@ -40,7 +40,7 @@ async function refresh() {
 }
 onShow(async () => {
   active = true; const request = ++epoch, generation = writingStateGeneration(), position = scroll;
-  showPresidentTab.value = hasPresidentShortcut(); discovery.setVisible(true);
+  void refreshPresidentShortcut(); discovery.setVisible(true);
   await Promise.allSettled([discovery.load(), loadWriting()]); await nextTick();
   if (active && request === epoch && isWritingStateCurrent(generation)) uni.pageScrollTo({ scrollTop: position, duration: 0 });
 });
