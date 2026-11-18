@@ -40,7 +40,7 @@ async function refresh() {
 }
 onShow(async () => {
   active = true; const request = ++epoch, generation = writingStateGeneration(), position = scroll;
-  void refreshPresidentShortcut(); discovery.setVisible(true);
+  refreshPresidentShortcut(); discovery.setVisible(true);
   await Promise.allSettled([discovery.load(), loadWriting()]); await nextTick();
   if (active && request === epoch && isWritingStateCurrent(generation)) uni.pageScrollTo({ scrollTop: position, duration: 0 });
 });

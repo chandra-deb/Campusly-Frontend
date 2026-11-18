@@ -2,6 +2,7 @@ import { computed, ref } from 'vue';
 import { rememberWebpushrUser } from '@/app/core/services/webpushr.service';
 import { clearTokens, getTokens, hydrateTokensFromStorage, saveTokens } from '@/app/core/services/token.service';
 import { clearPendingVerification, getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
+import { removePresidentShortcut } from '@/app/core/services/president-shortcut.service';
 import { loginRequest, meRequest, registerStudentRequest, resendVerificationRequest, verifyEmailRequest, forgotPasswordRequest, resetPasswordRequest } from '@/app/data/api/auth.api';
 import type {
     ApiMessageResponse,
@@ -30,6 +31,7 @@ async function login(email: string, password: string): Promise<void> {
 
     saveTokens(session);
     clearPendingVerification();
+    removePresidentShortcut();
     tokens.value = session;
     user.value = null;
     rememberWebpushrUser(null);
@@ -77,6 +79,7 @@ async function hydrateSessionFromServer(): Promise<boolean> {
 
 function logout(): void {
     clearPendingVerification();
+    removePresidentShortcut();
     clearTokens();
     tokens.value = null;
     user.value = null;

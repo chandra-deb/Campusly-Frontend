@@ -1,48 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { effectScope } from 'vue';
+import { effectScope, ref } from 'vue';
 import { harness } from '../tests/social-harness.mjs';
 
-const me = { id: 'user-1', email: 'student@example.edu', organization_roles: [] };
-
-function loadComposable() {
-  const seen = [];
+function loadTab({ stored = true, meCalls = { count: 0 } } = {}) {
+  const visible = ref(stored);
   const h = harness({
-    '@/app/data/api/auth.api': { meRequest: async () => me },
+    '@/app/data/api/auth.api': {
+      meRequest: async () => { meCalls.count++; return { id: 'user-1' }; },
+    },
     '@/app/core/services/president-shortcut.service': {
-      hasPresidentShortcut: (user) => {
-        seen.push(user);
-        return false;
-      },
+      hasPresidentShortcut: () => visible.value,
     },
   });
   const scope = effectScope();
   const tab = scope.run(() => h.load('modules/student/composables/use-president-shortcut-tab.ts').usePresidentShortcutTab());
-  return { ...tab, seen, stop: () => scope.stop() };
+  return { ...tab, visible, meCalls, stop: () => scope.stop() };
 }
 
-test('Manage tab refresh checks the shortcut against the freshly fetched account', async () => {
-  const tab = loadComposable();
+test('Manage tab is visible on first paint from the stored shortcut, without any me request', () => {
+  const tab = loadTab({ stored: true });
   try {
-    await tab.refresh();
-    assert.deepEqual(tab.seen, [me]);
-    assert.equal(tab.isVisible.value, false);
+    assert.equal(tab.isVisible.value, true);
+    assert.equal(tab.meCalls.count, 0);
   } finally {
     tab.stop();
   }
 });
 
-test('Manage tab refresh hides the tab when the account check fails', async () => {
-  const h = harness({
-    '@/app/data/api/auth.api': { meRequest: async () => { throw Error('offline'); } },
-    '@/app/core/services/president-shortcut.service': { hasPresidentShortcut: () => true },
-  });
-  const scope = effectScope();
+test('refresh re-reads the stored shortcut synchronously so a bounced president loses the tab', () => {
+  const tab = loadTab({ stored: true });
   try {
-    const tab = scope.run(() => h.load('modules/student/composables/use-president-shortcut-tab.ts').usePresidentShortcutTab());
-    await tab.refresh();
+    assert.equal(tab.isVisible.value, true);
+    tab.visible.value = false;
+    tab.refresh();
     assert.equal(tab.isVisible.value, false);
+    assert.equal(tab.meCalls.count, 0);
   } finally {
-    scope.stop();
+    tab.stop();
   }
 });

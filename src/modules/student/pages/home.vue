@@ -19,7 +19,7 @@ import {
 } from '@/app/data/models/volunteer-current-assignment.models';
 import { meRequest, updateProfileNameRequest, updateProfileRequest } from '@/app/data/api/auth.api';
 import { getActivePresidentRole, type OrgRoleSummary } from '@/app/data/models/president.models';
-import { hasPresidentShortcut } from '@/app/core/services/president-shortcut.service';
+import { usePresidentShortcutTab } from '../composables/use-president-shortcut-tab';
 import { startPendingVerification } from '@/app/core/services/pending-verification.service';
 import type { AuthMeResponse } from '@/app/data/models/auth.models';
 import {
@@ -37,7 +37,7 @@ const {
   load: loadCurrentAssignment,
 } = useCurrentAssignment();
 const presidentRole = ref<OrgRoleSummary | null>(null);
-const showPresidentTab = ref(false);
+const { isVisible: showPresidentTab, refresh: refreshPresidentShortcut } = usePresidentShortcutTab();
 const account = ref<AuthMeResponse | null>(null);
 const writingEnabled = ref(false);
 const unregisterWritingReset = registerWritingStateReset(() => {
@@ -99,12 +99,10 @@ async function loadAccount() {
     if (!isWritingStateCurrent(generation)) return;
     account.value = response;
     presidentRole.value = getActivePresidentRole(response.organization_roles);
-    showPresidentTab.value = hasPresidentShortcut(response);
   } catch {
     if (!isWritingStateCurrent(generation)) return;
     account.value = null;
     presidentRole.value = null;
-    showPresidentTab.value = false;
   } finally {
     if (isWritingStateCurrent(generation)) isLoadingAccount.value = false;
   }
@@ -459,6 +457,7 @@ onMounted(() => {
   loadCompetitionProfiles();
   void loadCurrentAssignment();
   loadAccount();
+  refreshPresidentShortcut();
 });
 
 // navigateBack from the shift page does not remount — refresh on show so the
@@ -467,6 +466,8 @@ onShow(() => {
   loadWritingAvailability();
   void loadCurrentAssignment();
   loadAccount();
+  // A bounced president clears the stored shortcut before reLaunching here.
+  refreshPresidentShortcut();
 });
 </script>
 
