@@ -63,7 +63,7 @@ function formatType(type: string): string {
 }
 
 onShow(() => {
-  void refreshPresidentShortcut();
+  refreshPresidentShortcut();
   void loadProgressList();
 });
 

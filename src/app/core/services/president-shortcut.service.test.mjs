@@ -2,26 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { harness } from '../../../modules/student/tests/social-harness.mjs';
 
-const president = {
-  id: 'user-president',
-  email: 'president@example.edu',
-  organization_roles: [
-    { org_id: 1, org_name: 'Robotics Club', role: 'PRESIDENT', is_active: true },
-  ],
-};
-const nonPresident = {
-  id: 'user-student',
-  email: 'student@example.edu',
-  organization_roles: [],
-};
-const otherPresident = {
-  id: 'user-other-president',
-  email: 'other@example.edu',
-  organization_roles: [
-    { org_id: 2, org_name: 'Debate Society', role: 'PRESIDENT', is_active: true },
-  ],
-};
-
 function loadService() {
   const storage = new Map();
   const service = harness({
@@ -34,31 +14,35 @@ function loadService() {
   return { service, storage };
 }
 
-test('Manage shortcut is offered to the verified president it was remembered for', () => {
+test('Manage shortcut is visible from the stored record without re-checking the role', () => {
   const { service } = loadService();
 
-  service.rememberPresidentShortcut(president);
+  service.rememberPresidentShortcut();
 
-  assert.equal(service.hasPresidentShortcut(president), true);
+  assert.equal(service.hasPresidentShortcut(), true);
 });
 
-test('Manage shortcut is hidden from a non-president even with a stored shortcut', () => {
+test('removing the shortcut hides the Manage tab on the next check', () => {
   const { service } = loadService();
-  service.rememberPresidentShortcut(president);
+  service.rememberPresidentShortcut();
 
-  assert.equal(service.hasPresidentShortcut(nonPresident), false);
+  service.removePresidentShortcut();
+
+  assert.equal(service.hasPresidentShortcut(), false);
 });
 
-test('Manage shortcut is hidden from a different user, even another verified president', () => {
-  const { service } = loadService();
-  service.rememberPresidentShortcut(president);
+test('expired shortcut is removed and hidden', () => {
+  const { service, storage } = loadService();
+  storage.set('cams.president.managementShortcut', { expiresAt: Date.now() - 1 });
 
-  assert.equal(service.hasPresidentShortcut(otherPresident), false);
+  assert.equal(service.hasPresidentShortcut(), false);
+  assert.equal(storage.size, 0);
 });
 
-test('Manage shortcut is hidden when the stored shortcut belongs to no recognizable user', () => {
-  const { service } = loadService();
-  service.rememberPresidentShortcut({ organization_roles: president.organization_roles });
+test('malformed shortcut is removed and hidden', () => {
+  const { service, storage } = loadService();
+  storage.set('cams.president.managementShortcut', { expiresAt: 'nope' });
 
-  assert.equal(service.hasPresidentShortcut(president), false);
+  assert.equal(service.hasPresidentShortcut(), false);
+  assert.equal(storage.size, 0);
 });

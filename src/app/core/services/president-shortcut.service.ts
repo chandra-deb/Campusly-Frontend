@@ -1,25 +1,17 @@
-import type { AuthMeResponse } from '@/app/data/models/auth.models';
-import { getActivePresidentRole } from '@/app/data/models/president.models';
 import { STORAGE_KEYS } from '@/app/core/constants/storage-keys';
 import { getStorageValue, removeStorageValue, setStorageValue } from './storage.service';
 
 interface PresidentShortcutRecord {
-    userIdentity: string;
     expiresAt: number;
 }
 
-function getUserIdentity(user: AuthMeResponse): string | null {
-    if (user.id != null && String(user.id).trim()) return `id:${String(user.id).trim()}`;
-    if (user.email?.trim()) return `email:${user.email.trim().toLowerCase()}`;
-    const studentId = user.student_id ?? user.student_profile?.student_id;
-    if (studentId?.trim()) return `student:${studentId.trim().toLowerCase()}`;
-    return null;
-}
-
-export function rememberPresidentShortcut(user: AuthMeResponse): void {
-    const userIdentity = getUserIdentity(user);
-    if (!userIdentity) return;
-
+/**
+ * The shortcut is only a UI hint: it decides whether the Manage tab is shown.
+ * Authorization is enforced by the backend, which rejects non-presidents with
+ * a 403. That rejection is handled by `bounceOutOfPresidentArea`, which removes
+ * this shortcut so the tab disappears for good.
+ */
+export function rememberPresidentShortcut(): void {
     const expiry = new Date();
     const originalDay = expiry.getDate();
     expiry.setDate(1);
@@ -27,30 +19,26 @@ export function rememberPresidentShortcut(user: AuthMeResponse): void {
     const lastDayOfExpiryMonth = new Date(expiry.getFullYear(), expiry.getMonth() + 1, 0).getDate();
     expiry.setDate(Math.min(originalDay, lastDayOfExpiryMonth));
 
-    const record: PresidentShortcutRecord = {
-        userIdentity,
+    setStorageValue(STORAGE_KEYS.PRESIDENT_MANAGEMENT_SHORTCUT, {
         expiresAt: expiry.getTime(),
-    };
-    setStorageValue(STORAGE_KEYS.PRESIDENT_MANAGEMENT_SHORTCUT, record);
+    } satisfies PresidentShortcutRecord);
 }
 
-export function hasPresidentShortcut(user: AuthMeResponse): boolean {
-    // Re-confirm the actual role rather than trusting a persisted shortcut alone.
-    if (!getActivePresidentRole(user.organization_roles)) return false;
+export function removePresidentShortcut(): void {
+    removeStorageValue(STORAGE_KEYS.PRESIDENT_MANAGEMENT_SHORTCUT);
+}
 
-    const userIdentity = getUserIdentity(user);
-    if (!userIdentity) return false;
-
+export function hasPresidentShortcut(): boolean {
     const record = getStorageValue<PresidentShortcutRecord>(STORAGE_KEYS.PRESIDENT_MANAGEMENT_SHORTCUT);
-    if (!record || typeof record.userIdentity !== 'string' || !Number.isFinite(record.expiresAt)) {
-        removeStorageValue(STORAGE_KEYS.PRESIDENT_MANAGEMENT_SHORTCUT);
+    if (!record || !Number.isFinite(record.expiresAt)) {
+        removePresidentShortcut();
         return false;
     }
 
     if (record.expiresAt <= Date.now()) {
-        removeStorageValue(STORAGE_KEYS.PRESIDENT_MANAGEMENT_SHORTCUT);
+        removePresidentShortcut();
         return false;
     }
 
-    return record.userIdentity === userIdentity;
+    return true;
 }

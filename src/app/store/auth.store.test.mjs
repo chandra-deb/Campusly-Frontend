@@ -31,6 +31,10 @@ const pendingVerification = {
   clearPendingVerification() {},
 };
 const webpushr = { rememberWebpushrUser };
+const presidentShortcut = {
+  cleared: 0,
+  removePresidentShortcut: () => { presidentShortcut.cleared++; },
+};
 
 const source = readFileSync(new URL('./auth.store.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -43,6 +47,7 @@ new Function('require', 'module', 'exports', compiled)((specifier) => {
   if (specifier === '@/app/core/services/pending-verification.service') return pendingVerification;
   if (specifier === '@/app/data/api/auth.api') return tokens;
   if (specifier === '@/app/core/services/webpushr.service') return webpushr;
+  if (specifier === '@/app/core/services/president-shortcut.service') return presidentShortcut;
   throw new Error(`Unexpected dependency: ${specifier}`);
 }, module, module.exports);
 const store = module.exports.useAuthStore();
@@ -76,4 +81,11 @@ test('login clears the previously remembered Webpushr user on account switch', a
 
   assert.equal(globalThis.window.__CAMS_CURRENT_USER__, null);
   assert.deepEqual(calls, [['attributes', { cams_user_id: UUID }]]);
+});
+
+test('logout and login clear the president Manage shortcut for the departing account', async () => {
+  presidentShortcut.cleared = 0;
+  store.logout();
+  await store.login('student@nuist.edu.cn', 'password');
+  assert.equal(presidentShortcut.cleared, 2);
 });

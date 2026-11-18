@@ -1,16 +1,14 @@
 import { ref } from 'vue';
-import { meRequest } from '@/app/data/api/auth.api';
 import { hasPresidentShortcut } from '@/app/core/services/president-shortcut.service';
 
 export function usePresidentShortcutTab() {
-    const isVisible = ref(false);
+    // Seed synchronously from the persisted shortcut so the tab is present on
+    // first paint. No per-tab /me request: the backend is the authority, and a
+    // rejected president request clears the shortcut via the bounce handler.
+    const isVisible = ref(hasPresidentShortcut());
 
-    async function refresh(): Promise<void> {
-        try {
-            isVisible.value = hasPresidentShortcut(await meRequest());
-        } catch {
-            isVisible.value = false;
-        }
+    function refresh(): void {
+        isVisible.value = hasPresidentShortcut();
     }
 
     return { isVisible, refresh };

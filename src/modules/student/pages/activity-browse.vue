@@ -103,7 +103,7 @@ function openActivityDetail(activity: ActivitySummary) {
 }
 
 onShow(() => {
-  void refreshPresidentShortcut();
+  refreshPresidentShortcut();
   discovery.setVisible(true);
   void discovery.load();
 });
