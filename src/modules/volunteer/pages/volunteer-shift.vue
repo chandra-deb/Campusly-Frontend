@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
-import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
+import { onHide, onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import UQRCode from 'uqrcodejs';
+import { getActivityDetailForStudent } from '@/app/data/api/activities.api';
 import { ApiError } from '@/app/data/api/http.client';
 import {
     endVolunteerShift,
     getVolunteerRecentScans,
     markManualAttendance,
+    resolveVolunteerActivityId,
     searchRegisteredStudents,
     startVolunteerShift,
 } from '@/app/data/api/volunteer.api';
@@ -42,6 +44,8 @@ type ShiftPhase = 'pre' | 'starting' | 'active' | 'error';
 const QR_SIZE = 248;
 
 const sessionId = ref<number | null>(null);
+const activityId = ref(0);
+const registeredCount = ref(0);
 const phase = ref<ShiftPhase>('pre');
 const errorMessage = ref('');
 const canTakeOver = ref(false);
@@ -102,6 +106,14 @@ let manualSearchSeq = 0;
 
 const activityTitle = computed(() => shiftInfo.value?.activityTitle ?? 'Activity');
 const sessionNumber = computed(() => shiftInfo.value?.sessionNumber ?? 1);
+
+/** Scans vs registered students, clamped so a stale count can't exceed 100%. */
+const attendancePercent = computed((): number => {
+    if (registeredCount.value <= 0) {
+        return 0;
+    }
+    return Math.min(100, Math.round((totalScanCount.value / registeredCount.value) * 100));
+});
 
 /** Feed shows latest 10 only — container scrolls internally, page stays put. */
 const visibleScans = computed((): VolunteerScan[] => scans.value.slice(0, 10));
@@ -384,6 +396,26 @@ function currentBaseUrl(): string {
     return resolveQrBaseUrl(configured, origin);
 }
 
+/** Best-effort denominator for the on-screen attendance percentage. The link
+ *  into this page usually carries activityId; when it doesn't (e.g. the home
+ *  shortcut), resolve the owning activity once from the session. */
+async function loadRegisteredCount(): Promise<void> {
+    try {
+        let id = activityId.value;
+        if (!id && sessionId.value != null) {
+            id = (await resolveVolunteerActivityId(sessionId.value)) ?? 0;
+        }
+        if (!id) {
+            return;
+        }
+        const detail = await getActivityDetailForStudent(id);
+        registeredCount.value = Math.max(0, detail.current_participants ?? 0);
+    } catch {
+        // Supplementary info only — the bar falls back to "—" total / 0%.
+        registeredCount.value = 0;
+    }
+}
+
 function pickDisplayWindow(windows: ActiveWindow[], now: number): ActiveWindow | null {
     const displayable = windows.filter((w) => shouldDisplayWindow(w, windows, now));
     return displayable.find((w) => isWindowOpen(w, now)) ?? displayable[0] ?? null;
@@ -632,6 +664,7 @@ async function startShift(): Promise<void> {
         driftInfo.value = detectClockDrift(info.serverTime, localSyncMs.value, Date.now());
         startRotationTimer();
         startFeedPolling();
+        void loadRegisteredCount();
         void acquireWakeLock();
         phase.value = 'active';
     } catch (error) {
@@ -676,6 +709,7 @@ async function confirmEndShift(): Promise<void> {
         await releaseWakeLock();
         secretKey.value = '';
         currentQrUrl.value = '';
+        registeredCount.value = 0;
         closeManualSearch();
         showMarkConfirm.value = false;
         manualTarget.value = null;
@@ -708,11 +742,27 @@ function manualRefresh(): void {
     uni.stopPullDownRefresh();
 }
 
+/** On desktop this page opts out of the global 900px frame (see App.vue).
+ *  Scoped only by a body class so every other page — and all small screens —
+ *  keep the shared layout unchanged. */
+function setFullscreenFrame(active: boolean): void {
+    if (typeof document === 'undefined') {
+        return;
+    }
+    document.body.classList.toggle('volunteer-shift-fullscreen', active);
+}
+
 onLoad((query = {}) => {
+    setFullscreenFrame(true);
     const safeQuery = query as Record<string, unknown>;
     const raw = safeQuery.sessionId ?? safeQuery.session_id ?? safeQuery.w;
     const parsed = typeof raw === 'string' ? Number.parseInt(raw, 10) : Number(raw);
     sessionId.value = Number.isFinite(parsed) ? (parsed as number) : null;
+    const rawActivity = safeQuery.activityId ?? safeQuery.activity_id ?? '';
+    const parsedActivity =
+        typeof rawActivity === 'string' ? Number.parseInt(rawActivity, 10) : Number(rawActivity);
+    activityId.value =
+        Number.isFinite(parsedActivity) && parsedActivity > 0 ? (parsedActivity as number) : 0;
     if (typeof window !== 'undefined') {
         isOnline.value = window.navigator.onLine !== false;
     }
@@ -725,11 +775,20 @@ onLoad((query = {}) => {
     }
 });
 
+onShow(() => {
+    setFullscreenFrame(true);
+});
+
+onHide(() => {
+    setFullscreenFrame(false);
+});
+
 onPullDownRefresh(() => {
     manualRefresh();
 });
 
 onUnmounted(() => {
+    setFullscreenFrame(false);
     stopRotationTimer();
     stopFeedPolling();
     if (manualDebounce !== null) {
@@ -752,6 +811,7 @@ onUnmounted(() => {
     // Secrets die with the page.
     secretKey.value = '';
     currentQrUrl.value = '';
+    registeredCount.value = 0;
 });
 </script>
 
@@ -868,6 +928,20 @@ onUnmounted(() => {
                             <text class="countdown-label">tap QR to enlarge</text>
                         </view>
                         <text class="brightness-hint">Tip: set screen brightness to max for easy scanning</text>
+
+                        <!-- Desktop-only: replaces the two hints above via the >=900px media query. -->
+                        <view class="attendance-progress">
+                            <view class="attendance-progress-head">
+                                <text class="attendance-progress-label">Attendance</text>
+                                <text class="attendance-progress-count">
+                                    {{ totalScanCount }} / {{ registeredCount || '—' }} students
+                                </text>
+                                <text class="attendance-progress-percent">{{ attendancePercent }}%</text>
+                            </view>
+                            <view class="attendance-track">
+                                <view class="attendance-fill" :style="{ width: attendancePercent + '%' }" />
+                            </view>
+                        </view>
                     </view>
                 </view>
 
@@ -1404,6 +1478,82 @@ onUnmounted(() => {
     color: $text-hint;
 }
 
+// Hidden on purpose: only the >=900px kiosk layout swaps the QR hints for
+// this live attendance meter. Mobile keeps its original, untouched look.
+.attendance-progress {
+    display: none;
+}
+
+.attendance-progress-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+}
+
+.attendance-progress-label {
+    font-size: 15px;
+    font-weight: 700;
+    color: $text-primary;
+}
+
+.attendance-progress-count {
+    flex: 1;
+    text-align: center;
+    font-size: 14px;
+    color: $text-secondary;
+    font-variant-numeric: tabular-nums;
+}
+
+.attendance-progress-percent {
+    font-size: 26px;
+    font-weight: 800;
+    color: $primary;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 14px rgba(230, 57, 70, 0.3);
+}
+
+.attendance-track {
+    height: 12px;
+    margin-top: $spacing-sm;
+    border-radius: $radius-full;
+    background: rgba(15, 23, 42, 0.08);
+    box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.12);
+    overflow: hidden;
+}
+
+.attendance-fill {
+    position: relative;
+    height: 100%;
+    border-radius: $radius-full;
+    // Static signature red→orange gradient, always rendered across the whole
+    // bar. The moving highlight lives in ::after so it never reads as blocks.
+    background: $button-gradient;
+    box-shadow: 0 0 16px rgba(230, 57, 70, 0.95), 0 0 34px rgba(255, 140, 66, 0.6);
+    overflow: hidden;
+    transition: width 0.6s ease;
+}
+
+.attendance-fill::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.6) 50%, transparent 100%);
+    transform: translateX(-100%);
+    animation: attendance-shimmer 2.5s ease-in-out infinite;
+}
+
+@keyframes attendance-shimmer {
+    from {
+        transform: translateX(-100%);
+    }
+    to {
+        transform: translateX(100%);
+    }
+}
+
 .feed-section {
     background: $surface;
     border-radius: $radius-md;
@@ -1627,12 +1777,16 @@ onUnmounted(() => {
     }
 }
 
-// Big screens (>=900px): mirror Flutter volunteer_qr_view desktop layout —
-// QR left (flex 5, up to ~380px), scan feed right (flex 4, scrollable).
+// Big screens (>=900px): kiosk-style QR view. The global 900px frame is
+// lifted for this page (see App.vue + setFullscreenFrame), so the page owns
+// the whole viewport: the QR is scaled as large as the screen allows on the
+// left, and the scan feed runs the full height on the right.
+// Everything below is desktop-only — the small-screen layout is untouched.
 @media (min-width: 900px) {
     .volunteer-shift-page {
         display: flex;
         flex-direction: column;
+        height: 100vh;
     }
 
     .status-card {
@@ -1642,18 +1796,27 @@ onUnmounted(() => {
     }
 
     .banner {
-        max-width: 1120px;
-        margin-left: auto;
-        margin-right: auto;
+        max-width: none;
+        margin-left: 24px;
+        margin-right: 24px;
     }
 
     .shift-header {
-        max-width: 1120px;
-        margin: 0 auto;
+        max-width: none;
+        margin: 0;
+        padding: 16px 32px 0;
         box-sizing: border-box;
         display: flex;
         align-items: center;
-        gap: $spacing-md;
+        gap: 20px;
+    }
+
+    .shift-activity {
+        font-size: 26px;
+    }
+
+    .shift-session {
+        font-size: 15px;
     }
 
     .shift-title-block {
@@ -1673,21 +1836,25 @@ onUnmounted(() => {
     .shift-body {
         flex: 1;
         display: flex;
-        align-items: center;
-        gap: $spacing-md;
-        max-width: 1120px;
+        align-items: stretch;
+        gap: 24px;
+        max-width: none;
         width: 100%;
-        margin: 0 auto;
-        padding: $spacing-md $spacing-md $spacing-lg;
+        margin: 0;
+        padding: 8px 32px 12px;
         box-sizing: border-box;
+        min-height: 0;
     }
 
     .shift-main {
-        flex: 5;
+        flex: 1 1 auto;
         display: flex;
         justify-content: center;
         align-items: center;
         min-width: 0;
+        min-height: 0;
+        border-radius: 28px;
+        background: radial-gradient(circle at center, rgba(255, 255, 255, 0.8) 0%, rgba(255, 255, 255, 0) 62%);
     }
 
     .shift-main .qr-section,
@@ -1702,33 +1869,59 @@ onUnmounted(() => {
     }
 
     .qr-section {
-        padding: $spacing-md;
+        padding: 12px;
         justify-content: center;
     }
 
+    .countdown-row,
+    .brightness-hint {
+        display: none;
+    }
+
+    .attendance-progress {
+        display: block;
+        width: 100%;
+        max-width: 560px;
+        margin-top: 16px;
+    }
+
+    .qr-card {
+        padding: 12px;
+        border-radius: 24px;
+        box-shadow: 0 24px 70px rgba(15, 23, 42, 0.18);
+    }
+
+    // The feed takes just 20vw on the right, so the QR gets nearly the whole
+    // screen. It is bounded only by the height left after the header chrome or
+    // by the remaining width — no hard px ceiling.
     .qr-grid,
     .qr-error {
-        width: clamp(240px, 30vw, 380px);
-        height: clamp(240px, 30vw, 380px);
+        width: min(72vh, calc(80vw - 160px));
+        height: min(72vh, calc(80vw - 160px));
     }
 
     .qr-grid-large {
-        width: 360px;
-        height: 360px;
+        width: min(88vh, 84vw);
+        height: min(88vh, 84vw);
     }
 
     .feed-section {
-        flex: 4;
+        flex: 0 0 20vw;
         min-width: 0;
         margin: 0;
-        align-self: center;
-        height: 560px;
-        max-height: calc(100vh - 220px);
+        align-self: stretch;
+        height: auto;
+        max-height: none;
+        padding: 20px;
     }
 
     .feed-list {
         flex: 1;
         max-height: none;
+    }
+
+    .feed-item {
+        padding: 12px 0;
     }
 }
 </style>

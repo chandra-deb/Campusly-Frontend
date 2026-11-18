@@ -175,6 +175,16 @@ uni-page {
   background: $background;
 }
 
+/* The volunteer QR page is a large-screen, kiosk-style view: on wide screens
+   it opts out of the global content cap via a body class toggled by the page.
+   Small screens keep the shared frame untouched. */
+@media (min-width: 900px) {
+  body.volunteer-shift-fullscreen uni-page {
+    max-width: none;
+    margin: 0;
+  }
+}
+
 /* primary buttons follow the DESIGN.md signature gradient
    (plain and disabled states keep uview's flat treatment) */
 .u-button--primary:not(.u-button--plain):not(.u-button--disabled) {
