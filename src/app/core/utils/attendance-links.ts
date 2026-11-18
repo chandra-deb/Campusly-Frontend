@@ -50,3 +50,63 @@ export function buildVolunteerAttendanceLink(
     return `${stripTrailingSlash(baseUrl)}${VOLUNTEER_ATTENDANCE_PATH}?${params.toString()}`;
 }
 
+function scanParams(raw: string): URLSearchParams | null {
+    const text = raw.trim();
+    if (!text) {
+        return null;
+    }
+    try {
+        const url = new URL(text);
+        if (url.search) {
+            return url.searchParams;
+        }
+        return null;
+    } catch {
+        // Not an absolute URL — accept relative links and bare query strings.
+    }
+    const query = text.startsWith('?') ? text.slice(1)
+        : text.includes('?') ? (text.split('?')[1] ?? '')
+        : text;
+    if (!query.includes('=')) {
+        return null;
+    }
+    const params = new URLSearchParams(query);
+    return params.size > 0 ? params : null;
+}
+
+/**
+ * Validates a decoded QR payload and returns the query string to forward to
+ * the attendance confirmation page — the same params the WeChat `/a` deep
+ * link produces. Returns null for unrelated or incomplete QR text. The token
+ * itself is never parsed or re-signed; the server validates it on confirm.
+ */
+export function parseAttendanceScanQuery(raw: string): string | null {
+    const params = scanParams(raw);
+    if (!params) {
+        return null;
+    }
+    const type = params.get('t') ?? '';
+    const forwarded = new URLSearchParams();
+    if (type === 'v') {
+        const windowId = Number(params.get('w'));
+        const volunteerId = Number(params.get('v'));
+        const token = params.get('k') ?? '';
+        if (!Number.isInteger(windowId) || windowId <= 0 ||
+            !Number.isInteger(volunteerId) || volunteerId <= 0 || !token) {
+            return null;
+        }
+        forwarded.set('t', 'v');
+        forwarded.set('w', String(windowId));
+        forwarded.set('v', String(volunteerId));
+        forwarded.set('k', token);
+        return forwarded.toString();
+    }
+    const token = params.get('token') ??
+        ((type === 's' || type === 'r') ? (params.get('k') ?? '') : '');
+    if (!token) {
+        return null;
+    }
+    forwarded.set('token', token);
+    return forwarded.toString();
+}
+
