@@ -10,6 +10,10 @@
         "usingComponents" : true,
         "nvueStyleCompiler" : "uni-app",
         "compilerVersion" : 3,
+        /* 原生插件配置（TPNS Android 推送桥接，见 nativeplugins/cams-tpns） */
+        "nativePlugins" : {
+            "cams-tpns" : {}
+        },
         "splashscreen" : {
             "alwaysShowBeforeRender" : true,
             "waiting" : true,
