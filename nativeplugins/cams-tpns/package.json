@@ -1,0 +1,26 @@
+{
+  "name": "cams-tpns",
+  "id": "cams-tpns",
+  "version": "1.0.0",
+  "description": "TPNS Android push bridge for the CAMS uni-app client (contract scaffold).",
+  "platforms": ["android"],
+  "tpnsSdkVersion": "1.4.4.12-release",
+  "android": {
+    "package": "com.campusly.tpns",
+    "minSdkVersion": 21,
+    "plugins": [
+      {
+        "class": "com.campusly.tpns.TpnsModule",
+        "methods": [
+          "init",
+          "getToken",
+          "bindAccount",
+          "unbindAccount",
+          "onMessage"
+        ]
+      }
+    ]
+  },
+  "license": "UNLICENSED",
+  "author": "Campusly"
+}

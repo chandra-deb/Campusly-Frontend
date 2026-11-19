@@ -25,3 +25,6 @@ dist
 *.sw?.worktrees/
 .worktrees/
 .superpowers/
+
+# TPNS local credentials (never commit)
+hbuilderx/secrets/
