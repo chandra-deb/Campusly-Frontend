@@ -102,6 +102,16 @@ export const PRESIDENT_ENDPOINTS = {
         `/organizations/${orgId}/students/${studentId}/activities`,
 } as const;
 
+export const AI_ENDPOINTS = {
+    CHAT: (orgId: number | string) => `/ai/chat?org_id=${orgId}`,
+} as const;
+
+// The browser only ever talks to our own backend; the backend holds the Groq
+// key and forwards the audio. No audio is stored or tracked on either side.
+export const SPEECH_STT_CONFIG = {
+    ENDPOINT: `${API_CONFIG.BASE_URL}/ai/transcribe`,
+} as const;
+
 export const SPECIAL_CHECK_ENDPOINTS = {
     WINDOW_OPEN: (activityId: number | string) => `/activities/${activityId}/special-checks/window/open`,
     WINDOW_CLOSE: (activityId: number | string) => `/activities/${activityId}/special-checks/window/close`,

@@ -8,6 +8,7 @@ import type { ActivityDetailWithSessions, AttendanceWindow, PresidentActivitySes
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
 import PresidentVolunteerManager from '../components/president-volunteer-manager.vue';
+import PresidentAiChat from '../components/president-ai-chat.vue';
 
 type ActivityTab = 'ALL' | 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
 type WindowPhase = 'live' | 'scheduled' | 'stopped' | 'past';
@@ -43,6 +44,7 @@ const priorityWindows = ref<AttendanceWindow[]>([]);
 const attendanceDuration = ref('30');
 const windowAction = ref<WindowAction | null>(null);
 const createFormOpen = ref(false);
+const aiChatOpen = ref(false);
 const more = ref(true);
 const now = ref(Date.now());
 let skip = 0;
@@ -423,6 +425,7 @@ onUnload(() => {
         <text class="head-date">{{ todayLabel }}</text>
       </view>
       <view class="head-actions">
+        <up-button class="head-action-button" size="small" :plain="true" shape="circle" icon="chat" aria-label="AI assistant" title="AI assistant" @click="aiChatOpen = true" />
         <up-button class="head-action-button" size="small" :plain="true" shape="circle" icon="search" aria-label="Find student" title="Find student" @click="findStudent" />
         <up-button class="head-action-button" size="small" :plain="true" shape="circle" icon="lock" aria-label="Blocks" title="Blocks" @click="openBlocks" />
         <up-button class="head-action-button" type="primary" size="small" shape="circle" icon="plus" aria-label="Create activity" title="Create activity" @click="createActivity" />
@@ -648,6 +651,8 @@ onUnload(() => {
       <up-tabbar-item text="Manage" icon="setting" :name="3" />
       <up-tabbar-item text="Me" icon="account" :name="2" />
     </up-tabbar>
+
+    <PresidentAiChat v-if="aiChatOpen && org" :org-id="org.orgId" @close="aiChatOpen = false" />
   </view>
 </template>
 

@@ -1,3 +1,8 @@
+# Local environment / secrets
+.env
+.env.local
+.env.*.local
+
 # Logs
 camps_app
 logs
