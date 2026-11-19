@@ -12,8 +12,11 @@ targeted pushes. The Android build is packaged through HBuilderX cloud packaging
 with a standard base (`hbuilderx/android-pack.json`, `iscustom: false`) and has no
 native Gradle project.
 
-The user has an existing Tencent Cloud TPNS product/app with AccessKey (AK) and
-SecretKey (SK) ready. The goal is to make the Android app receive TPNS pushes
+The user has an existing Tencent Cloud TPNS application (`Campusly Native-Android`,
+package `com.campusly.app`, AccessID `1530005960`, region `app-hongkong-1` on the
+international console) and supplied a `tpns-configs.json` with the client
+`access_id` / `access_key` for SDK version `1.4.4.12-release`. The server-side
+SecretKey is not in that file and remains backend-only. The goal is to make the Android app receive TPNS pushes
 targeted at the signed-in CAMS user, **without storing raw device tokens in the
 CAMS backend** — the TPNS equivalent of Webpushr's `cams_user_id` attribute is
 TPNS **account binding**, with the account name set to the CAMS `User.id`.
@@ -60,19 +63,26 @@ Key properties:
 
 ### 3.1 Native plugin — `nativeplugins/cams-tpns/`
 - `package.json` — plugin id `cams-tpns`, name, version, `platforms: ["android"]`.
-  Pin the TPNS SDK version in the plugin metadata; do not rely on a floating version.
-- `android/` — TPNS SDK AAR (or a declared Gradle dependency per uni-app plugin spec)
-  plus the bridge module implementing these JS methods:
-  - `init(options)` — set AK/SK, debug flag, notification channel config; register push.
+  Pin the TPNS SDK version to `1.4.4.12-release` (from `tpns-configs.json`).
+- `android/` — TPNS SDK AAR for `1.4.4.12-release` (or a declared Gradle dependency
+  per uni-app plugin spec) plus the bridge module implementing these JS methods:
+  - `init(options)` — initialize with `access_id` / `access_key`, set debug flag
+    and notification channel config; register push.
   - `getToken(callback)` — return the TPNS access token (diagnostics only; not sent to CAMS).
   - `bindAccount(account, callback)` / `unbindAccount(account, callback)`.
   - `onMessage(handler)` — native → JS event for received/tapped notifications.
+- **Config placement risk:** the console's Quick Integration assumes a native
+  Gradle `app/` module and asks for `tpns-configs.json` at that module's root. This
+  project has no such module. The plugin must replicate the effect — bundle the
+  config in plugin assets and/or set the equivalent manifest meta-data / call the
+  SDK init API — verified against SDK 1.4.4.12-release before client code is written.
 - Add TPNS-required permissions and `POST_NOTIFICATIONS` (Android 13+) to the
   plugin's Android manifest; they merge into the app manifest at packaging time.
-- Credentials: AK/SK are consumed at packaging time from an untracked local config
-  (path added to `.gitignore`), not hardcoded in tracked plugin source. The TPNS
-  client SDK normally embeds AK/SK in the APK; confirm Tencent's current guidance
-  and whether client-side SK can be omitted. Never commit secrets or keystores.
+- Credentials: keep the supplied `tpns-configs.json` in an untracked local path
+  (add it to `.gitignore`, e.g. `hbuilderx/secrets/tpns-configs.json`) and copy it
+  into plugin assets only at packaging time. The client config contains only
+  `access_id` + `access_key` (public client identifiers); the SecretKey is **not**
+  present and remains server-side. Never commit config files, secrets, or keystores.
 
 ### 3.2 Manifest — `src/manifest.json`
 - Add `app-plus.nativePlugins` declaring `cams-tpns` (exact key shape verified
@@ -113,7 +123,8 @@ Mirrors `webpushr.service.ts`:
 ## 4. Data flow and backend contract
 
 ### 4.1 Client flow
-1. `App.vue onLaunch` → `initTpns()`: load plugin, init SDK with AK/SK, register push.
+1. `App.vue onLaunch` → `initTpns()`: load plugin, init SDK with `access_id` /
+   `access_key` from `tpns-configs.json`, register push.
 2. On registration success → `bindAccount(account = String(User.id))`.
 3. `meRequest` / profile update → rebind to current user (handles account switching).
 4. Logout / identity cleared → `unbindAccount(previous)`.
@@ -147,9 +158,10 @@ type TpnsPayload = {
 - Android 13+ notification permission is requested before init; init is gated on any
   existing privacy-consent flow (confirm whether Campusly has one; if not, document
   that as a prerequisite rather than adding an unrelated consent UI).
-- AK/SK handling: untracked local config at packaging time; no secrets in git.
-  Explicitly document the residual risk that a client-side SK is extractable from
-  the APK, and verify current Tencent guidance before release.
+- Client credentials handling: supplied `tpns-configs.json` stays in an untracked
+  local path and is injected at packaging time; never commit it. It contains only
+  `access_id` + `access_key`; the SecretKey is server-side only. Verify current
+  Tencent guidance and regional endpoints for `app-hongkong-1`.
 - Account length: CAMS user ids are UUIDs (~36 chars), within typical TPNS account
   limits; verify the exact limit in the SDK docs.
 
@@ -177,20 +189,28 @@ type TpnsPayload = {
 
 ## 7. Inputs required before implementation
 
-- TPNS AccessKey and SecretKey (provided by user; kept out of git).
-- Confirmation that the TPNS app package is `com.campusly.app`; region (China/global).
-- Confirmation whether a privacy/notification consent flow already exists in the app.
-- Confirmation of a workable native plugin source (existing maintained TPNS plugin,
-  or a wrapper built from Tencent's official AAR).
+- ✅ `tpns-configs.json` supplied (AccessID `1530005960`, client access key, SDK
+  `1.4.4.12-release`); kept out of git. SecretKey stays backend-only.
+- ✅ Package `com.campusly.app` confirmed in the TPNS console; region is Hong Kong
+  (`app-hongkong-1`, international console) — regional SDK endpoints to verify.
+- ⛔ Vendor channels (Mi / HUAWEI / OPPO / Vivo / Honor) are all OFF in the console.
+  Online push works; offline arrival will be limited until vendor channels are
+  enabled — deferred as out of scope for this change.
+- Still needed: confirmation whether a privacy/notification consent flow already
+  exists in the app, and a workable native plugin source (existing maintained TPNS
+  plugin or a wrapper built from Tencent's official AAR).
 
 ## 8. Risks and mitigations
 
 | Risk | Mitigation |
 |---|---|
 | No maintained TPNS uni-app plugin | Fallback: build a thin wrapper around the official AAR (still Route A); if that proves unworkable, escalate Route B. |
+| Console Quick Integration targets a Gradle `app/` module we don't have | Verify early how SDK 1.4.4.12-release loads `tpns-configs.json`; replicate via plugin assets / manifest meta-data before writing client code. |
 | Cloud packaging rejects third-party SDK / dependency conflict | Validate early with a minimal custom base before writing client code. |
-| AK/SK embedded in APK | Keep out of git; document residual risk; verify current guidance. |
+| Config file / client access key committed to git | Keep `tpns-configs.json` in an untracked path; inject at packaging time; `.gitignore` entry; no secrets in repo. |
 | Account binding limits / stale bindings | Unbind on logout; verify limit in docs; UUID ids are short. |
+| No vendor channels enabled (offline delivery limited) | Deferred by design; document in guide; revisit if arrival rate is insufficient. |
+| Regional endpoints for `app-hongkong-1` | Verify against current Tencent docs during implementation. |
 | Cannot verify delivery in CI | Explicit manual device checklist as a release gate. |
 
 ## 9. Acceptance criteria
