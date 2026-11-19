@@ -148,6 +148,36 @@ test('a bind requested before registration is applied when init succeeds', () =>
   assert.deepEqual(calls.filter(([n]) => n === 'bindAccount').map(([, a]) => a), [UUID]);
 });
 
+test('logout before the init callback completes unbinds the previous session account', () => {
+  const { calls, plugin } = installUni({ initSucceeds: false });
+  // A previous session bound UUID; storage survives a cold start.
+  bindTpnsUser({ id: UUID });
+  delete globalThis.__CAMS_TPNS_STATE__;
+  initTpns(); // async registerPush in flight; registered is still false
+  unbindTpnsUser(); // logout before init succeeds must not lose the unbind
+  plugin.completePendingInit({ success: true });
+  assert.deepEqual(calls.filter(([n]) => n === 'unbindAccount').map(([, a]) => a), [UUID]);
+  assert.deepEqual(calls.filter(([n]) => n === 'bindAccount').map(([, a]) => a), []);
+  assert.equal(getBoundTpnsAccount(), null);
+});
+
+test('logout while a bind is in flight unbinds the requested account', () => {
+  const { calls, plugin } = installUni();
+  initTpns(); // init succeeds; registered is true
+  // Hold the bind callback open so the bind is still in flight.
+  plugin.bindAccount = (account, cb) => {
+    calls.push(['bindAccount', account]);
+    plugin.lastBindCallback = cb;
+  };
+  bindTpnsUser({ id: UUID });
+  // The intended account must be visible to unbind synchronously.
+  assert.equal(getBoundTpnsAccount(), UUID);
+  unbindTpnsUser();
+  assert.deepEqual(calls.filter(([n]) => n === 'unbindAccount').map(([, a]) => a), [UUID]);
+  assert.equal(getBoundTpnsAccount(), null);
+  assert.deepEqual(calls.filter(([n]) => n === 'bindAccount').map(([, a]) => a), [UUID]);
+});
+
 test('tpnsRetryDelayMs backs off 500ms then 1000ms and then stops', () => {
   assert.equal(tpnsRetryDelayMs(1), 500);
   assert.equal(tpnsRetryDelayMs(2), 1000);

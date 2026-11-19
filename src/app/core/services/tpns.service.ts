@@ -32,6 +32,7 @@ interface TpnsState {
   registered: boolean;
   boundAccount: string | null;
   pendingAccount: string | null;
+  pendingUnbind: string | null;
   initAttempts: number;
   onMessageRegistered: boolean;
   messageHandler: ((message: TpnsMessage) => void) | null;
@@ -45,6 +46,7 @@ function initialState(): TpnsState {
     registered: false,
     boundAccount: null,
     pendingAccount: null,
+    pendingUnbind: null,
     initAttempts: 0,
     onMessageRegistered: false,
     messageHandler: null,
@@ -137,6 +139,14 @@ function performBind(plugin: TpnsBridge, account: string): void {
   });
 }
 
+function performUnbind(plugin: TpnsBridge, account: string): void {
+  try {
+    plugin.unbindAccount(account, () => { /* ignore result */ });
+  } catch {
+    /* native failure is non-fatal */
+  }
+}
+
 /** Apply the account that was requested before registration completed. */
 function applyDeferredBind(): void {
   const state = getState();
@@ -168,6 +178,14 @@ function doInit(): void {
       try {
         if (result && result.success) {
           state.registered = true;
+          // A logout that happened before registration completed must be
+          // applied to the native side before any deferred bind, otherwise the
+          // previous user's account would stay bound on a shared device.
+          if (state.pendingUnbind) {
+            const account = state.pendingUnbind;
+            state.pendingUnbind = null;
+            performUnbind(plugin, account);
+          }
           applyDeferredBind();
           return;
         }
@@ -257,6 +275,10 @@ export function bindTpnsUser(user: { id?: string | number } | null | undefined):
   const state = getState();
   try {
     if (state.registered) {
+      // Record the intended account synchronously so a logout while the bind
+      // callback is still in flight can unbind it on the native side.
+      state.boundAccount = account;
+      writeStoredAccount(account);
       performBind(plugin, account);
     } else {
       state.pendingAccount = account;
@@ -278,15 +300,18 @@ export function unbindTpnsUser(): void {
   if (!account) {
     return;
   }
-  const plugin = getPlugin();
-  if (!plugin || !state.registered) {
+  // Registration may still be in flight (e.g. logout on a cold start, before
+  // registerPush's callback fires). Defer the native unbind until then so the
+  // old account is not silently left bound on TPNS.
+  if (!state.registered) {
+    state.pendingUnbind = account;
     return;
   }
-  try {
-    plugin.unbindAccount(account, () => { /* ignore result */ });
-  } catch {
-    /* native failure is non-fatal */
+  const plugin = getPlugin();
+  if (!plugin) {
+    return;
   }
+  performUnbind(plugin, account);
 }
 
 /** The account currently bound on the TPNS side, if any. */
