@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue';
 import { rememberWebpushrUser } from '@/app/core/services/webpushr.service';
+import { unbindTpnsUser } from '@/app/core/services/tpns.service';
 import { clearTokens, getTokens, hydrateTokensFromStorage, saveTokens } from '@/app/core/services/token.service';
 import { clearPendingVerification, getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
 import { removePresidentShortcut } from '@/app/core/services/president-shortcut.service';
@@ -35,6 +36,7 @@ async function login(email: string, password: string): Promise<void> {
     tokens.value = session;
     user.value = null;
     rememberWebpushrUser(null);
+    unbindTpnsUser();
 }
 
 async function registerStudent(payload: RegisterStudentRequest): Promise<ApiMessageResponse> {
@@ -84,6 +86,7 @@ function logout(): void {
     tokens.value = null;
     user.value = null;
     rememberWebpushrUser(null);
+    unbindTpnsUser();
 }
 
 export function useAuthStore() {

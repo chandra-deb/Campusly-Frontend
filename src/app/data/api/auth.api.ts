@@ -1,5 +1,6 @@
 import { API_CONFIG, AUTH_ENDPOINTS } from '@/app/core/constants/api.constants';
 import { rememberWebpushrUser } from '@/app/core/services/webpushr.service';
+import { bindTpnsUser } from '@/app/core/services/tpns.service';
 import { request } from '@/app/data/api/http.client';
 import type {
     ApiMessageResponse,
@@ -44,6 +45,7 @@ export async function meRequest(): Promise<AuthMeResponse> {
         method: 'GET',
     });
     rememberWebpushrUser(profile);
+    bindTpnsUser(profile);
     return profile;
 }
 
@@ -56,6 +58,7 @@ export async function updateProfileRequest(
         data: payload,
     });
     rememberWebpushrUser(profile);
+    bindTpnsUser(profile);
     return profile;
 }
 

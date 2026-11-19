@@ -7,11 +7,15 @@ import { rememberWebpushrUser } from '../core/services/webpushr.service.ts';
 
 const UUID = '550e8400-e29b-41d4-a716-446655440000';
 
+let meRequestCalls = 0;
+const tpns = { unbindCalls: 0, unbindTpnsUser: () => { tpns.unbindCalls += 1; } };
+
 const tokens = {
   async loginRequest() {
     return { access_token: 'a', refresh_token: 'r', token_type: 'bearer' };
   },
   async meRequest() {
+    meRequestCalls += 1;
     return { id: UUID, user_type: 'STUDENT' };
   },
   async registerStudentRequest() { return { message: 'ok' }; },
@@ -47,6 +51,7 @@ new Function('require', 'module', 'exports', compiled)((specifier) => {
   if (specifier === '@/app/core/services/pending-verification.service') return pendingVerification;
   if (specifier === '@/app/data/api/auth.api') return tokens;
   if (specifier === '@/app/core/services/webpushr.service') return webpushr;
+  if (specifier === '@/app/core/services/tpns.service') return tpns;
   if (specifier === '@/app/core/services/president-shortcut.service') return presidentShortcut;
   throw new Error(`Unexpected dependency: ${specifier}`);
 }, module, module.exports);
@@ -60,6 +65,8 @@ function installWebpushr() {
 
 test.afterEach(() => {
   delete globalThis.window;
+  tpns.unbindCalls = 0;
+  meRequestCalls = 0;
 });
 
 test('logout clears the remembered Webpushr user without tagging a new one', async () => {
@@ -88,4 +95,22 @@ test('logout and login clear the president Manage shortcut for the departing acc
   store.logout();
   await store.login('student@nuist.edu.cn', 'password');
   assert.equal(presidentShortcut.cleared, 2);
+});
+
+test('logout() calls unbindTpnsUser() exactly once', () => {
+  store.logout();
+  assert.equal(tpns.unbindCalls, 1);
+});
+
+test('login() calls unbindTpnsUser() exactly once', async () => {
+  await store.login('student@nuist.edu.cn', 'password');
+  assert.equal(tpns.unbindCalls, 1);
+});
+
+test('hydrateSessionFromServer() with a valid user calls meRequest and stores the returned user', async () => {
+  await store.login('student@nuist.edu.cn', 'password'); // establish a session to hydrate
+  meRequestCalls = 0;
+  assert.equal(await store.hydrateSessionFromServer(), true);
+  assert.equal(meRequestCalls, 1);
+  assert.deepEqual(store.user.value, { id: UUID, user_type: 'STUDENT' });
 });

@@ -27,6 +27,8 @@ const constants = {
   },
 };
 const webpushr = { rememberWebpushrUser };
+const tpnsCalls = [];
+const tpns = { bindTpnsUser: (user) => { tpnsCalls.push([user?.id]); } };
 
 const source = readFileSync(new URL('./auth.api.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -37,6 +39,7 @@ new Function('require', 'module', 'exports', compiled)((specifier) => {
   if (specifier === '@/app/data/api/http.client') return http;
   if (specifier === '@/app/core/constants/api.constants') return constants;
   if (specifier === '@/app/core/services/webpushr.service') return webpushr;
+  if (specifier === '@/app/core/services/tpns.service') return tpns;
   throw new Error(`Unexpected dependency: ${specifier}`);
 }, module, module.exports);
 const api = module.exports;
@@ -49,6 +52,7 @@ function installWebpushr() {
 
 test.afterEach(() => {
   delete globalThis.window;
+  tpnsCalls.length = 0;
 });
 
 test('meRequest tags the Webpushr subscriber with the returned user UUID', async () => {
@@ -63,4 +67,16 @@ test('updateProfileRequest re-tags the subscriber with the returned user UUID', 
   response = ME_RESPONSE;
   await api.updateProfileRequest({ name: 'New Name' });
   assert.deepEqual(calls, [['attributes', { cams_user_id: UUID }]]);
+});
+
+test('meRequest binds the returned user UUID as the TPNS account', async () => {
+  response = ME_RESPONSE;
+  await api.meRequest();
+  assert.deepEqual(tpnsCalls, [[UUID]]);
+});
+
+test('updateProfileRequest rebinds the TPNS account', async () => {
+  response = ME_RESPONSE;
+  await api.updateProfileRequest({ name: 'New Name' });
+  assert.deepEqual(tpnsCalls, [[UUID]]);
 });

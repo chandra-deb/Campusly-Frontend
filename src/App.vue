@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onLaunch, onShow, onHide } from "@dcloudio/uni-app";
 import { bootstrapAuthCore } from '@/app/core/bootstrap/auth.bootstrap';
+import { initTpns, setTpnsMessageHandler } from '@/app/core/services/tpns.service';
+import { routeTpnsMessage } from '@/app/core/services/tpns-navigation';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 
 function hasInternalHashRoute(): boolean {
@@ -146,6 +148,11 @@ onLaunch(() => {
   bootstrapAuthCore({
     skipServerHydration: true,
   });
+
+  // #ifdef APP-PLUS
+  initTpns();
+  setTpnsMessageHandler((message) => routeTpnsMessage(message, (url) => uni.reLaunch({ url })));
+  // #endif
 
   handleH5PublicAttendanceLink();
   handleH5SharedActivityLink();
