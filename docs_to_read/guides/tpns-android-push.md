@@ -30,9 +30,16 @@ changing its AppId/AppKey/AppSecret). The freshly downloaded file carries the
 vendor channel config and replaces the old copy; rebuild the custom base after
 replacing it. Confirm with `git status` that the file is still untracked.
 
-At packaging time the config is copied into the plugin where the SDK expects it
-(see the Android build guide and the native bridge task). Do not paste its
-contents into tracked files, `src/manifest.json`, or any environment file.
+Do not paste the config contents into tracked files, `src/manifest.json`, or
+any environment file. **Important correction:** the TPNS Android SDK does *not*
+read a `tpns-configs.json` from its assets. That filename belongs to the
+WeChat mini-app (多端应用) devtools, which references it from
+`project.miniapp.json` → 扩展 SDK. See "SDK integration surface" below for how
+the Android SDK actually receives its credentials and regional endpoint. The
+`hbuilderx/secrets/tpns-configs.json` path remains the untracked, user-supplied
+input for this project; how it is translated into Android manifest values by
+the HBuilderX packaging step is **not verified** here and is a manual
+packaging step.
 
 ## Console settings
 
@@ -143,10 +150,128 @@ keeps device tokens out of the CAMS backend.
   expected. Vendor battery/optimization policies on the device also affect
   killed-state delivery.
 
+## SDK integration surface — verified against current Tencent docs (2026-11-20)
+
+All facts in this section were read from Tencent/DCloud documentation fetched
+on 2026-11-20. No SDK binary or Gradle build was present in the verification
+environment, so these are *documentation-verified*, not build-verified.
+
+| Topic | Authoritative source |
+|-------|----------------------|
+| SDK version / release date | <https://cloud.tencent.com/document/product/548/44520> — `1.4.4.12` released 2026-09-23 and is the latest Android SDK |
+| Integration / permissions / config | <https://cloud.tencent.com/document/product/548/36652> |
+| Exact dependency coordinates | <https://cloud.tencent.com/document/product/548/56364> |
+| Client API signatures | <https://cloud.tencent.com/document/product/548/36659> |
+| Privacy / consent gating | <https://cloud.tencent.com/document/product/548/57361> |
+| `tpns-configs.json` provenance | <https://developers.weixin.qq.com/miniprogram/dev/platform-capabilities/miniapp/handbook/devtools/tpns.html> |
+| uni-app native plugin structure / `mUniSDKInstance.getContext()` / `invokeAndKeepAlive` | <https://nativesupport.dcloud.net.cn/NativePlugin/course/android> |
+
+### Exact dependency coordinates (SDK `1.4.4.12-release`)
+
+From the Android SDK upgrade guide:
+
+```groovy
+implementation "com.tencent.tpns:tpns:1.4.4.12-release"     // main package
+implementation "com.tencent.tpns:xiaomi:1.4.4.12-release"   // Mi
+implementation "com.tencent.tpns:huawei:1.4.4.12-release"   // HUAWEI
+implementation "com.tencent.tpns:oppo:1.4.4.12-release"     // OPPO
+implementation "com.tencent.tpns:vivo:1.4.4.12-release"     // vivo
+implementation "com.tencent.tpns:honor:1.4.4.12-release"    // Honor
+implementation 'com.huawei.hms:push:6.12.0.300'             // HMS Core Push module
+implementation 'com.google.code.gson:gson:2.6.2'            // required since 1.3.2.0 for OPPO
+implementation 'commons-codec:commons-codec:1.15'           // required since 1.3.2.0 for OPPO
+```
+
+`com.tencent.tpns:meizu:1.4.4.12-release` also exists but is **not** used: the
+spec enables only Mi, HUAWEI, OPPO, vivo and Honor. These are coordinates, not
+files: no AAR/JAR has been fabricated or committed in this repository.
+
+### How config is loaded (not a `tpns-configs.json`)
+
+Tencent's Android SDK reads credentials at build time from Gradle
+`manifestPlaceholders` (`XG_ACCESS_ID`, `XG_ACCESS_KEY`) or, for manual
+integration, from `<meta-data>` in `AndroidManifest.xml`:
+
+- `XG_V2_ACCESS_ID` — AccessID (documented as a 10-digit number starting with `15`)
+- `XG_V2_ACCESS_KEY` — AccessKey (documented as a 12-character string starting with `A`)
+- Runtime overrides exist: `XGPushConfig.setAccessId(Context, long)` and
+  `XGPushConfig.setAccessKey(Context, String)`.
+- Regional endpoint: `<meta-data android:name="XG_SERVER_SUFFIX" android:value="…"/>`.
+  Tencent lists `tpns.hk.tencent.com` for 中国香港 (Hong Kong), which corresponds
+  to this app's `app-hongkong-1` console region (confirm the id↔domain mapping in
+  the console). Without it, registration fails with `-502` / `1008003`.
+
+For comparison, DCloud's own TPNS plugin (`TX-TPNS`, plugin id 3899) exposes the
+same values as packaging parameters named `XG_V2_ACCESS_ID_Android`,
+`XG_V2_ACCESS_KEY_Android` and `XG_SERVER_SUFFIX_Android` (and a separate
+`assets/google-services.json` for FCM). Our plugin does not use that plugin.
+
+`tpns-configs.json` is instead a config file of the **WeChat mini-app
+developer tools**: the WeChat guide says to enable push in
+`project.miniapp.json` → 扩展 SDK and supply `tpns-configs.json` there. It is
+not an input to the TPNS Android SDK and not a DCloud uni-app plugin file. The
+user-supplied file at `hbuilderx/secrets/tpns-configs.json` must therefore be
+translated into the manifest values above by the human at packaging time; that
+translation is **PENDING** and must not be invented.
+
+### Required permissions and components (from the SDK integration doc)
+
+- Custom permission `<app-package>.permission.XGPUSH_RECEIVE` (`signature`) plus
+  its `<uses-permission>`.
+- Required: `INTERNET`, `ACCESS_WIFI_STATE`, `ACCESS_NETWORK_STATE`,
+  `SCHEDULE_EXACT_ALARM`, `POST_NOTIFICATIONS` (the last two requested by the
+  app before calling push business APIs).
+- Common: `WAKE_LOCK`, `VIBRATE`, `RECEIVE_USER_PRESENT`, `GET_TASKS`,
+  `WRITE_EXTERNAL_STORAGE`.
+- Components: `TpnsActivity`, `InnerTpnsActivity`, `XGPushReceiver` (actions
+  `com.tencent.android.xg.vip.action.SDK`, `INTERNAL_PUSH_MESSAGE`,
+  `ACTION_SDK_KEEPALIVE`), `XGVipPushService`, `XGRemoteService`,
+  `XGPushProvider`, `SettingsContentProvider`, `MqttService`,
+  `com.tencent.tpns.baseapi.base.SettingsContentProvider`, plus the app's own
+  `XGPushBaseReceiver` subclass with actions
+  `com.tencent.android.xg.vip.action.PUSH_MESSAGE` and `FEEDBACK`.
+- ProGuard must keep `com.tencent.android.tpush.**`, `com.tencent.tpns.**` and
+  all `UniModule` subclasses.
+
+### Client APIs used by the bridge (from the API reference)
+
+All classes are under package prefix `com.tencent.android.tpush`:
+
+- Init/register: `XGPushManager.registerPush(Context, XGIOperateCallback)`;
+  `XGIOperateCallback.onSuccess(Object data, int flag)` / `onFail(Object data,
+  int errCode, String msg)`. `data` is the device token on success.
+- Debug: `XGPushConfig.enableDebug(Context, boolean)` (must be false in release).
+- Token: `XGPushConfig.getToken(Context)` (returns `null`/`0` before registration).
+- Bind account: `XGPushManager.upsertAccounts(Context, List<AccountInfo>,
+  XGIOperateCallback)` with `new XGPushManager.AccountInfo(
+  XGPushManager.AccountType.UNKNOWN.getValue(), String(User.id))`. The DCloud
+  TPNS plugin uses account type `0` (UNKNOWN) for a generic account, matching
+  this usage. Confirm the account type is permitted in the TPNS console.
+- Unbind: `XGPushManager.delAccount(Context, String, XGIOperateCallback)`.
+- Messages: override `XGPushBaseReceiver.onTextMessage` (透传 / receive) and
+  `onNotificationClickedResult` (click). Notification click custom content is
+  read in the target Activity via
+  `XGPushManager.getCustomContentFromIntent(Context, Intent)`, not in the
+  receiver; wiring that call from the App-Plus launch Activity is a manual step.
+
+### Privacy / consent prerequisite
+
+Tencent's compliance guide is explicit: the SDK and any business API must not
+be initialised before the end user has validly agreed to the privacy policy; it
+recommends `XGPushConfig.setAutoInit(false)` in `Application.attachBaseContext()`
+if auto-init is not wanted, and gating `registerPush` on consent. Campusly has
+**no privacy/notification-consent flow** in `src/` (the only notification
+opt-in found is an SMS checkbox on the registration page). Per the task ruling,
+no new consent UI was added: gating `initTpns()` on a real consent decision is a
+**prerequisite** that must be implemented by the human before release. The
+bridge currently initialises on `App.vue` `onLaunch` without such a gate.
+
+Also note: Tencent's docs contain a notice titled "【重要】移动推送 TPNS 产品停止售卖公告"
+(next link from the SDK upgrade guide). Confirm that the existing
+`app-hongkong-1` application can continue to use SDK `1.4.4.12-release` before
+committing to this integration.
+
 ## Related documents
 
 - [Android build](./android-build.md) — custom debug base and release packaging
   commands, and how the plugin is declared in `src/manifest.json`.
-- TPNS SDK artifact names, exact config loading mechanism, permissions, and
-  regional endpoints for SDK `1.4.4.12-release` are verified and recorded during
-  the native bridge implementation task.
