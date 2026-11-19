@@ -29,18 +29,22 @@ device testing and a plugin-inclusive cloud packaging profile for release.
 ### Goals
 - Android app registers with TPNS and binds `account = CAMS User.id`.
 - Identity changes rebind; logout unbinds (no cross-user delivery on shared devices).
+- Plugin includes vendor channels for Mi, HUAWEI, OPPO, Vivo, and Honor, improving
+  arrival rate when the app is killed; TPNS's own channel remains the fallback.
 - Backend can send user-targeted Android pushes by TPNS account (contract documented here; backend code is out of scope).
 - H5 behavior, existing auth flow, and existing tests remain unaffected.
 
 ### Non-goals
 - Backend implementation (separate repo/team).
-- iOS push, vendor-channel console setup, Webpushr replacement.
+- iOS push, Webpushr replacement. Vendor channels are designed in, but enabling
+  each one is gated on the vendor credentials being supplied (see §7).
 - Changing the project to a standalone Gradle app.
 
 ## 2. Architecture
 
 ```
-TPNS Android SDK (official AAR)
+TPNS Android SDK + vendor channel SDKs
+(Mi / HUAWEI / OPPO / Vivo / Honor)
         │  bridged by
 nativeplugins/cams-tpns/  (uni-app native module: register / bindAccount /
         │                  unbindAccount / getToken / onMessage event)
@@ -71,11 +75,18 @@ Key properties:
   - `getToken(callback)` — return the TPNS access token (diagnostics only; not sent to CAMS).
   - `bindAccount(account, callback)` / `unbindAccount(account, callback)`.
   - `onMessage(handler)` — native → JS event for received/tapped notifications.
+- **Vendor channels:** include Tencent's vendor-channel SDKs/AARs for Mi, HUAWEI,
+  OPPO, Vivo, and Honor, plus each vendor's required manifest meta-data/permissions
+  and any vendor-specific files (e.g. Huawei `agconnect-services.json`). Exact
+  artifacts and config keys must be verified against Tencent's current docs for
+  SDK 1.4.4.12-release before implementation.
 - **Config placement risk:** the console's Quick Integration assumes a native
   Gradle `app/` module and asks for `tpns-configs.json` at that module's root. This
   project has no such module. The plugin must replicate the effect — bundle the
   config in plugin assets and/or set the equivalent manifest meta-data / call the
   SDK init API — verified against SDK 1.4.4.12-release before client code is written.
+  After vendor channels are enabled in the TPNS console, `tpns-configs.json` must be
+  re-downloaded — the new copy carries vendor channel config and replaces the old one.
 - Add TPNS-required permissions and `POST_NOTIFICATIONS` (Android 13+) to the
   plugin's Android manifest; they merge into the app manifest at packaging time.
 - Credentials: keep the supplied `tpns-configs.json` in an untracked local path
@@ -88,6 +99,9 @@ Key properties:
 - Add `app-plus.nativePlugins` declaring `cams-tpns` (exact key shape verified
   against the installed `@dcloudio` uni-app version's manifest schema before editing).
 - Verify TPNS permissions are present in `app-plus.distribute.android.permissions`.
+- Add vendor-channel permissions and meta-data (AppId / AppKey / AppSecret for each
+  vendor) as required by the verified SDK config; keep vendor secrets in the
+  untracked config rather than in tracked manifest files where possible.
 
 ### 3.3 Client service — `src/app/core/services/tpns.service.ts` (new)
 Mirrors `webpushr.service.ts`:
@@ -140,6 +154,8 @@ type TpnsPayload = {
 ```
 - `activity` → student activity detail page; `attendance` → attendance page;
   anything unknown → app home. Never navigate to arbitrary external URLs.
+- In the TPNS console, set **Action upon Click = "Open app"** and leave **Channel ID**
+  empty, so tap routing is fully controlled in-app by this payload contract.
 
 ### 4.3 Backend send contract (documented, not implemented here)
 - Use the TPNS server-side REST API with AK/SK held **server-side only**:
@@ -164,6 +180,8 @@ type TpnsPayload = {
   Tencent guidance and regional endpoints for `app-hongkong-1`.
 - Account length: CAMS user ids are UUIDs (~36 chars), within typical TPNS account
   limits; verify the exact limit in the SDK docs.
+- Vendor channels add their own permission sets and, for Huawei, a service config
+  file; verify they merge cleanly in HBuilderX cloud packaging before relying on them.
 
 ## 6. Testing and verification
 
@@ -186,6 +204,9 @@ type TpnsPayload = {
 5. Logout unbinds; a second account on the same device does not receive the first
    user's pushes.
 6. H5 build still uses Webpushr and is unaffected.
+7. On devices from each enabled vendor brand (Mi / HUAWEI / OPPO / Vivo / Honor),
+   confirm the vendor channel is selected in TPNS diagnostics and the notification
+   arrives with the app killed; otherwise confirm fallback to the TPNS channel.
 
 ## 7. Inputs required before implementation
 
@@ -193,9 +214,12 @@ type TpnsPayload = {
   `1.4.4.12-release`); kept out of git. SecretKey stays backend-only.
 - ✅ Package `com.campusly.app` confirmed in the TPNS console; region is Hong Kong
   (`app-hongkong-1`, international console) — regional SDK endpoints to verify.
-- ⛔ Vendor channels (Mi / HUAWEI / OPPO / Vivo / Honor) are all OFF in the console.
-  Online push works; offline arrival will be limited until vendor channels are
-  enabled — deferred as out of scope for this change.
+- 🔶 Vendor channels: all five (Mi / HUAWEI / OPPO / Vivo / Honor) are designed in.
+  To activate each one you must register `com.campusly.app` on that vendor's push
+  platform, obtain its AppId / AppKey / AppSecret, enter them in the TPNS console
+  (with **Action upon Click = Open app**, empty Channel ID), then re-download
+  `tpns-configs.json`. Implementation of each channel waits on these credentials;
+  until then the TPNS channel provides delivery.
 - Still needed: confirmation whether a privacy/notification consent flow already
   exists in the app, and a workable native plugin source (existing maintained TPNS
   plugin or a wrapper built from Tencent's official AAR).
@@ -209,7 +233,8 @@ type TpnsPayload = {
 | Cloud packaging rejects third-party SDK / dependency conflict | Validate early with a minimal custom base before writing client code. |
 | Config file / client access key committed to git | Keep `tpns-configs.json` in an untracked path; inject at packaging time; `.gitignore` entry; no secrets in repo. |
 | Account binding limits / stale bindings | Unbind on logout; verify limit in docs; UUID ids are short. |
-| No vendor channels enabled (offline delivery limited) | Deferred by design; document in guide; revisit if arrival rate is insufficient. |
+| Vendor credentials / store approvals pending | Design all five now; implement each as credentials arrive; TPNS channel is the fallback until then. |
+| Vendor SDK packaging in HBuilderX cloud packaging (permissions, `agconnect-services.json`) | Validate a minimal custom base with one vendor first; verify each vendor's config placement. |
 | Regional endpoints for `app-hongkong-1` | Verify against current Tencent docs during implementation. |
 | Cannot verify delivery in CI | Explicit manual device checklist as a release gate. |
 
@@ -218,6 +243,8 @@ type TpnsPayload = {
 - Android app registers with TPNS and binds `account = CAMS User.id` on login.
 - Logout/identity change unbinds the previous account.
 - Backend can target a user via TPNS account without storing a device token (contract documented).
+- All five vendor channel SDKs are wired in and configurable when credentials are
+  available; TPNS channel delivery works independently of vendor activation.
 - H5/Webpushr flows and all existing tests, type-check, and builds remain green.
 - Build guide documents custom base + plugin packaging; secrets absent from git.
 - Manual device checklist completed on a real Android device before release.
