@@ -40,7 +40,7 @@ new Function('require', 'module', 'exports', '__meta', compiledConstants)(
 );
 const constants = constantsModule.exports;
 
-// Pin all 10 real endpoint URLs before the wrapper cases run.
+// Pin all 11 real endpoint URLs before the wrapper cases run.
 const E = constants.SPECIAL_CHECK_ENDPOINTS;
 assert.deepEqual(
     [
@@ -53,6 +53,7 @@ assert.deepEqual(
         E.VOLUNTEER_STATUS(789),
         E.SCAN(789),
         E.MARK_MANUAL(789),
+        E.BULK_MARK(789),
         E.REGISTERED_STUDENTS(789, 'STU-2023'),
     ],
     [
@@ -65,6 +66,7 @@ assert.deepEqual(
         '/activities/789/special-checks/volunteer/status',
         '/activities/789/special-checks/scan',
         '/activities/789/special-checks/mark-manual',
+        '/activities/789/special-checks/bulk-mark',
         '/activities/789/special-checks/volunteer/registered-students?q=STU-2023&limit=20',
     ],
 );
@@ -91,6 +93,7 @@ const api = load('special-checks.api');
 // No missing, duplicate or extra wrapper exports.
 assert.deepEqual(Object.keys(api).sort(), [
     'activateMySpecialQr',
+    'bulkMarkSpecial',
     'closeSpecialCheckWindow',
     'getMySpecialCheckHistory',
     'getSpecialCheckWindow',
@@ -277,6 +280,61 @@ const searchMapped = {
     total: 1,
 };
 
+const bulkRaw = {
+    total: 2,
+    marked: 1,
+    already_marked: 1,
+    failed: 0,
+    results: [
+        {
+            student_number: 'STU-2023-0042',
+            status: 'MARKED',
+            message: 'Marked special',
+            student: {
+                student_id: 42,
+                university_id: 'STU-2023-0042',
+                name: 'John Doe',
+                department: 'CS',
+                year: 3,
+            },
+            marked_at: '2026-11-20T10:00:00Z',
+            marked_by_name: 'President',
+        },
+        {
+            student_number: 'STU-2023-0043',
+            status: 'ALREADY_MARKED',
+            message: 'Already marked',
+            student: null,
+            marked_at: null,
+            marked_by_name: null,
+        },
+    ],
+};
+const bulkMapped = {
+    total: 2,
+    marked: 1,
+    alreadyMarked: 1,
+    failed: 0,
+    results: [
+        {
+            studentNumber: 'STU-2023-0042',
+            status: 'MARKED',
+            message: 'Marked special',
+            student: { studentId: 42, universityId: 'STU-2023-0042', name: 'John Doe', department: 'CS', year: 3 },
+            markedAt: '2026-11-20T10:00:00Z',
+            markedByName: 'President',
+        },
+        {
+            studentNumber: 'STU-2023-0043',
+            status: 'ALREADY_MARKED',
+            message: 'Already marked',
+            student: null,
+            markedAt: null,
+            markedByName: null,
+        },
+    ],
+};
+
 const cases = [
     ['openSpecialCheckWindow', [789], 'POST', '/activities/789/special-checks/window/open', undefined, windowOpenRaw, windowMapped],
     ['closeSpecialCheckWindow', [789], 'POST', '/activities/789/special-checks/window/close', undefined, windowCloseRaw, windowMapped],
@@ -291,6 +349,9 @@ const cases = [
         { qr_payload: '456:789:40af9f9fa1d99b1a' }, markedRaw, markedMapped],
     ['markSpecialManually', [789, 'STU-2023-0042'], 'POST', '/activities/789/special-checks/mark-manual',
         { student_number: 'STU-2023-0042' }, markedRaw, markedMapped],
+    ['bulkMarkSpecial', [789, ['STU-2023-0042', 'STU-2023-0043']], 'POST',
+        '/activities/789/special-checks/bulk-mark',
+        { student_numbers: ['STU-2023-0042', 'STU-2023-0043'] }, bulkRaw, bulkMapped],
     ['searchSpecialCheckStudents', [789, 'STU-2023'], 'GET',
         '/activities/789/special-checks/volunteer/registered-students?q=STU-2023&limit=20', undefined, searchRaw, searchMapped],
 ];

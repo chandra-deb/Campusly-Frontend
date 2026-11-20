@@ -5,10 +5,10 @@ import { ApiError } from '@/app/data/api/http.client';
 import { getActivityRegistrations } from '@/app/data/api/activities.api';
 import { getStudentAttendanceProgressForPresident } from '@/app/data/api/president.api';
 import {
+    bulkMarkSpecial,
     closeSpecialCheckWindow,
     getSpecialCheckWindow,
     getSpecialChecks,
-    markSpecialManually,
     openSpecialCheckWindow,
 } from '@/app/data/api/special-checks.api';
 import type {
@@ -194,7 +194,9 @@ const visibleCandidates = computed(() => filterImportCandidates(candidates.value
 }));
 
 const markableCandidates = computed(() => visibleCandidates.value.filter((candidate) => candidate.name && !candidate.alreadyMarked));
-const canMarkImport = computed(() => phase.value === 'open' && !isActioning.value);
+// President marks are window-independent: they work even before any window
+// has been opened, so only an in-flight window action blocks marking.
+const canMarkImport = computed(() => !isActioning.value);
 const hasActiveFilters = computed(() => attendanceFilter.value !== 'all'
     || markStatusFilter.value !== 'unmarked'
     || activeScoreThreshold.value !== null);
@@ -435,8 +437,13 @@ async function confirmMark(): Promise<void> {
     isMarking.value = true;
     singleMarkError.value = '';
     try {
-        const result = await markSpecialManually(activityId.value ?? 0, target.studentId);
+        const summary = await bulkMarkSpecial(activityId.value ?? 0, [target.studentId]);
         if (disposed) return;
+        const result = summary.results[0];
+        if (!result || (result.status !== 'MARKED' && result.status !== 'ALREADY_MARKED')) {
+            singleMarkError.value = result?.message || 'Could not mark this student. Please try again.';
+            return;
+        }
         showMarkConfirm.value = false;
         markTarget.value = null;
         uni.showToast({
@@ -458,25 +465,34 @@ async function confirmBulkMark(): Promise<void> {
     const targets = markableCandidates.value.slice();
     if (!targets.length || !canMarkImport.value || isMarking.value) return;
     isMarking.value = true;
-    const result: BulkResult = { processed: 0, marked: 0, already: 0, failed: 0 };
-    bulkResult.value = result;
+    bulkResult.value = { processed: 0, marked: 0, already: 0, failed: 0 };
     try {
-        for (const candidate of targets) {
-            if (disposed) return;
-            try {
-                const response = await markSpecialManually(activityId.value ?? 0, candidate.studentId);
-                if (response.status === 'ALREADY_MARKED') result.already += 1;
-                else result.marked += 1;
-            } catch {
-                result.failed += 1;
-            } finally {
-                result.processed += 1;
-            }
-        }
+        // One server-side batch replaces the previous N sequential manual
+        // requests. Unknown/unregistered/already-marked IDs are reported per
+        // ID by the backend instead of aborting the whole import.
+        const summary = await bulkMarkSpecial(
+            activityId.value ?? 0,
+            targets.map((candidate) => candidate.studentId),
+        );
+        if (disposed) return;
+        bulkResult.value = {
+            processed: summary.total,
+            marked: summary.marked,
+            already: summary.alreadyMarked,
+            failed: summary.failed,
+        };
+    } catch {
+        if (disposed) return;
+        bulkResult.value = {
+            processed: targets.length,
+            marked: 0,
+            already: 0,
+            failed: targets.length,
+        };
+        uni.showToast({ title: 'Could not mark students. Please try again.', icon: 'none' });
     } finally {
         if (!disposed) {
             isMarking.value = false;
-            bulkResult.value = { ...result };
             await loadAll();
         }
     }
