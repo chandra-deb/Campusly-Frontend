@@ -48,7 +48,7 @@ const createHarness = harness({
     '@/app/core/services/president-shortcut.service': { hasPresidentShortcut: () => false },
     '@/app/store/auth.store': { useAuthStore: () => ({ user: ref({ name: 'Aisha M.', user_type: 'STUDENT' }) }) },
 });
-const Page = createHarness.load('modules/student/pages/activity-list.vue').default;
+const Page = createHarness.load('modules/student/pages/home.vue').default;
 const app = createSSRApp({ render: () => h(Page) });
 app.component('up-icon', { props: ['name', 'color', 'size'], setup: () => () => null });
 app.component('up-tabbar', { setup: (_, { slots }) => () => h('div', { class: 'tabbar' }, slots.default?.()) });
