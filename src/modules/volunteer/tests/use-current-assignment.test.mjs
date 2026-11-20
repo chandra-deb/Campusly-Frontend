@@ -6,7 +6,7 @@ const empty = (serverTime = '2026-11-17T10:00:00Z') => ({ serverTime, assignment
 
 function makeHarness(getAssignment) {
   const toasts = [];
-  const h = pageHarness('src/modules/student/pages/home.vue', {
+  const h = pageHarness('src/modules/student/pages/me.vue', {
     '@/app/data/api/volunteer.api': { getMyCurrentVolunteerAssignment: getAssignment },
     '@/app/store/auth.store': { useAuthStore: () => ({ user: { value: null }, logout() {} }) },
     '@/app/core/services/president-shortcut.service': { hasPresidentShortcut: () => false },

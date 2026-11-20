@@ -22,14 +22,14 @@ const activity = {
 };
 
 test('activity list root can use the full available page width', () => {
-    const source = readFileSync(fileURLToPath(new URL('../pages/activity-list.vue', import.meta.url)), 'utf8');
+    const source = readFileSync(fileURLToPath(new URL('../pages/home.vue', import.meta.url)), 'utf8');
     const rootStyle = source.match(/\.home-page\s*\{([^}]*)\}/)?.[1] ?? '';
     assert.match(rootStyle, /width\s*:\s*100%/);
     assert.doesNotMatch(rootStyle, /max-width\s*:/);
 });
 
 test('activity list feed typography uses shared design tokens at the app scale', () => {
-    const source = readFileSync(fileURLToPath(new URL('../pages/activity-list.vue', import.meta.url)), 'utf8');
+    const source = readFileSync(fileURLToPath(new URL('../pages/home.vue', import.meta.url)), 'utf8');
     const style = source.match(/<style scoped lang="scss">([\s\S]*?)<\/style>/)?.[1] ?? '';
     assert.match(style, /\.post-card__preview\)[^{]*\{[^}]*font-size:\$body-lg-size/);
     assert.match(style, /\.timestamp\)[^{]*\{[^}]*font-size:\$label-bold-size/);
@@ -41,7 +41,7 @@ test('activity list feed typography uses shared design tokens at the app scale',
 });
 
 test('activity list gutter and card padding match the app rhythm', () => {
-    const source = readFileSync(fileURLToPath(new URL('../pages/activity-list.vue', import.meta.url)), 'utf8');
+    const source = readFileSync(fileURLToPath(new URL('../pages/home.vue', import.meta.url)), 'utf8');
     const style = source.match(/<style scoped lang="scss">([\s\S]*?)<\/style>/)?.[1] ?? '';
     assert.match(style, /\.feed-list\s*\{[^}]*padding:0 32rpx/);
     assert.match(style, /\.post-card\)[^{]*\{[^}]*padding:32rpx/);
@@ -74,7 +74,7 @@ async function renderHome(canCompose = true, activities = [activity]) {
         '@/app/store/auth.store': { useAuthStore: () => ({ user: ref({ name: 'Aisha M.', user_type: 'STUDENT' }) }) },
         '@/modules/writing/components/post-composer-modal.vue': { default: { setup: () => () => null } },
     });
-    const Page = createHarness.load('modules/student/pages/activity-list.vue').default;
+    const Page = createHarness.load('modules/student/pages/home.vue').default;
     const app = createSSRApp({ render: () => h(Page) });
     app.component('up-icon', { props: ['name', 'color', 'size'], setup: () => () => null });
     app.component('up-tabbar', { setup: (_, { slots }) => () => h('div', null, slots.default?.()) });

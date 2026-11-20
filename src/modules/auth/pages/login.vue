@@ -83,7 +83,7 @@ async function submitLogin() {
 
     await authStore.login(toStudentEmail(id), password.value);
     uni.redirectTo({
-      url: returnUrl.value || toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
+      url: returnUrl.value || toPageUrl(APP_ROUTES.STUDENT_HOME),
     });
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : 'Login failed';

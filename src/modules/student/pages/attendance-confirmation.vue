@@ -297,7 +297,7 @@ function goToProgressList() {
 
 function goToActivities() {
   uni.redirectTo({
-    url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
+    url: toPageUrl(APP_ROUTES.STUDENT_HOME),
   });
 }
 

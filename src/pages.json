@@ -44,15 +44,15 @@
 			}
 		},
 		{
-			"path": "modules/student/pages/home",
+			"path": "modules/student/pages/me",
 			"style": {
 				"navigationBarTitleText": "Me"
 			}
 		},
 		{
-			"path": "modules/student/pages/activity-list",
+			"path": "modules/student/pages/home",
 			"style": {
-				"navigationBarTitleText": "Activities"
+				"navigationBarTitleText": "Home"
 			}
 		},
 		{

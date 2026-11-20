@@ -397,10 +397,10 @@ async function init() { if (!await load()) return bounceOutOfPresidentArea(); aw
 function selectTab(nextTab: ActivityTab) { tab.value = nextTab; void fetchActivities(true); }
 function handleAppTabChange(tabIndex: number | string) {
   const routes: Record<string, string> = {
-    '0': APP_ROUTES.STUDENT_ACTIVITY_LIST,
+    '0': APP_ROUTES.STUDENT_HOME,
     '1': APP_ROUTES.STUDENT_ACTIVITY_BROWSE,
     '4': APP_ROUTES.STUDENT_PROGRESS_LIST,
-    '2': APP_ROUTES.STUDENT_HOME,
+    '2': APP_ROUTES.STUDENT_ME,
   };
   const route = routes[String(tabIndex)];
   if (route) uni.redirectTo({ url: toPageUrl(route) });

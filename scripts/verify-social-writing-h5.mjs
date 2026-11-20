@@ -46,7 +46,7 @@ async function waitFor(expression) { for (let n = 0; n < 100; n++) { if (await e
 const results = [];
 for (const width of [320, 375, 430]) {
   await call('Emulation.setDeviceMetricsOverride', { width, height: 820, deviceScaleFactor: 1, mobile: true });
-  if (width === 320) await call('Page.navigate', { url: 'http://127.0.0.1:5178/#/modules/student/pages/activity-list' });
+  if (width === 320) await call('Page.navigate', { url: 'http://127.0.0.1:5178/#/modules/student/pages/home' });
   else await call('Page.reload', { ignoreCache: true });
   await new Promise(r => setTimeout(r, 700));
   await waitFor(`document.body.innerText.includes('Campus voices') && document.body.innerText.includes('Campus Student')`);

@@ -30,7 +30,7 @@ export function bounceOutOfPresidentArea(): void {
     // page re-reads it on show and the Manage button disappears for good.
     removePresidentShortcut();
     uni.showToast({ title: "You don't have management access", icon: 'none' });
-    uni.reLaunch({ url: toPageUrl(APP_ROUTES.STUDENT_HOME) });
+    uni.reLaunch({ url: toPageUrl(APP_ROUTES.STUDENT_ME) });
 }
 export function handlePresidentApiError(error: unknown): boolean {
     if ((error as { statusCode?: number })?.statusCode === 403) { bounceOutOfPresidentArea(); return true; }

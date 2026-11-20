@@ -30,7 +30,7 @@ test('bouncing out of the president area removes the shortcut before returning t
   mod.bounceOutOfPresidentArea();
 
   assert.equal(calls.removed, 1);
-  assert.equal(calls.reLaunch.url, '/modules/student/pages/home');
+  assert.equal(calls.reLaunch.url, '/modules/student/pages/me');
 });
 
 test('a 403 from a president API call bounces and removes the shortcut', () => {
@@ -40,7 +40,7 @@ test('a 403 from a president API call bounces and removes the shortcut', () => {
 
   assert.equal(handled, true);
   assert.equal(calls.removed, 1);
-  assert.equal(calls.reLaunch.url, '/modules/student/pages/home');
+  assert.equal(calls.reLaunch.url, '/modules/student/pages/me');
 });
 
 test('non-authorization errors do not remove the shortcut', () => {

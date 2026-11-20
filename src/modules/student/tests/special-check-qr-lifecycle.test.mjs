@@ -18,7 +18,7 @@ function fixture(api = {}, crypto = {}) {
             ...api,
         },
         '@/app/routes/app-routes': {
-            APP_ROUTES: { STUDENT_PROGRESS_DETAIL: 'progress-detail', STUDENT_HOME: 'home' },
+            APP_ROUTES: { STUDENT_PROGRESS_DETAIL: 'progress-detail', STUDENT_ME: 'me' },
             toPageUrl: route => `/pages/${route}`,
         },
         '@/app/core/crypto/special-check': {
@@ -175,7 +175,7 @@ test('Go home navigates to the student home page', async () => {
     let url = '';
     h.uni.navigateTo = ({ url: target }) => { url = target; };
     h.state.goHome();
-    assert.equal(url, '/pages/home');
+    assert.equal(url, '/pages/me');
     await h.fire('unmount');
 });
 

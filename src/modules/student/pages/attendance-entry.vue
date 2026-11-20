@@ -38,7 +38,7 @@ function buildQueryString(query: Record<string, unknown>): string {
 
 function goToActivities() {
   uni.redirectTo({
-    url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
+    url: toPageUrl(APP_ROUTES.STUDENT_HOME),
   });
 }
 

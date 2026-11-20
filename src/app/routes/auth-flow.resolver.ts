@@ -7,7 +7,7 @@ export function resolveIndexRoute(isAuthenticated: boolean): string {
         return APP_ROUTES.AUTH_VERIFY_EMAIL;
     }
 
-    return isAuthenticated ? APP_ROUTES.STUDENT_ACTIVITY_LIST : APP_ROUTES.AUTH_LOGIN;
+    return isAuthenticated ? APP_ROUTES.STUDENT_HOME : APP_ROUTES.AUTH_LOGIN;
 }
 
 export function shouldRedirectProtectedRouteToVerify(isAuthenticated: boolean): boolean {
