@@ -1,7 +1,10 @@
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 
+// Any build that does not inject VITE_API_BASE_URL (notably the DCloud cloud
+// packaging used for the Android APK) must talk to the public backend, never
+// to localhost. Local development keeps using localhost via .env.development.
 export const API_CONFIG = {
-    BASE_URL: configuredBaseUrl || 'http://localhost:8000/api',
+    BASE_URL: configuredBaseUrl || 'https://nuistcams.icu/api',
     REQUEST_TIMEOUT_MS: 30000,
     REFRESH_ENDPOINT: '/auth/refresh',
 } as const;
