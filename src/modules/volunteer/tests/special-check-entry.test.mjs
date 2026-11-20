@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { ref } from 'vue';
 import { pageHarness, flush } from './special-check-harness.mjs';
 
-const homePath = 'src/modules/student/pages/home.vue';
+const mePath = 'src/modules/student/pages/me.vue';
 
 function assignment(over = {}) {
   return {
@@ -15,9 +15,9 @@ function assignment(over = {}) {
   };
 }
 
-function homeFixture(getAssignment) {
+function meFixture(getAssignment) {
   const navigation = [], toasts = [], starts = [], resolved = [];
-  const h = pageHarness(homePath, {
+  const h = pageHarness(mePath, {
     '@/app/data/api/volunteer.api': {
       getMyCurrentVolunteerAssignment: getAssignment,
       startVolunteerShift: async (id) => { starts.push(id); return { activeWindows: [] }; },
@@ -43,16 +43,16 @@ function homeFixture(getAssignment) {
   return { ...h, navigation, toasts, starts, resolved };
 }
 
-test('the Special Check entry lives on Home, not on the shift QR page', () => {
-    const home = readFileSync(new URL('../../student/pages/home.vue', import.meta.url), 'utf8');
-    assert.match(home, /@click="openSpecialCheck"/);
-    assert.match(home, /Special Check/);
+test('the Special Check entry lives on Me, not on the shift QR page', () => {
+    const me = readFileSync(new URL('../../student/pages/me.vue', import.meta.url), 'utf8');
+    assert.match(me, /@click="openSpecialCheck"/);
+    assert.match(me, /Special Check/);
     const shift = readFileSync(new URL('../pages/volunteer-shift.vue', import.meta.url), 'utf8');
     assert.doesNotMatch(shift, /Special Check|VOLUNTEER_SPECIAL_CHECK_SCAN/);
 });
 
-test('Home renders Special Check with no attendance window', async () => {
-  const h = homeFixture(async () => ({ serverTime: '2026-11-17T10:00:00Z', assignment: assignment() }));
+test('Me renders Special Check with no attendance window', async () => {
+  const h = meFixture(async () => ({ serverTime: '2026-11-17T10:00:00Z', assignment: assignment() }));
   await h.fire('mount'); await flush();
   assert.equal(h.state.showVolunteerCard.value, true);
   const html = await h.html();
@@ -60,8 +60,8 @@ test('Home renders Special Check with no attendance window', async () => {
   assert.match(html, /Window closed/); assert.doesNotMatch(html, /Show attendance QR/);
 });
 
-test('Home shows both options with the same activity/session context', async () => {
-  const h = homeFixture(async () => ({ serverTime: '2026-11-17T10:00:00Z', assignment: assignment({
+test('Me shows both options with the same activity/session context', async () => {
+  const h = meFixture(async () => ({ serverTime: '2026-11-17T10:00:00Z', assignment: assignment({
     attendance: { status: 'ready', window: { id: 45, startsAt: '2026-11-17T09:55:00Z', endsAt: '2026-11-17T10:30:00Z' } },
     specialCheckWindowOpen: true,
   }) }));
@@ -74,9 +74,9 @@ test('Home shows both options with the same activity/session context', async () 
   assert.match(h.navigation.at(-1), /\/special-check-start\?activityId=789&sessionId=12$/);
 });
 
-test('Home disables Special Check while closed and Refresh reloads', async () => {
+test('Me disables Special Check while closed and Refresh reloads', async () => {
   let open = false;
-  const h = homeFixture(async () => ({ serverTime: '2026-11-17T10:00:00Z', assignment: assignment({ specialCheckWindowOpen: open }) }));
+  const h = meFixture(async () => ({ serverTime: '2026-11-17T10:00:00Z', assignment: assignment({ specialCheckWindowOpen: open }) }));
   await h.fire('mount'); await flush();
   assert.match(await h.html(), /Window closed/); assert.match(await h.html(), /disabled/);
   h.state.openSpecialCheck(); assert.equal(h.navigation.length, 0);
@@ -87,23 +87,23 @@ test('Home disables Special Check while closed and Refresh reloads', async () =>
 });
 
 test('attendance countdown uses server time, not the device clock', async () => {
-  const h = homeFixture(async () => ({ serverTime: '2026-01-01T00:00:00Z', assignment: assignment({
+  const h = meFixture(async () => ({ serverTime: '2026-01-01T00:00:00Z', assignment: assignment({
     attendance: { status: 'upcoming', window: { id: 45, startsAt: '2026-01-01T00:10:00Z', endsAt: '2026-01-01T00:30:00Z' } },
   }) }));
   await h.fire('mount'); await flush();
   assert.equal(h.state.attendanceOpensInLabel.value, 'Opens in 10m');
 });
 
-test('Home never resolves an activity or starts a shift, and guards double taps', async () => {
-  const h = homeFixture(async () => ({ serverTime: '2026-11-17T10:00:00Z', assignment: assignment({ specialCheckWindowOpen: true }) }));
+test('Me never resolves an activity or starts a shift, and guards double taps', async () => {
+  const h = meFixture(async () => ({ serverTime: '2026-11-17T10:00:00Z', assignment: assignment({ specialCheckWindowOpen: true }) }));
   await h.fire('mount'); await flush();
   h.state.openSpecialCheck(); h.state.openSpecialCheck();
   assert.equal(h.navigation.length, 1);
   assert.deepEqual(h.starts, []); assert.deepEqual(h.resolved, []);
 });
 
-test('Home hides the card when there is no assignment', async () => {
-  const h = homeFixture(async () => ({ serverTime: '2026-11-17T10:00:00Z', assignment: null }));
+test('Me hides the card when there is no assignment', async () => {
+  const h = meFixture(async () => ({ serverTime: '2026-11-17T10:00:00Z', assignment: null }));
   await h.fire('mount'); await flush();
   assert.equal(h.state.showVolunteerCard.value, false);
   h.state.openSpecialCheck(); assert.equal(h.navigation.length, 0);
