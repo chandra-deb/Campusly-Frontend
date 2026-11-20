@@ -141,7 +141,7 @@ test('home scan button opens the in-app scanner instead of the coming-soon toast
         pageScrollTo() {}, stopPullDownRefresh() {}, redirectTo() {},
     };
     try {
-        const s = scope.run(() => h.setup('modules/student/pages/activity-list.vue'));
+        const s = scope.run(() => h.setup('modules/student/pages/home.vue'));
         s.openAttendanceScanner();
         assert.equal(url, `/pages/${SCAN_ROUTE}`);
     } finally {
