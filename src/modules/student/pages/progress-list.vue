@@ -74,7 +74,7 @@ onPullDownRefresh(() => {
 function handleTabChange(tabIndex: number | string) {
   if (tabIndex === 0 || tabIndex === '0') {
     uni.redirectTo({
-      url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_LIST),
+      url: toPageUrl(APP_ROUTES.STUDENT_HOME),
     });
     return;
   }
@@ -88,7 +88,7 @@ function handleTabChange(tabIndex: number | string) {
 
   if (tabIndex === 2 || tabIndex === '2') {
     uni.redirectTo({
-      url: toPageUrl(APP_ROUTES.STUDENT_HOME),
+      url: toPageUrl(APP_ROUTES.STUDENT_ME),
     });
     return;
   }
