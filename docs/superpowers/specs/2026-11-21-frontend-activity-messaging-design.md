@@ -1,6 +1,6 @@
 # Activity Messaging — Frontend (H5) Client Milestone Design
 
-**Date:** 2026-11-21
+**Date:** 2026-11-21 (revised after independent review)
 **Status:** Design drafted for user review; no implementation authorized by this document
 **Path:** Architectural (brainstorming skill)
 **Repo:** `cams-h5` (uni-app Vue 3 / H5). Backend docs were read only; nothing in `~/Projects/CAMS` was modified.
@@ -12,7 +12,7 @@ This document deliberately separates claims. Every statement below is tagged wit
 - **PROPOSED** — a design decision or recommendation in this document; not yet built.
 - **IMPLEMENTED** — present in the backend repository per its own record / code (read-only inspection).
 - **TESTED** — the backend reports automated evidence for it (not re-run by this frontend work).
-- **VERIFIED** — observed directly in this frontend repo during this design.
+- **VERIFIED** — observed directly in either repository during this design or the follow-up review.
 - **OPEN** — needs an owner decision before implementation.
 
 No performance measurements, latency figures or benchmarks are claimed here. None were run.
@@ -27,11 +27,11 @@ Success, in the product owner's words (v0.4 spec §1): a student finds the discu
 
 ## 2. Source of truth and authority order
 
-1. Backend repository code (read-only): `app/api/endpoints/activity_chat.py`, `app/services/activity_chat.py`, `app/models/chat.py`.
+1. Backend repository code (read-only): `app/api/endpoints/activity_chat.py`, `app/services/activity_chat.py`, `app/models/chat.py`, `app/api/exception_handlers.py`.
 2. Approved business spec `Campusly_Activity_Messaging_Business_Spec_DRAFT_v0.4.md` and Accepted ADR-0024 in `CAMS/docs/`.
 3. `CAMS/docs/engineering/M1_HANDOFF.md` and `M1_IMPLEMENTATION.md` for scope and evidence.
 
-Repository code takes precedence over document assumptions. Where this document proposes something, it says so.
+Repository code takes precedence over document assumptions. Where this document proposes something, it says so. An independent read-only review of this design was completed on 2026-11-21; its findings are reflected in this revision.
 
 ## 3. What the backend already provides (**IMPLEMENTED**, **TESTED** by backend; not re-verified here)
 
@@ -55,7 +55,7 @@ All paths begin with `/api`. Discussion base: `/activities/{activity_id}/discuss
 
 Constraints from code: body 1–4000 chars (whitespace-stripped), 60 new sends per sender per room per minute, page size 1–100 (default 50), history is **ascending and exclusive** of `after_sequence`, dedupe key is `(room, sender, client_message_id)` with matching normalized body/kind.
 
-**Critical route coupling:** the share URL is generated as `{FRONTEND_BASE_URL}/#/pages/discussion/join?token={token}` (`activity_chat.py:98`). The frontend page path and fragment parameter are therefore fixed, not chosen by us.
+**Critical route coupling:** the share URL is generated as `{FRONTEND_BASE_URL}/#/pages/discussion/join?token={token}` (`activity_chat.py:98`). The frontend page path and fragment parameter are therefore fixed, not chosen by us. Hash routing is already used by this app (`auth.middleware.ts:89-90`), so the URL is compatible.
 
 The exact delete confirmation text (must match byte-for-byte):
 
@@ -68,129 +68,147 @@ Inherited from v0.4 / ADR-0024 / the handoff. These are constraints on this desi
 1. One primary room per activity; provisioning happens only on president activity creation. Republish, link-open and session creation never provision. Failure leaves the activity usable with an explicit **"Discussion temporarily unavailable"** state; recovery is idempotent.
 2. **Membership is link-join only.** Messaging must never read registration, waitlist or participation-status state. Joining creates no registration record. No participation badges, status labels or status mapping anywhere in messaging UI.
 3. No member removal, blocking, suspension, moderation, message edit, per-message delete, read-only state or archived state. Only Exists / Deleted.
-4. President-only management flows through one `require_organization_manager(activity_id)` capability on the backend. The frontend must not invent or scatter role logic; it displays management affordances only where the server grants them (i.e. the manager endpoints succeed). Extra organizers are out of scope.
+4. President-only management flows through one `require_organization_manager(activity_id)` capability on the backend. The frontend must not invent or scatter role logic. **Authority discovery (PROPOSED, locked): the room calls the one read-only manager GET, `getAnnouncementLink()`, as its probe — 403 hides all manager affordances, 200 shows them, 503 shows the provisioning-unavailable banner. Mutating endpoints (recover, publish, pin, delete) are never used to probe.** Extra organizers are out of scope.
 5. No realtime in M1: Redis fanout / Go WebSocket gateway is M2+. Clients recover missed messages from history using `after_sequence`.
 6. Client supplies a UUID `client_message_id` for every send; replay returns the canonical message rather than a duplicate.
 7. Notices and pin state exist in the M1 **API**; the rich notice banner / notice-history UI is explicitly **M5** in the handoff. Do not build M5 UI in this milestone.
 
 ## 5. Scope of this client milestone (**PROPOSED**)
 
-**In:** join-by-link page and states; discussion room page (history, cursor pagination, polling, composer with pending/failed/retry, read-state ack, notice vs. chat presentation, pinned notice state as returned by API); president announcement-link share text and idempotent recovery affordance; notice publish / pin / unpin; hard-delete with exact confirmation; data layer (models, mappers, API client) and node:test coverage.
+**In:** join-by-link page and states; discussion room page (history catch-up, cursor polling, dedupe, composer with pending/failed/retry, read-state ack, notice vs. chat presentation, pinned-notice strip); student re-entry entry on the activity page; president announcement-link share text and idempotent recovery affordance; notice publish / pin / unpin; hard-delete with exact confirmation; data layer (models, error extractor, API client) and node:test coverage.
 
-**Out:** Go/Redis realtime and WebSocket client; AI assistant; scheduled notices; member lists/removal/moderation; message edit/delete; DMs; per-session rooms; rich notice banner and notice-history UI (M5); registration or participation-status integration; backend changes; deployment/publish/Notion.
+**Out:** Go/Redis realtime and WebSocket client; AI assistant; scheduled notices; member lists/removal/moderation; message edit/delete; DMs; per-session rooms; rich notice banner and notice-history UI (M5); registration or participation-status integration; backend changes; deployment/publish/Notion; **FR-PRES-01 "number of group members"** — no backend endpoint supplies it, so it is explicitly deferred rather than silently omitted (see §13).
 
 ## 6. Approach decision (**PROPOSED**)
 
 Three approaches were considered:
 
 1. Embed discussion UI into existing `activity-detail.vue` / `president-activity-detail.vue`.
-2. **Dedicated join page + dedicated discussion page in a new `modules/discussion/` feature area, with a small president extension in existing pages.** (recommended)
+2. **Dedicated join page + dedicated discussion page in a new `pages/discussion/` area, with small extensions in existing student and president pages.** (recommended)
 3. One generic cross-role chat component reused everywhere.
 
-**Recommendation: Approach 2.** Approach 1 would bloat pages that are already large and mix read-only activity info with a real-time-ish conversation. Approach 3 over-abstracts a single room type and hides role-specific affordances. Approach 2 keeps the join entry point standalone (it must be reachable from a bare link, with no activity context), gives the room its own lifecycle for polling/timers, and matches this repo's established feature-module pattern (`modules/writing`, `modules/volunteer`).
+**Recommendation: Approach 2.** Approach 1 would bloat pages that are already large and mix read-only activity info with a near-live conversation. Approach 3 over-abstracts a single room type and hides role-specific affordances. Approach 2 keeps the join entry point standalone (it must be reachable from a bare link, with no activity context), gives the room its own lifecycle for polling/timers, and matches this repo's established feature-module pattern (`modules/writing`, `modules/volunteer`).
 
-The join page **must** be a top-level page in `pages.json` because the backend URL is a fragment route: `pages/discussion/join`. The room page is `modules/discussion/pages/room` (or `pages/discussion/room` if kept together with join — see **OPEN-1**).
+**Page placement is now locked (resolves the earlier OPEN-1):** both pages live under `pages/discussion/` — `pages/discussion/join.vue` and `pages/discussion/room.vue` — so the backend-generated URL and the room target are cohesive. The only hard requirement for join is registration in `pages.json`; it need not be a tabBar or home page.
 
-## 7. Data layer design (**PROPOSED**)
+## 7. Data layer and file-change plan (**PROPOSED**)
 
 Follow the repo's defensive-mapper pattern (see `src/app/data/models/writing/`, `src/app/data/api/writing/posts.ts`, `src/app/data/api/special-checks.api.ts`).
 
 | File | Responsibility |
 |---|---|
-| `src/app/data/models/discussion.models.ts` | Interfaces + defensive mappers for `DiscussionMessage`, `DiscussionHistory`, `ChatPinAction`, `JoinResult`, `AnnouncementLink`, `DiscussionError`. Mappers reject malformed payloads rather than trusting them. Keep server strings verbatim for display. |
+| `src/app/data/models/discussion.models.ts` | Interfaces + defensive mappers for `DiscussionMessage`, `DiscussionHistory`, `ChatPinAction`, `JoinResult`, `AnnouncementLink`. Keep server strings verbatim for display. |
+| `src/app/data/models/discussion-error.ts` | Error extractor reading `message` → `detail` → `error` → status fallback (see below). Precedent for a `detail` fallback exists in `activity.models.ts:700-712` and `student-blocks.models.ts:179-190`. |
 | `src/app/data/api/discussion.api.ts` | Typed wrappers over `request()` from `http.client.ts`: `getAnnouncementLink`, `recoverDiscussion`, `joinDiscussion`, `sendMessage`, `getHistory`, `acknowledgeRead`, `pinNotice`, `unpinNotice`, `deleteGroup`. |
-| `src/app/data/api/discussion.api.test.mjs` | node:test contract tests with fixtures for 201/200 send, cursor paging, pin/unpin, join, and every error status. |
+| `src/app/data/api/discussion.api.test.mjs` | node:test contract tests with fixtures for 201/200 send, cursor paging, dedupe/sort, pin/unpin, join, and every error status. |
 | `src/app/core/constants/api.constants.ts` | add `DISCUSSION_ENDPOINTS` for all eight routes. |
+| `src/app/routes/app-routes.ts` | add `DISCUSSION_JOIN` and `DISCUSSION_ROOM` to `APP_ROUTES` **and `PROTECTED_ROUTES`** so the auth guard fires. |
+| `src/pages.json` | register `pages/discussion/join` (exact backend path) and `pages/discussion/room`. |
+| `src/modules/student/pages/activity-detail.vue`, `src/modules/president/pages/president-activity-detail.vue` | small re-entry / management sections (§8.3, §8.4). |
 
 Design rules:
 
-- **Idempotency key:** generate one `crypto.randomUUID()` per *user send intent*, held for the lifetime of that message in the composer (not regenerated on retry). This is what makes UC-12 work — a retry replays the same key.
-- **Status codes:** `request<T>()` currently discards `statusCode`. Treating both 201 and 200 as success is sufficient for the UI (both return the canonical message), so no client change is strictly required. If tests need to assert first-commit vs. replay, extend `request()` minimally to optionally expose status — do not fork the HTTP layer.
-- **Ordering/dedupe:** sort loaded messages by `sequence` ascending; dedupe by both `sequence` and `client_message_id`. Never use client timestamps for order.
-- **Error extraction (see OPEN-2):** discussion endpoints raise FastAPI `HTTPException`, whose body is `{"detail": "..."}`, while `http.client.ts` reads only the `message` field and otherwise falls back to "Request failed". A discussion-specific error mapper must read `message`, then `detail`, then `error`, then a status-based fallback — so the server's explanatory strings are actually shown.
+- **Idempotency key:** generate one `crypto.randomUUID()` per *user send intent*. A retry replays the same key. **Persistence (PROPOSED, locked):** store pending `{clientMessageId, body, kind, activityId}` in `uni.setStorage` keyed per room and restore on page load, because a reload otherwise generates a fresh UUID and could duplicate a send whose response was lost (UC-12). Clear the stored entry only on a canonical response or explicit discard.
+- **Status codes:** `request<T>()` discards `statusCode`. Treating 201 and 200 as success is sufficient for the UI (both return the canonical message); no HTTP-layer fork is needed. Extend `request()` minimally only if a test must assert first-commit vs. replay.
+- **Ordering/dedupe:** sort by `sequence` ascending; dedupe by both `sequence` and `client_message_id`. Never use client timestamps for order.
+- **Error extraction:** discussion endpoints raise raw FastAPI `HTTPException`, whose body is `{"detail": "..."}` (`activity_chat.py:33-35, 64, 90, 138, 155, 186, 190, 250, 263`), while custom CAMS exceptions produce `{"error", "message", "details"}` (`exception_handlers.py:20-29`) and the shared client reads only `message` (`http.client.ts:118-123`). The extractor is therefore mandatory, not optional; without it the server's explanatory strings are replaced by "Request failed".
 
 ## 8. Screen designs (**PROPOSED**)
 
 ### 8.1 Join — `pages/discussion/join.vue`
 
 - Parse `token` from the route fragment (`#/pages/discussion/join?token=...`). Missing/empty token → inline invalid-link state; never call the API.
-- Auth guard: unauthenticated visitors are routed through the existing login flow and returned to the link afterward. Disabled-account failures render the unavailable state, not a spinner.
+- **Auth guard:** because `pages/discussion/join` is registered in `PROTECTED_ROUTES`, `checkInitialH5Route()` redirects an unauthenticated visitor to login with a `returnUrl` and returns them to the link afterward (`auth.middleware.ts:23-41, 88-121`; `login.vue:30-34, 85-87`). Without that registration the guard would not fire and the user would hit a raw 401/403.
 - On load: `POST /discussions/join` with the token. Idempotent by server design, so re-opening the link is harmless.
-- States: **joining**, **joined** (navigate to the room with `activityId` + `roomId`), **invalid/deleted link** (404: "This discussion is unavailable"), **not authenticated**, **account disabled**, **offline/network failure** with retry.
-- Deliberately **no registration/status UI**, no "join the activity" CTA — joining a discussion is not registering for an activity.
-- Withdraw the token from the address bar after a successful join where practical, so it is not casually copied from a screenshot; the server link itself remains valid until hard delete (accepted MVP limitation).
+- States: **joining**, **joined**, **invalid/deleted link** (404), **not authenticated** (handled by the guard), **account disabled**, **offline/network failure** with retry.
+- Deliberately **no registration/status UI** — joining a discussion is not registering for an activity.
+- **Token handling order (locked):** join first → strip the token from the address bar with `history.replaceState` (do not mutate `location.hash`, which would trigger uni navigation) → `uni.navigateTo` to the room with `activityId` and `roomId` (the room needs IDs, never the token). The server link itself remains valid until hard delete (accepted MVP limitation).
 
-### 8.2 Discussion room — `modules/discussion/pages/room.vue`
+### 8.2 Discussion room — `pages/discussion/room.vue`
 
 - Header: activity title (from existing activity API if available) and a neutral "Activity discussion" label. No participation-status chip.
-- **Pinned notice strip:** when history returns a `pin` with a non-null `sequence`, show a compact pinned notice line above the chat (the M1 slice of the notice feature; the full banner/history is M5). Tapping it scrolls to that notice in the message list.
-- **Message list:** ascending by `sequence`; ordinary chat vs. `kind: 'notice'` visually distinct (e.g. accent border/badge "Official notice"); `president_post` may add attribution. Author and time are required by the spec — see **OPEN-3** for the missing display name. Empty state: "No messages yet. Start the conversation."
-- **Composer:** text area with a 4000-char counter, primary Send. On Send: create/reuse the message's UUID, show an inline **pending** bubble immediately, call `sendMessage`; on success replace pending with the canonical message (dedupe by `client_message_id`); on failure mark the bubble **failed** with a Retry action that reuses the same UUID. Disable double-submit while in flight.
-- **Load older / reconnect:** initial `getHistory(after_sequence: 0, limit: 50)`. Poll while the page is visible: on each tick request `after_sequence = last seen sequence` and append new messages; stop on unmount or when the app goes background. Pull-to-refresh triggers the same incremental fetch. No full reload that would re-create local pending bubbles.
-- **Read ack:** after messages are displayed, `PUT /read-state` with the highest visible sequence (monotonic on the server). Throttle acks; do not ack on every poll tick if nothing new arrived.
-- **503 "Discussion temporarily unavailable":** if history/send returns 503, show a non-blocking unavailable banner with a **Retry** action (president may need `/recover`; ordinary members just retry). Do not render a broken chat.
+- **Pinned notice strip:** when history returns a `pin` with a non-null `sequence`, show a compact pinned-notice line above the chat. Tapping it scrolls to that notice in the message list. Full notice banner/history is M5.
+- **Message list:** ascending by `sequence`; ordinary chat vs. `kind: 'notice'` visually distinct (e.g. accent border + "Official notice" badge). `president_post` is set for **every** message sent by a manager, including `kind: 'text'` (`activity_chat.py:176`), so it renders a "President" badge on those messages too. Author and time are required by the spec — see §13 for the display-name decision. Empty state: "No messages yet. Start the conversation."
+- **Composer:** text area with a 4000-char counter, primary Send. On Send: create/reuse the message's UUID, show an inline **pending** bubble immediately, call `sendMessage`; on success replace pending with the canonical message (dedupe by `client_message_id`); on failure mark the bubble **failed** with Retry that reuses the same UUID. Disable double-submit while in flight.
+- **Catch-up on entry (locked):** `getHistory(0, 50)` returns the *oldest* 50 messages (`activity_chat.py:215-218`), and there is no backward cursor. On entry (and when returning to the foreground), drain forward pages: repeatedly fetch `after_sequence = last loaded sequence` while `messages.length === limit`, with a bounded iteration cap and a yield between pages, then begin the steady-state poll from the true head. This is "incremental catch-up", not "load older".
+- **Polling:** while the page is visible, poll history every ~5 s with `after_sequence = last loaded sequence`, append new messages, stop on unmount/background. Pull-to-refresh triggers the same incremental fetch. Never full-reload in a way that discards local pending bubbles.
+- **Read ack:** `PUT /read-state` with the highest sequence **actually displayed** to the user (not merely loaded), throttled to at most once per poll tick when new messages appeared, plus once on unmount. Avoid acking unseen messages.
 
 ### 8.3 President controls (**PROPOSED**)
 
-- **Activity detail:** a "Discussion" section with "Share announcement link" (calls `GET .../announcement-link`, copies `announcement_line` and shows the `url` for pasting into the Activity Announcement post via the existing writing feature) and, on 503, a "Retry setup" action calling `POST .../recover`.
-- **In the room:** for managers, "Publish notice", "Pin"/"Unpin", and "Delete group". These affordances are shown only after the manager-only endpoints confirm authority; no client-side president-role check is invented.
-- **Delete:** confirmation dialog must use the exact approved text. On success (204), navigate away and invalidate cached room/membership state. The link will fail afterwards; there is no restore and no auto-recreate.
+- **Activity detail:** a "Discussion" section with "Share announcement link" (calls `GET .../announcement-link`, copies `announcement_line` and shows the `url` for pasting into the Activity Announcement post via the existing writing feature — UC-02) and, on 503, a "Retry setup" action calling `POST .../recover`.
+- **In the room:** authority is discovered once via `getAnnouncementLink()` (§4.4). On 200, show "Publish notice", "Pin"/"Unpin" and "Delete group"; on 403, show none. Never probe with publish/delete/recover.
+- **Delete:** confirmation dialog must use the exact approved text. On success (204), navigate away, clear local and stored room state, and invalidate cached membership. The link will fail afterwards; there is no restore and no auto-recreate.
 - Notice publishing is manual only. No scheduling UI.
+
+### 8.4 Student re-entry (**PROPOSED**, owner confirmation requested)
+
+v0.4 `BR-GRP-02.4` and `FR-CHAT-01` require returning members to re-enter from the activity page or activities list. On `modules/student/pages/activity-detail.vue`, add a conditional "Discussion" entry: call `getHistory(activityId)` as a harmless read probe; show "Open discussion" on 200, hide on 404. This leaks no group existence to non-members (they only see the link through the announcement post). If the owner prefers to defer this, it must be an explicit decision, not silence.
 
 ## 9. Data flows (**PROPOSED**)
 
-1. **Join:** fragment token → auth guard → `joinDiscussion(token)` → store `{activityId, roomId}` in navigation params → open room.
-2. **History/reconnect:** `getHistory(0, 50)` → render sorted/deduped list → set cursor to max sequence → poll with `after_sequence` → append new items → throttled read ack. UC-08 ("missed messages without duplicates") is satisfied by the cursor + dedupe, not by a socket.
-3. **Send/retry:** intent UUID → optimistic pending bubble → `sendMessage` → replace with canonical record on 201/200; on network failure/5xx keep bubble and UUID → Retry replays it. A 409 (key reused with different content) is surfaced as an error, not auto-retried.
-4. **Notice/pin:** manager publishes with `kind: 'notice'` → optional `pinNotice(sequence)` → history re-fetch updates the pinned strip. `unpinNotice()` sends `{sequence: null}`; the notice stays in history.
-5. **Delete:** exact confirmation → `deleteGroup` → 204 → clear local state and leave the room. Racing a send either committed before erasure or returns 404; the UI treats 404 as "discussion no longer available".
+1. **Join:** fragment token → auth guard → `joinDiscussion(token)` → `replaceState` to strip token → `navigateTo` room with `{activityId, roomId}` → open room.
+2. **Catch-up/reconnect:** drain forward pages from `after_sequence=0` to the head → render sorted/deduped list → poll with `after_sequence` → append new items → throttled read ack of highest displayed sequence. UC-08 ("missed messages without duplicates") is satisfied by the cursor + dedupe, not by a socket.
+3. **Send/retry:** intent UUID (restored from storage if reloaded) → optimistic pending bubble → `sendMessage` → replace with canonical record on 201/200; on network failure/5xx keep bubble and UUID → Retry replays it. A 409 (key reused with different content) is surfaced as an error, not auto-retried.
+4. **Notice/pin:** manager publishes with `kind: 'notice'` → optional `pinNotice(sequence)` → re-fetch updates the pinned strip. `unpinNotice()` sends `{sequence: null}`; the notice stays in history.
+5. **Delete:** exact confirmation → `deleteGroup` → 204 → clear local and stored state and leave the room. A send racing deletion either committed before erasure or returns 404; the UI treats 404 as "discussion no longer available".
 
 ## 10. Error and UI-state matrix (**PROPOSED**)
 
-| Status | Meaning (backend) | UI |
+| Status | Meaning (actual endpoints) | UI |
 |---|---|---|
-| 200 / 201 | Send success (first / replay) | Replace pending with canonical message |
+| 200 / 201 | Send success (replay / first commit) | Replace pending with canonical message |
 | 204 | Group deleted | Leave room, clear state |
-| 400 / 422 | Invalid request (bad body, missing confirmation, invalid request) | Show server text; block the action |
-| 403 | Not an organization manager | Hide/withdraw manager affordances; show "no permission" |
-| 404 | Non-member, invalid/deleted link, missing notice | Unavailable state; never a blank chat |
-| 409 | Idempotency key reused with different content | Error, do not auto-retry |
-| 429 | Message limit reached | Show limit message; briefly disable composer |
-| 503 | "Discussion temporarily unavailable" (pending provisioning / DB) | Unavailable banner + Retry; president also gets Recover |
+| 403 | Not an organization manager | Hide manager affordances; show "no permission" |
+| 404 | Non-member, invalid/deleted link, missing notice, or recovery of an unprovisioned/deleted room (`activity_chat.py:98`, `activity_chat.py:132,142,155`) | Unavailable state; never a blank chat |
+| 409 | Idempotency key reused with different content (`activity_chat.py:186`) | Error, do not auto-retry |
+| 422 | Invalid request, bad delete confirmation, cursor exceeds room history (`activity_chat.py:34-35, 137-138`, `activity_chat.py:262-263`) | Show server text; block the action |
+| 429 | Message limit reached (`activity_chat.py:190`) | Show server text; short fixed cooldown — this is a raw `HTTPException`, so there is **no** `Retry-After` header |
+| 503 | Pending provisioning, token-digest mismatch, non-HTTPS `FRONTEND_BASE_URL`, or DB failure (`activity_chat.py:90, 94, 97, 33`) | Unavailable banner + Retry; president also gets Recover |
 | Network / 0 | Offline | Failed-send bubble with Retry; keep the UUID |
 
-All server strings are shown verbatim via the **OPEN-2** extractor. Never branch on message text; branch on status and the `status`/`kind`/`president_post` fields only.
+There is **no 400** produced by the M1 discussion routes; validation failures are normalized to 422 by `DiscussionRoute`. All server strings are shown verbatim via the §7 extractor. Never branch on message text; branch on status and `kind` / `president_post` only.
 
 ## 11. Polling and timers (**PROPOSED**)
 
-- Poll history every **~5 s** while the room page is visible; stop on unmount/background. This is a starting default, not a measured optimum.
-- Throttle read-state acks (e.g. at most one per poll tick when new messages arrived, plus on unmount).
-- Clear all timers/interval handles on unmount. No countdowns are needed in M1 (no rotating QR here).
-- No WebSocket, no push, no service-worker background sync in this milestone.
+- On entry/foreground: bounded forward drain loop (§8.2) to reach the head of history.
+- Steady state: poll history every **~5 s** while the room page is visible; stop on unmount/background. This is a starting default, not a measured optimum (see §13).
+- Throttle read-state acks as described in §8.2.
+- Clear all timers/interval handles on unmount. No WebSocket, push, service-worker sync or countdowns in this milestone.
 
 ## 12. Testing strategy (**PROPOSED**)
 
-- **Unit/contract (no backend required):** `discussion.api.test.mjs` with fixtures for send 201/200, cursor paging, dedupe, pin/unpin, join, and the full error matrix; mapper tests for malformed payloads; a pure `dedupeAndSort(messages)` test; an idempotency-key reuse test that asserts Retry replays the same UUID.
-- **Composable tests:** a mocked polling harness asserting (a) new messages append once, (b) replayed messages do not duplicate, (c) timers stop on unmount, (d) read ack is monotonic.
-- **Page/state tests:** join states (missing token, 404, unauthenticated, success), delete confirmation text equality, failed-send → retry path.
-- **Integration (requires a live backend instance):** UC-03, UC-04, UC-08, UC-09, UC-11, UC-12 end-to-end with two authorized accounts. This is a separate gate; it cannot be claimed from mock tests.
+- **Unit/contract (no backend required):** `discussion.api.test.mjs` with fixtures for send 201/200, cursor paging, dedupe/sort, pin/unpin, join, and the full error matrix (including the `detail` extractor); mapper tests for malformed payloads; a pure `dedupeAndSort(messages)` test; an idempotency test asserting Retry replays the same UUID; a reload-restoration test for pending sends.
+- **Composable tests:** mocked polling harness asserting (a) catch-up drains to the head, (b) new messages append once, (c) replayed messages do not duplicate, (d) timers stop on unmount, (e) read ack is monotonic and uses displayed-only sequences.
+- **Page/state tests:** join states (missing token, 404, unauthenticated guard, success), exact delete-confirmation text, failed-send → retry, manager-affordance probe 200 vs 403.
+- **Integration (live backend branch required):** UC-02, UC-03, UC-04, UC-06, UC-07, UC-08, UC-09, UC-11, UC-12 end-to-end with two authorized accounts. This is a separate gate; it cannot be claimed from mock tests.
 - **Not claimed:** browser E2E, load/latency benchmarks, multi-worker fanout, production rollout.
 
-## 13. Open questions — owner decisions needed before implementation
+## 13. Decisions locked in this revision and owner decisions still open
 
-- **OPEN-1 — Page placement.** Keep join + room both under `pages/discussion/` (matching the hard-coded backend URL) versus `pages/discussion/join` + `modules/discussion/pages/room`. Recommendation: keep both under `pages/discussion/` for a cohesive, unambiguous navigation target.
-- **OPEN-2 — Error body mismatch.** Backend discussion errors use FastAPI `{"detail": ...}`, but the shared `http.client.ts` reads only `message`. Decide: (a) frontend discussion-specific extractor reading `message` → `detail` → fallback (recommended, no backend change), or (b) ask backend to raise CAMS-envelope exceptions. This must be resolved before error-state work.
-- **OPEN-3 — Author display name.** `ChatMessage` has `sender_id` and `president_post` but no author name, while v0.4 FR-CHAT-01 requires showing author and time. Decide: resolve names via existing student/participant APIs, or ask backend to enrich messages. This blocks the message-list design.
-- **OPEN-4 — M1 vs M5 notice UI.** Handoff lists "banner/notice-history UI" as M5, while v0.4 FR-NOTICE-01 wants a banner in the MVP. Confirm that this milestone delivers only the pinned-notice strip + notice styling, deferring the full banner/history to M5.
-- **OPEN-5 — Poll interval / ack cadence.** 5 s / throttled ack is a proposed default. Confirm, or set from observed staging behavior. Not a measured value.
+**Locked in this revision (PROPOSED, resolved by review):**
+
+- Page placement: join + room under `pages/discussion/`; both registered in `pages.json`; join also in `APP_ROUTES` / `PROTECTED_ROUTES` (§6, §7, §8.1).
+- Error extraction: frontend `message → detail → error → fallback` extractor adopted; backend-envelope change rejected as unnecessary (§7).
+- Manager authority probe: `getAnnouncementLink()` read-only GET; 403 hides all manager affordances (§4.4, §8.3).
+- Idempotency key persistence: per-room `uni.setStorage` of pending sends, restored on load (§7).
+- Initial catch-up: bounded forward drain from `after_sequence=0`, then 5 s poll; read ack on highest *displayed* sequence (§8.2, §11).
+
+**Owner decisions still OPEN:**
+
+- **OPEN-1 — Author display name (blocking for message-list design).** `ChatMessage` has only `sender_id` and `president_post` (`chat.py:58-59`), while v0.4 FR-CHAT-01 requires showing author and time. Preferred: backend enriches messages with an author display name. Alternative: per-author calls to the writing-profile endpoint, with the caveat that it is incomplete for link-only joiners because participants lists are registration-based and membership deliberately is not. Decide before implementing the list.
+- **OPEN-2 — M1 vs M5 notice UI.** The handoff defers "banner/notice-history UI" to M5 while v0.4 FR-NOTICE-01 wants a banner in the MVP. Confirm this milestone delivers only the pinned-notice strip + notice styling.
+- **OPEN-3 — Poll interval / ack cadence.** 5 s / throttled ack is a proposed default; confirm or set from observed staging behavior. Not a measured value.
+- **OPEN-4 — Student re-entry entry point (§8.4).** Confirm adding "Open discussion" to the student activity detail, or explicitly defer it; v0.4 requires it.
+- **OPEN-5 — FR-PRES-01 member count.** No backend endpoint exposes it; confirm explicit deferral for this milestone.
 
 ## 14. Verification and handoff (**PROPOSED**)
 
-Before this client milestone can be called done: node:test suite green; type-check clean; mock-driven acceptance scenarios for UC-03/04/08/09/11/12 recorded; a live two-account exchange verified against the backend branch; and the same PROPOSED / IMPLEMENTED / TESTED / VERIFIED labels applied in the client milestone report. Remaining gates (owner review, study, teach-back, explicit acceptance) stay open. No push, deploy, publish, Notion edit or external task completion is part of this work.
+Before this client milestone can be called done: node:test suite green; type-check clean; mock-driven scenarios for UC-02/03/04/06/07/08/09/11/12 recorded; a live two-account exchange verified against the backend branch; and the same PROPOSED / IMPLEMENTED / TESTED / VERIFIED labels applied in the client milestone report. Remaining gates (owner review, study, teach-back, explicit acceptance) stay open. No push, deploy, publish, Notion edit or external task completion is part of this work.
 
 ## 15. Self-review checklist (done)
 
-- No TBD/TODO placeholders; open items are explicit OPEN-n decisions.
-- No contradiction between the contract table, screens and flows; the M1/M5 notice boundary is called out in §4, §5 and OPEN-4.
-- Scope is a single implementation plan sized milestone, with integration and M5 work separated.
-- Ambiguous choices (page placement, error mapping, author name, polling) are surfaced as decisions rather than silently assumed.
+- No TBD/TODO placeholders; open items are explicit OPEN-n decisions, and previously open items resolved by review are recorded as locked.
+- Contract table, field lists, status matrix and file paths are consistent with repository code and with §6–§9.
+- Scope remains a single implementation-plan-sized milestone; M5 notice UI, realtime, AI, moderation, registration reads and deployment remain out.
+- Ambiguities found in review (auth guard, authority probe, error body, idempotency across reload, catch-up direction, author name, member count) are either resolved or explicitly listed as OPEN.
