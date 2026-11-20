@@ -15,7 +15,9 @@ export function harness(overrides = {}) {
         if (statSync(file).isDirectory()) file = resolve(file, 'index.ts');
         const key = file + (setupOnly ? ':setup' : '');
         if (cache.has(key)) return cache.get(key);
-        let source = readFileSync(file, 'utf8');
+        // Modules may read Vite env vars; keep them evaluable outside Vite,
+        // matching the volunteer harness used by the rest of the suite.
+        let source = readFileSync(file, 'utf8').replaceAll('import.meta.env', '({})');
         if (file.endsWith('.vue')) {
             const { descriptor } = parse(source, { filename: file });
             source = compileScript(descriptor, { id: file, inlineTemplate: !setupOnly, templateOptions: { compilerOptions: { isCustomElement: tag => ['view', 'text', 'scroll-view', 'image'].includes(tag) } } }).content;
