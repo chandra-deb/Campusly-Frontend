@@ -125,13 +125,13 @@ The full list of files to update:
 - `src/modules/auth/pages/verify-email.vue`
 
 **Student module**
-- `src/modules/student/pages/activity-list.vue`
+- `src/modules/student/pages/home.vue`
 - `src/modules/student/pages/activity-browse.vue`
 - `src/modules/student/pages/activity-detail.vue`
 - `src/modules/student/pages/activity-participants.vue`
 - `src/modules/student/pages/attendance-confirmation.vue`
 - `src/modules/student/pages/attendance-entry.vue`
-- `src/modules/student/pages/home.vue`
+- `src/modules/student/pages/me.vue`
 - `src/modules/student/pages/progress-detail.vue`
 - `src/modules/student/components/activity-strip.vue`
 - `src/modules/student/components/application-form-modal.vue`
