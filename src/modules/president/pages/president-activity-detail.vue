@@ -322,6 +322,10 @@ function remove(session: PresidentActivitySession) {
 
 function go(route: string, query: string) { uni.navigateTo({ url: `${toPageUrl(route)}?${query}` }); }
 
+// Mock phase: opens the president view of the discussion prototype. Real
+// integration will load the share text via GET .../announcement-link here.
+function openDiscussion() { go(APP_ROUTES.DISCUSSION_JOIN, `role=president&activityId=${id ?? ''}`); }
+
 function copyActivityLink() {
   if (!activity.value || activity.value.status !== 'PUBLISHED') return;
 
@@ -489,6 +493,7 @@ onUnload(() => {
         <up-button :plain="true" @click="go(APP_ROUTES.PRESIDENT_REGISTRATIONS, `activityId=${id}`)">Registrations</up-button>
         <up-button :plain="true" :disabled="!activity" @click="openAttendanceRoster">Attendance roster</up-button>
         <up-button :plain="true" :disabled="!id" @click="go(APP_ROUTES.PRESIDENT_SPECIAL_CHECKS, `activityId=${id}`)">Special Checks</up-button>
+        <up-button :plain="true" :disabled="!id" @click="openDiscussion">Discussion</up-button>
         <up-button :plain="true" :disabled="activity?.status !== 'PUBLISHED'" @click="copyActivityLink">
           <view class="link-button-content"><up-icon name="share" size="16" /><text>Share activity</text></view>
         </up-button>

@@ -718,6 +718,14 @@ function openParticipants() {
   });
 }
 
+// Mock phase: entry point for returning members. Real integration probes
+// membership with a read-only history call before showing this card.
+function openDiscussion() {
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.DISCUSSION_ROOM)}?activityId=${activityId.value ?? ''}`,
+  });
+}
+
 function openRankings() {
   if (!detail.value) {
     return;
@@ -1636,6 +1644,14 @@ onLoad((query = {}) => {
           <text class="section-title">About this Activity</text>
         </view>
         <text class="body-text">{{ detail.description }}</text>
+      </view>
+
+      <view class="section-card action-card" @click="openDiscussion">
+        <view class="action-copy">
+          <text class="action-title">Activity discussion</text>
+          <text class="action-sub">Open the shared group chat</text>
+        </view>
+        <up-icon name="arrow-right" size="20" color="#94a3b8"></up-icon>
       </view>
 
       <ActivityReflectionsSection v-if="activityId" :activity-id="activityId" />

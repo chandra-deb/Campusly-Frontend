@@ -1,5 +1,10 @@
 export const APP_ROUTES = {
     INDEX: 'pages/index/index',
+    // Mock discussion prototype. Intentionally NOT in PROTECTED_ROUTES yet:
+    // the prototype must be reviewable without a backend session. The real
+    // integration adds both routes to PROTECTED_ROUTES so the auth guard fires.
+    DISCUSSION_JOIN: 'pages/discussion/join',
+    DISCUSSION_ROOM: 'pages/discussion/room',
     AUTH_LOGIN: 'modules/auth/pages/login',
     AUTH_REGISTER: 'modules/auth/pages/register',
     AUTH_VERIFY_EMAIL: 'modules/auth/pages/verify-email',

@@ -14,6 +14,19 @@
 			}
 		},
 		{
+			"path": "pages/discussion/join",
+			"style": {
+				"navigationBarTitleText": "Join Discussion"
+			}
+		},
+		{
+			"path": "pages/discussion/room",
+			"style": {
+				"navigationBarTitleText": "Activity Discussion",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
 			"path": "modules/auth/pages/login",
 			"style": {
 				"navigationBarTitleText": "Login"
