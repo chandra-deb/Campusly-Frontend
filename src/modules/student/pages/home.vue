@@ -15,12 +15,80 @@ import CursorListFooter from '@/modules/writing/components/cursor-list-footer.vu
 import WritingEmptyState from '@/modules/writing/components/writing-empty-state.vue';
 import { vSocialControls } from '@/modules/writing/utils/controls';
 import PostComposerModal from '@/modules/writing/components/post-composer-modal.vue';
+import { useCurrentAssignment } from '@/modules/volunteer/composables/use-current-assignment';
+import { getStorageValue, setStorageValue } from '@/app/core/services/storage.service';
 
 const discovery = useActivityDiscovery(), feed = useWritingFeed(), access = useWritingAccess();
 const social = usePostInteractions(feed.items), auth = useAuthStore();
 const initials = computed(() => (auth.user.value?.name || 'S').trim().charAt(0).toUpperCase());
 const { isVisible: showPresidentTab, refresh: refreshPresidentShortcut } = usePresidentShortcutTab();
 let active = false, scroll = 0, epoch = 0;
+
+interface VolunteerPromptData {
+  activityTitle: string;
+  orgName: string;
+  sessionNumber: number;
+  activityId: number;
+  sessionId: number;
+  attendanceReady: boolean;
+  specialCheckOpen: boolean;
+  signature: string;
+}
+const volunteerAssignment = useCurrentAssignment();
+const volunteerPrompt = ref<VolunteerPromptData | null>(null);
+const volunteerPromptOpen = computed({
+  get: () => volunteerPrompt.value !== null,
+  set: (open: boolean) => { if (!open) dismissVolunteerPrompt(); },
+});
+const dismissalKey = () => `cams.volunteer.prompt.dismissed.${auth.user.value?.id ?? 'anon'}`;
+
+function dismissVolunteerPrompt() {
+  const signature = volunteerPrompt.value?.signature;
+  if (signature) setStorageValue(dismissalKey(), signature);
+  volunteerPrompt.value = null;
+}
+
+/** Silent background check — runs after the page's own requests have settled. */
+async function checkVolunteerPrompt() {
+  const request = epoch;
+  const generation = writingStateGeneration();
+  await volunteerAssignment.load();
+  if (!active || request !== epoch || !isWritingStateCurrent(generation)) return;
+  const a = volunteerAssignment.data.value.assignment;
+  if (!a) return;
+  const attendanceReady = a.attendance.status === 'ready' && a.attendance.window !== null;
+  const specialCheckOpen = a.specialCheckWindowOpen === true;
+  if (!attendanceReady && !specialCheckOpen) return;
+  const signature = `${a.activityId}:${a.sessionId}:${a.attendance.window?.id ?? 0}:${specialCheckOpen ? 1 : 0}`;
+  if (getStorageValue<string>(dismissalKey()) === signature) return;
+  volunteerPrompt.value = {
+    activityTitle: a.activityTitle,
+    orgName: a.orgName,
+    sessionNumber: a.sessionNumber,
+    activityId: a.activityId,
+    sessionId: a.sessionId,
+    attendanceReady,
+    specialCheckOpen,
+    signature,
+  };
+}
+
+function openVolunteerAttendance() {
+  const sessionId = volunteerPrompt.value?.sessionId;
+  if (!sessionId) return;
+  dismissVolunteerPrompt();
+  uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${sessionId}` });
+}
+
+function openVolunteerSpecialCheck() {
+  const p = volunteerPrompt.value;
+  if (!p) return;
+  dismissVolunteerPrompt();
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SPECIAL_CHECK_START)}?activityId=${p.activityId}&sessionId=${p.sessionId}`,
+  });
+}
+
 const go = (route: string) => uni.navigateTo({ url: toPageUrl(route) });
 const openAttendanceScanner = () => go(APP_ROUTES.STUDENT_ATTENDANCE_SCAN);
 const composerOpen = ref(false);
@@ -43,6 +111,7 @@ onShow(async () => {
   refreshPresidentShortcut(); discovery.setVisible(true);
   await Promise.allSettled([discovery.load(), loadWriting()]); await nextTick();
   if (active && request === epoch && isWritingStateCurrent(generation)) uni.pageScrollTo({ scrollTop: position, duration: 0 });
+  void checkVolunteerPrompt();
 });
 onHide(() => { active = false; epoch++; discovery.setVisible(false); composerOpen.value = false; });
 onPageScroll(event => { if (active) scroll = event.scrollTop; });
@@ -85,6 +154,20 @@ function handleTabChange(tabIndex: number | string) {
       <view v-if="feed.refreshError.value" role="alert" class="inline-state"><text>{{ feed.refreshError.value }}</text><button @click="loadWriting">Retry refresh</button></view>
       <CursorListFooter v-if="access.enabled.value" :loading="feed.loading.value" :error="feed.error.value" :has-more="feed.hasMore.value" :empty="!feed.items.value.length" @load-more="feed.load()" @retry="feed.load()" />
     </view>
+    <up-popup v-model:show="volunteerPromptOpen" mode="center" round="20" :closeable="true" :close-icon-pos="'top-right'">
+      <view v-if="volunteerPrompt" class="volunteer-prompt">
+        <view class="volunteer-prompt-icon"><up-icon name="scan" color="#E63946" size="30" /></view>
+        <text class="volunteer-prompt-kicker">VOLUNTEER DUTY</text>
+        <text class="volunteer-prompt-title">{{ volunteerPrompt.activityTitle }}</text>
+        <text class="volunteer-prompt-subtitle">{{ [volunteerPrompt.orgName, volunteerPrompt.sessionNumber ? 'Session ' + volunteerPrompt.sessionNumber : ''].filter(Boolean).join(' · ') }}</text>
+        <text class="volunteer-prompt-message">You're assigned as a volunteer. Start your shift to continue.</text>
+        <view class="volunteer-prompt-actions">
+          <button v-if="volunteerPrompt.attendanceReady" class="volunteer-prompt-primary" @click="openVolunteerAttendance">Show attendance QR</button>
+          <button v-if="volunteerPrompt.specialCheckOpen" class="volunteer-prompt-secondary" @click="openVolunteerSpecialCheck">Start special check</button>
+          <button class="volunteer-prompt-dismiss" @click="dismissVolunteerPrompt">Not now</button>
+        </view>
+      </view>
+    </up-popup>
     <up-tabbar :value="0" :fixed="true" :placeholder="true" :safeAreaInsetBottom="true" activeColor="#E63946" @change="handleTabChange"><up-tabbar-item text="Home" icon="list-dot" :name="0" /><up-tabbar-item text="Activities" icon="grid" :name="1" /><up-tabbar-item text="Progress" icon="clock" :name="4" /><up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" /><up-tabbar-item text="Me" icon="account" :name="2" /></up-tabbar>
   </view>
   <PostComposerModal :open="composerOpen" @close="composerOpen = false" @published="onPublished" />
@@ -139,4 +222,16 @@ function handleTabChange(tabIndex: number | string) {
 .feed-list :deep(.writing-empty button){min-height:44px;margin-top:8px;background:#fff4ee;color:#a84736;font-size:$body-md-size}
 .feed-list :deep(.cursor-footer){padding:20px;color:#888;font-size:$body-md-size}
 button:focus-visible{outline:2px solid #E63946;outline-offset:2px}
+.volunteer-prompt{display:flex;flex-direction:column;align-items:center;gap:$spacing-xs;width:660rpx;max-width:86vw;padding:48rpx 40rpx 40rpx;border-radius:$radius-lg;background:$surface;box-shadow:$shadow-elevated;font-family:$font-family;text-align:center}
+.volunteer-prompt-icon{display:flex;align-items:center;justify-content:center;width:96rpx;height:96rpx;margin-bottom:8rpx;border-radius:50%;background:#fff1ee}
+.volunteer-prompt-kicker{font-size:$label-bold-size;font-weight:$label-bold-weight;letter-spacing:$label-bold-letter;color:$primary}
+.volunteer-prompt-title{font-size:$h2-size;font-weight:$h2-weight;line-height:$h2-line;color:$text-primary}
+.volunteer-prompt-subtitle{font-size:$body-md-size;line-height:$body-md-line;color:$text-secondary}
+.volunteer-prompt-message{margin-top:8rpx;font-size:$body-md-size;line-height:$body-md-line;color:$text-secondary}
+.volunteer-prompt-actions{display:flex;flex-direction:column;gap:$spacing-xs;width:100%;margin-top:24rpx}
+.volunteer-prompt-actions button{min-height:44px;margin:0;border-radius:$radius-md;font-size:$body-md-size;font-weight:700}
+.volunteer-prompt-actions button::after{border:0}
+.volunteer-prompt-primary{background:$button-gradient;color:$text-on-primary}
+.volunteer-prompt-secondary{background:#fff1ee;color:$primary}
+.volunteer-prompt-dismiss{border:1px solid $divider;background:transparent;color:$text-secondary}
 </style>
