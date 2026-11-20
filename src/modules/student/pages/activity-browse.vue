@@ -122,9 +122,9 @@ onPullDownRefresh(async () => {
 
 function handleTabChange(tabIndex: number | string) {
   const n = Number(tabIndex);
-  const route = n === 0 ? APP_ROUTES.STUDENT_ACTIVITY_LIST
+  const route = n === 0 ? APP_ROUTES.STUDENT_HOME
     : n === 4 ? APP_ROUTES.STUDENT_PROGRESS_LIST
-    : n === 2 ? APP_ROUTES.STUDENT_HOME
+    : n === 2 ? APP_ROUTES.STUDENT_ME
     : n === 3 ? APP_ROUTES.PRESIDENT_ACTIVITY_LIST
     : null;
   if (route) uni.redirectTo({ url: toPageUrl(route) });
