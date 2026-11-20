@@ -139,7 +139,7 @@ function goProgress(): void {
 
 function goHome(): void {
     uni.navigateTo({
-        url: toPageUrl(APP_ROUTES.STUDENT_HOME),
+        url: toPageUrl(APP_ROUTES.STUDENT_ME),
     });
 }
 
