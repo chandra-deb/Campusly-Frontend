@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
 
 test('student tab bars expose Home, Progress, optional Manage, and Me', () => {
-    for (const path of ['../pages/activity-list.vue', '../pages/progress-list.vue', '../pages/home.vue']) {
+    for (const path of ['../pages/home.vue', '../pages/progress-list.vue', '../pages/me.vue']) {
         const source = read(path);
         assert.match(source, /text="Home"/);
         assert.match(source, /text="Progress"/);
