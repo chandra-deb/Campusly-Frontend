@@ -104,6 +104,25 @@ export interface ScanResult {
     markedByName: string | null;
 }
 
+/** Per-ID outcome of a president bulk mark. */
+export interface BulkMarkResult {
+    studentNumber: string;
+    status: 'MARKED' | 'ALREADY_MARKED' | 'NOT_FOUND' | 'NOT_REGISTERED' | string;
+    message: string;
+    student: ScanResultStudent | null;
+    markedAt: string | null;
+    markedByName: string | null;
+}
+
+/** Aggregate counters + per-ID outcomes returned by the bulk-mark endpoint. */
+export interface BulkMarkSummary {
+    total: number;
+    marked: number;
+    alreadyMarked: number;
+    failed: number;
+    results: BulkMarkResult[];
+}
+
 export interface VolunteerSpecialStatus {
     isOnShift: boolean;
     windowOpen: boolean;
@@ -307,6 +326,32 @@ export function mapScanResult(raw: unknown): ScanResult {
         method: readString(source.method),
         markedAt: readString(source.marked_at),
         markedByName: readNullableString(source.marked_by_name),
+    };
+}
+
+export function mapBulkMarkResult(raw: unknown): BulkMarkResult {
+    const source = asRecord(raw);
+    return {
+        studentNumber: readString(source.student_number),
+        status: readString(source.status),
+        message: readString(source.message),
+        student: source.student ? mapSpecialCheckStudent(source.student) : null,
+        markedAt: readNullableString(source.marked_at),
+        markedByName: readNullableString(source.marked_by_name),
+    };
+}
+
+export function mapBulkMarkSummary(raw: unknown): BulkMarkSummary {
+    const source = asRecord(raw);
+    const results = Array.isArray(source.results)
+        ? source.results.map(mapBulkMarkResult)
+        : [];
+    return {
+        total: readNumber(source.total, results.length),
+        marked: readNumber(source.marked),
+        alreadyMarked: readNumber(source.already_marked),
+        failed: readNumber(source.failed),
+        results,
     };
 }
 

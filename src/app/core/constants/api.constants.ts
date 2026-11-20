@@ -113,6 +113,7 @@ export const SPECIAL_CHECK_ENDPOINTS = {
     SCAN: (activityId: number | string) => `/activities/${activityId}/special-checks/scan`,
     PREVIEW: (activityId: number | string) => `/activities/${activityId}/special-checks/preview`,
     MARK_MANUAL: (activityId: number | string) => `/activities/${activityId}/special-checks/mark-manual`,
+    BULK_MARK: (activityId: number | string) => `/activities/${activityId}/special-checks/bulk-mark`,
     REGISTERED_STUDENTS: (activityId: number | string, query: string, limit = 20) =>
         `/activities/${activityId}/special-checks/volunteer/registered-students?q=${encodeURIComponent(query)}&limit=${limit}`,
 } as const;

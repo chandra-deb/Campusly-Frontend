@@ -23,6 +23,7 @@ import { SPECIAL_CHECK_ENDPOINTS } from '@/app/core/constants/api.constants';
 import { request } from '@/app/data/api/http.client';
 import type {
     ActivateSpecialQr,
+    BulkMarkSummary,
     MySpecialChecksList,
     ScanResult,
     SpecialCheckStudentSearch,
@@ -32,6 +33,7 @@ import type {
 } from '@/app/data/models/special-check.models';
 import {
     mapActivateSpecialQr,
+    mapBulkMarkSummary,
     mapMySpecialChecks,
     mapScanResult,
     mapSpecialCheckStudentSearch,
@@ -153,6 +155,25 @@ export async function markSpecialManually(activityId: number, studentNumber: str
         data: { student_number: studentNumber },
     });
     return mapScanResult(response);
+}
+
+/**
+ * POST /activities/{id}/special-checks/bulk-mark — president-only batch marking.
+ *
+ * Sends university ID strings (never internal numeric ids). Works with no
+ * window open/created; duplicates and already-marked students are reported
+ * per ID instead of failing the request.
+ */
+export async function bulkMarkSpecial(
+    activityId: number,
+    studentNumbers: string[],
+): Promise<BulkMarkSummary> {
+    const response = await request<unknown>({
+        url: SPECIAL_CHECK_ENDPOINTS.BULK_MARK(activityId),
+        method: 'POST',
+        data: { student_numbers: studentNumbers },
+    });
+    return mapBulkMarkSummary(response);
 }
 
 /**
