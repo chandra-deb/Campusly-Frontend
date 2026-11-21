@@ -289,6 +289,15 @@ async function retryFlow() {
   resolveVolunteerReadiness();
 }
 
+function rescan() {
+  // Re-open the camera directly instead of asking the student to navigate
+  // back. The scanner is the single place that turns a fresh QR into a
+  // confirmation, so this keeps recovery to one tap for both QR flows.
+  uni.redirectTo({
+    url: toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE_SCAN),
+  });
+}
+
 function goToProgressList() {
   uni.redirectTo({
     url: toPageUrl(APP_ROUTES.STUDENT_PROGRESS_LIST),
@@ -316,6 +325,17 @@ const isReady = computed(() => pageState.value === 'ready');
 const isSubmitting = computed(() => pageState.value === 'submitting');
 const isCompleted = computed(() => pageState.value === 'completed');
 const isError = computed(() => pageState.value === 'error');
+/**
+ * QR codes rotate every few seconds, so an expired/invalid QR usually just
+ * means the student scanned a stale frame. Show a reassuring explanation so
+ * they re-scan instead of asking the volunteer to regenerate anything.
+ * Covers both "expired" and "invalid QR/token" variants returned by the API.
+ */
+const isExpiredQrError = computed(() => {
+  const message = errorMessage.value.toLowerCase();
+  const mentionsQr = message.includes('qr') || message.includes('token');
+  return message.includes('expired') || (message.includes('invalid') && mentionsQr);
+});
 const pageTitle = computed(() => {
   if (isCompleted.value) {
     if (alreadyMarkedNotice.value) {
@@ -463,13 +483,27 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
             <text class="error-box-text">{{ errorMessage }}</text>
           </view>
 
-          <view class="suggestions-box">
+          <!-- A rotated QR has one fix, so skip the generic "What You Can Do"
+               list and its caption here — that was too much to read on a phone. -->
+          <view v-if="!isExpiredQrError" class="suggestions-box">
             <text class="suggestions-label">What You Can Do</text>
             <text class="suggestion-item">Contact your activity organizer</text>
             <text class="suggestion-item">Try scanning the QR code again</text>
           </view>
 
-          <text class="retry-hint">Go back and scan again</text>
+          <view v-if="isExpiredQrError" class="expired-notice">
+            <text class="expired-notice-label">About expired QR codes</text>
+            <text class="expired-notice-text">Attendance QR codes refresh every few seconds, so the code you scanned may have already expired. Just scan the QR currently on display again.</text>
+          </view>
+
+          <button class="rescan-btn" @click="rescan">
+            <svg class="rescan-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+              <polyline points="21 3 21 9 15 9"/>
+            </svg>
+            <text>Scan QR Code Again</text>
+          </button>
+          <text v-if="!isExpiredQrError" class="rescan-hint">Most attendance issues are fixed by a fresh scan.</text>
         </view>
       </template>
     </view>
@@ -802,12 +836,74 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
   color: $primary;
 }
 
-.retry-hint {
+// The key guidance for a rotated QR: a short, highlighted callout with a
+// heading so it reads as the most important thing on this screen.
+.expired-notice {
+  margin-top: $spacing-md;
+  padding: $spacing-sm $spacing-md;
+  background: #fff8e1;
+  border-left: 4px solid $warning;
+  border-radius: $radius-sm;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+}
+
+.expired-notice-label {
+  font-size: $body-md-size;
+  font-weight: 600;
+  color: #a05a00;
+  display: block;
+}
+
+.expired-notice-text {
+  font-size: $body-md-size;
+  color: #7a4a00;
+  line-height: 1.5;
+  display: block;
+}
+
+// Primary recovery action: deliberately louder than the other buttons so a
+// frustrated student's eye goes here first rather than to the system Back.
+.rescan-btn {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-xs;
+  margin-top: $spacing-lg;
+  padding: $spacing-md;
+  border: none;
+  border-radius: $radius-lg;
+  background: linear-gradient(90deg, #e63946, #ff8c42, #ffb020);
+  color: $text-on-primary;
+  font-size: $body-lg-size;
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgba(230, 57, 70, 0.3);
+  cursor: pointer;
+  animation: rescanPulse 2s ease-in-out infinite;
+}
+.rescan-btn:active {
+  opacity: 0.92;
+  transform: scale(0.98);
+}
+
+.rescan-icon {
+  flex-shrink: 0;
+}
+
+.rescan-hint {
   display: block;
   text-align: center;
-  margin-top: $spacing-lg;
-  font-size: $body-md-size;
-  color: $text-secondary;
+  margin-top: $spacing-sm;
+  font-size: $label-sm-size;
+  color: $text-hint;
+}
+
+@keyframes rescanPulse {
+  0%, 100% { box-shadow: 0 8px 20px rgba(230, 57, 70, 0.3); }
+  50% { box-shadow: 0 10px 28px rgba(230, 57, 70, 0.55); }
 }
 
 // =============================================================================
