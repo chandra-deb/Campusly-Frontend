@@ -20,7 +20,12 @@ function fakeZoomFeature({ supported = true, min = 1, max = 4, step = 0.5, value
     };
 }
 
-function scannerDouble(instances, failStart = false, zoomFeature = fakeZoomFeature({ supported: false })) {
+function scannerDouble(
+    instances,
+    failStart = false,
+    zoomFeature = fakeZoomFeature({ supported: false }),
+    trackSettings = { width: 2560, height: 1440 },
+) {
     return {
         Html5QrcodeSupportedFormats: { QR_CODE: Html5QrcodeSupportedFormats.QR_CODE },
         Html5Qrcode: class {
@@ -41,16 +46,19 @@ function scannerDouble(instances, failStart = false, zoomFeature = fakeZoomFeatu
             getRunningTrackCameraCapabilities() {
                 return { zoomFeature: () => zoomFeature };
             }
+            getRunningTrackSettings() {
+                return trackSettings;
+            }
             async stop() { this.stops++; }
             clear() { this.clears++; }
         },
     };
 }
 
-function fixture({ failStart = false, zoomFeature } = {}) {
+function fixture({ failStart = false, zoomFeature, trackSettings } = {}) {
     const instances = [];
     const h = pageHarness(PAGE, {
-        'html5-qrcode': scannerDouble(instances, failStart, zoomFeature),
+        'html5-qrcode': scannerDouble(instances, failStart, zoomFeature, trackSettings),
         '@/app/routes/app-routes': {
             APP_ROUTES: { STUDENT_ATTENDANCE_CONFIRMATION: CONFIRM_ROUTE },
             toPageUrl: route => `/pages/${route}`,
@@ -202,6 +210,21 @@ test('double tap toggles between default and last zoom factor', async () => {
     h.state.onTouchStart({ touches: oneFinger });
     await flush();
     assert.equal(h.state.zoomFactor.value, 2.5);
+    await h.fire('unmount');
+});
+
+test('resolution chip shows the negotiated camera resolution', async () => {
+    const { h } = fixture({ trackSettings: { width: 1280, height: 720 } });
+    await openScanner(h);
+    assert.equal(h.state.actualResolution.value, '1280×720');
+    await h.fire('unmount');
+    assert.equal(h.state.actualResolution.value, '');
+});
+
+test('resolution chip stays hidden when the browser reports no dimensions', async () => {
+    const { h } = fixture({ trackSettings: {} });
+    await openScanner(h);
+    assert.equal(h.state.actualResolution.value, '');
     await h.fire('unmount');
 });
 
