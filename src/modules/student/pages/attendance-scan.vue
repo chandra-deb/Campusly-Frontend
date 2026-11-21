@@ -79,6 +79,18 @@ function onTouchEnd(event: TouchEvent): void {
     }
 }
 
+/**
+ * A downward swipe on this full-screen camera view would make the mobile
+ * browser reload the page mid-scan. Opt out of native overscroll refresh for
+ * exactly as long as the scanner is visible (see App.vue for the style).
+ */
+function setPullRefreshDisabled(active: boolean): void {
+    if (typeof document === 'undefined') {
+        return;
+    }
+    document.documentElement.classList.toggle('attendance-scan-no-pull', active);
+}
+
 function readCameraResolution(instance: Html5Qrcode): void {
     actualResolution.value = '';
     try {
@@ -344,15 +356,18 @@ watch(scannerEligible, (eligible) => {
 
 onMounted(() => { mounted.value = true; });
 onShow(() => {
+    setPullRefreshDisabled(true);
     if (!disposed.value) {
         isVisible.value = true;
     }
 });
 onHide(() => {
+    setPullRefreshDisabled(false);
     isVisible.value = false;
     scanError.value = '';
 });
 onUnmounted(() => {
+    setPullRefreshDisabled(false);
     disposed.value = true;
     mounted.value = false;
     isVisible.value = false;
@@ -430,6 +445,9 @@ onUnmounted(() => {
     height: 100%;
     box-sizing: border-box;
     background: #000000;
+    // The page owns pinch/double-tap; leave no pan gesture for the browser to
+    // interpret as pull-to-refresh or native pinch-zoom.
+    touch-action: none;
 }
 
 .scanner-container {

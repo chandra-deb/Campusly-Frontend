@@ -233,6 +233,28 @@ test('double tap toggles between default and last zoom factor', async () => {
     await h.fire('unmount');
 });
 
+test('native pull-to-refresh is disabled only while the scanner is visible', async () => {
+    const toggles = [];
+    globalThis.document = {
+        documentElement: { classList: { toggle: (name, active) => toggles.push([name, active]) } },
+    };
+    try {
+        const { h } = fixture();
+        await openScanner(h);
+        assert.deepEqual(toggles[0], ['attendance-scan-no-pull', true]);
+
+        await h.fire('onHide');
+        assert.deepEqual(toggles[1], ['attendance-scan-no-pull', false]);
+        await h.fire('onShow');
+        assert.deepEqual(toggles[2], ['attendance-scan-no-pull', true]);
+
+        await h.fire('unmount');
+        assert.deepEqual(toggles[3], ['attendance-scan-no-pull', false]);
+    } finally {
+        delete globalThis.document;
+    }
+});
+
 test('resolution chip shows the negotiated camera resolution', async () => {
     const { h } = fixture({ trackSettings: { width: 1280, height: 720 } });
     await openScanner(h);

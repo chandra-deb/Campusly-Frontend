@@ -185,6 +185,13 @@ uni-page {
   }
 }
 
+/* Attendance scanner: a downward swipe over the full-screen camera feed would
+   reload the page mid-scan. The page toggles this class only while visible. */
+html.attendance-scan-no-pull,
+html.attendance-scan-no-pull body {
+  overscroll-behavior-y: none;
+}
+
 /* primary buttons follow the DESIGN.md signature gradient
    (plain and disabled states keep uview's flat treatment) */
 .u-button--primary:not(.u-button--plain):not(.u-button--disabled) {
