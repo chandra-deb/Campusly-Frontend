@@ -214,8 +214,8 @@ async function startScanner(): Promise<void> {
                     // their defaults rather than failing to open the camera.
                     videoConstraints: {
                         facingMode: { ideal: 'environment' },
-                        width: { ideal: 2560 },
-                        height: { ideal: 1440 },
+                        width: { ideal: 3840 },
+                        height: { ideal: 2160 },
                         // Browsers support focusMode, but TypeScript's DOM lib
                         // does not declare it on MediaTrackConstraints yet.
                         focusMode: { ideal: 'continuous' },
