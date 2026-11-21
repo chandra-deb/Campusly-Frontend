@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onHide, onShow } from '@dcloudio/uni-app';
-import { Html5Qrcode } from 'html5-qrcode';
+import { Html5Qrcode, Html5QrcodeSupportedFormats, type CameraCapabilities } from 'html5-qrcode';
 import { parseAttendanceScanQuery } from '@/app/core/utils/attendance-links';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 
@@ -13,12 +13,152 @@ const scannerStarting = ref(false);
 const scanError = ref('');
 /** Set once a valid QR is handled so a repeat decode cannot mark twice. */
 const handled = ref(false);
+/** Set when leaving the page so a lifecycle re-show cannot restart the camera. */
+const leaving = ref(false);
+
+// Camera zoom is optional: Chromium on Android exposes it, iOS/Firefox do not.
+type ZoomFeature = ReturnType<CameraCapabilities['zoomFeature']>;
+const zoomSupported = ref(false);
+const zoomFactor = ref(1);
+const zoomMin = ref(1);
+const zoomMax = ref(1);
+const zoomStep = ref(0.5);
+const zoomBusy = ref(false);
+const lastPresetZoom = ref(1);
+let pinchStartDistance = 0;
+let pinchStartZoom = 1;
+let lastTapAt = 0;
+let zoomFeature: ZoomFeature | null = null;
+
+function zoomFromPinch(startZoom: number, ratio: number): number {
+    if (!Number.isFinite(ratio) || ratio <= 0) {
+        return startZoom;
+    }
+    return Math.round(startZoom * ratio * 10) / 10;
+}
+
+function touchDistance(touches: TouchList): number {
+    const a = touches[0];
+    const b = touches[1];
+    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+}
+
+function onTouchStart(event: TouchEvent): void {
+    if (!zoomSupported.value) return;
+    if (event.touches.length === 2) {
+        pinchStartDistance = touchDistance(event.touches);
+        pinchStartZoom = zoomFactor.value;
+        return;
+    }
+    if (event.touches.length === 1) {
+        const now = Date.now();
+        if (now - lastTapAt < 300) {
+            void toggleZoomPreset();
+            lastTapAt = 0;
+        } else {
+            lastTapAt = now;
+        }
+    }
+}
+
+async function onTouchMove(event: TouchEvent): Promise<void> {
+    if (!zoomSupported.value || event.touches.length !== 2 || pinchStartDistance <= 0) return;
+    const ratio = touchDistance(event.touches) / pinchStartDistance;
+    await applyZoom(zoomFromPinch(pinchStartZoom, ratio));
+}
+
+function onTouchEnd(event: TouchEvent): void {
+    if (event.touches.length < 2) {
+        pinchStartDistance = 0;
+    }
+}
+
+function resetZoom(): void {
+    zoomFeature = null;
+    zoomSupported.value = false;
+    zoomFactor.value = 1;
+    zoomMin.value = 1;
+    zoomMax.value = 1;
+    zoomStep.value = 0.5;
+    zoomBusy.value = false;
+    lastPresetZoom.value = 1;
+    pinchStartDistance = 0;
+    lastTapAt = 0;
+}
+
+function clampZoom(value: number): number {
+    return Math.min(zoomMax.value, Math.max(zoomMin.value, value));
+}
+
+function configureZoom(instance: Html5Qrcode): void {
+    resetZoom();
+    try {
+        const feature = instance.getRunningTrackCameraCapabilities().zoomFeature();
+        if (!feature.isSupported()) {
+            return;
+        }
+        const min = feature.min();
+        const max = feature.max();
+        if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
+            return;
+        }
+        const step = feature.step();
+        zoomFeature = feature;
+        zoomMin.value = min;
+        zoomMax.value = max;
+        zoomStep.value = Number.isFinite(step) && step > 0 ? step : Math.max((max - min) / 10, 0.1);
+        const current = feature.value();
+        zoomFactor.value = Number.isFinite(current) ? clampZoom(current as number) : min;
+        zoomSupported.value = true;
+    } catch {
+        // Zoom is a nice-to-have; scanning must still work without it.
+        resetZoom();
+    }
+}
+
+async function applyZoom(value: number): Promise<void> {
+    const feature = zoomFeature;
+    if (!feature || zoomBusy.value) {
+        return;
+    }
+    const next = clampZoom(Math.round(value * 10) / 10);
+    if (next === zoomFactor.value) {
+        return;
+    }
+    zoomBusy.value = true;
+    try {
+        await feature.apply(next);
+        zoomFactor.value = next;
+    } catch {
+        // Device refused this level — keep the last confirmed factor.
+    } finally {
+        if (!disposed.value) {
+            zoomBusy.value = false;
+        }
+    }
+}
+
+async function changeZoom(direction: -1 | 1): Promise<void> {
+    await applyZoom(zoomFactor.value + direction * zoomStep.value);
+}
+
+async function toggleZoomPreset(): Promise<void> {
+    if (zoomFactor.value > zoomMin.value) {
+        lastPresetZoom.value = zoomFactor.value;
+        await applyZoom(zoomMin.value);
+    } else {
+        const fallback = lastPresetZoom.value > zoomMin.value
+            ? lastPresetZoom.value
+            : zoomMin.value + zoomStep.value;
+        await applyZoom(fallback);
+    }
+}
 
 // Single scanner instance with a generation guard: hide/unmount invalidates
 // callbacks immediately, while the transition chain releases the camera only
 // after a pending start/permission request has settled.
 const scannerEligible = computed(
-    () => mounted.value && !disposed.value && isVisible.value && !cameraError.value && !handled.value,
+    () => mounted.value && !disposed.value && isVisible.value && !cameraError.value && !handled.value && !leaving.value,
 );
 
 let scanner: Html5Qrcode | null = null;
@@ -39,11 +179,32 @@ async function startScanner(): Promise<void> {
             if (!scannerEligible.value || generation !== scannerGeneration) {
                 return;
             }
-            instance = new Html5Qrcode('attendance-qr-reader');
+            // Only the attendance QR format is ever expected — skipping the
+            // rest keeps the decode loop cheap and avoids false candidates.
+            instance = new Html5Qrcode('attendance-qr-reader', {
+                formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+                verbose: false,
+            });
             scanner = instance;
             await instance.start(
                 { facingMode: 'environment' },
-                { fps: 10 },
+                {
+                    fps: 15,
+                    disableFlip: true, // rear camera is never mirrored
+                    // Passing videoConstraints REPLACES the constraints derived
+                    // from the first argument, so facingMode must be repeated
+                    // here or we silently fall back to the front camera.
+                    // All values are "ideal": unsupported devices simply keep
+                    // their defaults rather than failing to open the camera.
+                    videoConstraints: {
+                        facingMode: { ideal: 'environment' },
+                        width: { ideal: 1920 },
+                        height: { ideal: 1080 },
+                        // Browsers support focusMode, but TypeScript's DOM lib
+                        // does not declare it on MediaTrackConstraints yet.
+                        focusMode: { ideal: 'continuous' },
+                    } as MediaTrackConstraints,
+                },
                 (decodedText: string) => {
                     if (scanner === instance && generation === scannerGeneration && scannerEligible.value) {
                         void handleScan(decodedText);
@@ -52,6 +213,7 @@ async function startScanner(): Promise<void> {
                 () => {},
             );
             started = true;
+            configureZoom(instance);
         } catch {
             if (scannerEligible.value && generation === scannerGeneration) {
                 cameraError.value = true;
@@ -82,6 +244,7 @@ async function releaseScanner(instance: Html5Qrcode): Promise<void> {
     if (scanner === instance) {
         scanner = null;
     }
+    resetZoom();
 }
 
 function stopScanner(): Promise<void> {
@@ -118,7 +281,19 @@ function retry(): void {
 }
 
 function goBack(): void {
-    uni.navigateBack();
+    if (leaving.value) {
+        return;
+    }
+    // Freeze eligibility first: the sync watcher stops/releases the camera
+    // before navigation, so a re-show during the transition cannot start a
+    // second reader and leave it running on a page the student has left.
+    leaving.value = true;
+    // `navigateBack` depends on a previous history entry. This page is also
+    // reachable directly (deep links / reload), where it bounces to the app
+    // root instead of leaving. Always land on Home so Back really exits.
+    uni.reLaunch({
+        url: toPageUrl(APP_ROUTES.STUDENT_HOME),
+    });
 }
 
 watch(scannerEligible, (eligible) => {
@@ -148,12 +323,15 @@ onUnmounted(() => {
 </script>
 
 <template>
+    <!-- Edge-to-edge camera feed: the whole viewport is the scannable area. -->
     <view class="attendance-scan-page">
-        <view class="scan-hero">
-            <text class="hero-title">Scan attendance QR</text>
-            <text class="hero-subtitle">Point your camera at the QR code shown by your volunteer to check in.</text>
-        </view>
-        <view class="qr-card">
+        <view
+            class="qr-card"
+            @touchstart="onTouchStart"
+            @touchmove="onTouchMove"
+            @touchend="onTouchEnd"
+            @touchcancel="onTouchEnd"
+        >
             <view v-if="!cameraError" id="attendance-qr-reader" class="scanner-container" />
             <view v-if="scannerStarting" class="scanner-loading">
                 <text class="loading-text">Starting camera…</text>
@@ -163,54 +341,64 @@ onUnmounted(() => {
                 <button class="retry-btn" @click="retry">Retry</button>
             </view>
         </view>
+        <!-- Floating controls stay above the camera without shrinking the preview. -->
         <view v-if="scanError" class="scan-error" role="alert">
             <text class="scan-error-text">{{ scanError }}</text>
         </view>
         <text class="scan-hint">Keep the whole QR inside the frame — it refreshes every few seconds.</text>
         <button class="back-btn" @click="goBack">Back</button>
+        <!-- Shown only on devices whose camera actually exposes a zoom control. -->
+        <view v-if="zoomSupported" class="zoom-control">
+            <button
+                class="zoom-btn"
+                :disabled="zoomBusy || zoomFactor <= zoomMin"
+                aria-label="Zoom out"
+                @click="changeZoom(-1)"
+            >−</button>
+            <text class="zoom-value">{{ zoomFactor.toFixed(1) }}×</text>
+            <button
+                class="zoom-btn"
+                :disabled="zoomBusy || zoomFactor >= zoomMax"
+                aria-label="Zoom in"
+                @click="changeZoom(1)"
+            >+</button>
+            <button
+                v-if="zoomFactor > zoomMin"
+                class="zoom-reset"
+                @click="applyZoom(zoomMin)"
+            >{{ zoomMin.toFixed(1) }}×</button>
+        </view>
     </view>
 </template>
 
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 
+// The page and the preview both fill the viewport: every pixel the camera sees
+// is scannable, which is what students need for a quick check-in.
 .attendance-scan-page {
-    min-height: 100vh;
-    background: $background;
-    padding-bottom: $spacing-lg;
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
     box-sizing: border-box;
-}
-
-.scan-hero {
-    padding: $spacing-lg $spacing-md $spacing-md;
-    text-align: center;
-}
-
-.hero-title {
-    display: block;
-    font-size: $h2-size;
-    font-weight: $h2-weight;
-    color: $text-primary;
-}
-
-.hero-subtitle {
-    display: block;
-    margin-top: $spacing-xs;
-    font-size: $body-md-size;
-    color: $text-secondary;
-    line-height: 1.5;
+    background: #000000;
 }
 
 .qr-card {
-    position: relative;
+    position: absolute;
+    inset: 0;
     width: 100%;
+    height: 100%;
     box-sizing: border-box;
     background: #000000;
 }
 
 .scanner-container {
     width: 100%;
-    height: 50vh;
+    height: 100%;
     overflow: hidden;
     background: #000000;
 }
@@ -218,10 +406,8 @@ onUnmounted(() => {
 .scanner-loading,
 .camera-notice {
     position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    inset: 0;
+    z-index: 10;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -234,16 +420,14 @@ onUnmounted(() => {
 
 .loading-text,
 .camera-notice-text,
-.scan-error-text,
-.scan-hint {
+.scan-error-text {
     font-size: $body-md-size;
     color: $text-secondary;
     text-align: center;
     line-height: 1.5;
 }
 
-.retry-btn,
-.back-btn {
+.retry-btn {
     min-height: 44px;
     margin-top: $spacing-sm;
     padding: 0 $spacing-lg;
@@ -253,17 +437,77 @@ onUnmounted(() => {
     font-size: $body-md-size;
 }
 
+// Floating controls: translucent so the camera stays readable, but always on
+// top of the feed so students can exit and see guidance at a glance.
 .back-btn {
-    display: block;
-    width: calc(100% - #{$spacing-md * 2});
-    margin: $spacing-md $spacing-md 0;
+    position: absolute;
+    top: calc(env(safe-area-inset-top, 0px) + #{$spacing-md});
+    left: $spacing-md;
+    z-index: 20;
+    min-height: 44px;
+    margin: 0;
+    padding: 0 $spacing-lg;
+    border-radius: $radius-full;
+    background: rgba(0, 0, 0, 0.55);
+    color: #ffffff;
+    font-size: $body-md-size;
+}
+
+// Vertical zoom pill on the right edge, clear of the bottom hint and Back.
+.zoom-control {
+    position: absolute;
+    top: 50%;
+    right: $spacing-md;
+    transform: translateY(-50%);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: $spacing-xs;
+    padding: $spacing-xs;
+    border-radius: $radius-full;
+    background: rgba(0, 0, 0, 0.55);
+}
+
+.zoom-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border-radius: $radius-full;
+    background: rgba(255, 255, 255, 0.15);
+    color: #ffffff;
+    font-size: $h3-size;
+}
+
+.zoom-value {
+    color: #ffffff;
+    font-size: $label-sm-size;
+}
+
+.zoom-reset {
+    height: 28px;
+    margin: 0;
+    padding: 0 $spacing-xs;
+    border-radius: $radius-full;
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    font-size: $label-sm-size;
 }
 
 .scan-error {
-    margin: $spacing-sm $spacing-md 0;
+    position: absolute;
+    left: $spacing-md;
+    right: $spacing-md;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 128rpx);
+    z-index: 20;
     padding: $spacing-sm $spacing-md;
     border-radius: $radius-md;
     background: #fef2f2;
+    text-align: center;
 }
 
 .scan-error-text {
@@ -272,15 +516,18 @@ onUnmounted(() => {
 }
 
 .scan-hint {
+    position: absolute;
+    left: $spacing-md;
+    right: $spacing-md;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + #{$spacing-lg});
+    z-index: 20;
     display: block;
-    margin: $spacing-sm $spacing-md 0;
-}
-
-@media (min-width: 900px) {
-    .scanner-container,
-    .camera-notice {
-        max-width: 640px;
-        margin: 0 auto;
-    }
+    padding: $spacing-sm $spacing-md;
+    border-radius: $radius-full;
+    background: rgba(0, 0, 0, 0.55);
+    color: #ffffff;
+    font-size: $body-md-size;
+    text-align: center;
+    line-height: 1.5;
 }
 </style>
