@@ -134,8 +134,8 @@ test('camera is tuned for QR-only, high-resolution, continuous-focus decoding', 
     // present here too — otherwise we would silently scan with the front one.
     assert.deepEqual(instance.scanConfig.videoConstraints, {
         facingMode: { ideal: 'environment' },
-        width: { ideal: 2560 },
-        height: { ideal: 1440 },
+        width: { ideal: 3840 },
+        height: { ideal: 2160 },
         focusMode: { ideal: 'continuous' },
     });
     assert.equal(instance.scanConfig.qrbox, undefined);
