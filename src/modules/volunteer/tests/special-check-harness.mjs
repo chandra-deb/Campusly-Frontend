@@ -57,7 +57,7 @@ export function pageHarness(path, overrides = {}) {
     const component = evaluate(compileScript(descriptor, { id: file }).content, file).default;
     const state = component.setup({}, { expose() {}, emit() {} });
     const template = compileTemplate({ source: descriptor.template.content, filename: file, id: file,
-        compilerOptions: { isCustomElement: tag => ['view', 'text', 'scroll-view', 'image', 'input', 'button', 'slider'].includes(tag) } });
+        compilerOptions: { isCustomElement: tag => ['view', 'text', 'scroll-view', 'image', 'input', 'button'].includes(tag) } });
     if (template.errors.length) throw template.errors[0];
     const render = evaluate(template.code, file).render;
     return { state, hooks, timers, uni, load, async fire(name, arg) { for (const fn of hooks[name] ?? []) await fn(arg); await flush(); },
@@ -66,6 +66,10 @@ export function pageHarness(path, overrides = {}) {
             const app = Vue.createSSRApp({ render: () => render(ctx, []) });
             app.config.warnHandler = () => {};
             app.component('up-button', { setup: (_, { slots }) => () => Vue.h('button', slots.default?.()) });
+            app.component('up-icon', {
+                props: ['name', 'size', 'color'],
+                setup: props => () => Vue.h('span', { class: 'up-icon', 'data-name': props.name }),
+            });
             app.component('SessionRetryBanner', { setup: () => () => null });
             return renderToString(app);
         } };
