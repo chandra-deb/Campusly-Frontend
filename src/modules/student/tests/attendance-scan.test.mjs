@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { effectScope } from 'vue';
 import { pageHarness, flush } from '../../volunteer/tests/special-check-harness.mjs';
 import { harness } from './social-harness.mjs';
@@ -8,19 +9,37 @@ const PAGE = 'src/modules/student/pages/attendance-scan.vue';
 const CONFIRM_ROUTE = 'modules/student/pages/attendance-confirmation';
 const SCAN_ROUTE = 'modules/student/pages/attendance-scan';
 
-function scannerDouble(instances, failStart = false) {
+function fakeZoomFeature({ supported = true, min = 1, max = 4, step = 0.5, value = 1 } = {}, applied = []) {
     return {
+        isSupported: () => supported,
+        min: () => min,
+        max: () => max,
+        step: () => step,
+        value: () => value,
+        apply: async (next) => { applied.push(next); },
+    };
+}
+
+function scannerDouble(instances, failStart = false, zoomFeature = fakeZoomFeature({ supported: false })) {
+    return {
+        Html5QrcodeSupportedFormats: { QR_CODE: Html5QrcodeSupportedFormats.QR_CODE },
         Html5Qrcode: class {
-            constructor(id) {
+            constructor(id, config) {
                 this.id = id;
+                this.config = config;
                 this.started = false;
                 this.stops = 0;
                 this.clears = 0;
                 instances.push(this);
             }
-            async start() {
+            async start(camera, config) {
+                this.cameraConfig = camera;
+                this.scanConfig = config;
                 if (failStart) throw new Error('permission denied');
                 this.started = true;
+            }
+            getRunningTrackCameraCapabilities() {
+                return { zoomFeature: () => zoomFeature };
             }
             async stop() { this.stops++; }
             clear() { this.clears++; }
@@ -28,10 +47,10 @@ function scannerDouble(instances, failStart = false) {
     };
 }
 
-function fixture({ failStart = false } = {}) {
+function fixture({ failStart = false, zoomFeature } = {}) {
     const instances = [];
     const h = pageHarness(PAGE, {
-        'html5-qrcode': scannerDouble(instances, failStart),
+        'html5-qrcode': scannerDouble(instances, failStart, zoomFeature),
         '@/app/routes/app-routes': {
             APP_ROUTES: { STUDENT_ATTENDANCE_CONFIRMATION: CONFIRM_ROUTE },
             toPageUrl: route => `/pages/${route}`,
@@ -92,6 +111,146 @@ test('camera starts on show, stops on hide and is released on unmount', async ()
     await h.fire('unmount');
     assert.equal(instances[1].stops, 1);
     assert.equal(instances[1].clears, 1);
+});
+
+test('camera is tuned for QR-only, high-resolution, continuous-focus decoding', async () => {
+    const { h, instances } = fixture();
+    await openScanner(h);
+    const instance = instances[0];
+    assert.deepEqual(instance.config.formatsToSupport, [Html5QrcodeSupportedFormats.QR_CODE]);
+    assert.equal(instance.config.verbose, false);
+    assert.deepEqual(instance.cameraConfig, { facingMode: 'environment' });
+    assert.equal(instance.scanConfig.fps, 15);
+    assert.equal(instance.scanConfig.disableFlip, true);
+    // videoConstraints replaces the camera config, so the rear camera must be
+    // present here too — otherwise we would silently scan with the front one.
+    assert.deepEqual(instance.scanConfig.videoConstraints, {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        focusMode: { ideal: 'continuous' },
+    });
+    assert.equal(instance.scanConfig.qrbox, undefined);
+    assert.equal(instance.scanConfig.frameRate, undefined); // decode fps stays 15
+    await h.fire('unmount');
+});
+
+test('zoom control is hidden when the device does not support camera zoom', async () => {
+    const { h } = fixture({ zoomFeature: fakeZoomFeature({ supported: false }) });
+    await openScanner(h);
+    assert.equal(h.state.zoomSupported.value, false);
+    await h.fire('unmount');
+});
+
+test('zoom in/out applies clamped device values and resets when the camera is released', async () => {
+    const applied = [];
+    const zoom = fakeZoomFeature({ supported: true, min: 1, max: 2, step: 0.5, value: 1 }, applied);
+    const { h, instances } = fixture({ zoomFeature: zoom });
+    await openScanner(h);
+    assert.equal(h.state.zoomSupported.value, true);
+    assert.equal(h.state.zoomMin.value, 1);
+    assert.equal(h.state.zoomMax.value, 2);
+    assert.equal(h.state.zoomStep.value, 0.5);
+
+    await h.state.changeZoom(1);
+    assert.equal(h.state.zoomFactor.value, 1.5);
+    await h.state.changeZoom(1);
+    assert.equal(h.state.zoomFactor.value, 2);
+    // Already at max: no extra write.
+    await h.state.changeZoom(1);
+    assert.deepEqual(applied, [1.5, 2]);
+
+    await h.fire('unmount');
+    assert.equal(h.state.zoomSupported.value, false);
+    assert.equal(h.state.zoomFactor.value, 1);
+});
+
+test('pinch gesture maps the distance ratio onto clamped zoom factors', async () => {
+    const applied = [];
+    const zoom = fakeZoomFeature({ supported: true, min: 1, max: 3, step: 0.5, value: 1 }, applied);
+    const { h } = fixture({ zoomFeature: zoom });
+    await openScanner(h);
+
+    assert.equal(h.state.zoomFromPinch(1, 1.8), 1.8);
+    assert.equal(h.state.zoomFromPinch(1, 0), 1);
+
+    const touches = distance => [{ clientX: 0, clientY: 0 }, { clientX: distance, clientY: 0 }];
+    h.state.onTouchStart({ touches: touches(100) });
+    await h.state.onTouchMove({ touches: touches(200) });
+    assert.equal(h.state.zoomFactor.value, 2);
+    h.state.onTouchEnd({ touches: [] });
+
+    await h.state.applyZoom(10); // clamped by the device range
+    assert.equal(h.state.zoomFactor.value, 3);
+    await h.fire('unmount');
+});
+
+test('double tap toggles between default and last zoom factor', async () => {
+    const applied = [];
+    const zoom = fakeZoomFeature({ supported: true, min: 1, max: 4, step: 0.5, value: 1 }, applied);
+    const { h } = fixture({ zoomFeature: zoom });
+    await openScanner(h);
+
+    await h.state.applyZoom(2.5);
+    const oneFinger = [{ clientX: 100, clientY: 100 }];
+    h.state.onTouchStart({ touches: oneFinger });
+    h.state.onTouchStart({ touches: oneFinger }); // second tap within 300ms
+    await flush();
+    assert.equal(h.state.zoomFactor.value, 1);
+
+    h.state.onTouchStart({ touches: oneFinger });
+    h.state.onTouchStart({ touches: oneFinger });
+    await flush();
+    assert.equal(h.state.zoomFactor.value, 2.5);
+    await h.fire('unmount');
+});
+
+test('Back leaves the scanner for Home and stops the camera immediately', async () => {
+    const instances = [];
+    const relaunches = [];
+    const h = pageHarness(PAGE, {
+        'html5-qrcode': scannerDouble(instances),
+        '@/app/routes/app-routes': {
+            APP_ROUTES: { STUDENT_ATTENDANCE_CONFIRMATION: CONFIRM_ROUTE, STUDENT_HOME: 'modules/student/pages/home' },
+            toPageUrl: route => `/pages/${route}`,
+        },
+        uni: {
+            reLaunch: ({ url }) => relaunches.push(url),
+            navigateBack() { throw new Error('must not rely on the page stack'); },
+            redirectTo() {}, showToast() {},
+        },
+    });
+    await openScanner(h);
+    assert.equal(instances.length, 1);
+
+    h.state.goBack();
+    await flush();
+    // Camera is released before the navigation settles.
+    assert.equal(instances[0].stops, 1);
+    assert.deepEqual(relaunches, ['/pages/modules/student/pages/home']);
+
+    // A lifecycle re-show during the transition must not start a fresh reader.
+    await h.fire('onHide');
+    await h.fire('onShow');
+    assert.equal(instances.length, 1);
+    await h.fire('unmount');
+});
+
+test('repeated Back taps cannot navigate twice', async () => {
+    const relaunches = [];
+    const h = pageHarness(PAGE, {
+        'html5-qrcode': scannerDouble([]),
+        '@/app/routes/app-routes': {
+            APP_ROUTES: { STUDENT_ATTENDANCE_CONFIRMATION: CONFIRM_ROUTE, STUDENT_HOME: 'modules/student/pages/home' },
+            toPageUrl: route => `/pages/${route}`,
+        },
+        uni: { reLaunch: ({ url }) => relaunches.push(url), navigateBack() {}, redirectTo() {}, showToast() {} },
+    });
+    await openScanner(h);
+    h.state.goBack();
+    h.state.goBack();
+    assert.equal(relaunches.length, 1);
+    await h.fire('unmount');
 });
 
 test('camera failure shows a retry path and does not mark attendance', async () => {
