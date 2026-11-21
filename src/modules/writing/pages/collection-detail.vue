@@ -1,5 +1,6 @@
 <template>
     <view v-social-controls class="page">
+        <SessionRetryBanner />
         <text v-if="busy" role="status">Loading collection…</text>
         <view v-if="collection">
             <text class="heading">{{ collection.name }}</text>

@@ -1,5 +1,6 @@
 <template>
     <view v-social-controls class="page">
+        <SessionRetryBanner />
         <!-- ── heading row ── -->
         <view class="heading">
             <text>Campus posts</text>

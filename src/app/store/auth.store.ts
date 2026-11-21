@@ -3,6 +3,7 @@ import { rememberWebpushrUser } from '@/app/core/services/webpushr.service';
 import { clearTokens, getTokens, hydrateTokensFromStorage, saveTokens } from '@/app/core/services/token.service';
 import { clearPendingVerification, getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
 import { removePresidentShortcut } from '@/app/core/services/president-shortcut.service';
+import { isSessionInvalidError } from '@/app/core/utils/session-errors';
 import { loginRequest, meRequest, registerStudentRequest, resendVerificationRequest, verifyEmailRequest, forgotPasswordRequest, resetPasswordRequest } from '@/app/data/api/auth.api';
 import type {
     ApiMessageResponse,
@@ -14,6 +15,7 @@ import type {
 const tokens = ref<AuthTokens | null>(getTokens());
 const user = ref<AuthMeResponse | null>(null);
 const isHydratingSession = ref(false);
+const sessionHydrationError = ref<'network' | null>(null);
 const isAuthenticated = computed(() => Boolean(tokens.value?.accessToken));
 const hasPendingVerification = computed(() => getPendingVerificationStatus().hasRecord);
 
@@ -34,6 +36,7 @@ async function login(email: string, password: string): Promise<void> {
     removePresidentShortcut();
     tokens.value = session;
     user.value = null;
+    sessionHydrationError.value = null;
     rememberWebpushrUser(null);
 }
 
@@ -65,16 +68,27 @@ async function hydrateSessionFromServer(): Promise<boolean> {
     }
 
     isHydratingSession.value = true;
+    sessionHydrationError.value = null;
 
     try {
         user.value = await meRequest();
         return true;
-    } catch {
-        logout();
+    } catch (error) {
+        if (isSessionInvalidError(error)) {
+            logout();
+        } else {
+            // Transport/server failures are transient: keep the stored session
+            // and let the UI offer a retry instead of destroying credentials.
+            sessionHydrationError.value = 'network';
+        }
         return false;
     } finally {
         isHydratingSession.value = false;
     }
+}
+
+function retrySessionHydration(): Promise<boolean> {
+    return hydrateSessionFromServer();
 }
 
 function logout(): void {
@@ -83,6 +97,7 @@ function logout(): void {
     clearTokens();
     tokens.value = null;
     user.value = null;
+    sessionHydrationError.value = null;
     rememberWebpushrUser(null);
 }
 
@@ -93,8 +108,10 @@ export function useAuthStore() {
         isHydratingSession,
         isAuthenticated,
         hasPendingVerification,
+        sessionHydrationError,
         hydrateSession,
         hydrateSessionFromServer,
+        retrySessionHydration,
         login,
         registerStudent,
         resendVerification,

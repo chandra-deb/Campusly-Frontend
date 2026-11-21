@@ -1,5 +1,6 @@
 <template>
     <view v-social-controls class="page">
+        <SessionRetryBanner />
         <text v-if="loading" role="status">Loading post…</text>
         <view v-if="error"><text role="alert">{{ error }}</text><button :disabled="loading" @click="loadPage">Retry post</button></view>
         <view v-if="post" class="detail">

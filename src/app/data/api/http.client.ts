@@ -1,4 +1,5 @@
 import { API_CONFIG } from '@/app/core/constants/api.constants';
+import { isSessionInvalidError } from '@/app/core/utils/session-errors';
 import { getAccessToken } from '@/app/core/services/token.service';
 import { refreshAccessToken } from '@/app/core/services/token-refresh.service';
 import { useAuthStore } from '@/app/store/auth.store';
@@ -82,7 +83,11 @@ export async function request<T>(options: RequestOptions): Promise<T> {
         try {
             newAccessToken = await refreshAccessToken();
         } catch (error) {
-            useAuthStore().logout();
+            // Only a rejected refresh token invalidates the session; a network
+            // failure here is transient and must not destroy stored credentials.
+            if (isSessionInvalidError(error)) {
+                useAuthStore().logout();
+            }
             throw error;
         }
 

@@ -37,6 +37,7 @@ export function harness(overrides = {}) {
     const render = (path, props) => {
         const app = Vue.createSSRApp({ render: () => Vue.h(load(path).default, props) });
         app.component('scroll-view', { setup: (_, { slots }) => () => Vue.h('scroll-view', null, slots.default?.()) });
+        app.component('SessionRetryBanner', { setup: () => () => null });
         return renderToString(app);
     };
     const setup = (path, props = {}) => load(path, true).default.setup(Vue.reactive(props), { expose() {}, emit() {} });

@@ -80,6 +80,7 @@ async function renderHome(canCompose = true, activities = [activity]) {
     app.component('up-tabbar', { setup: (_, { slots }) => () => h('div', null, slots.default?.()) });
     app.component('up-tabbar-item', { props: ['text'], setup: (props) => () => h('span', props.text) });
     app.component('scroll-view', { setup: (_, { slots }) => () => h('scroll-view', null, slots.default?.()) });
+    app.component('SessionRetryBanner', { setup: () => () => null });
     return renderToString(app);
 }
 
