@@ -24,6 +24,8 @@ const zoomMin = ref(1);
 const zoomMax = ref(1);
 const zoomStep = ref(0.5);
 const zoomBusy = ref(false);
+/** Actually negotiated stream size, read back from the camera — not the ideal request. */
+const actualResolution = ref('');
 const lastPresetZoom = ref(1);
 let pinchStartDistance = 0;
 let pinchStartZoom = 1;
@@ -70,6 +72,20 @@ async function onTouchMove(event: TouchEvent): Promise<void> {
 function onTouchEnd(event: TouchEvent): void {
     if (event.touches.length < 2) {
         pinchStartDistance = 0;
+    }
+}
+
+function readCameraResolution(instance: Html5Qrcode): void {
+    actualResolution.value = '';
+    try {
+        const settings = instance.getRunningTrackSettings();
+        const width = settings?.width;
+        const height = settings?.height;
+        if (Number.isFinite(width) && Number.isFinite(height)) {
+            actualResolution.value = `${Math.round(width as number)}×${Math.round(height as number)}`;
+        }
+    } catch {
+        // Resolution is informational only — never disturb the scanner.
     }
 }
 
@@ -198,8 +214,8 @@ async function startScanner(): Promise<void> {
                     // their defaults rather than failing to open the camera.
                     videoConstraints: {
                         facingMode: { ideal: 'environment' },
-                        width: { ideal: 2560 },
-                        height: { ideal: 1440 },
+                        width: { ideal: 3840 },
+                        height: { ideal: 2160 },
                         // Browsers support focusMode, but TypeScript's DOM lib
                         // does not declare it on MediaTrackConstraints yet.
                         focusMode: { ideal: 'continuous' },
@@ -214,6 +230,7 @@ async function startScanner(): Promise<void> {
             );
             started = true;
             configureZoom(instance);
+            readCameraResolution(instance);
         } catch {
             if (scannerEligible.value && generation === scannerGeneration) {
                 cameraError.value = true;
@@ -244,6 +261,7 @@ async function releaseScanner(instance: Html5Qrcode): Promise<void> {
     if (scanner === instance) {
         scanner = null;
     }
+    actualResolution.value = '';
     resetZoom();
 }
 
@@ -347,6 +365,7 @@ onUnmounted(() => {
         </view>
         <text class="scan-hint">Keep the whole QR inside the frame — it refreshes every few seconds.</text>
         <button class="back-btn" @click="goBack">Back</button>
+        <text v-if="actualResolution" class="resolution-chip">{{ actualResolution }}</text>
         <!-- Shown only on devices whose camera actually exposes a zoom control. -->
         <view v-if="zoomSupported" class="zoom-control">
             <button
@@ -451,6 +470,20 @@ onUnmounted(() => {
     background: rgba(0, 0, 0, 0.55);
     color: #ffffff;
     font-size: $body-md-size;
+}
+
+// Deliberately faint: a diagnostic, not a UI element students need to read.
+.resolution-chip {
+    position: absolute;
+    top: calc(env(safe-area-inset-top, 0px) + #{$spacing-md});
+    right: $spacing-md;
+    z-index: 20;
+    padding: 2px 8px;
+    border-radius: $radius-full;
+    background: rgba(0, 0, 0, 0.35);
+    color: rgba(255, 255, 255, 0.55);
+    font-size: $label-sm-size;
+    line-height: 1.4;
 }
 
 // Vertical zoom pill on the right edge, clear of the bottom hint and Back.
