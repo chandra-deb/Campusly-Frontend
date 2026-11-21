@@ -105,6 +105,18 @@ export const PRESIDENT_ENDPOINTS = {
         `/organizations/${orgId}/students/${studentId}/activities`,
 } as const;
 
+export const DISCUSSION_ENDPOINTS = {
+    ANNOUNCEMENT_LINK: (activityId: number | string) => `/activities/${activityId}/discussion/announcement-link`,
+    RECOVER: (activityId: number | string) => `/activities/${activityId}/discussion/recover`,
+    JOIN: '/discussions/join',
+    MESSAGES: (activityId: number | string) => `/activities/${activityId}/discussion/messages`,
+    READ_STATE: (activityId: number | string) => `/activities/${activityId}/discussion/read-state`,
+    PIN: (activityId: number | string) => `/activities/${activityId}/discussion/pin`,
+    DELETE: (activityId: number | string) => `/activities/${activityId}/discussion`,
+    SUBSCRIPTION_TOKEN: (activityId: number | string) => `/activities/${activityId}/discussion/subscription-token`,
+    WEBSOCKET: (activityId: number | string) => `/activities/${activityId}/discussion/ws`,
+} as const;
+
 export const SPECIAL_CHECK_ENDPOINTS = {
     WINDOW_OPEN: (activityId: number | string) => `/activities/${activityId}/special-checks/window/open`,
     WINDOW_CLOSE: (activityId: number | string) => `/activities/${activityId}/special-checks/window/close`,

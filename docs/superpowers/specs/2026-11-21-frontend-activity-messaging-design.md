@@ -1,7 +1,13 @@
 # Activity Messaging — Frontend (H5) Client Milestone Design
 
-**Date:** 2026-11-21 (revised after independent review)
+**Date:** 2026-11-21 (revised after independent review; live-delivery update added after the backend published its client guide)
 **Status:** Design drafted for user review; no implementation authorized by this document
+
+> **Update:** the backend has since implemented live discussion delivery (ADR-0025).
+> The WebSocket/ticket contract in its front-end integration guide now governs
+> live events; history remains the authoritative render source. Sections 4.5, 5,
+> 8.2, 11 and 14 below are updated accordingly. The M1/M5 and permission
+> decisions are unchanged.
 **Path:** Architectural (brainstorming skill)
 **Repo:** `cams-h5` (uni-app Vue 3 / H5). Backend docs were read only; nothing in `~/Projects/CAMS` was modified.
 
@@ -69,13 +75,13 @@ Inherited from v0.4 / ADR-0024 / the handoff. These are constraints on this desi
 2. **Membership is link-join only.** Messaging must never read registration, waitlist or participation-status state. Joining creates no registration record. No participation badges, status labels or status mapping anywhere in messaging UI.
 3. No member removal, blocking, suspension, moderation, message edit, per-message delete, read-only state or archived state. Only Exists / Deleted.
 4. President-only management flows through one `require_organization_manager(activity_id)` capability on the backend. The frontend must not invent or scatter role logic. **Authority discovery (PROPOSED, locked): the room calls the one read-only manager GET, `getAnnouncementLink()`, as its probe — 403 hides all manager affordances, 200 shows them, 503 shows the provisioning-unavailable banner. Mutating endpoints (recover, publish, pin, delete) are never used to probe.** Extra organizers are out of scope.
-5. No realtime in M1: Redis fanout / Go WebSocket gateway is M2+. Clients recover missed messages from history using `after_sequence`.
+5. **Live delivery is implemented (ADR-0025).** Clients open a WebSocket with a 60-second subscription ticket in the first frame, wait for `ready`, and treat events as metadata-only hints. PostgreSQL history with `after_sequence` remains the authoritative render and recovery source; live frames never carry message text.
 6. Client supplies a UUID `client_message_id` for every send; replay returns the canonical message rather than a duplicate.
 7. Notices and pin state exist in the M1 **API**; the rich notice banner / notice-history UI is explicitly **M5** in the handoff. Do not build M5 UI in this milestone.
 
 ## 5. Scope of this client milestone (**PROPOSED**)
 
-**In:** join-by-link page and states; discussion room page (history catch-up, cursor polling, dedupe, composer with pending/failed/retry, read-state ack, notice vs. chat presentation, pinned-notice strip); student re-entry entry on the activity page; president announcement-link share text and idempotent recovery affordance; notice publish / pin / unpin; hard-delete with exact confirmation; data layer (models, error extractor, API client) and node:test coverage.
+**In:** join-by-link page and states; discussion room page (history catch-up, live event hints with reconnect reconciliation, dedupe, composer with pending/failed/retry, read-state ack, notice vs. chat presentation, pinned-notice strip); student re-entry entry on the activity page; president announcement-link share text and idempotent recovery affordance; notice publish / pin / unpin; hard-delete with exact confirmation; data layer (models, error extractor, API client) and node:test coverage.
 
 **Out:** Go/Redis realtime and WebSocket client; AI assistant; scheduled notices; member lists/removal/moderation; message edit/delete; DMs; per-session rooms; rich notice banner and notice-history UI (M5); registration or participation-status integration; backend changes; deployment/publish/Notion; **FR-PRES-01 "number of group members"** — no backend endpoint supplies it, so it is explicitly deferred rather than silently omitted (see §13).
 
@@ -131,7 +137,7 @@ Design rules:
 - **Message list:** ascending by `sequence`; ordinary chat vs. `kind: 'notice'` visually distinct (e.g. accent border + "Official notice" badge). `president_post` is set for **every** message sent by a manager, including `kind: 'text'` (`activity_chat.py:176`), so it renders a "President" badge on those messages too. Author and time are required by the spec — see §13 for the display-name decision. Empty state: "No messages yet. Start the conversation."
 - **Composer:** text area with a 4000-char counter, primary Send. On Send: create/reuse the message's UUID, show an inline **pending** bubble immediately, call `sendMessage`; on success replace pending with the canonical message (dedupe by `client_message_id`); on failure mark the bubble **failed** with Retry that reuses the same UUID. Disable double-submit while in flight.
 - **Catch-up on entry (locked):** `getHistory(0, 50)` returns the *oldest* 50 messages (`activity_chat.py:215-218`), and there is no backward cursor. On entry (and when returning to the foreground), drain forward pages: repeatedly fetch `after_sequence = last loaded sequence` while `messages.length === limit`, with a bounded iteration cap and a yield between pages, then begin the steady-state poll from the true head. This is "incremental catch-up", not "load older".
-- **Polling:** while the page is visible, poll history every ~5 s with `after_sequence = last loaded sequence`, append new messages, stop on unmount/background. Pull-to-refresh triggers the same incremental fetch. Never full-reload in a way that discards local pending bubbles.
+- **Live updates:** on `ready`, and on each `chat.message.created` / `chat.announcement.published` hint, call history with `after_sequence = highest rendered sequence` and merge. A hint may arrive before the HTTP send acknowledgement, so reconciliation is unconditional. Fixed-interval polling is only a reconnect/fallback mechanism, not the primary delivery path.
 - **Read ack:** `PUT /read-state` with the highest sequence **actually displayed** to the user (not merely loaded), throttled to at most once per poll tick when new messages appeared, plus once on unmount. Avoid acking unseen messages.
 
 ### 8.3 President controls (**PROPOSED**)
@@ -172,9 +178,9 @@ There is **no 400** produced by the M1 discussion routes; validation failures ar
 ## 11. Polling and timers (**PROPOSED**)
 
 - On entry/foreground: bounded forward drain loop (§8.2) to reach the head of history.
-- Steady state: poll history every **~5 s** while the room page is visible; stop on unmount/background. This is a starting default, not a measured optimum (see §13).
+- Steady state: a WebSocket with a fresh 60-second ticket per connection. Hello frame `{room, token}` immediately on open; wait for `ready`; 5-second hello timeout; reconnect with backoff and a history reconciliation after every close. `chat.room.deleted` closes the UI and stops reconnecting.
 - Throttle read-state acks as described in §8.2.
-- Clear all timers/interval handles on unmount. No WebSocket, push, service-worker sync or countdowns in this milestone.
+- Clear socket, ready timer and reconnect timer on unmount. No service-worker sync or countdowns.
 
 ## 12. Testing strategy (**PROPOSED**)
 
@@ -198,13 +204,13 @@ There is **no 400** produced by the M1 discussion routes; validation failures ar
 
 - **OPEN-1 — Author display name (blocking for message-list design).** `ChatMessage` has only `sender_id` and `president_post` (`chat.py:58-59`), while v0.4 FR-CHAT-01 requires showing author and time. Preferred: backend enriches messages with an author display name. Alternative: per-author calls to the writing-profile endpoint, with the caveat that it is incomplete for link-only joiners because participants lists are registration-based and membership deliberately is not. Decide before implementing the list.
 - **OPEN-2 — M1 vs M5 notice UI.** The handoff defers "banner/notice-history UI" to M5 while v0.4 FR-NOTICE-01 wants a banner in the MVP. Confirm this milestone delivers only the pinned-notice strip + notice styling.
-- **OPEN-3 — Poll interval / ack cadence.** 5 s / throttled ack is a proposed default; confirm or set from observed staging behavior. Not a measured value.
+- **OPEN-3 — Reconnect delay / ack cadence.** A ~3 s reconnect backoff and throttled read acks are proposed defaults; confirm or set from observed staging behavior. Not measured values.
 - **OPEN-4 — Student re-entry entry point (§8.4).** Confirm adding "Open discussion" to the student activity detail, or explicitly defer it; v0.4 requires it.
 - **OPEN-5 — FR-PRES-01 member count.** No backend endpoint exposes it; confirm explicit deferral for this milestone.
 
 ## 14. Verification and handoff (**PROPOSED**)
 
-Before this client milestone can be called done: node:test suite green; type-check clean; mock-driven scenarios for UC-02/03/04/06/07/08/09/11/12 recorded; a live two-account exchange verified against the backend branch; and the same PROPOSED / IMPLEMENTED / TESTED / VERIFIED labels applied in the client milestone report. Remaining gates (owner review, study, teach-back, explicit acceptance) stay open. No push, deploy, publish, Notion edit or external task completion is part of this work.
+Before this client milestone can be called done: node:test suite green; type-check clean; mock-driven scenarios for UC-02/03/04/06/07/08/09/11/12 recorded; a live two-account exchange and a live-event reconnect verified against the backend branch; and the same PROPOSED / IMPLEMENTED / TESTED / VERIFIED labels applied in the client milestone report. Mock-only contract tests do not prove the socket flow. Remaining gates (owner review, study, teach-back, explicit acceptance) stay open. No push, deploy, publish, Notion edit or external task completion is part of this work.
 
 ## 15. Self-review checklist (done)
 

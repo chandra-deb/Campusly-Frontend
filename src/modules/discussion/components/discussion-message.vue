@@ -1,11 +1,11 @@
 <template>
   <view class="message-row" :class="{ 'message-row--mine': mine }">
     <view class="message-avatar" :class="{ 'message-avatar--president': message.presidentPost }">
-      {{ initial }}
+      {{ label.charAt(0) }}
     </view>
     <view class="message-main">
       <view class="message-meta">
-        <text class="message-author">{{ message.authorName }}</text>
+        <text class="message-author">{{ label }}</text>
         <text v-if="message.kind === 'notice'" class="badge badge--notice">Official notice</text>
         <text v-else-if="message.presidentPost" class="badge badge--president">President</text>
         <text class="message-time">{{ time }}</text>
@@ -30,15 +30,23 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { MockMessage } from '../mocks/mock-discussion';
-import { formatMockTime, MOCK_ME } from '../mocks/mock-discussion';
+import type { DiscussionMessage } from '@/app/data/models/discussion.models';
 
-const props = defineProps<{ message: MockMessage }>();
-defineEmits<{ retry: [message: MockMessage] }>();
+const props = defineProps<{ message: DiscussionMessage; mine: boolean }>();
+defineEmits<{ retry: [message: DiscussionMessage] }>();
 
-const mine = computed(() => props.message.senderId === MOCK_ME.studentId);
-const initial = computed(() => props.message.authorName.trim().charAt(0).toUpperCase() || '?');
-const time = computed(() => formatMockTime(props.message.createdAt));
+// The API carries sender_id only — no display name. Use the authenticated
+// attribution the server does provide rather than inventing an identity.
+const label = computed(() => {
+    if (props.mine) return 'You';
+    if (props.message.presidentPost) return 'President';
+    return 'Member';
+});
+const time = computed(() => {
+    const date = new Date(props.message.createdAt);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+});
 </script>
 
 <style scoped lang="scss">
@@ -52,7 +60,6 @@ const time = computed(() => formatMockTime(props.message.createdAt));
 
   &--mine {
     flex-direction: row-reverse;
-
     .message-main { align-items: flex-end; }
     .message-meta { flex-direction: row-reverse; }
   }
@@ -74,12 +81,7 @@ const time = computed(() => formatMockTime(props.message.createdAt));
   &--president { background: $primary-gradient; }
 }
 
-.message-main {
-  display: flex;
-  flex-direction: column;
-  max-width: 78%;
-  min-width: 0;
-}
+.message-main { display: flex; flex-direction: column; max-width: 78%; min-width: 0; }
 
 .message-meta {
   display: flex;
@@ -89,16 +91,8 @@ const time = computed(() => formatMockTime(props.message.createdAt));
   flex-wrap: wrap;
 }
 
-.message-author {
-  font-size: 24rpx;
-  font-weight: 600;
-  color: $text-primary;
-}
-
-.message-time {
-  font-size: 20rpx;
-  color: $text-hint;
-}
+.message-author { font-size: 24rpx; font-weight: 600; color: $text-primary; }
+.message-time { font-size: 20rpx; color: $text-hint; }
 
 .badge {
   font-size: 18rpx;
@@ -119,33 +113,14 @@ const time = computed(() => formatMockTime(props.message.createdAt));
     background: $primary-gradient;
     border-color: transparent;
     border-radius: 24rpx 8rpx 24rpx 24rpx;
-
     .message-body { color: #fff; }
   }
-
-  &--notice {
-    border-left: 6rpx solid $secondary;
-    background: #fffaf3;
-  }
-
+  &--notice { border-left: 6rpx solid $secondary; background: #fffaf3; }
   &--pending { opacity: 0.6; }
   &--failed { border-color: $error; }
 }
 
-.message-body {
-  font-size: 28rpx;
-  line-height: 1.55;
-  color: $text-primary;
-  word-break: break-word;
-}
-
-.delivery-row {
-  margin-top: 6rpx;
-}
-
-.delivery {
-  font-size: 20rpx;
-  &--pending { color: $text-hint; }
-  &--failed { color: $error; }
-}
+.message-body { font-size: 28rpx; line-height: 1.55; color: $text-primary; word-break: break-word; }
+.delivery-row { margin-top: 6rpx; }
+.delivery { font-size: 20rpx; &--pending { color: $text-hint; } &--failed { color: $error; } }
 </style>

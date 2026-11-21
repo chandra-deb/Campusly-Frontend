@@ -22,6 +22,8 @@ import type {
   SessionAttendanceStats,
 } from '@/app/data/models/president.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { getAnnouncementLink } from '@/app/data/api/discussion.api';
+import { tokenFromAnnouncementUrl } from '@/app/data/models/discussion.models';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
 import PresidentVolunteerManager from '../components/president-volunteer-manager.vue';
 
@@ -322,9 +324,19 @@ function remove(session: PresidentActivitySession) {
 
 function go(route: string, query: string) { uni.navigateTo({ url: `${toPageUrl(route)}?${query}` }); }
 
-// Mock phase: opens the president view of the discussion prototype. Real
-// integration will load the share text via GET .../announcement-link here.
-function openDiscussion() { go(APP_ROUTES.DISCUSSION_JOIN, `role=president&activityId=${id ?? ''}`); }
+// Managers redeem their own announcement link so the backend sees them as a
+// member before any notice, pin or delete request.
+async function openDiscussion() {
+  if (!id) return;
+  try {
+    const link = await getAnnouncementLink(id);
+    const token = tokenFromAnnouncementUrl(link.url);
+    if (!token) throw new Error('The discussion link is incomplete.');
+    go(APP_ROUTES.DISCUSSION_JOIN, `token=${encodeURIComponent(token)}&manage=1`);
+  } catch (error) {
+    uni.showToast({ title: error instanceof Error ? error.message : 'Discussion unavailable', icon: 'none' });
+  }
+}
 
 function copyActivityLink() {
   if (!activity.value || activity.value.status !== 'PUBLISHED') return;

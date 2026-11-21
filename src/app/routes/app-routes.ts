@@ -1,8 +1,5 @@
 export const APP_ROUTES = {
     INDEX: 'pages/index/index',
-    // Mock discussion prototype. Intentionally NOT in PROTECTED_ROUTES yet:
-    // the prototype must be reviewable without a backend session. The real
-    // integration adds both routes to PROTECTED_ROUTES so the auth guard fires.
     DISCUSSION_JOIN: 'pages/discussion/join',
     DISCUSSION_ROOM: 'pages/discussion/room',
     AUTH_LOGIN: 'modules/auth/pages/login',
@@ -49,6 +46,8 @@ export const APP_ROUTES = {
 } as const;
 
 const PROTECTED_ROUTES = new Set<string>([
+    APP_ROUTES.DISCUSSION_JOIN,
+    APP_ROUTES.DISCUSSION_ROOM,
     APP_ROUTES.STUDENT_ME,
     APP_ROUTES.STUDENT_HOME,
     APP_ROUTES.STUDENT_ACTIVITY_BROWSE,
