@@ -22,12 +22,9 @@ const zoomSupported = ref(false);
 const zoomFactor = ref(1);
 const zoomMin = ref(1);
 const zoomMax = ref(1);
-const zoomStep = ref(0.5);
 const zoomBusy = ref(false);
-/** Mirrors zoomFactor so the slider can snap back when a device rejects a level. */
-const sliderValue = ref(1);
-/** Slider steps are rounded to the single decimal applyZoom() commits to. */
-const sliderStep = computed(() => Math.max(0.1, Math.round(zoomStep.value * 10) / 10));
+/** Button steps are fixed so ± always moves by a predictable amount. */
+const ZOOM_STEP = 0.5;
 /** Actually negotiated stream size, read back from the camera — not the ideal request. */
 const actualResolution = ref('');
 const lastPresetZoom = ref(1);
@@ -111,7 +108,6 @@ function resetZoom(): void {
     zoomFactor.value = 1;
     zoomMin.value = 1;
     zoomMax.value = 1;
-    zoomStep.value = 0.5;
     zoomBusy.value = false;
     lastPresetZoom.value = 1;
     pinchStartDistance = 0;
@@ -134,11 +130,9 @@ function configureZoom(instance: Html5Qrcode): void {
         if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
             return;
         }
-        const step = feature.step();
         zoomFeature = feature;
         zoomMin.value = min;
         zoomMax.value = max;
-        zoomStep.value = Number.isFinite(step) && step > 0 ? step : Math.max((max - min) / 10, 0.1);
         const current = feature.value();
         zoomFactor.value = Number.isFinite(current) ? clampZoom(current as number) : min;
         zoomSupported.value = true;
@@ -148,23 +142,21 @@ function configureZoom(instance: Html5Qrcode): void {
     }
 }
 
-async function applyZoom(value: number): Promise<boolean> {
+async function applyZoom(value: number): Promise<void> {
     const feature = zoomFeature;
     if (!feature || zoomBusy.value) {
-        return false;
+        return;
     }
     const next = clampZoom(Math.round(value * 10) / 10);
     if (next === zoomFactor.value) {
-        return true;
+        return;
     }
     zoomBusy.value = true;
     try {
         await feature.apply(next);
         zoomFactor.value = next;
-        return true;
     } catch {
         // Device refused this level — keep the last confirmed factor.
-        return false;
     } finally {
         if (!disposed.value) {
             zoomBusy.value = false;
@@ -172,22 +164,8 @@ async function applyZoom(value: number): Promise<boolean> {
     }
 }
 
-watch(zoomFactor, (value) => {
-    sliderValue.value = value;
-});
-
-async function onZoomChange(event: { detail: { value: number } }): Promise<void> {
-    const proposed = clampZoom(Number(event.detail?.value));
-    if (!Number.isFinite(proposed) || proposed === zoomFactor.value) {
-        sliderValue.value = zoomFactor.value;
-        return;
-    }
-    // Follow the commit immediately; snap back only if the camera refuses it.
-    sliderValue.value = proposed;
-    const applied = await applyZoom(proposed);
-    if (!applied) {
-        sliderValue.value = zoomFactor.value;
-    }
+async function changeZoom(direction: -1 | 1): Promise<void> {
+    await applyZoom(zoomFactor.value + direction * ZOOM_STEP);
 }
 
 async function toggleZoomPreset(): Promise<void> {
@@ -197,7 +175,7 @@ async function toggleZoomPreset(): Promise<void> {
     } else {
         const fallback = lastPresetZoom.value > zoomMin.value
             ? lastPresetZoom.value
-            : zoomMin.value + zoomStep.value;
+            : zoomMin.value + ZOOM_STEP;
         await applyZoom(fallback);
     }
 }
@@ -395,7 +373,7 @@ onUnmounted(() => {
             </view>
         </view>
         <!-- Floating controls stay above the camera without shrinking the preview. -->
-        <view v-if="scanError" class="scan-error" :class="{ 'scan-error--with-zoom': zoomSupported }" role="alert">
+        <view v-if="scanError" class="scan-error" role="alert">
             <text class="scan-error-text">{{ scanError }}</text>
         </view>
         <text class="scan-hint">Keep the whole QR inside the frame — it refreshes every few seconds.</text>
@@ -403,21 +381,32 @@ onUnmounted(() => {
         <text v-if="actualResolution" class="resolution-chip">{{ actualResolution }}</text>
         <!-- Shown only on devices whose camera actually exposes a zoom control. -->
         <view v-if="zoomSupported" class="zoom-control">
-            <text class="zoom-value">Zoom {{ zoomFactor.toFixed(1) }}×</text>
-            <slider
-                class="zoom-slider"
-                :min="zoomMin"
-                :max="zoomMax"
-                :step="sliderStep"
-                :value="sliderValue"
-                :disabled="zoomBusy"
-                active-color="#ffffff"
-                background-color="rgba(255, 255, 255, 0.25)"
-                block-color="#ffffff"
-                :block-size="18"
-                aria-label="Camera zoom"
-                @change="onZoomChange"
-            />
+            <button
+                class="zoom-btn"
+                hover-class="zoom-btn--pressed"
+                :hover-stay-time="80"
+                :disabled="zoomFactor <= zoomMin"
+                aria-label="Zoom out"
+                @click="changeZoom(-1)"
+            >−</button>
+            <text class="zoom-value">{{ zoomFactor.toFixed(1) }}×</text>
+            <button
+                class="zoom-btn"
+                hover-class="zoom-btn--pressed"
+                :hover-stay-time="80"
+                :disabled="zoomFactor >= zoomMax"
+                aria-label="Zoom in"
+                @click="changeZoom(1)"
+            >+</button>
+            <!-- Always rendered so the pill never resizes; only its state changes. -->
+            <button
+                class="zoom-reset"
+                hover-class="zoom-btn--pressed"
+                :hover-stay-time="80"
+                :disabled="zoomFactor <= zoomMin"
+                aria-label="Reset zoom"
+                @click="applyZoom(zoomMin)"
+            >Reset</button>
         </view>
     </view>
 </template>
@@ -521,19 +510,48 @@ onUnmounted(() => {
     line-height: 1.4;
 }
 
-// Full-width zoom slider above the hint: a wide, one-handed drag target.
+// Vertical pill on the right edge, clear of the bottom hint and Back. Its
+// children never come and go, so the centred pill cannot jump in size.
 .zoom-control {
     position: absolute;
-    left: $spacing-md;
+    top: 50%;
     right: $spacing-md;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 152rpx);
+    transform: translateY(-50%);
     z-index: 20;
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: $spacing-xs;
-    padding: $spacing-sm $spacing-md;
-    border-radius: $radius-md;
+    padding: $spacing-xs;
+    border-radius: $radius-full;
     background: rgba(0, 0, 0, 0.55);
+}
+
+// Only the disabled button dims — never all of them because a zoom is in
+// flight. That coupling made every tap look like both buttons were pressed.
+.zoom-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: $radius-full;
+    background: rgba(255, 255, 255, 0.15);
+    color: #ffffff;
+    font-size: $h3-size;
+    line-height: 1;
+}
+
+.zoom-btn--pressed {
+    background: rgba(255, 255, 255, 0.32);
+}
+
+.zoom-btn:disabled {
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.35);
 }
 
 .zoom-value {
@@ -542,9 +560,22 @@ onUnmounted(() => {
     line-height: 1.4;
 }
 
-.zoom-slider {
-    width: 100%;
+.zoom-reset {
+    width: 56px;
+    height: 28px;
     margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: $radius-full;
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    font-size: $label-sm-size;
+    line-height: 28px;
+}
+
+.zoom-reset:disabled {
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.35);
 }
 
 .scan-error {
@@ -557,11 +588,6 @@ onUnmounted(() => {
     border-radius: $radius-md;
     background: #fef2f2;
     text-align: center;
-}
-
-// Lift the banner clear of the slider when both are on screen.
-.scan-error--with-zoom {
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 304rpx);
 }
 
 .scan-error-text {
