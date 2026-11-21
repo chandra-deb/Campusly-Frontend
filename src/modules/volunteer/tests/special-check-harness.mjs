@@ -66,6 +66,10 @@ export function pageHarness(path, overrides = {}) {
             const app = Vue.createSSRApp({ render: () => render(ctx, []) });
             app.config.warnHandler = () => {};
             app.component('up-button', { setup: (_, { slots }) => () => Vue.h('button', slots.default?.()) });
+            app.component('up-icon', {
+                props: ['name', 'size', 'color'],
+                setup: props => () => Vue.h('span', { class: 'up-icon', 'data-name': props.name }),
+            });
             app.component('SessionRetryBanner', { setup: () => () => null });
             return renderToString(app);
         } };

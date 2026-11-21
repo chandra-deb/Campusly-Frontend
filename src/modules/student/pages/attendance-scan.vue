@@ -381,6 +381,15 @@ onUnmounted(() => {
         <text v-if="actualResolution" class="resolution-chip">{{ actualResolution }}</text>
         <!-- Shown only on devices whose camera actually exposes a zoom control. -->
         <view v-if="zoomSupported" class="zoom-control">
+            <!-- Always rendered at a fixed size so the pill never jumps. -->
+            <button
+                class="zoom-btn zoom-reset"
+                hover-class="zoom-btn--pressed"
+                :hover-stay-time="80"
+                :disabled="zoomFactor <= zoomMin"
+                aria-label="Reset zoom"
+                @click="applyZoom(zoomMin)"
+            ><up-icon name="reload" size="16" color="#ffffff" /></button>
             <button
                 class="zoom-btn"
                 hover-class="zoom-btn--pressed"
@@ -398,15 +407,6 @@ onUnmounted(() => {
                 aria-label="Zoom in"
                 @click="changeZoom(1)"
             >+</button>
-            <!-- Always rendered so the pill never resizes; only its state changes. -->
-            <button
-                class="zoom-reset"
-                hover-class="zoom-btn--pressed"
-                :hover-stay-time="80"
-                :disabled="zoomFactor <= zoomMin"
-                aria-label="Reset zoom"
-                @click="applyZoom(zoomMin)"
-            >Reset</button>
         </view>
     </view>
 </template>
@@ -527,8 +527,8 @@ onUnmounted(() => {
     background: rgba(0, 0, 0, 0.55);
 }
 
-// Only the disabled button dims — never all of them because a zoom is in
-// flight. That coupling made every tap look like both buttons were pressed.
+// Signature gradient on every zoom button. Only out-of-range buttons dim —
+// never all of them because a zoom is in flight, which read as two presses.
 .zoom-btn {
     display: flex;
     align-items: center;
@@ -539,43 +539,26 @@ onUnmounted(() => {
     padding: 0;
     border: none;
     border-radius: $radius-full;
-    background: rgba(255, 255, 255, 0.15);
+    background: $primary-gradient;
     color: #ffffff;
     font-size: $h3-size;
     line-height: 1;
+    box-shadow: 0 4px 12px rgba($primary, 0.3);
 }
 
 .zoom-btn--pressed {
-    background: rgba(255, 255, 255, 0.32);
+    filter: brightness(1.15);
 }
 
 .zoom-btn:disabled {
-    background: rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.35);
+    opacity: 0.45;
+    box-shadow: none;
 }
 
 .zoom-value {
     color: #ffffff;
     font-size: $label-sm-size;
     line-height: 1.4;
-}
-
-.zoom-reset {
-    width: 56px;
-    height: 28px;
-    margin: 0;
-    padding: 0;
-    border: none;
-    border-radius: $radius-full;
-    background: rgba(255, 255, 255, 0.12);
-    color: #ffffff;
-    font-size: $label-sm-size;
-    line-height: 28px;
-}
-
-.zoom-reset:disabled {
-    background: rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.35);
 }
 
 .scan-error {

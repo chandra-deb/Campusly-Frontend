@@ -178,6 +178,19 @@ test('zoom buttons take fixed 0.5 steps, clamp at the device range and reset', a
     assert.equal(h.state.zoomFactor.value, 1);
 });
 
+test('zoom pill puts the reset icon above the step buttons', async () => {
+    const zoom = fakeZoomFeature({ supported: true, min: 1, max: 2, value: 1 });
+    const { h } = fixture({ zoomFeature: zoom });
+    await openScanner(h);
+
+    const html = await h.html();
+    const pill = html.slice(html.indexOf('zoom-control'), html.indexOf('zoom-control') + 1600);
+    assert.match(pill, /data-name="reload"/);
+    assert.ok(pill.indexOf('Reset zoom') < pill.indexOf('Zoom out'));
+    assert.ok(pill.indexOf('Zoom out') < pill.indexOf('Zoom in'));
+    await h.fire('unmount');
+});
+
 test('a device-rejected zoom leaves the last confirmed factor unchanged', async () => {
     const zoom = fakeZoomFeature({ supported: true, min: 1, max: 3, step: 0.5, value: 1 });
     zoom.apply = async () => { throw new Error('level unsupported'); };
