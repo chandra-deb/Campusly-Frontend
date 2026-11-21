@@ -7,11 +7,13 @@ import { rememberWebpushrUser } from '../core/services/webpushr.service.ts';
 
 const UUID = '550e8400-e29b-41d4-a716-446655440000';
 
+let meRequestError = null;
 const tokens = {
   async loginRequest() {
     return { access_token: 'a', refresh_token: 'r', token_type: 'bearer' };
   },
   async meRequest() {
+    if (meRequestError) throw meRequestError;
     return { id: UUID, user_type: 'STUDENT' };
   },
   async registerStudentRequest() { return { message: 'ok' }; },
@@ -21,10 +23,12 @@ const tokens = {
   async resetPasswordRequest() { return { message: 'ok' }; },
 };
 const tokenService = {
-  getTokens: () => null,
+  currentTokens: null,
+  clearCalls: 0,
+  getTokens() { return tokenService.currentTokens; },
   hydrateTokensFromStorage: () => null,
-  saveTokens() {},
-  clearTokens() {},
+  saveTokens(tokens) { tokenService.currentTokens = tokens; },
+  clearTokens() { tokenService.currentTokens = null; tokenService.clearCalls++; },
 };
 const pendingVerification = {
   getPendingVerificationStatus: () => ({ hasRecord: false }),
@@ -35,6 +39,19 @@ const presidentShortcut = {
   cleared: 0,
   removePresidentShortcut: () => { presidentShortcut.cleared++; },
 };
+
+function loadTs(relativePath) {
+  const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const loaded = { exports: {} };
+  new Function('require', 'module', 'exports', compiled)(() => {
+    throw new Error('Unexpected dependency');
+  }, loaded, loaded.exports);
+  return loaded.exports;
+}
+const sessionErrors = loadTs('../core/utils/session-errors.ts');
 
 const source = readFileSync(new URL('./auth.store.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -48,6 +65,7 @@ new Function('require', 'module', 'exports', compiled)((specifier) => {
   if (specifier === '@/app/data/api/auth.api') return tokens;
   if (specifier === '@/app/core/services/webpushr.service') return webpushr;
   if (specifier === '@/app/core/services/president-shortcut.service') return presidentShortcut;
+  if (specifier === '@/app/core/utils/session-errors') return sessionErrors;
   throw new Error(`Unexpected dependency: ${specifier}`);
 }, module, module.exports);
 const store = module.exports.useAuthStore();
@@ -59,6 +77,9 @@ function installWebpushr() {
 }
 
 test.afterEach(() => {
+  store.logout();
+  meRequestError = null;
+  tokenService.clearCalls = 0;
   delete globalThis.window;
 });
 
@@ -88,4 +109,41 @@ test('logout and login clear the president Manage shortcut for the departing acc
   store.logout();
   await store.login('student@nuist.edu.cn', 'password');
   assert.equal(presidentShortcut.cleared, 2);
+});
+
+test('server hydration keeps the session when the profile request fails with a network error', async () => {
+  await store.login('student@nuist.edu.cn', 'password');
+  meRequestError = { statusCode: 0, message: 'Network request failed' };
+
+  const ok = await store.hydrateSessionFromServer();
+
+  assert.equal(ok, false);
+  assert.equal(store.isAuthenticated.value, true);
+  assert.equal(tokenService.clearCalls, 0);
+  assert.equal(store.sessionHydrationError.value, 'network');
+});
+
+test('server hydration logs out when the profile request is genuinely unauthorized', async () => {
+  await store.login('student@nuist.edu.cn', 'password');
+  meRequestError = { statusCode: 401 };
+
+  await store.hydrateSessionFromServer();
+
+  assert.equal(store.isAuthenticated.value, false);
+  assert.equal(tokenService.clearCalls, 1);
+  assert.equal(store.sessionHydrationError.value, null);
+});
+
+test('a retry after a transient hydration failure restores the profile and clears the error', async () => {
+  await store.login('student@nuist.edu.cn', 'password');
+  meRequestError = { statusCode: 0 };
+  await store.hydrateSessionFromServer();
+  assert.equal(store.sessionHydrationError.value, 'network');
+
+  meRequestError = null;
+  await store.retrySessionHydration();
+
+  assert.equal(store.user.value.id, UUID);
+  assert.equal(store.sessionHydrationError.value, null);
+  assert.equal(store.isAuthenticated.value, true);
 });

@@ -132,6 +132,7 @@ function handleTabChange(tabIndex: number | string) {
 
 <template>
   <view v-social-controls class="home-page">
+    <SessionRetryBanner />
     <view class="top-block">
       <view class="brand-bar" aria-label="Campusly">
         <image class="brand-logo" src="/static/cams-funny-icon.svg" mode="aspectFit" />

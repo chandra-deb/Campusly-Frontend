@@ -302,6 +302,7 @@ onUnload(() => {
 
 <template>
   <view class="progress-detail-page">
+    <SessionRetryBanner />
     <view class="hero-card">
       <view class="hero-head">
         <text class="hero-title">{{ pageTitle }}</text>

@@ -35,6 +35,7 @@ function remove(id: number) {
 </script>
 <template>
     <view v-social-controls class="page">
+        <SessionRetryBanner />
         <view class="heading-row"><text class="heading">My Writing</text><button v-if="access.canCompose.value" class="new-post" @click="openNewPost">Create post</button></view><button v-if="access.canCompose.value" class="collections-link" @click="navigate(APP_ROUTES.MY_WRITING_COLLECTIONS)">Collections ›</button>
         <view class="filters"><button :disabled="busy" :aria-pressed="filter === 'DRAFT'" @click="list.select('DRAFT')">Drafts</button><button :disabled="busy" :aria-pressed="filter === 'PUBLISHED'" @click="list.select('PUBLISHED')">Published</button></view>
         <text v-if="error" role="alert">{{ error }}</text><text v-if="busy" role="status">Loading…</text>

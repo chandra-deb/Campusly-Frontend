@@ -1,5 +1,6 @@
 <template>
     <view v-social-controls class="page">
+        <SessionRetryBanner />
         <text v-if="busy" role="status">Loading writing profile…</text>
         <view v-if="profile">
             <text class="heading">{{ profile.author.name }} · Writing</text>
