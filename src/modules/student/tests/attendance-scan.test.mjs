@@ -150,27 +150,44 @@ test('zoom control is hidden when the device does not support camera zoom', asyn
     await h.fire('unmount');
 });
 
-test('zoom in/out applies clamped device values and resets when the camera is released', async () => {
+test('zoom slider applies clamped device values and resets when the camera is released', async () => {
     const applied = [];
     const zoom = fakeZoomFeature({ supported: true, min: 1, max: 2, step: 0.5, value: 1 }, applied);
-    const { h, instances } = fixture({ zoomFeature: zoom });
+    const { h } = fixture({ zoomFeature: zoom });
     await openScanner(h);
     assert.equal(h.state.zoomSupported.value, true);
     assert.equal(h.state.zoomMin.value, 1);
     assert.equal(h.state.zoomMax.value, 2);
-    assert.equal(h.state.zoomStep.value, 0.5);
+    assert.equal(h.state.sliderStep.value, 0.5);
+    assert.equal(h.state.sliderValue.value, 1);
 
-    await h.state.changeZoom(1);
+    await h.state.onZoomChange({ detail: { value: 1.5 } });
     assert.equal(h.state.zoomFactor.value, 1.5);
-    await h.state.changeZoom(1);
+    assert.equal(h.state.sliderValue.value, 1.5);
+    await h.state.onZoomChange({ detail: { value: 2 } });
     assert.equal(h.state.zoomFactor.value, 2);
     // Already at max: no extra write.
-    await h.state.changeZoom(1);
+    await h.state.onZoomChange({ detail: { value: 2.5 } });
     assert.deepEqual(applied, [1.5, 2]);
+    assert.equal(h.state.zoomFactor.value, 2);
+    assert.equal(h.state.sliderValue.value, 2);
 
     await h.fire('unmount');
     assert.equal(h.state.zoomSupported.value, false);
     assert.equal(h.state.zoomFactor.value, 1);
+    assert.equal(h.state.sliderValue.value, 1);
+});
+
+test('a device-rejected zoom snaps the slider back to the last confirmed factor', async () => {
+    const zoom = fakeZoomFeature({ supported: true, min: 1, max: 3, step: 0.5, value: 1 });
+    zoom.apply = async () => { throw new Error('level unsupported'); };
+    const { h } = fixture({ zoomFeature: zoom });
+    await openScanner(h);
+
+    await h.state.onZoomChange({ detail: { value: 2 } });
+    assert.equal(h.state.zoomFactor.value, 1);
+    assert.equal(h.state.sliderValue.value, 1);
+    await h.fire('unmount');
 });
 
 test('pinch gesture maps the distance ratio onto clamped zoom factors', async () => {
@@ -190,6 +207,7 @@ test('pinch gesture maps the distance ratio onto clamped zoom factors', async ()
 
     await h.state.applyZoom(10); // clamped by the device range
     assert.equal(h.state.zoomFactor.value, 3);
+    assert.equal(h.state.sliderValue.value, 3); // slider follows pinch/clamped writes
     await h.fire('unmount');
 });
 
@@ -205,11 +223,13 @@ test('double tap toggles between default and last zoom factor', async () => {
     h.state.onTouchStart({ touches: oneFinger }); // second tap within 300ms
     await flush();
     assert.equal(h.state.zoomFactor.value, 1);
+    assert.equal(h.state.sliderValue.value, 1);
 
     h.state.onTouchStart({ touches: oneFinger });
     h.state.onTouchStart({ touches: oneFinger });
     await flush();
     assert.equal(h.state.zoomFactor.value, 2.5);
+    assert.equal(h.state.sliderValue.value, 2.5);
     await h.fire('unmount');
 });
 
