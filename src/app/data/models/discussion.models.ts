@@ -157,14 +157,16 @@ export const mapLiveEvent = (value: unknown): LiveEvent | null => {
     };
 };
 
-/** Parse the opaque token out of the HTTPS fragment URL returned by the API. */
+/** Recognize the server-generated HTTPS invitation format. */
+const announcementLinkPattern = /https:\/\/[^\s<>"#]+#\/pages\/discussion\/join\?token=([a-f0-9]{64})(?![\w%&=/?#])/g;
+
+export function discussionTokensInPost(text: string): string[] {
+    return [...new Set(Array.from(text.matchAll(announcementLinkPattern), match => match[1]!))];
+}
+
 export function tokenFromAnnouncementUrl(url: string): string | null {
-    const hashIndex = url.indexOf('#');
-    if (hashIndex < 0) return null;
-    const fragment = url.slice(hashIndex + 1).replace(/^\//, '');
-    const query = fragment.includes('?') ? fragment.slice(fragment.indexOf('?') + 1) : '';
-    const token = new URLSearchParams(query).get('token');
-    return token && token.trim() ? token : null;
+    const match = url.matchAll(announcementLinkPattern).next().value;
+    return match?.[0] === url ? match[1]! : null;
 }
 
 /** Order by durable sequence and drop duplicates by canonical id (and idempotency key). */

@@ -51,18 +51,21 @@ onLoad((options) => {
 });
 
 async function join(): Promise<void> {
-    if (!token.value) return;
+    if (!token.value || status.value === 'joining') return;
     status.value = 'joining';
     detail.value = '';
     try {
         joined.value = await joinDiscussion(token.value);
+        token.value = '';
         status.value = 'joined';
         openRoom();
     } catch (failure) {
         status.value = 'error';
         if (failure instanceof ApiError && failure.statusCode === 404) {
+            token.value = '';
             detail.value = 'This invitation is invalid or the discussion has been permanently deleted.';
         } else if (failure instanceof ApiError && failure.statusCode === 422) {
+            token.value = '';
             detail.value = 'This invitation link is malformed. Ask the president for a fresh link.';
         } else {
             detail.value = failure instanceof Error ? failure.message : 'Could not join the discussion.';

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onLoad } from '@dcloudio/uni-app';
+import { onLoad, onShow, onHide } from '@dcloudio/uni-app';
 import {
   getActivityDetailForStudent,
   leaveWaitlist,
@@ -8,6 +8,7 @@ import {
   withdrawFromActivity,
   getRegistrationQuestionnaire,
 } from '@/app/data/api/activities.api';
+import { getHistory } from '@/app/data/api/discussion.api';
 import { ApiError } from '@/app/data/api/http.client';
 import { extractBlockReason } from '@/app/data/models/student-blocks.models';
 import type {
@@ -718,8 +719,22 @@ function openParticipants() {
   });
 }
 
-// Mock phase: entry point for returning members. Real integration probes
-// membership with a read-only history call before showing this card.
+const canOpenDiscussion = ref(false);
+let discussionProbe = 0;
+
+onShow(async () => {
+  const probe = ++discussionProbe;
+  canOpenDiscussion.value = false;
+  if (!activityId.value || !useAuthStore().isAuthenticated.value) return;
+  try {
+    await getHistory(activityId.value, 0, 1);
+    if (probe === discussionProbe) canOpenDiscussion.value = true;
+  } catch {
+    // An unavailable room has no entry in the activity detail.
+  }
+});
+onHide(() => { ++discussionProbe; });
+
 function openDiscussion() {
   uni.navigateTo({
     url: `${toPageUrl(APP_ROUTES.DISCUSSION_ROOM)}?activityId=${activityId.value ?? ''}`,
@@ -1646,7 +1661,7 @@ onLoad((query = {}) => {
         <text class="body-text">{{ detail.description }}</text>
       </view>
 
-      <view class="section-card action-card" @click="openDiscussion">
+      <view v-if="canOpenDiscussion" class="section-card action-card" @click="openDiscussion">
         <view class="action-copy">
           <text class="action-title">Activity discussion</text>
           <text class="action-sub">Open the shared group chat</text>

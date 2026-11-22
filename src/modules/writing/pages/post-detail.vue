@@ -7,6 +7,10 @@
             <view class="post-heading"><author-label :author="post.is_anonymous ? null : post.author" :anonymous="post.is_anonymous" @profile="profile" /><button aria-label="Post options" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen"><up-icon name="more-dot-fill" size="20" color="#666666" /></button></view>
             <text class="timestamp">{{ formatWritingDate(post.published_at) }}{{ post.edited_at ? ' · Edited' : '' }}</text>
             <writing-text :text="post.body" />
+            <button v-for="token in discussionTokensInPost(post.body)"
+                :key="token" class="discussion-link" @click="joinDiscussion(token)">
+                Join activity discussion
+            </button>
             <view v-if="!post.is_anonymous" class="activities">
                 <view v-for="(item, index) in post.activities" :key="index">
                     <text v-if="item.unavailable">Activity unavailable</text>
@@ -39,6 +43,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onScopeDispose, nextTick } from 'vue';
 import { onLoad, onShow, onHide, onPullDownRefresh } from '@dcloudio/uni-app';
+import { discussionTokensInPost } from '@/app/data/models/discussion.models';
 import { getWritingConfig } from '@/app/data/api/writing';
 import type { WritingLimits } from '@/app/data/models/writing';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
@@ -65,6 +70,9 @@ const anonymousAuthor = computed(() => !!post.value?.is_anonymous && !!post.valu
 const reportOpen = ref(false), managementOpen = ref(false), reportTarget = ref<number | null>(null), replyTarget = ref<number | null>(null), composerKey = ref(0);
 const menuOpen = ref(false);
 let targetComments = false, targetMenu = false;
+function joinDiscussion(token: string) {
+    uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.DISCUSSION_JOIN)}?token=${encodeURIComponent(token)}` });
+}
 function scrollComments() { uni.pageScrollTo({ selector: '#post-discussion', duration: 150 }); }
 const limits = ref<WritingLimits | null>(null), configError = ref<string | null>(null), configPending = ref(false);
 let id = 0, epoch = 0, active = false;
@@ -122,4 +130,4 @@ onHide(() => { active = false; detail.timer.setActive(false); clearLocal(); deta
 onPullDownRefresh(async () => { await loadPage(); uni.stopPullDownRefresh(); });
 const unregister = registerWritingStateReset(clearLocal); onScopeDispose(() => { active = false; clearLocal(); unregister(); });
 </script>
-<style scoped lang="scss">@import '../styles/social-writing.scss';.detail{background:white;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}.post-heading{display:flex;justify-content:space-between;align-items:center}.post-heading button{margin:0;background:transparent;min-width:44px}.post-heading button::after{border:0}.timestamp{font-size:11px;color:#888;margin:-8px 0 4px 43px}.activities{display:flex;gap:6px;flex-wrap:wrap}.activities button{font-size:12px;background:#fff1ee;color:#a84736;margin:0}.detail :deep(.writing-text){font-size:15px;line-height:1.7}.detail :deep(button){min-height:44px}.detail :deep(textarea){max-width:100%;box-sizing:border-box}</style>
+<style scoped lang="scss">@import '../styles/social-writing.scss';.detail{background:white;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}.post-heading{display:flex;justify-content:space-between;align-items:center}.post-heading button{margin:0;background:transparent;min-width:44px}.post-heading button::after{border:0}.timestamp{font-size:11px;color:#888;margin:-8px 0 4px 43px}.activities{display:flex;gap:6px;flex-wrap:wrap}.activities button{font-size:12px;background:#fff1ee;color:#a84736;margin:0}.discussion-link{margin:0;align-self:flex-start;color:#a84736;background:#fff1ee}.detail :deep(.writing-text){font-size:15px;line-height:1.7}.detail :deep(button){min-height:44px}.detail :deep(textarea){max-width:100%;box-sizing:border-box}</style>

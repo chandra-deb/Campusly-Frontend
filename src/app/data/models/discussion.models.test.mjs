@@ -65,8 +65,12 @@ test('mapLiveEvent ignores readiness frames and validates event metadata', () =>
 });
 
 test('tokenFromAnnouncementUrl reads the fragment token', () => {
-  const url = `https://cams.example/#/pages/discussion/join?token=abc%2B123`;
-  assert.equal(M.tokenFromAnnouncementUrl(url), 'abc+123');
+  const token = 'a'.repeat(64);
+  const url = `https://cams.example/#/pages/discussion/join?token=${token}`;
+  assert.equal(M.tokenFromAnnouncementUrl(url), token);
+  assert.deepEqual(M.discussionTokensInPost(`Announcement ${url}. ${url}`), [token]);
+  assert.deepEqual(M.discussionTokensInPost(url + '&manage=1'), []);
+  assert.deepEqual(M.discussionTokensInPost(url.replace('https:', 'http:')), []);
   assert.equal(M.tokenFromAnnouncementUrl('https://cams.example/'), null);
 });
 
