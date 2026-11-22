@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, ref } from 'vue';
 import * as api from '@/app/data/api/discussion.api';
 import { ApiError } from '@/app/data/api/http.client';
-import { getStorageValue, removeStorageValue, setStorageValue } from '@/app/core/services/storage.service';
+import { removeStorageValue } from '@/app/core/services/storage.service';
 import {
     DISCUSSION_PAGE_SIZE,
     DISCUSSION_READ_ACK_MS,
@@ -16,14 +16,8 @@ import {
     type ChatPinAction,
     type DiscussionMessage,
     type LiveEvent,
+    type MessageVisibility,
 } from '@/app/data/models/discussion.models';
-
-interface PendingSend {
-    clientMessageId: string;
-    body: string;
-    kind: 'text' | 'notice';
-    activityId: number;
-}
 
 interface Options {
     /** Getter because the route id is only available in onLoad, after setup. */
@@ -64,42 +58,12 @@ export function useDiscussionRoom(options: Options) {
     const highestSequence = computed(() =>
         messages.value.reduce((max, message) => Math.max(max, message.sequence), 0));
 
-    function persistCursor(): void {
-        if (highestSequence.value > 0) {
-            setStorageValue(discussionCursorKey(getActivityId()), highestSequence.value);
-        }
-    }
-
-    function readCursor(): number {
-        const value = getStorageValue<number>(discussionCursorKey(getActivityId()));
-        return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
-    }
-
-    function persistPending(): void {
-        const items: PendingSend[] = pending.value
-            .filter((message) => message.delivery === 'failed')
-            .map((message) => ({
-                clientMessageId: message.clientMessageId,
-                body: message.body,
-                kind: message.kind,
-                activityId: getActivityId(),
-            }));
-        setStorageValue(discussionPendingKey(getActivityId()), items);
-    }
-
-    function restorePending(): void {
-        const stored = getStorageValue<PendingSend[]>(discussionPendingKey(getActivityId()));
-        if (!Array.isArray(stored)) return;
-        pending.value = stored
-            .filter((item) => item && typeof item.clientMessageId === 'string' && typeof item.body === 'string')
-            .map((item) => optimisticMessage(item.body, item.kind, item.clientMessageId, 'failed'));
-    }
-
     function optimisticMessage(
         body: string,
         kind: 'text' | 'notice',
         key: string,
-        delivery: 'pending' | 'failed' = 'pending',
+        visibility: MessageVisibility,
+        replyToMessageId: string | null,
     ): DiscussionMessage {
         return {
             id: `local-${key}`,
@@ -111,7 +75,9 @@ export function useDiscussionRoom(options: Options) {
             kind,
             body,
             createdAt: new Date().toISOString(),
-            delivery,
+            visibility,
+            replyToMessageId,
+            delivery: 'pending',
         };
     }
 
@@ -128,7 +94,6 @@ export function useDiscussionRoom(options: Options) {
             after = result.messages[result.messages.length - 1]!.sequence;
         }
         messages.value = mergeMessages(messages.value, collected);
-        persistCursor();
     }
 
     /** Reconcile after a live hint, socket close or page reload. */
@@ -143,7 +108,6 @@ export function useDiscussionRoom(options: Options) {
             if (result.messages.length < DISCUSSION_PAGE_SIZE) break;
             after = result.messages[result.messages.length - 1]!.sequence;
         }
-        persistCursor();
         void acknowledgeRead();
     }
 
@@ -189,13 +153,9 @@ export function useDiscussionRoom(options: Options) {
         error.value = '';
         unavailable.value = false;
         loading.value = true;
-        restorePending();
         try {
             if (getManage()) await probeManager();
             await drainHistory();
-            // The durable cursor only narrows where we start; history is still
-            // drained from zero so the rendered list stays complete.
-            void readCursor();
             void acknowledgeRead();
             connectLive();
         } catch (failure) {
@@ -219,11 +179,16 @@ export function useDiscussionRoom(options: Options) {
         }
     }
 
-    async function send(body: string, kind: 'text' | 'notice' = 'text'): Promise<boolean> {
+    async function send(
+        body: string,
+        kind: 'text' | 'notice',
+        visibility: MessageVisibility = 'public',
+        replyToMessageId: string | null = null,
+    ): Promise<boolean> {
         const trimmed = body.trim();
         if (!trimmed || sending.value) return false;
         const key = crypto.randomUUID();
-        const bubble = optimisticMessage(trimmed, kind, key);
+        const bubble = optimisticMessage(trimmed, kind, key, visibility, replyToMessageId);
         pending.value.push(bubble);
         sending.value = true;
         try {
@@ -231,11 +196,12 @@ export function useDiscussionRoom(options: Options) {
                 clientMessageId: key,
                 body: trimmed,
                 kind,
+                visibility,
+                replyToMessageId,
             });
             pending.value = pending.value.filter((message) => message.clientMessageId !== key);
             messages.value = mergeMessages(messages.value, [canonical]);
-            persistCursor();
-            void syncNew();
+                void syncNew();
             return true;
         } catch (failure) {
             if (failure instanceof ApiError && failure.statusCode === 409) {
@@ -245,8 +211,7 @@ export function useDiscussionRoom(options: Options) {
             } else if (failure instanceof ApiError && failure.statusCode === 503) {
                 unavailable.value = true;
             }
-            bubble.delivery = 'failed';
-            persistPending();
+            pending.value = pending.value.map(item => item.id === bubble.id ? { ...item, delivery: 'failed' } : item);
             return false;
         } finally {
             sending.value = false;
@@ -264,16 +229,15 @@ export function useDiscussionRoom(options: Options) {
                 clientMessageId: message.clientMessageId,
                 body: message.body,
                 kind: message.kind,
+                visibility: message.visibility,
+                replyToMessageId: message.replyToMessageId,
             });
             pending.value = pending.value.filter((item) => item.clientMessageId !== message.clientMessageId);
             messages.value = mergeMessages(messages.value, [canonical]);
-            persistPending();
-            persistCursor();
-            void syncNew();
+                void syncNew();
         } catch (failure) {
             message.delivery = 'failed';
             error.value = failure instanceof Error ? failure.message : 'Message could not be sent.';
-            persistPending();
         } finally {
             sending.value = false;
         }
@@ -323,7 +287,7 @@ export function useDiscussionRoom(options: Options) {
             removeStorageValue(discussionPendingKey(getActivityId()));
             return;
         }
-        if (event.type === 'chat.message.created' || event.type === 'chat.announcement.published') {
+        if (event.type === 'chat.message.created' || event.type === 'chat.announcement.published' || event.type === 'chat.private.created') {
             void syncNew().catch(() => undefined);
         }
     }

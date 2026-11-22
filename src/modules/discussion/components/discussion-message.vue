@@ -8,6 +8,7 @@
         <text class="message-author">{{ label }}</text>
         <text v-if="message.kind === 'notice'" class="badge badge--notice">Official notice</text>
         <text v-else-if="message.presidentPost" class="badge badge--president">President</text>
+        <text v-if="message.visibility === 'private'" class="badge badge--private">🔒 Private inquiry</text>
         <text class="message-time">{{ time }}</text>
       </view>
       <view class="message-bubble" :class="{
@@ -16,8 +17,10 @@
         'message-bubble--pending': message.delivery === 'pending',
         'message-bubble--failed': message.delivery === 'failed',
       }">
+        <text v-if="message.replyToMessageId" class="reply-context">{{ parent ? parent.body : 'Reply' }}</text>
         <text class="message-body">{{ message.body }}</text>
       </view>
+      <button v-if="!message.delivery" class="message-action" @click="$emit('reply', message)">Reply</button>
       <view v-if="message.delivery" class="delivery-row">
         <text v-if="message.delivery === 'pending'" class="delivery delivery--pending">Sending…</text>
         <view v-else class="delivery delivery--failed" @click="$emit('retry', message)">
@@ -32,15 +35,15 @@
 import { computed } from 'vue';
 import type { DiscussionMessage } from '@/app/data/models/discussion.models';
 
-const props = defineProps<{ message: DiscussionMessage; mine: boolean }>();
-defineEmits<{ retry: [message: DiscussionMessage] }>();
+const props = defineProps<{ message: DiscussionMessage; mine: boolean; parent?: DiscussionMessage }>();
+defineEmits<{ retry: [message: DiscussionMessage]; reply: [message: DiscussionMessage] }>();
 
 // The API carries sender_id only — no display name. Use the authenticated
 // attribution the server does provide rather than inventing an identity.
 const label = computed(() => {
     if (props.mine) return 'You';
     if (props.message.presidentPost) return 'President';
-    return 'Member';
+    return `Member #${props.message.senderId}`;
 });
 const time = computed(() => {
     const date = new Date(props.message.createdAt);
@@ -99,6 +102,7 @@ const time = computed(() => {
   padding: 2rpx 10rpx;
   border-radius: 999rpx;
 
+  &--private { background: #efebf9; color: #513581; }
   &--notice { background: #fff1e6; color: #c26000; }
   &--president { background: #fdecee; color: $primary-dark; }
 }
@@ -121,6 +125,10 @@ const time = computed(() => {
 }
 
 .message-body { font-size: 28rpx; line-height: 1.55; color: $text-primary; word-break: break-word; }
+.reply-context { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; border-left: 3rpx solid currentColor; padding-left: 12rpx; margin-bottom: 12rpx; opacity: .8; color: $text-secondary; font-size: 24rpx; }
+.message-bubble--mine .reply-context { color: #fff; }
+.message-action { margin: 0; min-height: 36px; padding: 0 8px; background: transparent; color: $primary-dark; font-size: 12px; }
+.message-action::after { border: 0; }
 .delivery-row { margin-top: 6rpx; }
 .delivery { font-size: 20rpx; &--pending { color: $text-hint; } &--failed { color: $error; } }
 </style>

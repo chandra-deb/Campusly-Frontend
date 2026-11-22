@@ -14,6 +14,7 @@ import {
     type DiscussionHistory,
     type DiscussionMessage,
     type JoinResult,
+    type MessageVisibility,
     type SubscriptionTicket,
 } from '@/app/data/models/discussion.models';
 
@@ -21,6 +22,8 @@ export interface SendMessagePayload {
     clientMessageId: string;
     body: string;
     kind: 'text' | 'notice';
+    visibility?: MessageVisibility;
+    replyToMessageId?: string | null;
 }
 
 async function call<T>(
@@ -55,6 +58,8 @@ export const sendMessage = (activityId: number, payload: SendMessagePayload): Pr
         client_message_id: payload.clientMessageId,
         body: payload.body,
         kind: payload.kind,
+        ...(payload.visibility && { visibility: payload.visibility }),
+        ...(payload.replyToMessageId && { reply_to_message_id: payload.replyToMessageId }),
     }, mapChatMessage);
 
 export const getHistory = (

@@ -51,9 +51,11 @@
           </view>
           <discussion-message
             v-for="message in room.allMessages.value"
-            :key="message.clientMessageId"
+            :key="message.id"
             :message="message"
-            :mine="message.senderId === currentStudentId || !message.senderId"
+            :mine="!message.senderId"
+            :parent="message.replyToMessageId ? messagesById.get(message.replyToMessageId) : undefined"
+            @reply="replyToId = $event.id"
             @retry="room.retry"
           />
         </view>
@@ -65,6 +67,13 @@
         </view>
 
         <view class="composer">
+          <view v-if="replyTarget" class="reply-target">
+            <text>{{ replyTarget.visibility === 'private' ? '🔒 Private reply' : 'Public reply' }}</text>
+            <button size="mini" @click="replyToId = null">Cancel reply</button>
+          </view>
+          <button v-else class="audience-btn" size="mini" :aria-pressed="privateMode" @click="privateMode = !privateMode">Private inquiry</button>
+          <text class="audience-copy">{{ messageDraft.visibility === 'private' ? '🔒 Visible only to the student and authorized activity organizers' : 'Visible to joined members' }}</text>
+          <text v-if="replyTarget && !messageDraft.valid && draft.trim()" class="audience-copy">Use the reply’s existing audience and enter message text.</text>
           <textarea
             v-model="draft"
             class="composer-input"
@@ -98,7 +107,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app';
-import { useAuthStore } from '@/app/store/auth.store';
+import { discussionDraft } from '@/app/data/models/discussion.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { DISCUSSION_DELETE_CONFIRMATION } from '@/app/core/constants/discussion.constants';
 import DiscussionMessage from '@/modules/discussion/components/discussion-message.vue';
@@ -109,17 +118,15 @@ const manage = ref(false);
 const draft = ref('');
 const confirmOpen = ref(false);
 const deleteText = DISCUSSION_DELETE_CONFIRMATION;
-const auth = useAuthStore();
+const privateMode = ref(false);
+const replyToId = ref<string | null>(null);
 
 const room = useDiscussionRoom({ activityId: () => activityId.value, manage: () => manage.value });
 
-const currentStudentId = computed(() => {
-    const user = auth.user.value;
-    const raw = user?.student_profile?.student_id ?? user?.student_id;
-    const id = Number(raw);
-    return Number.isFinite(id) ? id : -1;
-});
-const canSend = computed(() => draft.value.trim().length > 0 && !room.sending.value);
+const messagesById = computed(() => new Map(room.messages.value.map(message => [message.id, message])));
+const replyTarget = computed(() => replyToId.value ? messagesById.value.get(replyToId.value) : undefined);
+const messageDraft = computed(() => discussionDraft(draft.value, privateMode.value, 'text', replyTarget.value));
+const canSend = computed(() => messageDraft.value.valid && (!replyToId.value || !!replyTarget.value) && !room.sending.value);
 const pinnedMessage = computed(() =>
     room.messages.value.find((message) => message.sequence === room.pin.value?.sequence) ?? null);
 const liveLabel = computed(() => ({
@@ -142,9 +149,11 @@ onPullDownRefresh(async () => {
 
 function send(): void {
     if (!canSend.value) return;
-    const body = draft.value;
+    const { body, visibility, replyToMessageId } = messageDraft.value;
     draft.value = '';
-    void room.send(body);
+    privateMode.value = false;
+    replyToId.value = null;
+    void room.send(body, 'text', visibility, replyToMessageId);
 }
 
 function publishNotice(): void {
@@ -210,6 +219,10 @@ function leave(): void {
 .pin-body { font-size: 24rpx; color: $text-primary; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pin-action { font-size: 22rpx; color: $primary; }
 
+.reply-target { display: flex; gap: 12rpx; align-items: center; }
+.reply-target button, .audience-btn { margin: 0; min-height: 38px; }
+.audience-btn[aria-pressed="true"] { background: #efebf9; color: #513581; }
+.audience-copy { display: block; font-size: 24rpx; margin: 8rpx 0; color: $text-secondary; }
 .message-list { background: $surface; border-radius: 24rpx; padding: 16rpx 24rpx; min-height: 320rpx; }
 .empty-state { padding: 80rpx 0; text-align: center; }
 .empty-title { font-size: 28rpx; color: $text-secondary; display: block; }

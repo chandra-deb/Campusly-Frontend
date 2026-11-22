@@ -105,3 +105,14 @@ test('server errors are converted by the discussion error mapper', async () => {
   await assert.rejects(() => api.joinDiscussion('bad'), (error) => error.statusCode === 404);
   http.request = original;
 });
+
+test('private retry replays the same key, body, visibility and parent', async () => {
+  const reply = { clientMessageId: 'key', body: 'Private reply', kind: 'text', visibility: 'private', replyToMessageId: 'parent' };
+  await api.sendMessage(42, reply);
+  const original = lastCall;
+  await api.sendMessage(42, reply);
+  assert.deepEqual(lastCall, original);
+  assert.deepEqual(lastCall.data, {
+    client_message_id: 'key', body: 'Private reply', kind: 'text', visibility: 'private', reply_to_message_id: 'parent',
+  });
+});

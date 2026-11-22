@@ -22,6 +22,8 @@ const message = (overrides = {}) => ({
   sequence: 3,
   kind: 'text',
   body: 'hello',
+  private_owner_id: null,
+  reply_to_message_id: null,
   created_at: '2026-11-21T02:01:43+00:00',
   ...overrides,
 });
@@ -74,20 +76,23 @@ test('tokenFromAnnouncementUrl reads the fragment token', () => {
   assert.equal(M.tokenFromAnnouncementUrl('https://cams.example/'), null);
 });
 
-test('mergeMessages deduplicates by id and key, orders by sequence, and replaces optimistic sends', () => {
-  const canonicalId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-  const localId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-  const canonical = M.mapChatMessage(message({ id: canonicalId, sequence: 9 }));
-  const optimistic = M.mapChatMessage(message({ id: localId, sequence: 0 }));
-  optimistic.delivery = 'pending';
-  const merged = M.mergeMessages([optimistic], [canonical]);
-  assert.equal(merged.length, 1);
-  assert.equal(merged[0].id, canonicalId);
-  assert.equal(merged[0].delivery, undefined);
+test('canonical deduplication preserves different senders using the same key', () => {
+  const first = M.mapChatMessage(message({ sequence: 9 }));
+  const second = M.mapChatMessage(message({ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', sequence: 2, sender_id: 8 }));
+  assert.deepEqual(M.mergeMessages([first], [first, second]), [second, first]);
+});
 
-  const ordered = M.mergeMessages(
-    [M.mapChatMessage(message({ id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', sequence: 5, client_message_id: KEY }))],
-    [M.mapChatMessage(message({ id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', sequence: 2, client_message_id: '11111111-1111-4111-8111-111111111111' }))],
-  );
-  assert.deepEqual(ordered.map((m) => m.sequence), [2, 5]);
+test('private inquiries and replies preserve the audience throughout composition', () => {
+  const parent = M.mapChatMessage(message({ private_owner_id: 7 }));
+  const reply = M.mapChatMessage(message({ private_owner_id: 7, reply_to_message_id: UUID }));
+  assert.equal(reply.visibility, 'private');
+  assert.equal(reply.replyToMessageId, UUID);
+  assert.throws(() => M.mapChatMessage(message({ private_owner_id: undefined })), /Invalid discussion response/);
+  assert.deepEqual(M.discussionDraft('reply', false, 'text', parent), {
+    body: 'reply', visibility: 'private', replyToMessageId: UUID, valid: true,
+  });
+  assert.equal(M.discussionDraft('/private question', false, 'text').visibility, 'private');
+  assert.equal(M.discussionDraft('/private', false, 'text').valid, false);
+  assert.equal(M.discussionDraft('/private question', false, 'text', M.mapChatMessage(message())).valid, false);
+  assert.equal(M.discussionDraft('/private question', false, 'notice').valid, false);
 });

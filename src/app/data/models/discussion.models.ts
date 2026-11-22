@@ -1,11 +1,7 @@
 /** Defensive mappers for the activity discussion API. Fail closed; never echo payloads. */
 
 export type MessageKind = 'text' | 'notice';
-export type LiveEventType =
-    | 'chat.room.created'
-    | 'chat.message.created'
-    | 'chat.announcement.published'
-    | 'chat.room.deleted';
+export type MessageVisibility = 'public' | 'private';
 
 export interface DiscussionMessage {
     id: string;
@@ -16,6 +12,8 @@ export interface DiscussionMessage {
     sequence: number;
     kind: MessageKind;
     body: string;
+    visibility: MessageVisibility;
+    replyToMessageId: string | null;
     createdAt: string;
     /** UI-only: optimistic send state. Never sent to the server. */
     delivery?: 'pending' | 'failed';
@@ -100,6 +98,8 @@ export const mapChatMessage = (value: unknown): DiscussionMessage => {
         sequence: int(s.sequence),
         kind: enumeration<MessageKind>('text', 'notice')(s.kind),
         body: str(s.body),
+        visibility: nullable(positive)(s.private_owner_id) === null ? 'public' : 'private',
+        replyToMessageId: nullable(uuid)(s.reply_to_message_id),
         createdAt: timestamp(s.created_at),
     };
 };
@@ -169,24 +169,24 @@ export function tokenFromAnnouncementUrl(url: string): string | null {
     return match?.[0] === url ? match[1]! : null;
 }
 
-/** Order by durable sequence and drop duplicates by canonical id (and idempotency key). */
+/** Canonical IDs are global; idempotency keys are only unique per sender and room. */
 export function mergeMessages(existing: DiscussionMessage[], incoming: DiscussionMessage[]): DiscussionMessage[] {
-    const byId = new Map<string, DiscussionMessage>();
-    const byKey = new Map<string, DiscussionMessage>();
-    for (const message of [...existing, ...incoming]) {
-        const previous = byKey.get(message.clientMessageId);
-        if (previous) {
-            // A canonical server record always replaces its optimistic placeholder.
-            if (previous.delivery && !message.delivery) byId.delete(previous.id);
-            // Never revive a placeholder once the canonical record is present.
-            else if (!previous.delivery && message.delivery) continue;
-            // A confirmed duplicate canonical record adds nothing.
-            else if (!previous.delivery && !message.delivery) continue;
-            // A retry in flight supersedes a previously failed placeholder.
-            else if (previous.delivery === 'failed' && message.delivery === 'pending') byId.delete(previous.id);
-        }
-        byId.set(message.id, message);
-        byKey.set(message.clientMessageId, message);
-    }
+    const byId = new Map([...existing, ...incoming].map(message => [message.id, message]));
     return [...byId.values()].sort((a, b) => a.sequence - b.sequence);
+}
+
+export function discussionDraft(
+    raw: string,
+    privateMode: boolean,
+    kind: MessageKind,
+    parent?: DiscussionMessage,
+) {
+    const trimmed = raw.trim();
+    const command = /^\/private(?:\s|$)/.test(trimmed);
+    const body = command ? trimmed.slice('/private'.length).trimStart() : trimmed;
+    const visibility: MessageVisibility = parent?.visibility ?? (privateMode || command ? 'private' : 'public');
+    const valid = Boolean(body) && !body.includes('\0') &&
+        !(command && parent?.visibility === 'public') &&
+        !(kind === 'notice' && (parent || visibility === 'private'));
+    return { body: trimmed, visibility, replyToMessageId: parent?.id ?? null, valid };
 }
