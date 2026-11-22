@@ -4,7 +4,7 @@ L40–L42 use the existing Campusly activity and writing pages. The president op
 
 FastAPI authorizes the room, every send and every history page. The Go gateway receives the short-lived ticket as the first WebSocket frame and sends event hints. The browser fetches visible history over REST, deduplicates with canonical message IDs and sorts by server sequence. A serialized refresh from the beginning runs on entry, reconnect and every 10 seconds after the last refresh. That refresh picks up pin changes, backfills newly granted private history and removes history the current actor can no longer read. Private content and drafts are kept in memory. Hiding the page clears private messages and drafts. Failed sends keep their UUID and audience for an in-page retry. Only messages intersecting the foreground timeline contribute to read acknowledgements.
 
-The server exposes the sender's database ID and president attribution. The timeline shows **You**, **President**, or **Member #id**. Assistant assignments use the activity-scoped API. The timeline exposes president-only notice, pin and group deletion actions.
+The server exposes the sender's database ID and president attribution; a sender display name (`sender_name` on the message payload) is optional. The timeline shows **You** or **President** first, then the sender's name when present, falling back to **Member #id**. Assistant assignments use the activity-scoped API. The timeline exposes president-only notice, pin and group deletion actions.
 
 ## Local checks
 

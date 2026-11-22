@@ -36,6 +36,13 @@ test('mapChatMessage accepts timezone offsets and constructs only declared field
   assert.equal('extra' in mapped, false);
 });
 
+test('mapChatMessage maps an optional sender name and stays null when absent', () => {
+  const named = M.mapChatMessage(message({ sender_name: 'Alice Student' }));
+  assert.equal(named.senderName, 'Alice Student');
+  assert.equal(M.mapChatMessage(message()).senderName, null);
+  assert.equal(M.mapChatMessage(message({ sender_name: null })).senderName, null);
+});
+
 test('mapChatMessage fails closed on malformed payloads', () => {
   assert.throws(() => M.mapChatMessage({ ...message(), id: 'not-a-uuid' }), /Invalid discussion response/);
   assert.throws(() => M.mapChatMessage({ ...message(), kind: 'system' }), /Invalid discussion response/);

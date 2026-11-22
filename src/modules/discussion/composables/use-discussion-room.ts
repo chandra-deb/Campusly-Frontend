@@ -362,7 +362,7 @@ export function useDiscussionRoom(getActivityId: () => number, manageOnEntry: ()
         if (replyToMessageId && !messages.value.some(message => message.id === replyToMessageId)) return;
         const key = crypto.randomUUID();
         return submit({
-            id: `local-${key}`, roomId: roomId.value, senderId: 0, presidentPost: isManager.value,
+            id: `local-${key}`, roomId: roomId.value, senderId: 0, senderName: null, presidentPost: isManager.value,
             clientMessageId: key, sequence: 0, kind, body, visibility, replyToMessageId,
             createdAt: new Date().toISOString(),
         });

@@ -7,6 +7,8 @@ export interface DiscussionMessage {
     id: string;
     roomId: string;
     senderId: number;
+    /** Optional display name; null until the backend includes it in the payload. */
+    senderName: string | null;
     presidentPost: boolean;
     clientMessageId: string;
     sequence: number;
@@ -78,6 +80,9 @@ const uuid = (v: unknown): string =>
         ? v : invalid();
 const nullable = <T>(map: (v: unknown) => T): ((v: unknown) => T | null) =>
     v => v === null ? null : map(v);
+/** Optional text: a missing or null field stays null; any present value must still be a valid string. */
+const optionalText = (v: unknown): string | null =>
+    v === undefined || v === null ? null : str(v);
 const array = <T>(map: (v: unknown) => T): ((v: unknown) => T[]) =>
     v => Array.isArray(v) ? v.map(map) : invalid();
 /** Server timestamps may be `...Z` or `...+00:00`; accept both. */
@@ -93,6 +98,7 @@ export const mapChatMessage = (value: unknown): DiscussionMessage => {
         id: uuid(s.id),
         roomId: uuid(s.room_id),
         senderId: positive(s.sender_id),
+        senderName: optionalText(s.sender_name),
         presidentPost: bool(s.president_post),
         clientMessageId: uuid(s.client_message_id),
         sequence: int(s.sequence),

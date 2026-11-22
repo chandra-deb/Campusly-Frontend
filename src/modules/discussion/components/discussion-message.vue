@@ -41,12 +41,12 @@ import type { DiscussionMessage } from '@/app/data/models/discussion.models';
 const props = defineProps<{ message: DiscussionMessage; mine: boolean; parent?: DiscussionMessage; canPin?: boolean; pinDisabled?: boolean }>();
 defineEmits<{ retry: [message: DiscussionMessage]; reply: [message: DiscussionMessage]; pin: [] }>();
 
-// The API carries sender_id only — no display name. Use the authenticated
-// attribution the server does provide rather than inventing an identity.
+// Prefer the sender's display name when the API provides one; fall back to the
+// authenticated attribution it always provides rather than inventing an identity.
 const label = computed(() => {
     if (props.mine) return 'You';
     if (props.message.presidentPost) return 'President';
-    return `Member #${props.message.senderId}`;
+    return props.message.senderName || `Member #${props.message.senderId}`;
 });
 const time = computed(() => {
     const date = new Date(props.message.createdAt);
