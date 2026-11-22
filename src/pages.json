@@ -69,6 +69,13 @@
 			}
 		},
 		{
+			"path": "modules/student/pages/my-discussions",
+			"style": {
+				"navigationBarTitleText": "My Discussions",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
 			"path": "modules/student/pages/activity-browse",
 			"style": { "navigationBarTitleText": "All activities", "enablePullDownRefresh": true }
 		},
