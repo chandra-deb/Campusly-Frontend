@@ -9,6 +9,7 @@ test('student tab bars expose Home, Progress, optional Manage, and Me', () => {
     for (const path of ['../pages/home.vue', '../pages/progress-list.vue', '../pages/me.vue']) {
         const source = read(path);
         assert.match(source, /text="Home"/);
+        assert.match(source, /text="Discussions"/);
         assert.match(source, /text="Progress"/);
         assert.match(source, /text="Manage"/);
         assert.match(source, /text="Me"/);
