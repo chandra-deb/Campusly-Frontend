@@ -170,7 +170,7 @@ function handleTabChange(tabIndex: number | string) {
         </view>
       </view>
     </up-popup>
-    <up-tabbar :value="0" :fixed="true" :placeholder="true" :safeAreaInsetBottom="true" activeColor="#E63946" @change="handleTabChange"><up-tabbar-item text="Home" icon="list-dot" :name="0" /><up-tabbar-item text="Discussions" icon="chat" :name="5" /><up-tabbar-item text="Activities" icon="grid" :name="1" /><up-tabbar-item text="Progress" icon="clock" :name="4" /><up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" /><up-tabbar-item text="Me" icon="account" :name="2" /></up-tabbar>
+    <up-tabbar :value="0" :fixed="true" :placeholder="true" :safeAreaInsetBottom="true" activeColor="#E63946" @change="handleTabChange"><up-tabbar-item text="Home" icon="list-dot" :name="0" /><up-tabbar-item text="Chats" icon="chat" :name="5" /><up-tabbar-item text="Activities" icon="grid" :name="1" /><up-tabbar-item text="Progress" icon="clock" :name="4" /><up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" /><up-tabbar-item text="Me" icon="account" :name="2" /></up-tabbar>
   </view>
   <PostComposerModal :open="composerOpen" @close="composerOpen = false" @published="onPublished" />
 </template>

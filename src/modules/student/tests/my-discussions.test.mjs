@@ -25,13 +25,13 @@ test('My Discussions is a registered, protected route with a real page', () => {
   assert.equal(existsSync(new URL(`${route}.vue`, root)), true);
 });
 
-test('every tab bar places Discussions second with a distinct id and routes id 5 to the page', () => {
+test('every tab bar places Chats second with a distinct id and routes id 5 to the page', () => {
   for (const path of TABBAR_PAGES) {
     const source = read(path);
     const tabbar = source.match(/<up-tabbar\b[\s\S]*?<\/up-tabbar>/)?.[0] ?? '';
     const items = [...tabbar.matchAll(/<up-tabbar-item\b[^>]*>/g)].map((match) => match[0]);
     assert.ok(items.length >= 5, `missing tab bar items in ${path}`);
-    assert.match(items[1], /text="Discussions"/, `Discussions must be second in ${path}`);
+    assert.match(items[1], /text="Chats"/, `Chats must be second in ${path}`);
     assert.match(items[1], /:name="5"/, `Discussions must use id 5 in ${path}`);
     assert.match(source, /STUDENT_MY_DISCUSSIONS/, `${path} must handle the Discussions tab`);
     assert.match(

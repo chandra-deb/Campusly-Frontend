@@ -197,5 +197,24 @@ html.attendance-scan-no-pull body {
 .u-button--primary:not(.u-button--plain):not(.u-button--disabled) {
   background: $primary-gradient !important;
 }
+
+/* L5 review fix: uView reserves 150rpx (20% of the viewport) for each tab
+   item's icon, so the stock bar only fits five tabs. Presidents see a sixth
+   (Manage) tab; the last tab (Me) then overflowed and was clipped on mobile.
+   Let items shrink and keep labels on one line so all six tabs stay visible. */
+.u-tabbar__content__item-wrapper .u-tabbar-item {
+  min-width: 0;
+}
+.u-tabbar__content__item-wrapper .u-tabbar-item__icon {
+  width: 100% !important;
+}
+.u-tabbar__content__item-wrapper .u-tabbar-item__text {
+  max-width: 100%;
+  padding: 0 2rpx;
+  overflow: hidden;
+  font-size: $label-sm-size !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 </style>
 

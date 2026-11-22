@@ -232,7 +232,7 @@ function handleTabChange(tabIndex: number | string) {
       @change="handleTabChange"
     >
       <up-tabbar-item text="Home" icon="list-dot" :name="0" />
-      <up-tabbar-item text="Discussions" icon="chat" :name="5" />
+      <up-tabbar-item text="Chats" icon="chat" :name="5" />
       <up-tabbar-item text="Activities" icon="grid" :name="1" />
       <up-tabbar-item text="Progress" icon="clock" :name="4" />
       <up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" />
