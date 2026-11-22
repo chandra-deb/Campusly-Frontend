@@ -1,13 +1,13 @@
 import { computed, onScopeDispose, ref } from 'vue';
 import * as api from '@/app/data/api/discussion.api';
 import { ApiError } from '@/app/data/api/http.client';
-import { removeStorageValue } from '@/app/core/services/storage.service';
 import {
+    DISCUSSION_DELETE_CONFIRMATION,
     DISCUSSION_PAGE_SIZE,
-    DISCUSSION_READ_ACK_MS,
     DISCUSSION_LIVE_RECONNECT_MS,
-    discussionCursorKey,
-    discussionPendingKey,
+    DISCUSSION_READ_ACK_MS,
+    DISCUSSION_REVALIDATE_MS,
+    DISCUSSION_TICKET_RENEW_MS,
 } from '@/app/core/constants/discussion.constants';
 import {
     mapLiveEvent,
@@ -15,345 +15,364 @@ import {
     tokenFromAnnouncementUrl,
     type ChatPinAction,
     type DiscussionMessage,
-    type LiveEvent,
+    type MessageKind,
     type MessageVisibility,
 } from '@/app/data/models/discussion.models';
 
-interface Options {
-    /** Getter because the route id is only available in onLoad, after setup. */
-    activityId: number | (() => number);
-    manage?: boolean | (() => boolean);
-}
+const refreshError = 'Could not refresh the discussion. Try again.';
+const statusOf = (error: unknown) => error instanceof ApiError ? error.statusCode : 0;
+const messageOf = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 
-export function useDiscussionRoom(options: Options) {
-    const getActivityId = typeof options.activityId === 'function'
-        ? options.activityId
-        : () => options.activityId as number;
-    const getManage = typeof options.manage === 'function'
-        ? options.manage
-        : () => Boolean(options.manage);
-
+export function useDiscussionRoom(getActivityId: () => number, manageOnEntry: () => boolean, studentId: () => number | null) {
     const messages = ref<DiscussionMessage[]>([]);
     const pending = ref<DiscussionMessage[]>([]);
     const pin = ref<ChatPinAction | null>(null);
     const roomId = ref('');
-    const lastSeenSequence = ref(0);
     const loading = ref(true);
     const error = ref('');
-    const unavailable = ref(false);
-    const deleted = ref(false);
+    const access = ref<'loading' | 'open' | 'unavailable' | 'deleted'>('loading');
     const isManager = ref(false);
-    const shareUrl = ref('');
+    const shareLine = ref('');
+    const setupUnavailable = ref(false);
     const liveState = ref<'off' | 'connecting' | 'live' | 'reconnecting'>('off');
     const sending = ref(false);
+    const managing = ref(false);
 
-    let disposed = false;
+    let active = false;
+    let lifecycle = 0;
+    let cursor = 0;
+    let requested: 'full' | 'incremental' | null = null;
+    let syncTask: Promise<void> | null = null;
     let socket: UniNamespace.SocketTask | null = null;
-    let readyTimer: ReturnType<typeof setTimeout> | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-    let lastAckAt = 0;
-    let lastAckSequence = 0;
+    let socketVersion = 0;
+    let socketTimer: ReturnType<typeof setTimeout> | undefined;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let ackTimer: ReturnType<typeof setTimeout> | undefined;
+    let readTarget = 0;
+    let lastAck = 0;
+    let acking = false;
 
     const allMessages = computed(() => [...messages.value, ...pending.value]);
-    const highestSequence = computed(() =>
-        messages.value.reduce((max, message) => Math.max(max, message.sequence), 0));
+    const current = (epoch: number) => active && epoch === lifecycle;
 
-    function optimisticMessage(
-        body: string,
-        kind: 'text' | 'notice',
-        key: string,
-        visibility: MessageVisibility,
-        replyToMessageId: string | null,
-    ): DiscussionMessage {
-        return {
-            id: `local-${key}`,
-            roomId: roomId.value,
-            senderId: 0,
-            presidentPost: isManager.value,
-            clientMessageId: key,
-            sequence: 0,
-            kind,
-            body,
-            createdAt: new Date().toISOString(),
-            visibility,
-            replyToMessageId,
-            delivery: 'pending',
-        };
+    function stopSocket() {
+        socketVersion++;
+        clearTimeout(socketTimer);
+        socket?.close({ code: 1000, fail: () => undefined });
+        socket = null;
+        liveState.value = 'off';
     }
 
-    async function drainHistory(): Promise<void> {
-        let after = 0;
-        let collected: DiscussionMessage[] = [];
-        for (let page = 0; page < 12; page++) {
-            const result = await api.getHistory(getActivityId(), after, DISCUSSION_PAGE_SIZE);
-            roomId.value = result.roomId;
-            pin.value = result.pin;
-            lastSeenSequence.value = Math.max(lastSeenSequence.value, result.lastSeenSequence);
-            collected = collected.concat(result.messages);
-            if (result.messages.length < DISCUSSION_PAGE_SIZE) break;
-            after = result.messages[result.messages.length - 1]!.sequence;
-        }
-        messages.value = mergeMessages(messages.value, collected);
+    function stop() {
+        active = false;
+        lifecycle++;
+        requested = null;
+        syncTask = null;
+        stopSocket();
+        clearTimeout(refreshTimer);
+        clearTimeout(ackTimer);
+        ackTimer = undefined;
+        readTarget = 0;
+        acking = false;
+        loading.value = false;
+        sending.value = false;
+        managing.value = false;
+        messages.value = messages.value.filter(message => message.visibility === 'public');
+        pending.value = pending.value.filter(message => message.visibility === 'public');
     }
 
-    /** Reconcile after a live hint, socket close or page reload. */
-    async function syncNew(): Promise<void> {
-        if (disposed) return;
-        let after = highestSequence.value;
-        for (let page = 0; page < 6; page++) {
-            const result = await api.getHistory(getActivityId(), after, DISCUSSION_PAGE_SIZE);
-            roomId.value = result.roomId;
-            pin.value = result.pin;
-            messages.value = mergeMessages(messages.value, result.messages);
-            if (result.messages.length < DISCUSSION_PAGE_SIZE) break;
-            after = result.messages[result.messages.length - 1]!.sequence;
-        }
-        void acknowledgeRead();
+    function closeRoom(deleted: boolean) {
+        stop();
+        access.value = deleted ? 'deleted' : 'unavailable';
+        messages.value = [];
+        pending.value = [];
+        roomId.value = '';
+        pin.value = null;
+        isManager.value = false;
+        shareLine.value = '';
     }
 
-    async function acknowledgeRead(): Promise<void> {
-        const sequence = highestSequence.value;
-        if (!sequence || sequence <= lastAckSequence) return;
-        if (Date.now() - lastAckAt < DISCUSSION_READ_ACK_MS) return;
-        lastAckAt = Date.now();
-        try {
-            lastSeenSequence.value = await api.acknowledgeRead(getActivityId(), sequence);
-            lastAckSequence = sequence;
-        } catch {
-            // A stale cursor is harmless: the server never moves it backwards.
-        }
-    }
-
-    async function probeManager(): Promise<void> {
+    async function probeManager(epoch: number, allowJoin = false) {
         try {
             const link = await api.getAnnouncementLink(getActivityId());
+            if (!current(epoch)) return;
             isManager.value = true;
-            shareUrl.value = link.url;
-            // The backend requires the manager to be a member before reading or sending.
-            const token = tokenFromAnnouncementUrl(link.url);
-            if (token) await api.joinDiscussion(token);
+            setupUnavailable.value = false;
+            shareLine.value = link.announcementLine;
+            if (allowJoin) {
+                const token = tokenFromAnnouncementUrl(link.url);
+                if (!token) throw new Error('The discussion link is incomplete.');
+                await api.joinDiscussion(token);
+            }
         } catch (failure) {
-            if (failure instanceof ApiError && failure.statusCode === 403) {
-                error.value = 'You do not have permission to manage this discussion.';
+            if (!current(epoch)) return;
+            isManager.value = false;
+            shareLine.value = '';
+            setupUnavailable.value = manageOnEntry() && statusOf(failure) === 503;
+        }
+    }
+
+    async function readPages(epoch: number, full: boolean) {
+        let after = full ? 0 : cursor;
+        const collected: DiscussionMessage[] = [];
+        while (current(epoch)) {
+            const result = await api.getHistory(getActivityId(), after, DISCUSSION_PAGE_SIZE);
+            if (!current(epoch)) return;
+            const tail = result.messages.at(-1)?.sequence ?? after;
+            if (result.messages.length && tail <= after) throw new Error('Invalid discussion page');
+            roomId.value = result.roomId;
+            pin.value = result.pin;
+            lastAck = result.lastSeenSequence;
+            collected.push(...result.messages);
+            after = tail;
+            if (result.messages.length < DISCUSSION_PAGE_SIZE) break;
+        }
+        if (!current(epoch)) return;
+        const visible = mergeMessages(full ? [] : messages.value, collected);
+        if (full) {
+            const ids = new Set(visible.map(message => message.id));
+            pending.value = pending.value.filter(message =>
+                !message.replyToMessageId || ids.has(message.replyToMessageId));
+        }
+        const committed = new Set(collected.filter(message => message.senderId === studentId())
+            .map(message => message.clientMessageId));
+        if (committed.size) pending.value = pending.value.filter(message => !committed.has(message.clientMessageId));
+        messages.value = visible;
+        if (error.value === refreshError) error.value = '';
+        cursor = after;
+        access.value = 'open';
+    }
+
+    function sync(full = false): Promise<void> {
+        if (!active) return Promise.resolve();
+        if (full || requested !== 'full') requested = full ? 'full' : 'incremental';
+        if (syncTask) return syncTask;
+        const epoch = lifecycle;
+        syncTask = (async () => {
+            while (requested && current(epoch)) {
+                const fresh = requested === 'full';
+                requested = null;
+                try {
+                    await readPages(epoch, fresh);
+                } catch (failure) {
+                    if (!current(epoch)) return;
+                    const status = statusOf(failure);
+                    if ([401, 403, 404].includes(status)) {
+                        closeRoom(status === 404 && Boolean(roomId.value));
+                        error.value = 'This discussion is unavailable.';
+                        return;
+                    }
+                    messages.value = messages.value.filter(message => message.visibility === 'public');
+                    pending.value = pending.value.filter(message => message.visibility === 'public');
+                    if (!roomId.value) access.value = 'unavailable';
+                    error.value = refreshError;
+                }
+            }
+        })().finally(() => {
+            if (current(epoch)) syncTask = null;
+        });
+        return syncTask;
+    }
+
+    function queueRead(sequence: number) {
+        if (!active || !sequence) return;
+        readTarget = Math.max(readTarget, sequence);
+        if (ackTimer || acking || readTarget <= lastAck) return;
+        ackTimer = setTimeout(async () => {
+            ackTimer = undefined;
+            const epoch = lifecycle;
+            const target = readTarget;
+            if (!current(epoch) || target <= lastAck) return;
+            if (!messages.value.some(message => message.sequence === target)) {
+                readTarget = lastAck;
                 return;
             }
-            if (failure instanceof ApiError && failure.statusCode === 503) {
-                unavailable.value = true;
-                return;
+            acking = true;
+            try {
+                const acknowledged = await api.acknowledgeRead(getActivityId(), target);
+                if (current(epoch)) lastAck = acknowledged;
+            } catch {
+                if (current(epoch) && readTarget === target) readTarget = lastAck;
+            } finally {
+                if (current(epoch)) {
+                    acking = false;
+                    queueRead(readTarget);
+                }
             }
-            if (failure instanceof ApiError && failure.statusCode === 404) {
-                error.value = 'This discussion is not available.';
-                return;
-            }
-            throw failure;
-        }
+        }, DISCUSSION_READ_ACK_MS);
     }
 
-    async function initialize(): Promise<void> {
-        error.value = '';
-        unavailable.value = false;
-        loading.value = true;
-        try {
-            if (getManage()) await probeManager();
-            await drainHistory();
-            void acknowledgeRead();
-            connectLive();
-        } catch (failure) {
-            const status = failure instanceof ApiError ? failure.statusCode : 0;
-            if (status === 503) unavailable.value = true;
-            else if (status === 404) error.value = 'You are not a member of this discussion, or it no longer exists.';
-            else error.value = failure instanceof Error ? failure.message : 'Could not load the discussion.';
-        } finally {
-            loading.value = false;
-        }
-    }
-
-    async function recover(): Promise<void> {
-        try {
-            await api.recoverDiscussion(getActivityId());
-            unavailable.value = false;
-            error.value = '';
-            await initialize();
-        } catch (failure) {
-            error.value = failure instanceof Error ? failure.message : 'Could not recover the discussion.';
-        }
-    }
-
-    async function send(
-        body: string,
-        kind: 'text' | 'notice',
-        visibility: MessageVisibility = 'public',
-        replyToMessageId: string | null = null,
-    ): Promise<boolean> {
-        const trimmed = body.trim();
-        if (!trimmed || sending.value) return false;
-        const key = crypto.randomUUID();
-        const bubble = optimisticMessage(trimmed, kind, key, visibility, replyToMessageId);
-        pending.value.push(bubble);
-        sending.value = true;
-        try {
-            const canonical = await api.sendMessage(getActivityId(), {
-                clientMessageId: key,
-                body: trimmed,
-                kind,
-                visibility,
-                replyToMessageId,
-            });
-            pending.value = pending.value.filter((message) => message.clientMessageId !== key);
-            messages.value = mergeMessages(messages.value, [canonical]);
-                void syncNew();
-            return true;
-        } catch (failure) {
-            if (failure instanceof ApiError && failure.statusCode === 409) {
-                error.value = 'That message was already sent with different content. Please rephrase.';
-            } else if (failure instanceof ApiError && failure.statusCode === 429) {
-                error.value = 'Message limit reached. Please wait a moment and retry.';
-            } else if (failure instanceof ApiError && failure.statusCode === 503) {
-                unavailable.value = true;
-            }
-            pending.value = pending.value.map(item => item.id === bubble.id ? { ...item, delivery: 'failed' } : item);
-            return false;
-        } finally {
-            sending.value = false;
-        }
-    }
-
-    async function retry(message: DiscussionMessage): Promise<void> {
-        if (sending.value) return;
-        pending.value = pending.value.filter((item) => item.clientMessageId !== message.clientMessageId);
-        sending.value = true;
-        message.delivery = 'pending';
-        pending.value.push(message);
-        try {
-            const canonical = await api.sendMessage(getActivityId(), {
-                clientMessageId: message.clientMessageId,
-                body: message.body,
-                kind: message.kind,
-                visibility: message.visibility,
-                replyToMessageId: message.replyToMessageId,
-            });
-            pending.value = pending.value.filter((item) => item.clientMessageId !== message.clientMessageId);
-            messages.value = mergeMessages(messages.value, [canonical]);
-                void syncNew();
-        } catch (failure) {
-            message.delivery = 'failed';
-            error.value = failure instanceof Error ? failure.message : 'Message could not be sent.';
-        } finally {
-            sending.value = false;
-        }
-    }
-
-    async function setPin(sequence: number | null): Promise<void> {
-        try {
-            pin.value = await api.pinNotice(getActivityId(), sequence);
-        } catch (failure) {
-            error.value = failure instanceof Error ? failure.message : 'Could not update the pinned notice.';
-        }
-    }
-
-    async function destroy(): Promise<void> {
-        if (disposed) return;
-        disposed = true;
-        if (readyTimer) clearTimeout(readyTimer);
-        if (reconnectTimer) clearTimeout(reconnectTimer);
-        try { await acknowledgeRead(); } catch { /* best effort */ }
-        closeSocket();
-    }
-
-    function closeSocket(): void {
-        if (socket) {
-            try { socket.close({ code: 1000 }); } catch { /* already closed */ }
-            socket = null;
-        }
-    }
-
-    function scheduleReconnect(): void {
-        if (disposed || reconnectTimer) return;
+    function scheduleReconnect(version: number, delay = DISCUSSION_LIVE_RECONNECT_MS) {
+        if (!active || version !== socketVersion) return;
+        stopSocket();
         liveState.value = 'reconnecting';
-        reconnectTimer = setTimeout(() => {
-            reconnectTimer = null;
-            void syncNew().catch(() => undefined);
-            connectLive();
-        }, DISCUSSION_LIVE_RECONNECT_MS);
+        socketTimer = setTimeout(() => {
+            void sync(true);
+            void connectLive();
+        }, delay);
     }
 
-    function handleLiveEvent(event: LiveEvent): void {
-        if (event.roomId && roomId.value && event.roomId !== roomId.value) return;
-        if (event.type === 'chat.room.deleted') {
-            deleted.value = true;
-            liveState.value = 'off';
-            closeSocket();
-            removeStorageValue(discussionCursorKey(getActivityId()));
-            removeStorageValue(discussionPendingKey(getActivityId()));
+    async function connectLive() {
+        if (!active || access.value !== 'open') return;
+        stopSocket();
+        const version = socketVersion;
+        liveState.value = 'connecting';
+        try {
+            const ticket = await api.getSubscriptionTicket(getActivityId());
+            if (!active || version !== socketVersion) return;
+            if (ticket.roomId !== roomId.value) {
+                scheduleReconnect(version);
+                return;
+            }
+            const task = uni.connectSocket({
+                url: api.discussionWebSocketUrl(getActivityId()),
+                complete: () => undefined,
+            }) as UniNamespace.SocketTask;
+            socket = task;
+            socketTimer = setTimeout(() => scheduleReconnect(version), 5000);
+            task.onOpen(() => {
+                if (version === socketVersion) {
+                    task.send({ data: JSON.stringify({ room: ticket.roomId, token: ticket.token }),
+                        fail: () => scheduleReconnect(version) });
+                }
+            });
+            task.onMessage(({ data }) => {
+                if (version !== socketVersion) return;
+                try {
+                    const frame = JSON.parse(String(data));
+                    if (frame?.type === 'ready') {
+                        clearTimeout(socketTimer);
+                        liveState.value = 'live';
+                        socketTimer = setTimeout(() => scheduleReconnect(version, 0), DISCUSSION_TICKET_RENEW_MS);
+                        void sync();
+                        return;
+                    }
+                    const event = mapLiveEvent(frame);
+                    if (!event || event.roomId !== roomId.value) return;
+                    if (event.type === 'chat.room.deleted') closeRoom(true);
+                    else if (['chat.message.created', 'chat.announcement.published', 'chat.private.created'].includes(event.type)) {
+                        void sync();
+                    }
+                } catch {
+                    // Ignore malformed hints. History remains the source of truth.
+                }
+            });
+            task.onClose(() => scheduleReconnect(version));
+            task.onError(() => scheduleReconnect(version));
+        } catch {
+            scheduleReconnect(version);
+        }
+    }
+
+    function scheduleRefresh(epoch: number) {
+        refreshTimer = setTimeout(async () => {
+            await sync(true);
+            if (!current(epoch)) return;
+            void probeManager(epoch);
+            if (access.value === 'open' && liveState.value === 'off') void connectLive();
+            scheduleRefresh(epoch);
+        }, DISCUSSION_REVALIDATE_MS);
+    }
+
+    async function start() {
+        if (active || access.value === 'deleted') return;
+        if (!Number.isSafeInteger(getActivityId()) || getActivityId() <= 0) {
+            access.value = 'unavailable';
+            loading.value = false;
             return;
         }
-        if (event.type === 'chat.message.created' || event.type === 'chat.announcement.published' || event.type === 'chat.private.created') {
-            void syncNew().catch(() => undefined);
+        active = true;
+        const epoch = ++lifecycle;
+        loading.value = true;
+        error.value = '';
+        await probeManager(epoch, manageOnEntry());
+        if (!current(epoch)) return;
+        if (setupUnavailable.value) {
+            access.value = 'unavailable';
+            loading.value = false;
+            return;
+        }
+        await sync(true);
+        if (!current(epoch)) return;
+        loading.value = false;
+        if (access.value === 'open') void connectLive();
+        scheduleRefresh(epoch);
+    }
+
+    async function reload() {
+        if (active && access.value === 'open') {
+            error.value = '';
+            await sync(true);
+        } else {
+            stop();
+            await start();
         }
     }
 
-    async function connectLive(): Promise<void> {
-        if (disposed) return;
-        closeSocket();
-        if (readyTimer) clearTimeout(readyTimer);
-        liveState.value = 'connecting';
-        void api.getSubscriptionTicket(getActivityId()).then(async (ticket) => {
-            if (disposed || !ticket.token) { scheduleReconnect(); return; }
-            let ready = false;
-            const task = await uni.connectSocket({ url: api.discussionWebSocketUrl(getActivityId()) });
-            if (disposed) { try { task.close({}); } catch { /* ignore */ } return; }
-            socket = task;
-            task.onOpen(() => {
-                task.send({ data: JSON.stringify({ room: ticket.roomId, token: ticket.token }) });
-                readyTimer = setTimeout(() => {
-                    if (!ready) { closeSocket(); scheduleReconnect(); }
-                }, 5000);
-            });
-            task.onMessage((frame: { data?: unknown }) => {
-                let parsed: unknown;
-                try { parsed = JSON.parse(String((frame as { data?: unknown }).data ?? '')); }
-                catch { return; }
-                if (parsed && typeof parsed === 'object' && (parsed as { type?: string }).type === 'ready') {
-                    ready = true;
-                    if (readyTimer) clearTimeout(readyTimer);
-                    liveState.value = 'live';
-                    // A hint can arrive before the HTTP send response, so always reconcile.
-                    void syncNew().catch(() => undefined);
-                    return;
-                }
-                const event = mapLiveEvent(parsed);
-                if (event) handleLiveEvent(event);
-            });
-            task.onClose(() => { if (!disposed && !deleted.value) scheduleReconnect(); });
-            task.onError(() => { if (!disposed && !deleted.value) scheduleReconnect(); });
-        }).catch(() => scheduleReconnect());
+    async function manage(action: 'recover' | 'pin' | 'delete', sequence: number | null = null) {
+        if (managing.value || (!isManager.value && !(action === 'recover' && setupUnavailable.value))) return;
+        managing.value = true;
+        error.value = '';
+        const epoch = lifecycle;
+        try {
+            if (action === 'recover') {
+                await api.recoverDiscussion(getActivityId());
+                if (current(epoch)) await reload();
+            } else if (action === 'pin') {
+                await api.pinNotice(getActivityId(), sequence);
+                if (current(epoch)) await sync();
+            } else {
+                await api.deleteGroup(getActivityId(), DISCUSSION_DELETE_CONFIRMATION);
+                if (current(epoch)) closeRoom(true);
+            }
+        } catch (failure) {
+            if (!current(epoch)) return;
+            error.value = messageOf(failure, 'Could not update the discussion.');
+            if (statusOf(failure) === 403) void probeManager(epoch);
+        } finally {
+            if (current(epoch)) managing.value = false;
+        }
     }
 
-    onScopeDispose(() => { void destroy(); });
+    async function submit(message: DiscussionMessage) {
+        if (!active || access.value !== 'open' || sending.value) return;
+        const epoch = lifecycle;
+        sending.value = true;
+        error.value = '';
+        pending.value = [...pending.value.filter(item => item.id !== message.id), { ...message, delivery: 'pending' }];
+        try {
+            await api.sendMessage(getActivityId(), message);
+            if (!current(epoch)) return;
+            pending.value = pending.value.filter(item => item.id !== message.id);
+            await sync();
+        } catch (failure) {
+            if (!current(epoch)) return;
+            error.value = messageOf(failure, 'Could not send the message.');
+            const retryable = [0, 429, 500, 502, 503, 504].includes(statusOf(failure));
+            pending.value = retryable
+                ? pending.value.map(item => item.id === message.id ? { ...item, delivery: 'failed' } : item)
+                : pending.value.filter(item => item.id !== message.id);
+            if ([401, 403, 404].includes(statusOf(failure))) await sync(true);
+        } finally {
+            if (current(epoch)) sending.value = false;
+        }
+    }
 
+    function send(body: string, kind: MessageKind, visibility: MessageVisibility, replyToMessageId: string | null) {
+        if (replyToMessageId && !messages.value.some(message => message.id === replyToMessageId)) return;
+        const key = crypto.randomUUID();
+        return submit({
+            id: `local-${key}`, roomId: roomId.value, senderId: 0, presidentPost: isManager.value,
+            clientMessageId: key, sequence: 0, kind, body, visibility, replyToMessageId,
+            createdAt: new Date().toISOString(),
+        });
+    }
+
+    onScopeDispose(stop);
     return {
-        messages,
-        allMessages,
-        pending,
-        pin,
-        roomId,
-        lastSeenSequence,
-        highestSequence,
-        loading,
-        error,
-        unavailable,
-        deleted,
-        isManager,
-        shareUrl,
-        liveState,
-        sending,
-        initialize,
-        recover,
-        send,
-        retry,
-        setPin,
-        syncNew,
-        acknowledgeRead,
-        destroy,
+        messages, allMessages, pin, access, loading, error, isManager, shareLine,
+        setupUnavailable, liveState, sending, managing,
+        start, stop, reload, queueRead, manage, send, retry: submit,
+        clear: () => closeRoom(false),
     };
 }

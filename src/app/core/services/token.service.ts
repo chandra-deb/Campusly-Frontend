@@ -17,6 +17,13 @@ function decodeJwtPayload(token: string) {
     }
 }
 
+/** Database student ID for display attribution only. Authorization uses the API. */
+export function studentRecordIdFromToken(token?: string): number | null {
+    if (!token) return null;
+    const id = decodeJwtPayload(token)?.student_id;
+    return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 export function getStoredUserEmail(): string | null {
     const token = getAccessToken();
     console.log('[getStoredUserEmail] token exists:', !!token);

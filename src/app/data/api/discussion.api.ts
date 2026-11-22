@@ -86,7 +86,7 @@ export const deleteGroup = (activityId: number, confirmation: string): Promise<v
 export const getSubscriptionTicket = (activityId: number): Promise<SubscriptionTicket> =>
     call(DISCUSSION_ENDPOINTS.SUBSCRIPTION_TOKEN(activityId), 'POST', undefined, mapSubscriptionTicket);
 
-/** The WebSocket starts on the API origin (B0); a gateway origin can be injected later. */
+/** The local H5 proxy serves both APIs on the browser origin. */
 export function discussionWebSocketUrl(activityId: number): string {
     const configured = import.meta.env.VITE_CHAT_WS_URL?.trim();
     const base = (configured || API_CONFIG.BASE_URL).replace(/\/+$/, '');

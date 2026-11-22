@@ -20,7 +20,10 @@
         <text v-if="message.replyToMessageId" class="reply-context">{{ parent ? parent.body : 'Reply' }}</text>
         <text class="message-body">{{ message.body }}</text>
       </view>
-      <button v-if="!message.delivery" class="message-action" @click="$emit('reply', message)">Reply</button>
+      <view v-if="!message.delivery" class="message-actions">
+        <button class="message-action" @click="$emit('reply', message)">Reply</button>
+        <button v-if="canPin" class="message-action" :disabled="pinDisabled" @click="$emit('pin')">Pin notice</button>
+      </view>
       <view v-if="message.delivery" class="delivery-row">
         <text v-if="message.delivery === 'pending'" class="delivery delivery--pending">Sending…</text>
         <view v-else class="delivery delivery--failed" @click="$emit('retry', message)">
@@ -35,8 +38,8 @@
 import { computed } from 'vue';
 import type { DiscussionMessage } from '@/app/data/models/discussion.models';
 
-const props = defineProps<{ message: DiscussionMessage; mine: boolean; parent?: DiscussionMessage }>();
-defineEmits<{ retry: [message: DiscussionMessage]; reply: [message: DiscussionMessage] }>();
+const props = defineProps<{ message: DiscussionMessage; mine: boolean; parent?: DiscussionMessage; canPin?: boolean; pinDisabled?: boolean }>();
+defineEmits<{ retry: [message: DiscussionMessage]; reply: [message: DiscussionMessage]; pin: [] }>();
 
 // The API carries sender_id only — no display name. Use the authenticated
 // attribution the server does provide rather than inventing an identity.
@@ -127,6 +130,7 @@ const time = computed(() => {
 .message-body { font-size: 28rpx; line-height: 1.55; color: $text-primary; word-break: break-word; }
 .reply-context { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; border-left: 3rpx solid currentColor; padding-left: 12rpx; margin-bottom: 12rpx; opacity: .8; color: $text-secondary; font-size: 24rpx; }
 .message-bubble--mine .reply-context { color: #fff; }
+.message-actions { display: flex; }
 .message-action { margin: 0; min-height: 36px; padding: 0 8px; background: transparent; color: $primary-dark; font-size: 12px; }
 .message-action::after { border: 0; }
 .delivery-row { margin-top: 6rpx; }

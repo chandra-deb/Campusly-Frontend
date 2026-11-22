@@ -3,6 +3,15 @@ import uni from "@dcloudio/vite-plugin-uni";
 import { VitePWA } from "vite-plugin-pwa";
 import { fileURLToPath } from "node:url";
 
+// The disposable lab serves REST and the Go gateway on separate loopback ports.
+const localApi = process.env.CAMS_LOCAL_API_TARGET;
+const localGateway = process.env.CAMS_LOCAL_CHAT_TARGET;
+for (const target of [localApi, localGateway]) {
+  if (target && !/^http:\/\/127\.0\.0\.1:\d+$/.test(target)) {
+    throw new Error("Campusly local proxy targets must be loopback origins");
+  }
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
   // uni-app defaults to __static__; explicitly copy root-level worker assets.
@@ -39,6 +48,12 @@ export default defineConfig({
     }),
   ],
   server: {
+    proxy: {
+      ...(localGateway && {
+        "^/api/activities/\\d+/discussion/ws$": { target: localGateway, ws: true },
+      }),
+      ...(localApi && { "/api": { target: localApi } }),
+    },
     watch: {
       ignored: ["**/node_modules/**", "**/dist/**", "**/camps_app/**", "**/.git/**"],
     },
