@@ -398,6 +398,7 @@ function selectTab(nextTab: ActivityTab) { tab.value = nextTab; void fetchActivi
 function handleAppTabChange(tabIndex: number | string) {
   const routes: Record<string, string> = {
     '0': APP_ROUTES.STUDENT_HOME,
+    '5': APP_ROUTES.STUDENT_MY_DISCUSSIONS,
     '1': APP_ROUTES.STUDENT_ACTIVITY_BROWSE,
     '4': APP_ROUTES.STUDENT_PROGRESS_LIST,
     '2': APP_ROUTES.STUDENT_ME,
@@ -643,6 +644,7 @@ onUnload(() => {
       @change="handleAppTabChange"
     >
       <up-tabbar-item text="Home" icon="list-dot" :name="0" />
+      <up-tabbar-item text="Discussions" icon="chat" :name="5" />
       <up-tabbar-item text="Activities" icon="grid" :name="1" />
       <up-tabbar-item text="Progress" icon="clock" :name="4" />
       <up-tabbar-item text="Manage" icon="setting" :name="3" />

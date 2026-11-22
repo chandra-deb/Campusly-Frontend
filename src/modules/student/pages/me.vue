@@ -394,6 +394,13 @@ function handleTabChange(tabIndex: number | string) {
     return;
   }
 
+  if (tabIndex === 5 || tabIndex === '5') {
+    uni.redirectTo({
+      url: toPageUrl(APP_ROUTES.STUDENT_MY_DISCUSSIONS),
+    });
+    return;
+  }
+
   if (tabIndex === 1 || tabIndex === '1') {
     uni.redirectTo({
       url: toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_BROWSE),
@@ -782,6 +789,7 @@ onShow(() => {
       @change="handleTabChange"
     >
       <up-tabbar-item text="Home" icon="list-dot" :name="0" />
+      <up-tabbar-item text="Discussions" icon="chat" :name="5" />
       <up-tabbar-item text="Activities" icon="grid" :name="1" />
       <up-tabbar-item text="Progress" icon="clock" :name="4" />
       <up-tabbar-item v-if="showPresidentTab" text="Manage" icon="setting" :name="3" />
