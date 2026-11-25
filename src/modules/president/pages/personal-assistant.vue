@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onLoad, onUnload } from '@dcloudio/uni-app';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import {
     askAssistant, createAssistantConversation, deleteAssistantConversation, getAssistantAccess,
     listAssistantConversations, readAssistantConversation, renameAssistantConversation,
@@ -11,6 +11,7 @@ import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import AssistantActivityDraft from '../components/assistant-activity-draft.vue';
 import AssistantDiscussionDraft from '../components/assistant-discussion-draft.vue';
 import AssistantMemory from '../components/assistant-memory.vue';
+import AssistantMemorySuggestion from '../components/assistant-memory-suggestion.vue';
 import { usePresidentOrg } from '../composables/use-president-org';
 
 const { org, workspaces, load, selectOrganization } = usePresidentOrg();
@@ -22,6 +23,7 @@ const updating = ref(false);
 const draft = ref('');
 const replyError = ref('');
 const managementError = ref('');
+const memoryRevision = ref(0);
 const pending = ref<AssistantPrompt | null>(null);
 const conversations = ref<AssistantConversationSummary[]>([]);
 const conversation = ref<AssistantConversation | null>(null);
@@ -94,6 +96,14 @@ onLoad(async () => {
     loading.value = false;
 });
 onUnload(() => { active = false; });
+
+async function openMemorySource(conversationId: string, turnId: string) {
+    if (locked.value) return;
+    await pickConversation(conversationId);
+    if (!active || conversation.value?.id !== conversationId) return;
+    await nextTick();
+    uni.pageScrollTo({ selector: '#assistant-turn-' + turnId, duration: 200 });
+}
 
 function changeWorkspace(id: number) {
     if (locked.value) return;
@@ -178,7 +188,7 @@ function removeConversation() {
     if (!workspace || !current || locked.value) return;
     uni.showModal({
         title: 'Delete this conversation?',
-        content: 'This permanently removes its messages.',
+        content: 'This permanently removes its messages and any preferences saved from them.',
         confirmText: 'Delete',
         success: async ({ confirm }) => {
             if (!confirm || !active || locked.value || conversation.value?.id !== current.id) return;
@@ -192,6 +202,7 @@ function removeConversation() {
                 }
                 if (!active) return;
                 conversations.value = conversations.value.filter(item => item.id !== current.id);
+                memoryRevision.value++;
                 resetChat();
                 await readList(workspace.orgId);
             } catch (failure) {
@@ -306,7 +317,8 @@ async function deliver() {
             </view>
             <text v-if="!available && !updating && !managementError">The personal assistant is unavailable for this account.</text>
             <template v-if="available">
-                <AssistantMemory v-if="org" :key="org.orgId" :org-id="org.orgId" @access-lost="clearWorkspace" />
+                <AssistantMemory v-if="org" :key="org.orgId" :org-id="org.orgId" :revision="memoryRevision"
+                    :locked="locked" @access-lost="clearWorkspace" @open-source="openMemorySource" />
                 <view class="conversation-heading">
                     <text class="section-title">Conversations</text>
                     <button class="new-chat" :disabled="locked || conversations.length >= 20" @click="newConversation">New chat</button>
@@ -332,7 +344,12 @@ async function deliver() {
                             <text>Try “When and where is the next workshop?” or “Draft a workshop called Intro to Python for 30 people.” Use sample information.</text>
                         </view>
                         <template v-for="turn in turns" :key="turn.turn_id">
-                            <view class="bubble prompt">{{ turn.prompt }}</view>
+                            <view :id="'assistant-turn-' + turn.turn_id" class="bubble prompt">{{ turn.prompt }}</view>
+                            <AssistantMemorySuggestion
+                                v-if="org && !turn.transient && /^i\s+always\s+prefer\s+/i.test(turn.prompt)"
+                                :key="conversation.id + ':' + turn.turn_id"
+                                :org-id="org.orgId" :conversation-id="conversation.id" :turn-id="turn.turn_id"
+                                :disabled="locked" @access-lost="clearWorkspace" @saved="memoryRevision++" />
                             <view class="bubble reply">
                                 <text>{{ turn.reply }}</text>
                                 <AssistantActivityDraft v-if="turn.draft?.kind === 'activity' && org" :draft="turn.draft" :organization="org.orgName"

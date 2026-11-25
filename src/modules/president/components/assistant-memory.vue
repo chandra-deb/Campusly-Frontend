@@ -1,25 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
     listAssistantMemory, removeAssistantMemory, saveAssistantMemory, updateAssistantMemory,
     type AssistantPreference, type MemoryKind,
 } from '@/app/data/api/personal-assistant.api';
 import { ApiError } from '@/app/data/api/http.client';
+import { preferenceGroups, preferenceLabel } from './assistant-memory-choices';
 
-const props = defineProps<{ orgId: number }>();
-const emit = defineEmits<{ accessLost: [] }>();
+const props = defineProps<{ orgId: number; revision: number; locked: boolean }>();
+const emit = defineEmits<{ accessLost: []; openSource: [conversationId: string, turnId: string] }>();
 
-const groups = [
-    { kind: 'format', label: 'List format', choices: [
-        { value: 'bullets', label: 'Bullet points' }, { value: 'numbered', label: 'Numbered steps' },
-    ] },
-    { kind: 'detail', label: 'Level of detail', choices: [
-        { value: 'concise', label: 'Concise' }, { value: 'expanded', label: 'Expanded' },
-    ] },
-    { kind: 'tone', label: 'Tone', choices: [
-        { value: 'direct', label: 'Direct' }, { value: 'warm', label: 'Warm' },
-    ] },
-] as const;
 const entries = ref<AssistantPreference[]>([]);
 const open = ref(false);
 const busy = ref(false);
@@ -29,16 +19,16 @@ const status = ref('');
 const editing = ref<{ item: AssistantPreference; value: string } | null>(null);
 const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 let active = true;
+let requestedRevision = props.revision;
 onBeforeUnmount(() => { active = false; });
-const rows = computed(() => groups.map(group => ({
+const rows = computed(() => preferenceGroups.map(group => ({
     ...group,
     saved: entries.value.find(item => item.kind === group.kind),
 })));
 
-function labelFor(item: AssistantPreference) {
-    return groups.find(group => group.kind === item.kind)?.choices.find(choice => choice.value === item.value)?.label
-        ?? item.value;
-}
+watch([() => props.revision, busy], ([revision, working]) => {
+    if (open.value && !working && revision !== requestedRevision) void load();
+});
 
 function report(failure: unknown, message: string) {
     if (!active) return;
@@ -51,6 +41,7 @@ function report(failure: unknown, message: string) {
 }
 
 async function load() {
+    requestedRevision = props.revision;
     editing.value = null;
     status.value = '';
     busy.value = true;
@@ -87,7 +78,7 @@ async function save(kind: MemoryKind, value: string, previous?: AssistantPrefere
             await saveAssistantMemory(props.orgId, kind, value);
         editing.value = null;
         entries.value = [...entries.value.filter(entry => entry.kind !== kind), item];
-        status.value = (previous ? 'Updated to ' : 'Saved ') + labelFor(item) + '.';
+        status.value = (previous ? 'Updated to ' : 'Saved ') + preferenceLabel(item) + '.';
     } catch (failure) {
         report(failure, failure instanceof ApiError && failure.statusCode === 409 ?
             'This preference changed. Reload before saving.' :
@@ -100,7 +91,7 @@ async function save(kind: MemoryKind, value: string, previous?: AssistantPrefere
 function remove(item: AssistantPreference) {
     uni.showModal({
         title: 'Remove this preference?',
-        content: labelFor(item),
+        content: preferenceLabel(item),
         confirmText: 'Remove',
         success: async ({ confirm }) => {
             if (!confirm || !active || busy.value) return;
@@ -111,7 +102,7 @@ function remove(item: AssistantPreference) {
                 await removeAssistantMemory(props.orgId, item.id);
                 entries.value = entries.value.filter(entry => entry.id !== item.id);
                 if (editing.value?.item.id === item.id) editing.value = null;
-                status.value = 'Removed ' + labelFor(item) + '.';
+                status.value = 'Removed ' + preferenceLabel(item) + '.';
             } catch (failure) {
                 report(failure, 'Could not confirm removal. Reload to check your preferences.');
             } finally {
@@ -138,7 +129,7 @@ function remove(item: AssistantPreference) {
                 <view v-for="group in rows" :key="group.kind" class="memory-row">
                     <text class="memory-label">{{ group.label }}</text>
                     <view v-if="group.saved" class="memory-actions">
-                        <text class="saved-preference">{{ labelFor(group.saved) }}</text>
+                        <text class="saved-preference">{{ preferenceLabel(group.saved) }}</text>
                         <button class="memory-edit" :disabled="busy" :aria-label="'Edit ' + group.label"
                             @click="startEdit(group.saved)">Edit</button>
                         <button class="memory-remove" :disabled="busy" :aria-label="'Remove ' + group.label"
@@ -150,8 +141,12 @@ function remove(item: AssistantPreference) {
                             @click="save(group.kind, choice.value)">{{ choice.label }}</button>
                     </view>
                     <text v-if="group.saved" class="memory-note memory-provenance">
-                        Saved manually · Updated {{ timestamp.format(new Date(group.saved.updated_at)) }}
+                        {{ group.saved.source.kind === 'manual' ? 'Saved manually' : 'From a chat suggestion' }}
+                        · Updated {{ timestamp.format(new Date(group.saved.updated_at)) }}
                     </text>
+                    <button v-if="group.saved?.source.kind === 'chat_suggestion'" class="memory-source"
+                        :disabled="busy || locked"
+                        @click="emit('openSource', group.saved.source.conversation_id, group.saved.source.turn_id)">Open source message</button>
                     <view v-if="editing?.item.kind === group.kind" class="memory-editor">
                         <view class="memory-actions" role="group" :aria-label="'Choose ' + group.label">
                             <button v-for="choice in group.choices" :key="choice.value" class="memory-option"
@@ -187,6 +182,6 @@ function remove(item: AssistantPreference) {
 .memory-apply[disabled] { opacity: .55; }
 .memory-note { color: $text-secondary; font-size: 13px; }
 .memory-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.memory-actions button, .memory-error button { margin: 0; font-size: 13px; }
+.memory-actions button, .memory-error button, .memory-source { margin: 0; font-size: 13px; }
 .memory-error, .memory-remove { color: #9c2525; }
 </style>
