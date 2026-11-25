@@ -8,7 +8,7 @@ export interface AssistantPrompt {
 export interface AssistantTurn extends AssistantPrompt {
     reply: string;
     transient?: boolean;
-    sources?: { kind: 'organization'; id: number; label: string; current?: boolean }[];
+    sources?: { kind: 'organization' | 'activity'; id: number; label: string; current?: boolean }[];
 }
 
 export interface AssistantConversationSummary {

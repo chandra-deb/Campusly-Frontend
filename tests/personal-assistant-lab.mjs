@@ -32,6 +32,10 @@ async function open(login, route) {
     const loginStatus = page.waitForResponse(response => response.url() === origin + '/api/auth/login');
     await page.locator('input.uni-input-input:not([type=password])').fill(login);
     await page.locator('input.uni-input-input[type=password]').fill(password);
+    await page.keyboard.press('Tab');
+    // Uni's input events are throttled on H5. Wait for the bound login fields
+    // to settle before clicking, especially on the first cold page load.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.locator('uni-button').filter(button => button.textContent.trim() === 'Sign in').click();
     assert.equal((await loginStatus).status(), 200, 'synthetic sign-in');
     return page;
@@ -104,6 +108,12 @@ try {
     assert.match(sources, /Sample Debate Society/);
     assert.match(sources, /Sample Workshop Society · Current workspace/);
     assert.doesNotMatch(sources, /Unrelated Society/);
+    await assistantIdle(president);
+    await send(president, 'When and where is the next workshop?');
+    await hasText(president, 'Campusly activity record');
+    await hasText(president, 'Venue: Room 12.');
+    assert.equal(await president.$eval('.activity-source', button => button.textContent.trim()),
+        'Open Sample Python Workshop');
     await assistantIdle(president);
     await president.screenshot({ path: screenshot, fullPage: true });
     await send(president, 'Give me a workshop checklist');

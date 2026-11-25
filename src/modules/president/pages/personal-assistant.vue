@@ -7,6 +7,7 @@ import {
     type AssistantConversation, type AssistantConversationSummary, type AssistantPrompt,
 } from '@/app/data/api/personal-assistant.api';
 import { ApiError } from '@/app/data/api/http.client';
+import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { usePresidentOrg } from '../composables/use-president-org';
 
 const { org, workspaces, load, selectOrganization } = usePresidentOrg();
@@ -206,6 +207,10 @@ function send(event: { detail: { value: { message?: string } } }) {
     void deliver();
 }
 
+function openActivity(id: number) {
+    uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL)}?activityId=${id}` });
+}
+
 function edit() {
     if (!pending.value || locked.value) return;
     draft.value = pending.value.prompt;
@@ -312,17 +317,20 @@ async function deliver() {
                     </view>
                     <view class="transcript" aria-live="polite">
                         <view v-if="!turns.length && !pending" class="bubble">
-                            <text>Try asking “Which organizations do I manage?” or ask for a workshop checklist. Use sample information.</text>
+                            <text>Try “Which organizations do I manage?” or “When and where is the next workshop?” Use sample information.</text>
                         </view>
                         <template v-for="turn in turns" :key="turn.turn_id">
                             <view class="bubble prompt">{{ turn.prompt }}</view>
                             <view class="bubble reply">
                                 <text>{{ turn.reply }}</text>
                                 <view v-if="turn.sources?.length" class="assistant-sources">
-                                    <text v-for="source in turn.sources" :key="source.id">
-                                        {{ source.label }}{{ source.current ? ' · Current workspace' : '' }}
-                                    </text>
-                                    <text class="source-caption">Source · Campusly organization roles</text>
+                                    <template v-for="source in turn.sources" :key="source.id">
+                                        <button v-if="source.kind === 'activity'" class="activity-source"
+                                            @click="openActivity(source.id)">Open {{ source.label }}</button>
+                                        <text v-else>{{ source.label }}{{ source.current ? ' · Current workspace' : '' }}</text>
+                                    </template>
+                                    <text class="source-caption">Source · {{ turn.sources[0].kind === 'activity'
+                                        ? 'Campusly activity record' : 'Campusly organization roles' }}</text>
                                 </view>
                             </view>
                         </template>
@@ -375,6 +383,7 @@ async function deliver() {
 .transcript { min-height: 126px; padding: 16px 0; }
 .bubble { align-self: flex-start; max-width: 92%; background: #eff3f8; border-radius: 16px; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .assistant-sources { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.activity-source { margin: 0; font-size: 14px; white-space: normal; overflow-wrap: anywhere; }
 .source-caption { color: $text-secondary; font-size: 12px; }
 .prompt { align-self: flex-end; color: $text-on-primary; background: $primary; }
 .assistant-composer textarea { box-sizing: border-box; width: 100%; padding: 10px; min-height: 52px; border: 1px solid #c5d0dd; border-radius: 10px; }
