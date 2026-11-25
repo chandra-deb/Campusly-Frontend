@@ -5,9 +5,18 @@ export interface AssistantPrompt {
     prompt: string;
 }
 
+export interface AssistantActivityDraft {
+    kind: 'activity';
+    title: string;
+    description: string;
+    activity_type: 'GENERAL' | 'COMPETITION' | 'WORKSHOP' | 'SEMINAR' | 'VOLUNTEER';
+    capacity: string;
+}
+
 export interface AssistantTurn extends AssistantPrompt {
     reply: string;
     transient?: boolean;
+    draft?: AssistantActivityDraft;
     sources?: { kind: 'organization' | 'activity'; id: number; label: string; current?: boolean }[];
 }
 

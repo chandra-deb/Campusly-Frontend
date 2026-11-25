@@ -8,6 +8,7 @@ import {
 } from '@/app/data/api/personal-assistant.api';
 import { ApiError } from '@/app/data/api/http.client';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import AssistantActivityDraft from '../components/assistant-activity-draft.vue';
 import { usePresidentOrg } from '../composables/use-president-org';
 
 const { org, workspaces, load, selectOrganization } = usePresidentOrg();
@@ -317,12 +318,13 @@ async function deliver() {
                     </view>
                     <view class="transcript" aria-live="polite">
                         <view v-if="!turns.length && !pending" class="bubble">
-                            <text>Try “When and where is the next workshop?” or “How many registered for the next workshop?” Use sample information.</text>
+                            <text>Try “When and where is the next workshop?” or “Draft a workshop called Intro to Python for 30 people.” Use sample information.</text>
                         </view>
                         <template v-for="turn in turns" :key="turn.turn_id">
                             <view class="bubble prompt">{{ turn.prompt }}</view>
                             <view class="bubble reply">
                                 <text>{{ turn.reply }}</text>
+                                <AssistantActivityDraft v-if="turn.draft && org" :draft="turn.draft" :organization="org.orgName" />
                                 <view v-if="turn.sources?.length" class="assistant-sources">
                                     <template v-for="source in turn.sources" :key="source.id">
                                         <button v-if="source.kind === 'activity'" class="activity-source"
