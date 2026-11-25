@@ -13,10 +13,17 @@ export interface AssistantActivityDraft {
     capacity: string;
 }
 
+export interface AssistantNoticeDraft {
+    kind: 'notice';
+    activity_id: number;
+    activity_title: string;
+    body: string;
+}
+
 export interface AssistantTurn extends AssistantPrompt {
     reply: string;
     transient?: boolean;
-    draft?: AssistantActivityDraft;
+    draft?: AssistantActivityDraft | AssistantNoticeDraft;
     sources?: { kind: 'organization' | 'activity'; id: number; label: string; current?: boolean }[];
 }
 
@@ -80,13 +87,22 @@ export interface CreateActivityAction {
     capacity: number | null;
 }
 
-export type AssistantAction = CreateActivityAction;
+export interface DiscussionAction {
+    kind: 'publish_notice';
+    activity_id: number;
+    room_id?: string;
+    body: string;
+}
+
+export type AssistantAction = CreateActivityAction | DiscussionAction;
 
 export interface AssistantActionPreview {
     approval: string;
     action: AssistantAction;
     organization: string;
     expires_at: number;
+    activity_title?: string;
+    sender?: string;
 }
 
 export interface AssistantActionReceipt {

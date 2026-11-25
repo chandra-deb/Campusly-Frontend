@@ -129,11 +129,35 @@ try {
     await assistantIdle(president);
     await president.locator('.review-creation').click();
     await hasText(president, 'Create an unpublished activity in Sample Workshop Society?');
-    await (await president.$('.activity-draft')).screenshot({ path: screenshot });
+
     const created = president.waitForResponse(response => response.url().endsWith('/actions/confirm'));
     await president.locator('.confirm-action').click();
     assert.equal((await created).status(), 200);
     await hasText(president, 'Activity created as a draft.');
+    await send(president, 'Draft a venue-change notice for Sample Python Workshop');
+    await president.locator('.notice-draft').wait();
+    const notice = await president.$eval('.notice-text textarea', input => input.value);
+    assert.match(notice, /Room 12/);
+    await president.locator('.notice-text textarea').fill(notice + ' Bring your laptop.');
+    await president.waitForFunction(() => document.querySelector('.notice-text textarea')?.value.endsWith('Bring your laptop.'));
+    await assistantIdle(president);
+    await president.locator('.review-notice').click();
+    await hasText(president, 'Publish this notice?');
+    await hasText(president, 'All joined members');
+    const noticeCard = await president.$('.reply:has(.notice-draft)');
+    await noticeCard.screenshot({ path: screenshot });
+    const published = president.waitForResponse(response => response.url().endsWith('/actions/confirm'));
+    await president.locator('.confirm-notice').click();
+    const publishedResponse = await published;
+    assert.equal(publishedResponse.status(), 200);
+    const noticeReceipt = await publishedResponse.json();
+    assert.equal(noticeReceipt.kind, 'publish_notice');
+    await hasText(president, 'Notice published.');
+    await president.locator('.open-post').click();
+    await president.waitForFunction(id => document.getElementById('msg-' + id)?.innerText.includes('Bring your laptop.'),
+        {}, noticeReceipt.result_id);
+    await president.evaluate(() => history.back());
+    await president.locator('.assistant-composer .send').wait();
     await send(president, 'Give me a workshop checklist');
     await hasText(president, '4. Draft a reminder for participants.');
     await rename(president, 'Workshop plan');
