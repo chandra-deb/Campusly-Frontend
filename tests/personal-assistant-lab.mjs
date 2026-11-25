@@ -98,6 +98,14 @@ try {
         row.textContent.includes('Sample Workshop Society · Private chat'));
     if (!workshopIsOpen) await switchWorkspace(president, 'Sample Workshop Society');
     await createConversation(president, 1);
+    await send(president, 'Which organizations do I manage?');
+    await hasText(president, 'Campusly organization roles');
+    const sources = await president.$eval('.assistant-sources', list => list.textContent);
+    assert.match(sources, /Sample Debate Society/);
+    assert.match(sources, /Sample Workshop Society · Current workspace/);
+    assert.doesNotMatch(sources, /Unrelated Society/);
+    await assistantIdle(president);
+    await president.screenshot({ path: screenshot, fullPage: true });
     await send(president, 'Give me a workshop checklist');
     await hasText(president, '4. Draft a reminder for participants.');
     await rename(president, 'Workshop plan');
@@ -112,7 +120,7 @@ try {
     await clickLabel(president, '.conversation-item', 'Workshop plan');
     await hasText(president, '4. Draft a reminder for participants.');
     assert.equal(await president.$$eval('.transcript .reply', replies => replies.length), 1);
-    await president.screenshot({ path: screenshot, fullPage: true });
+    assert.equal(await president.$('.assistant-sources'), null, 'live answer is not in stored history');
 
     await switchWorkspace(president, 'Sample Debate Society');
     assert.equal(await president.$('.conversation-item'), null);
