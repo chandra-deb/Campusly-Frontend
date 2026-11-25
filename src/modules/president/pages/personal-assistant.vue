@@ -66,7 +66,7 @@ async function send() {
                 <text v-if="busy" role="status">Preparing reply…</text>
             </view>
             <view class="assistant-composer">
-                <textarea v-model="draft" auto-height :maxlength="-1" :disabled="busy"
+                <textarea :key="turns.length" v-model="draft" auto-height :maxlength="-1" :disabled="busy"
                     aria-label="Message" placeholder="Write a message" />
                 <text v-if="promptTooLong" class="error">Your message exceeds the 2,000-byte limit.</text>
                 <text v-if="error" class="error" role="alert">{{ error }}</text>
@@ -76,8 +76,9 @@ async function send() {
     </view>
 </template>
 
-<style scoped>
-.assistant { max-width: 680px; margin: 0 auto; padding: 20px 16px 28px; color: $text-primary; }
+<style scoped lang="scss">
+@import @/styles/design-tokens.scss;
+.assistant { max-width: 680px; margin: 0 auto; padding: 20px 16px 28px; font-family: system-ui, sans-serif; color: $text-primary; }
 .workspace, .transcript, .assistant-composer { display: flex; flex-direction: column; gap: 10px; }
 .workspace { padding-bottom: 16px; border-bottom: 1px solid #dce3ed; }
 .title { font-size: 24px; font-weight: 750; }
