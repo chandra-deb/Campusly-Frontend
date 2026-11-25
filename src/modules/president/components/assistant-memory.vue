@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
 import {
-    listAssistantMemory, removeAssistantMemory, saveAssistantMemory,
+    listAssistantMemory, removeAssistantMemory, saveAssistantMemory, updateAssistantMemory,
     type AssistantPreference, type MemoryKind,
 } from '@/app/data/api/personal-assistant.api';
 import { ApiError } from '@/app/data/api/http.client';
@@ -26,6 +26,8 @@ const busy = ref(false);
 const loaded = ref(false);
 const error = ref('');
 const status = ref('');
+const editing = ref<{ item: AssistantPreference; value: string } | null>(null);
+const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 let active = true;
 onBeforeUnmount(() => { active = false; });
 const rows = computed(() => groups.map(group => ({
@@ -49,6 +51,8 @@ function report(failure: unknown, message: string) {
 }
 
 async function load() {
+    editing.value = null;
+    status.value = '';
     busy.value = true;
     error.value = '';
     try {
@@ -68,16 +72,26 @@ function toggle() {
     if (open.value) void load();
 }
 
-async function save(kind: MemoryKind, value: string) {
+function startEdit(item: AssistantPreference) {
+    editing.value = { item, value: item.value };
+    status.value = '';
+    error.value = '';
+}
+
+async function save(kind: MemoryKind, value: string, previous?: AssistantPreference) {
     busy.value = true;
     error.value = '';
     status.value = '';
     try {
-        const item = await saveAssistantMemory(props.orgId, kind, value);
+        const item = previous ? await updateAssistantMemory(props.orgId, previous, value) :
+            await saveAssistantMemory(props.orgId, kind, value);
+        editing.value = null;
         entries.value = [...entries.value.filter(entry => entry.kind !== kind), item];
-        status.value = 'Saved ' + labelFor(item) + '.';
+        status.value = (previous ? 'Updated to ' : 'Saved ') + labelFor(item) + '.';
     } catch (failure) {
-        report(failure, 'Could not confirm the save. Reload to check your preferences.');
+        report(failure, failure instanceof ApiError && failure.statusCode === 409 ?
+            'This preference changed. Reload before saving.' :
+            'Could not confirm the save. Reload to check your preferences.');
     } finally {
         busy.value = false;
     }
@@ -96,6 +110,7 @@ function remove(item: AssistantPreference) {
             try {
                 await removeAssistantMemory(props.orgId, item.id);
                 entries.value = entries.value.filter(entry => entry.id !== item.id);
+                if (editing.value?.item.id === item.id) editing.value = null;
                 status.value = 'Removed ' + labelFor(item) + '.';
             } catch (failure) {
                 report(failure, 'Could not confirm removal. Reload to check your preferences.');
@@ -124,6 +139,8 @@ function remove(item: AssistantPreference) {
                     <text class="memory-label">{{ group.label }}</text>
                     <view v-if="group.saved" class="memory-actions">
                         <text class="saved-preference">{{ labelFor(group.saved) }}</text>
+                        <button class="memory-edit" :disabled="busy" :aria-label="'Edit ' + group.label"
+                            @click="startEdit(group.saved)">Edit</button>
                         <button class="memory-remove" :disabled="busy" :aria-label="'Remove ' + group.label"
                             @click="remove(group.saved)">Remove</button>
                     </view>
@@ -131,6 +148,22 @@ function remove(item: AssistantPreference) {
                         <button v-for="choice in group.choices" :key="choice.value" class="memory-save"
                             :disabled="busy" :aria-label="'Save ' + choice.label"
                             @click="save(group.kind, choice.value)">{{ choice.label }}</button>
+                    </view>
+                    <text v-if="group.saved" class="memory-note memory-provenance">
+                        Saved manually · Updated {{ timestamp.format(new Date(group.saved.updated_at)) }}
+                    </text>
+                    <view v-if="editing?.item.kind === group.kind" class="memory-editor">
+                        <view class="memory-actions" role="group" :aria-label="'Choose ' + group.label">
+                            <button v-for="choice in group.choices" :key="choice.value" class="memory-option"
+                                :class="{ selected: editing.value === choice.value }" :disabled="busy"
+                                :aria-pressed="editing.value === choice.value"
+                                @click="editing.value = choice.value">{{ choice.label }}</button>
+                        </view>
+                        <view class="memory-actions">
+                            <button :disabled="busy" @click="editing = null">Cancel</button>
+                            <button class="memory-apply" :disabled="busy || editing.value === editing.item.value"
+                                @click="save(group.kind, editing.value, editing.item)">Save changes</button>
+                        </view>
                     </view>
                 </view>
             </template>
@@ -147,6 +180,11 @@ function remove(item: AssistantPreference) {
 .memory-body { display: grid; gap: 12px; margin-top: 8px; padding: 14px; border: 1px solid #dce3ed; border-radius: 12px; }
 .memory-row, .memory-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .memory-label { font-weight: 650; }
+.memory-provenance, .memory-editor { width: 100%; }
+.memory-editor { display: grid; gap: 8px; padding: 8px; background: #eff3f8; border-radius: 8px; }
+.memory-option.selected { background: #f6e9eb; color: #752631; }
+.memory-apply { color: $text-on-primary; background: $primary; }
+.memory-apply[disabled] { opacity: .55; }
 .memory-note { color: $text-secondary; font-size: 13px; }
 .memory-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .memory-actions button, .memory-error button { margin: 0; font-size: 13px; }

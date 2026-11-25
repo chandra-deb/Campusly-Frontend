@@ -236,7 +236,6 @@ try {
     await createConversation(president, 3);
     await send(president, 'Give me a workshop checklist');
     await hasText(president, '• Confirm the room, time and capacity.');
-    await (await president.$('.transcript .reply')).screenshot({ path: screenshot });
     await switchWorkspace(president, 'Sample Debate Society');
     await president.locator('.memory-toggle').click();
     await (await findLabel(president, '.memory-save', 'Bullet points')).dispose();
@@ -256,6 +255,31 @@ try {
     assert.equal(await president.$eval('.transcript .reply', item => item.textContent.includes('• Confirm')), false);
     console.log('PASS: relevant recall crosses chats and stops after removal');
     console.log('PASS: explicit memory is durable, workspace-scoped and removable');
+    await clickLabel(president, '.memory-save', 'Concise');
+    await hasText(president, 'Saved Concise.');
+    await hasText(president, 'Saved manually · Updated');
+    await createConversation(president, 5);
+    await send(president, 'Give me a workshop checklist');
+    await hasText(president, '2. Assign a host and a check-in lead.');
+    assert.equal(await president.$eval('.transcript .reply', item => item.textContent.includes('3. Test')), false);
+
+    await president.locator('.memory-edit').click();
+    await clickLabel(president, '.memory-option', 'Expanded');
+    await president.locator('.memory-apply').click();
+    await hasText(president, 'Updated to Expanded.');
+    await (await president.$('.memory-body')).screenshot({ path: screenshot });
+    await createConversation(president, 6);
+    await send(president, 'Give me a workshop checklist');
+    await hasText(president, '5. Plan who will help if participants need equipment.');
+
+    await president.locator('.memory-remove').click();
+    await president.locator('.uni-modal__btn_primary').click();
+    await hasText(president, 'Removed Expanded.');
+    await createConversation(president, 7);
+    await send(president, 'Give me a workshop checklist');
+    await hasText(president, '4. Draft a reminder for participants.');
+    assert.equal(await president.$eval('.transcript .reply', item => item.textContent.includes('5. Plan')), false);
+    console.log('PASS: owner inspects, edits, and removes a preference with visible reply changes');
     console.log('PASS: create, rename, switch, organization isolation and targeted delete');
 } finally {
     await browser.close();
