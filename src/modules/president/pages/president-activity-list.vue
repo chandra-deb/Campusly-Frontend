@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onLoad, onPullDownRefresh, onReachBottom, onUnload } from '@dcloudio/uni-app';
 import { computed, ref, watch } from 'vue';
+import { getAssistantAccess } from '@/app/data/api/personal-assistant.api';
 import { getActivities } from '@/app/data/api/activities.api';
 import { activateAttendanceWindow, createAttendanceWindow, deleteAttendanceWindow, extendAttendanceWindow, getActivityDetailForPresident, getSessionWindows } from '@/app/data/api/president.api';
 import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.models';
@@ -31,6 +32,20 @@ const ACTIVITY_TYPE_META: Record<ActivityType, { icon: string; tint: string; col
 };
 
 const { org, load } = usePresidentOrg();
+const assistantAvailable = ref(false);
+watch(org, async (workspace, _, onCleanup) => {
+  assistantAvailable.value = false;
+  if (!workspace) return;
+  let current = true;
+  onCleanup(() => { current = false; });
+  try {
+    const access = await getAssistantAccess(workspace.orgId);
+    if (current) assistantAvailable.value = access.available;
+  } catch { /* the optional assistant is unavailable */ }
+});
+function openAssistant() {
+  uni.navigateTo({ url: toPageUrl(APP_ROUTES.PERSONAL_ASSISTANT) });
+}
 const activities = ref<ActivitySummary[]>([]);
 const tab = ref<ActivityTab>('ALL');
 const loading = ref(false);
@@ -430,6 +445,8 @@ onUnload(() => {
       </view>
     </view>
 
+    <button v-if="assistantAvailable" class="assistant-entry" @click="openAssistant">Ask Campusly</button>
+
     <template v-if="!activitiesLoaded || (loading && !activities.length)">
       <view class="skeleton hero-skeleton"><view class="skeleton-shine" /></view>
       <view class="activity-section">
@@ -670,6 +687,7 @@ onUnload(() => {
 
 /* Skeletons */
 .skeleton { position: relative; overflow: hidden; background: $surface-container; border-radius: 26rpx; }
+.assistant-entry { margin: 18rpx 0; border-radius: 16rpx; background: $primary; color: $text-on-primary; }
 .hero-skeleton { height: 360rpx; }
 .row-skeleton { height: 150rpx; }
 .skeleton-shine { position: absolute; top: 0; bottom: 0; left: -60%; width: 50%; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .6), rgba(255, 255, 255, 0)); animation: skeleton-shimmer 1.3s ease-in-out infinite; }
