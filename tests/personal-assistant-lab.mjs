@@ -115,6 +115,10 @@ try {
     assert.equal(await president.$eval('.activity-source', button => button.textContent.trim()),
         'Open Sample Python Workshop');
     await assistantIdle(president);
+    await send(president, 'How many registered for Sample Python Workshop?');
+    await hasText(president, 'Registered people: 1');
+    await hasText(president, 'People on the waitlist: 1');
+    await assistantIdle(president);
     await president.screenshot({ path: screenshot, fullPage: true });
     await send(president, 'Give me a workshop checklist');
     await hasText(president, '4. Draft a reminder for participants.');
