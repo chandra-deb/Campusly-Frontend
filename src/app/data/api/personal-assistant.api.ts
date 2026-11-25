@@ -9,9 +9,12 @@ export interface AssistantTurn extends AssistantPrompt {
     reply: string;
 }
 
-export interface AssistantConversation {
+export interface AssistantConversationSummary {
     id: string;
     title: string;
+}
+
+export interface AssistantConversation extends AssistantConversationSummary {
     turns: AssistantTurn[];
 }
 
@@ -23,8 +26,18 @@ export function getAssistantAccess(orgId: number) {
     return request<{ available: boolean }>({ url: base(orgId) });
 }
 
-export function openAssistantConversation(orgId: number) {
-    return request<AssistantConversation>({ url: `${base(orgId)}/conversation`, method: 'POST' });
+export function listAssistantConversations(orgId: number) {
+    return request<AssistantConversationSummary[]>({ url: `${base(orgId)}/conversations` });
+}
+
+export function createAssistantConversation(orgId: number) {
+    return request<AssistantConversation>({ url: `${base(orgId)}/conversations`, method: 'POST' });
+}
+
+export function renameAssistantConversation(orgId: number, id: string, title: string) {
+    return request<AssistantConversationSummary>({
+        url: conversationUrl(orgId, id), method: 'PATCH', data: { title },
+    });
 }
 
 export function readAssistantConversation(orgId: number, id: string) {
