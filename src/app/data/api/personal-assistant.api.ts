@@ -13,10 +13,17 @@ export interface AssistantActivityDraft {
     capacity: string;
 }
 
+export interface AssistantNoticeDraft {
+    kind: 'notice';
+    activity_id: number;
+    activity_title: string;
+    body: string;
+}
+
 export interface AssistantTurn extends AssistantPrompt {
     reply: string;
     transient?: boolean;
-    draft?: AssistantActivityDraft;
+    draft?: AssistantActivityDraft | AssistantNoticeDraft;
     sources?: { kind: 'organization' | 'activity'; id: number; label: string; current?: boolean }[];
 }
 
