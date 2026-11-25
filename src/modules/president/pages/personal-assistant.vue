@@ -251,7 +251,12 @@ async function deliver() {
             managementError.value = 'The conversation is no longer available.';
             return;
         }
-        if (status(failure) === 409) {
+        if (failure instanceof ApiError && failure.statusCode === 409) {
+            const data = failure.data as { detail?: { code?: string } } | null;
+            if (data?.detail?.code === 'personal_preferences_changed') {
+                replyError.value = 'Your preferences changed. Retry to use the latest choices.';
+                return;
+            }
             try {
                 const latest = await readAssistantConversation(workspace.orgId, current.id);
                 if (!active) return;

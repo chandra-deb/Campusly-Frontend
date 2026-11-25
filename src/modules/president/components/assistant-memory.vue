@@ -113,7 +113,7 @@ function remove(item: AssistantPreference) {
             {{ open ? 'Hide personal memory' : 'Personal memory' }}
         </button>
         <view v-if="open" class="memory-body">
-            <text class="memory-note">Save private reply preferences for this organization.</text>
+            <text class="memory-note">Your saved preferences shape workshop checklist replies in this organization.</text>
             <text v-if="busy" role="status">Updating preferences…</text>
             <view v-if="error" class="memory-error">
                 <text role="alert">{{ error }}</text>
