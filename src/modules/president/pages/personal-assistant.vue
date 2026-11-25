@@ -324,7 +324,8 @@ async function deliver() {
                             <view class="bubble prompt">{{ turn.prompt }}</view>
                             <view class="bubble reply">
                                 <text>{{ turn.reply }}</text>
-                                <AssistantActivityDraft v-if="turn.draft && org" :draft="turn.draft" :organization="org.orgName" />
+                                <AssistantActivityDraft v-if="turn.draft && org" :draft="turn.draft" :organization="org.orgName"
+                                    :scope="{ orgId: org.orgId, conversationId: conversation.id, actionId: turn.turn_id }" />
                                 <view v-if="turn.sources?.length" class="assistant-sources">
                                     <template v-for="source in turn.sources" :key="source.id">
                                         <button v-if="source.kind === 'activity'" class="activity-source"
