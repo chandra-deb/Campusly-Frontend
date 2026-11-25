@@ -127,7 +127,13 @@ try {
     await president.locator('.activity-title input').fill('Intro to Python for Beginners');
     await president.waitForFunction(() => !document.querySelector('.draft-error'));
     await assistantIdle(president);
+    await president.locator('.review-creation').click();
+    await hasText(president, 'Create an unpublished activity in Sample Workshop Society?');
     await (await president.$('.activity-draft')).screenshot({ path: screenshot });
+    const created = president.waitForResponse(response => response.url().endsWith('/actions/confirm'));
+    await president.locator('.confirm-action').click();
+    assert.equal((await created).status(), 200);
+    await hasText(president, 'Activity created as a draft.');
     await send(president, 'Give me a workshop checklist');
     await hasText(president, '4. Draft a reminder for participants.');
     await rename(president, 'Workshop plan');
