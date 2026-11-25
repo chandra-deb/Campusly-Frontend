@@ -13,8 +13,8 @@ export interface AssistantActivityDraft {
     capacity: string;
 }
 
-export interface AssistantNoticeDraft {
-    kind: 'notice';
+export interface AssistantDiscussionDraft {
+    kind: 'notice' | 'message';
     activity_id: number;
     activity_title: string;
     body: string;
@@ -23,7 +23,7 @@ export interface AssistantNoticeDraft {
 export interface AssistantTurn extends AssistantPrompt {
     reply: string;
     transient?: boolean;
-    draft?: AssistantActivityDraft | AssistantNoticeDraft;
+    draft?: AssistantActivityDraft | AssistantDiscussionDraft;
     sources?: { kind: 'organization' | 'activity'; id: number; label: string; current?: boolean }[];
 }
 
@@ -88,7 +88,7 @@ export interface CreateActivityAction {
 }
 
 export interface DiscussionAction {
-    kind: 'publish_notice';
+    kind: 'publish_notice' | 'send_group_message';
     activity_id: number;
     room_id?: string;
     body: string;

@@ -9,7 +9,7 @@ import {
 import { ApiError } from '@/app/data/api/http.client';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import AssistantActivityDraft from '../components/assistant-activity-draft.vue';
-import AssistantNoticeDraft from '../components/assistant-notice-draft.vue';
+import AssistantDiscussionDraft from '../components/assistant-discussion-draft.vue';
 import { usePresidentOrg } from '../composables/use-president-org';
 
 const { org, workspaces, load, selectOrganization } = usePresidentOrg();
@@ -327,7 +327,7 @@ async function deliver() {
                                 <text>{{ turn.reply }}</text>
                                 <AssistantActivityDraft v-if="turn.draft?.kind === 'activity' && org" :draft="turn.draft" :organization="org.orgName"
                                     :scope="{ orgId: org.orgId, conversationId: conversation.id, actionId: turn.turn_id }" />
-                                <AssistantNoticeDraft v-if="turn.draft?.kind === 'notice' && org" :draft="turn.draft"
+                                <AssistantDiscussionDraft v-if="turn.draft && turn.draft.kind !== 'activity' && org" :draft="turn.draft"
                                     :scope="{ orgId: org.orgId, conversationId: conversation.id, actionId: turn.turn_id }" />
                                 <view v-if="turn.sources?.length" class="assistant-sources">
                                     <template v-for="source in turn.sources" :key="source.id">
