@@ -10,6 +10,7 @@ import { ApiError } from '@/app/data/api/http.client';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import AssistantActivityDraft from '../components/assistant-activity-draft.vue';
 import AssistantDiscussionDraft from '../components/assistant-discussion-draft.vue';
+import AssistantMemory from '../components/assistant-memory.vue';
 import { usePresidentOrg } from '../composables/use-president-org';
 
 const { org, workspaces, load, selectOrganization } = usePresidentOrg();
@@ -44,10 +45,14 @@ function status(failure: unknown) {
 
 function accessLost(failure: unknown) {
     if (status(failure) !== 401 && status(failure) !== 403) return false;
+    clearWorkspace();
+    return true;
+}
+
+function clearWorkspace() {
     available.value = false;
     conversations.value = [];
     resetChat();
-    return true;
 }
 
 async function readList(orgId: number) {
@@ -68,9 +73,7 @@ async function loadWorkspace() {
     if (!workspace || locked.value) return;
     updating.value = true;
     managementError.value = '';
-    available.value = false;
-    conversations.value = [];
-    resetChat();
+    clearWorkspace();
     try {
         const access = await getAssistantAccess(workspace.orgId);
         if (!active) return;
@@ -248,7 +251,12 @@ async function deliver() {
             managementError.value = 'The conversation is no longer available.';
             return;
         }
-        if (status(failure) === 409) {
+        if (failure instanceof ApiError && failure.statusCode === 409) {
+            const data = failure.data as { detail?: { code?: string } } | null;
+            if (data?.detail?.code === 'personal_preferences_changed') {
+                replyError.value = 'Your preferences changed. Retry to use the latest choices.';
+                return;
+            }
             try {
                 const latest = await readAssistantConversation(workspace.orgId, current.id);
                 if (!active) return;
@@ -298,6 +306,7 @@ async function deliver() {
             </view>
             <text v-if="!available && !updating && !managementError">The personal assistant is unavailable for this account.</text>
             <template v-if="available">
+                <AssistantMemory v-if="org" :key="org.orgId" :org-id="org.orgId" @access-lost="clearWorkspace" />
                 <view class="conversation-heading">
                     <text class="section-title">Conversations</text>
                     <button class="new-chat" :disabled="locked || conversations.length >= 20" @click="newConversation">New chat</button>
