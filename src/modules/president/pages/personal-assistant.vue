@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onLoad, onUnload } from '@dcloudio/uni-app';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import {
     askAssistant, createAssistantConversation, deleteAssistantConversation, getAssistantAccess,
     listAssistantConversations, readAssistantConversation, renameAssistantConversation,
@@ -8,6 +8,10 @@ import {
 } from '@/app/data/api/personal-assistant.api';
 import { ApiError } from '@/app/data/api/http.client';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import AssistantActivityDraft from '../components/assistant-activity-draft.vue';
+import AssistantDiscussionDraft from '../components/assistant-discussion-draft.vue';
+import AssistantMemory from '../components/assistant-memory.vue';
+import AssistantMemorySuggestion from '../components/assistant-memory-suggestion.vue';
 import { usePresidentOrg } from '../composables/use-president-org';
 
 const { org, workspaces, load, selectOrganization } = usePresidentOrg();
@@ -19,11 +23,13 @@ const updating = ref(false);
 const draft = ref('');
 const replyError = ref('');
 const managementError = ref('');
+const memoryRevision = ref(0);
 const pending = ref<AssistantPrompt | null>(null);
 const conversations = ref<AssistantConversationSummary[]>([]);
 const conversation = ref<AssistantConversation | null>(null);
 const turns = computed(() => conversation.value?.turns ?? []);
-const full = computed(() => turns.value.filter(turn => !turn.transient).length >= 100);
+const savedCount = computed(() => turns.value.filter(turn => !turn.transient).length);
+const full = computed(() => savedCount.value >= 100);
 const promptTooLong = computed(() => new TextEncoder().encode(draft.value.trim()).length > 2000);
 const locked = computed(() => updating.value || sending.value);
 let active = true;
@@ -41,10 +47,14 @@ function status(failure: unknown) {
 
 function accessLost(failure: unknown) {
     if (status(failure) !== 401 && status(failure) !== 403) return false;
+    clearWorkspace();
+    return true;
+}
+
+function clearWorkspace() {
     available.value = false;
     conversations.value = [];
     resetChat();
-    return true;
 }
 
 async function readList(orgId: number) {
@@ -65,9 +75,7 @@ async function loadWorkspace() {
     if (!workspace || locked.value) return;
     updating.value = true;
     managementError.value = '';
-    available.value = false;
-    conversations.value = [];
-    resetChat();
+    clearWorkspace();
     try {
         const access = await getAssistantAccess(workspace.orgId);
         if (!active) return;
@@ -88,6 +96,14 @@ onLoad(async () => {
     loading.value = false;
 });
 onUnload(() => { active = false; });
+
+async function openMemorySource(conversationId: string, turnId: string) {
+    if (locked.value) return;
+    await pickConversation(conversationId);
+    if (!active || conversation.value?.id !== conversationId) return;
+    await nextTick();
+    uni.pageScrollTo({ selector: '#assistant-turn-' + turnId, duration: 200 });
+}
 
 function changeWorkspace(id: number) {
     if (locked.value) return;
@@ -172,7 +188,7 @@ function removeConversation() {
     if (!workspace || !current || locked.value) return;
     uni.showModal({
         title: 'Delete this conversation?',
-        content: 'This permanently removes its messages.',
+        content: 'This permanently removes its messages and any preferences saved from them.',
         confirmText: 'Delete',
         success: async ({ confirm }) => {
             if (!confirm || !active || locked.value || conversation.value?.id !== current.id) return;
@@ -186,6 +202,7 @@ function removeConversation() {
                 }
                 if (!active) return;
                 conversations.value = conversations.value.filter(item => item.id !== current.id);
+                memoryRevision.value++;
                 resetChat();
                 await readList(workspace.orgId);
             } catch (failure) {
@@ -245,7 +262,12 @@ async function deliver() {
             managementError.value = 'The conversation is no longer available.';
             return;
         }
-        if (status(failure) === 409) {
+        if (failure instanceof ApiError && failure.statusCode === 409) {
+            const data = failure.data as { detail?: { code?: string } } | null;
+            if (data?.detail?.code === 'personal_preferences_changed') {
+                replyError.value = 'Your preferences changed. Retry to use the latest choices.';
+                return;
+            }
             try {
                 const latest = await readAssistantConversation(workspace.orgId, current.id);
                 if (!active) return;
@@ -295,6 +317,8 @@ async function deliver() {
             </view>
             <text v-if="!available && !updating && !managementError">The personal assistant is unavailable for this account.</text>
             <template v-if="available">
+                <AssistantMemory v-if="org" :key="org.orgId" :org-id="org.orgId" :revision="memoryRevision"
+                    :locked="locked" @access-lost="clearWorkspace" @open-source="openMemorySource" />
                 <view class="conversation-heading">
                     <text class="section-title">Conversations</text>
                     <button class="new-chat" :disabled="locked || conversations.length >= 20" @click="newConversation">New chat</button>
@@ -317,12 +341,21 @@ async function deliver() {
                     </view>
                     <view class="transcript" aria-live="polite">
                         <view v-if="!turns.length && !pending" class="bubble">
-                            <text>Try “Which organizations do I manage?” or “When and where is the next workshop?” Use sample information.</text>
+                            <text>Try “When and where is the next workshop?” or “Draft a workshop called Intro to Python for 30 people.” Use sample information.</text>
                         </view>
                         <template v-for="turn in turns" :key="turn.turn_id">
-                            <view class="bubble prompt">{{ turn.prompt }}</view>
+                            <view :id="'assistant-turn-' + turn.turn_id" class="bubble prompt">{{ turn.prompt }}</view>
+                            <AssistantMemorySuggestion
+                                v-if="org && !turn.transient && /^i\s+always\s+prefer\s+/i.test(turn.prompt)"
+                                :key="conversation.id + ':' + turn.turn_id"
+                                :org-id="org.orgId" :conversation-id="conversation.id" :turn-id="turn.turn_id"
+                                :disabled="locked" @access-lost="clearWorkspace" @saved="memoryRevision++" />
                             <view class="bubble reply">
                                 <text>{{ turn.reply }}</text>
+                                <AssistantActivityDraft v-if="turn.draft?.kind === 'activity' && org" :draft="turn.draft" :organization="org.orgName"
+                                    :scope="{ orgId: org.orgId, conversationId: conversation.id, actionId: turn.turn_id }" />
+                                <AssistantDiscussionDraft v-if="turn.draft && turn.draft.kind !== 'activity' && org" :draft="turn.draft"
+                                    :scope="{ orgId: org.orgId, conversationId: conversation.id, actionId: turn.turn_id }" />
                                 <view v-if="turn.sources?.length" class="assistant-sources">
                                     <template v-for="source in turn.sources" :key="source.id">
                                         <button v-if="source.kind === 'activity'" class="activity-source"
@@ -344,6 +377,9 @@ async function deliver() {
                             </view>
                         </view>
                     </view>
+                    <text v-if="savedCount > 2" class="source-caption">
+                        Replies use up to eight recent saved turns within a text limit. Earlier messages stay in this chat.
+                    </text>
                     <text v-if="full" role="status">This conversation has reached 100 turns.</text>
                     <form v-else-if="!pending" class="assistant-composer" @submit="send">
                         <view class="composer-fields">
