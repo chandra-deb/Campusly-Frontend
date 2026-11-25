@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
+
+function loadApiConstants(env) {
+  const source = readFileSync(new URL('./api.constants.ts', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText.replaceAll('import.meta', '__meta');
+  const module = { exports: {} };
+  new Function('require', 'module', 'exports', '__meta', compiled)((specifier) => {
+    throw new Error(`Unexpected dependency: ${specifier}`);
+  }, module, module.exports, { env });
+  return module.exports;
+}
+
+test('packaged builds fall back to the resolvable public API host', () => {
+  // DCloud cloud packaging does not load .env files, so no VITE_API_BASE_URL
+  // is injected. The baked-in fallback must be the live API hostname.
+  const { API_CONFIG } = loadApiConstants({});
+  assert.equal(API_CONFIG.BASE_URL, 'https://api.nuistcams.icu/api');
+});
+
+test('an explicitly injected VITE_API_BASE_URL takes priority', () => {
+  const { API_CONFIG } = loadApiConstants({ VITE_API_BASE_URL: 'http://192.168.1.10:8000/api' });
+  assert.equal(API_CONFIG.BASE_URL, 'http://192.168.1.10:8000/api');
+});
+
+test('a trailing slash in the injected base URL is stripped', () => {
+  const { API_CONFIG } = loadApiConstants({ VITE_API_BASE_URL: 'https://api.nuistcams.icu/api/' });
+  assert.equal(API_CONFIG.BASE_URL, 'https://api.nuistcams.icu/api');
+});
