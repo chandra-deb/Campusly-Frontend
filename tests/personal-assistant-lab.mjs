@@ -227,8 +227,25 @@ try {
     await hasText(president, 'Replies use up to eight recent saved turns');
     const contextEvidence = await president.$('.transcript .reply:last-of-type');
     await contextEvidence.evaluate(element => element.scrollIntoView({ block: 'center' }));
-    await president.screenshot({ path: screenshot });
     console.log('PASS: bounded context recalls an older turn in the same conversation');
+    await president.locator('.memory-toggle').click();
+    await clickLabel(president, '.memory-save', 'Bullet points');
+    await hasText(president, 'Saved Bullet points.');
+    await president.locator('.memory .memory-toggle').click();
+    await president.locator('.memory .memory-toggle').click();
+    await president.locator('.saved-preference').wait();
+    assert.equal(await president.$eval('.saved-preference', item => item.textContent.trim()), 'Bullet points');
+    await (await president.$('.memory-body')).screenshot({ path: screenshot });
+    await switchWorkspace(president, 'Sample Debate Society');
+    await president.locator('.memory-toggle').click();
+    await (await findLabel(president, '.memory-save', 'Bullet points')).dispose();
+    assert.equal(await president.$('.saved-preference'), null);
+    await switchWorkspace(president, 'Sample Workshop Society');
+    await president.locator('.memory-toggle').click();
+    await president.locator('.memory-remove').click();
+    await president.locator('.uni-modal__btn_primary').click();
+    await hasText(president, 'Removed Bullet points.');
+    console.log('PASS: explicit memory is durable, workspace-scoped and removable');
     console.log('PASS: create, rename, switch, organization isolation and targeted delete');
 } finally {
     await browser.close();

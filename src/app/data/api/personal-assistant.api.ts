@@ -135,3 +135,28 @@ export function confirmAssistantAction(scope: AssistantActionScope, preview: Ass
         timeout: 8000,
     });
 }
+
+export type MemoryKind = 'format' | 'detail' | 'tone';
+
+export interface AssistantPreference {
+    id: string;
+    kind: MemoryKind;
+    value: string;
+    source: { kind: 'manual' };
+    created_at: string;
+    updated_at: string;
+}
+
+export function listAssistantMemory(orgId: number) {
+    return request<AssistantPreference[]>({ url: `${base(orgId)}/memory` });
+}
+
+export function saveAssistantMemory(orgId: number, kind: MemoryKind, value: string) {
+    return request<AssistantPreference>({
+        url: `${base(orgId)}/memory`, method: 'POST', data: { kind, value },
+    });
+}
+
+export function removeAssistantMemory(orgId: number, id: string) {
+    return request<void>({ url: `${base(orgId)}/memory/${encodeURIComponent(id)}`, method: 'DELETE' });
+}
