@@ -138,11 +138,14 @@ export function confirmAssistantAction(scope: AssistantActionScope, preview: Ass
 
 export type MemoryKind = 'format' | 'detail' | 'tone';
 
-export interface AssistantPreference {
-    id: string;
+export interface MemoryChoice {
     kind: MemoryKind;
     value: string;
-    source: { kind: 'manual' };
+}
+
+export interface AssistantPreference extends MemoryChoice {
+    id: string;
+    source: { kind: 'manual' } | { kind: 'chat_suggestion'; conversation_id: string; turn_id: string };
     created_at: string;
     updated_at: string;
 }
@@ -166,5 +169,22 @@ export function updateAssistantMemory(orgId: number, item: AssistantPreference, 
         url: `${base(orgId)}/memory/${encodeURIComponent(item.id)}`,
         method: 'PATCH',
         data: { kind: item.kind, value, expected_updated_at: item.updated_at },
+    });
+}
+
+
+function suggestionUrl(orgId: number, conversationId: string, turnId: string) {
+    return `${conversationUrl(orgId, conversationId)}/memory-suggestions/${encodeURIComponent(turnId)}`;
+}
+
+export function previewMemorySuggestion(orgId: number, conversationId: string, turnId: string) {
+    return request<{ suggestion: MemoryChoice | null }>({
+        url: suggestionUrl(orgId, conversationId, turnId),
+    });
+}
+
+export function acceptMemorySuggestion(orgId: number, conversationId: string, turnId: string, choice: MemoryChoice) {
+    return request<AssistantPreference>({
+        url: suggestionUrl(orgId, conversationId, turnId), method: 'POST', data: choice,
     });
 }

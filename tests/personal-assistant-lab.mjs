@@ -267,7 +267,6 @@ try {
     await clickLabel(president, '.memory-option', 'Expanded');
     await president.locator('.memory-apply').click();
     await hasText(president, 'Updated to Expanded.');
-    await (await president.$('.memory-body')).screenshot({ path: screenshot });
     await createConversation(president, 6);
     await send(president, 'Give me a workshop checklist');
     await hasText(president, '5. Plan who will help if participants need equipment.');
@@ -280,6 +279,66 @@ try {
     await hasText(president, '4. Draft a reminder for participants.');
     assert.equal(await president.$eval('.transcript .reply', item => item.textContent.includes('5. Plan')), false);
     console.log('PASS: owner inspects, edits, and removes a preference with visible reply changes');
+    async function checkPreferenceMessage(prompt) {
+        const message = await president.waitForFunction(text => [...document.querySelectorAll('.transcript .prompt')]
+            .find(item => item.textContent.trim() === text)?.nextElementSibling?.querySelector('.suggest-preference'),
+            {}, prompt);
+        await message.asElement().click();
+        await message.dispose();
+    }
+
+    await createConversation(president, 8);
+    await rename(president, 'Reply style source');
+    const temporary = 'I always prefer bullet points for today.';
+    const sensitive = 'I always prefer synthetic@example.test for reminders.';
+    for (const prompt of [temporary, sensitive]) {
+        await send(president, prompt);
+        await checkPreferenceMessage(prompt);
+        await president.waitForFunction(text => [...document.querySelectorAll('.transcript .prompt')]
+            .find(item => item.textContent.trim() === text)?.nextElementSibling?.innerText
+            .includes('No supported lasting preference found'), {}, prompt);
+        assert.equal(await president.$('.suggestion-review'), null);
+    }
+
+    const durable = 'I always prefer bullet points.';
+    await send(president, durable);
+    await checkPreferenceMessage(durable);
+    await president.locator('.suggestion-review').wait();
+    await (await president.$('.suggestion-review')).screenshot({ path: screenshot });
+    await president.locator('.reject-preference').click();
+    await hasText(president, 'Suggestion dismissed.');
+    assert.equal(await president.$('.saved-preference'), null);
+
+    await createConversation(president, 9);
+    await rename(president, 'Review checklist');
+    await send(president, 'Give me a workshop checklist');
+    await hasText(president, '1. Confirm the room, time and capacity.');
+    await clickLabel(president, '.conversation-item', 'Reply style source');
+    await checkPreferenceMessage(durable);
+    await president.locator('.accept-preference').click();
+    await hasText(president, 'From a chat suggestion');
+    await clickLabel(president, '.memory-save', 'Direct');
+    await hasText(president, 'Saved Direct.');
+
+    await createConversation(president, 10);
+    await send(president, 'Give me a workshop checklist');
+    await hasText(president, '• Confirm the room, time and capacity.');
+    await president.locator('.memory-source').click();
+    await (await findLabel(president, '.conversation-item.selected', 'Reply style source')).dispose();
+    await hasText(president, durable);
+    await assistantIdle(president);
+    await president.locator('.delete-chat').click();
+    await president.locator('.uni-modal__btn_primary').click();
+    await president.waitForFunction(() => [...document.querySelectorAll('.saved-preference')]
+        .map(item => item.textContent.trim()).join(',') === 'Direct');
+    assert.equal(await president.$('.memory-source'), null);
+
+    await createConversation(president, 10);
+    await send(president, 'Give me a workshop checklist');
+    await hasText(president, '1. Confirm the room, time and capacity.');
+    await hasText(president, 'Start with these steps.');
+    assert.equal(await president.$eval('.transcript .reply', item => item.textContent.includes('• Confirm')), false);
+    console.log('PASS: suggestions are reviewed, scoped, and erased with their source chat');
     console.log('PASS: create, rename, switch, organization isolation and targeted delete');
 } finally {
     await browser.close();
