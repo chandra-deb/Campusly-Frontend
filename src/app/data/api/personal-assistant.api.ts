@@ -160,3 +160,11 @@ export function saveAssistantMemory(orgId: number, kind: MemoryKind, value: stri
 export function removeAssistantMemory(orgId: number, id: string) {
     return request<void>({ url: `${base(orgId)}/memory/${encodeURIComponent(id)}`, method: 'DELETE' });
 }
+
+export function updateAssistantMemory(orgId: number, item: AssistantPreference, value: string) {
+    return request<AssistantPreference>({
+        url: `${base(orgId)}/memory/${encodeURIComponent(item.id)}`,
+        method: 'PATCH',
+        data: { kind: item.kind, value, expected_updated_at: item.updated_at },
+    });
+}
