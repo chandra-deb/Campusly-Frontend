@@ -44,27 +44,96 @@ async function send(page, prompt) {
     await page.locator('.assistant-composer .send').click();
 }
 
+function findLabel(page, selector, label) {
+    return page.waitForFunction((query, text) => [...document.querySelectorAll(query)].find(element =>
+        element.textContent.trim() === text && element.getClientRects().length &&
+        !element.hasAttribute('disabled') && element.getAttribute('aria-disabled') !== 'true'
+    ), {}, selector, label);
+}
+
+async function clickLabel(page, selector, label) {
+    const item = await findLabel(page, selector, label);
+    try {
+        await item.asElement().click();
+    } finally {
+        await item.dispose();
+    }
+}
+
+function assistantIdle(page) {
+    return page.waitForFunction(() => ![...document.querySelectorAll('uni-modal')]
+        .some(modal => modal.getClientRects().length) &&
+        !document.body.innerText.includes('Updating conversations…') &&
+        !document.body.innerText.includes('Preparing reply…'));
+}
+
+async function createConversation(page, count) {
+    await assistantIdle(page);
+    await page.locator('.new-chat').click();
+    await page.waitForFunction(expected => document.querySelectorAll('.conversation-item').length === expected, {}, count);
+    await (await findLabel(page, '.conversation-item.selected', 'New conversation')).dispose();
+    await assistantIdle(page);
+}
+
+async function rename(page, title) {
+    await page.locator('.rename-chat').click();
+    await page.locator('.uni-modal__textarea').fill(title);
+    await page.locator('.uni-modal__btn_primary').click();
+    await (await findLabel(page, '.conversation-item.selected', title)).dispose();
+    await assistantIdle(page);
+}
+
+async function switchWorkspace(page, name) {
+    await page.locator('.workspace-picker').click();
+    await clickLabel(page, '.workspace-option', name);
+    await hasText(page, name + ' · Private chat');
+    await assistantIdle(page);
+}
+
 try {
     const president = await open(actors[0], dashboard);
     await president.locator('.assistant-entry').click();
-    await hasText(president, 'Sample Workshop Society · Private chat');
+    await president.locator('.new-chat').wait();
+    const workshopIsOpen = await president.$eval('.workspace-row', row =>
+        row.textContent.includes('Sample Workshop Society · Private chat'));
+    if (!workshopIsOpen) await switchWorkspace(president, 'Sample Workshop Society');
+    await createConversation(president, 1);
     await send(president, 'Give me a workshop checklist');
     await hasText(president, '4. Draft a reminder for participants.');
-    await president.reload({ waitUntil: 'domcontentloaded' });
+    await rename(president, 'Workshop plan');
+
+    await createConversation(president, 2);
+    await rename(president, 'Debate prep');
+    assert.equal(await president.$('.transcript .reply'), null);
+    const debatePrompt = 'Plan the debate';
+    await send(president, debatePrompt);
+    await hasText(president, 'This local demo can show how a complete reply arrives.');
+    assert.equal(await president.$eval('.transcript .prompt', element => element.textContent.trim()), debatePrompt);
+    await clickLabel(president, '.conversation-item', 'Workshop plan');
     await hasText(president, '4. Draft a reminder for participants.');
-    await send(president, 'Can you explain the second step?');
-    await hasText(president, 'The second step is to assign a host and a check-in lead.');
-    assert.equal(await president.$$eval('.transcript .reply', replies => replies.length), 2);
-    await president.waitForFunction(() => document.querySelector('.assistant-composer textarea')?.value === '');
+    assert.equal(await president.$$eval('.transcript .reply', replies => replies.length), 1);
     await president.screenshot({ path: screenshot, fullPage: true });
+
+    await switchWorkspace(president, 'Sample Debate Society');
+    assert.equal(await president.$('.conversation-item'), null);
+    assert.equal(await president.$('.transcript .prompt'), null);
+    await switchWorkspace(president, 'Sample Workshop Society');
+    await clickLabel(president, '.conversation-item', 'Workshop plan');
+    await hasText(president, '4. Draft a reminder for participants.');
 
     await president.locator('.delete-chat').click();
     await president.locator('.uni-modal__btn_primary').click();
-    await president.locator('.start-chat').click();
-    await president.locator('.assistant-composer textarea').wait();
-    assert.equal(await president.$('.transcript .reply'), null);
-    assert.equal(await president.$('.transcript .prompt'), null);
-    console.log('PASS: saved history on reload, bounded follow-up, permanent deletion and empty replacement');
+    await (await findLabel(president, '.conversation-item.selected', 'Debate prep')).dispose();
+    await assistantIdle(president);
+    await hasText(president, 'This local demo can show how a complete reply arrives.').catch(async error => {
+        console.error('After targeted delete:', await president.evaluate(() => document.body.innerText.slice(0, 500)));
+        throw error;
+    });
+    assert.equal(await president.$eval('.transcript .prompt', element => element.textContent.trim()), debatePrompt);
+    assert.deepEqual(await president.$$eval('.conversation-item', items => items.map(item => item.textContent.trim())),
+        ['Debate prep']);
+    assert.equal(await president.$$eval('.transcript .reply', replies => replies.length), 1);
+    console.log('PASS: create, rename, switch, organization isolation and targeted delete');
 } finally {
     await browser.close();
 }

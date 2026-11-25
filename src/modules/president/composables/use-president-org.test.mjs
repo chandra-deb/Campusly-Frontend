@@ -64,3 +64,19 @@ test('load remembers the shortcut only when the user still has a president role'
   assert.equal(noOrg, null);
   assert.equal(student.calls.remembered, 0);
 });
+
+test('switching workspace uses active president roles and rejects an unrelated org', async () => {
+  const { mod } = loadOrg({ roles: [
+    { org_id: 1, org_name: 'Robotics', role: 'PRESIDENT', is_active: true },
+    { org_id: 2, org_name: 'Debate', role: 'PRESIDENT', is_active: true },
+    { org_id: 3, org_name: 'Inactive', role: 'PRESIDENT', is_active: false },
+    { org_id: 4, org_name: 'Volunteer', role: 'VOLUNTEER', is_active: true },
+  ] });
+  const workspace = mod.usePresidentOrg();
+  await workspace.load();
+  assert.equal(workspace.org.value.orgId, 1);
+  assert.equal(JSON.stringify(workspace.workspaces.value.map(org => org.orgId)), '[1,2]');
+  assert.equal(workspace.selectOrganization(2).orgName, 'Debate');
+  assert.equal(workspace.selectOrganization(3), null);
+  assert.equal(workspace.org.value.orgId, 2);
+});

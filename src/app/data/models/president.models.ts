@@ -42,15 +42,17 @@ export function mapStudentOrganizationActivities(raw: unknown): StudentOrganizat
         total: Number(source.total ?? items.length),
     };
 }
+export function getActivePresidentRoles(rawRoles: unknown): OrgRoleSummary[] {
+    if (!Array.isArray(rawRoles)) return [];
+    return rawRoles.flatMap((item) => {
+        const role = item as Partial<OrgRoleSummary> | null;
+        const id = Number(role?.org_id);
+        if (role?.role !== 'PRESIDENT' || role.is_active !== true || !Number.isSafeInteger(id) || id <= 0) return [];
+        return [{ org_id: id, org_name: String(role.org_name ?? ''), role: 'PRESIDENT', is_active: true }];
+    });
+}
 export function getActivePresidentRole(rawRoles: unknown): OrgRoleSummary | null {
-    if (!Array.isArray(rawRoles)) return null;
-    const role = rawRoles.find((item) => {
-        const r = item as Record<string, unknown>;
-        return r?.role === 'PRESIDENT' && r?.is_active === true;
-    }) as Partial<OrgRoleSummary> | undefined;
-    return role && Number.isFinite(Number(role.org_id)) ? {
-        org_id: Number(role.org_id), org_name: String(role.org_name ?? ''), role: 'PRESIDENT', is_active: true,
-    } : null;
+    return getActivePresidentRoles(rawRoles)[0] ?? null;
 }
 export type ActivityStatusFilter = 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
 export interface PresidentActivitySession { id: number; activity_id: number; session_number: number; session_date: string; start_time: string; end_time: string; location?: string; status: string }
