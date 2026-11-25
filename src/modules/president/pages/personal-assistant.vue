@@ -25,7 +25,8 @@ const pending = ref<AssistantPrompt | null>(null);
 const conversations = ref<AssistantConversationSummary[]>([]);
 const conversation = ref<AssistantConversation | null>(null);
 const turns = computed(() => conversation.value?.turns ?? []);
-const full = computed(() => turns.value.filter(turn => !turn.transient).length >= 100);
+const savedCount = computed(() => turns.value.filter(turn => !turn.transient).length);
+const full = computed(() => savedCount.value >= 100);
 const promptTooLong = computed(() => new TextEncoder().encode(draft.value.trim()).length > 2000);
 const locked = computed(() => updating.value || sending.value);
 let active = true;
@@ -350,6 +351,9 @@ async function deliver() {
                             </view>
                         </view>
                     </view>
+                    <text v-if="savedCount > 2" class="source-caption">
+                        Replies use up to eight recent saved turns within a text limit. Earlier messages stay in this chat.
+                    </text>
                     <text v-if="full" role="status">This conversation has reached 100 turns.</text>
                     <form v-else-if="!pending" class="assistant-composer" @submit="send">
                         <view class="composer-fields">
