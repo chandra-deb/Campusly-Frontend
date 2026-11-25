@@ -20,7 +20,9 @@ export function useAssistantAction(scope: AssistantActionScope) {
             preview.value = await previewAssistantAction(scope, action);
         } catch (failure) {
             error.value = failure instanceof ApiError && (failure.statusCode === 401 || failure.statusCode === 403)
-                ? 'Your current permissions do not allow this action.' : 'Could not prepare the review. Check the draft and retry.';
+                ? 'Your current permissions do not allow this action.'
+                : failure instanceof ApiError && failure.statusCode === 404 ? 'Open the activity discussion and check your membership.'
+                    : 'Could not prepare the review. Check the draft and retry.';
         } finally {
             busy.value = false;
         }
@@ -50,7 +52,7 @@ export function useAssistantAction(scope: AssistantActionScope) {
                 uncertain.value = false;
                 preview.value = null;
                 error.value = 'Your current permissions do not allow this action.';
-            } else if (failure instanceof ApiError && failure.statusCode === 409) {
+            } else if (failure instanceof ApiError && (failure.statusCode === 404 || failure.statusCode === 409)) {
                 uncertain.value = false;
                 preview.value = null;
                 error.value = 'Please review the action again before confirming.';
