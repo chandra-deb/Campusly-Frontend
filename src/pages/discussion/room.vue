@@ -39,7 +39,8 @@
           <text class="empty-title">No messages yet</text>
         </view>
         <view v-for="message in room.allMessages.value" :id="'msg-' + message.id" :key="message.id"
-          :data-sequence="message.delivery ? undefined : message.sequence">
+          :data-sequence="message.delivery ? undefined : message.sequence"
+          :class="{ 'receipt-message': message.id === receivedMessageId }">
           <discussion-message
             :message="message"
             :mine="!message.senderId || message.senderId === studentId"
@@ -106,6 +107,7 @@ import { useDiscussionRoom } from '@/modules/discussion/composables/use-discussi
 
 const activityId = ref(0);
 const manage = ref(false);
+const receivedMessageId = ref('');
 const draft = ref('');
 const noticeDraft = ref('');
 const noticeOpen = ref(false);
@@ -147,7 +149,13 @@ function observeTimeline() {
     observer?.disconnect();
     const pane = timeline();
     if (!visible || !pane || typeof IntersectionObserver === 'undefined') return;
-    if (following) pane.scrollTop = pane.scrollHeight;
+    const receiptMessage = receivedMessageId.value && document.getElementById('msg-' + receivedMessageId.value);
+    if (receiptMessage && following) {
+        following = false;
+        receiptMessage.scrollIntoView({ block: 'nearest' });
+    } else if (following) {
+        pane.scrollTop = pane.scrollHeight;
+    }
     observer = new IntersectionObserver(entries => {
         if (!visible || document.hidden) return;
         for (const entry of entries) {
@@ -170,6 +178,8 @@ function syncVisibility() {
 onLoad(options => {
     activityId.value = Number(options?.activityId ?? 0);
     manage.value = options?.manage === '1';
+    const messageId = options?.messageId ?? '';
+    if (/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(messageId)) receivedMessageId.value = messageId;
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', syncVisibility);
 });
 onShow(() => {
@@ -278,6 +288,7 @@ button { margin: 0; min-height: 36px; }
 .manager-tools, .reply-target, .modal-actions, .composer-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .tool-btn--danger { color: $primary-dark; background: #fdecee; }
 .message-list { flex: 1; min-height: 0; overflow-y: auto; background: $surface; border-radius: 12px; padding: 8px 12px; overscroll-behavior: contain; }
+.receipt-message { outline: 2px solid #b42332; outline-offset: -2px; border-radius: 8px; }
 .empty-state, .state-card { padding: 20px; color: $text-secondary; background: $surface; border-radius: 12px; }
 .state-title, .state-copy, .modal-copy, .audience-copy { display: block; margin-bottom: 8px; }
 .state-title, .modal-title { font-weight: 800; }
