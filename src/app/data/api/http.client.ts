@@ -13,6 +13,7 @@ export interface RequestOptions {
     header?: Record<string, string>;
     skipAuth?: boolean;
     retryOnUnauthorized?: boolean;
+    timeout?: number;
 }
 
 export class ApiError extends Error {
@@ -46,7 +47,7 @@ function requestRaw<T>(options: RequestOptions, token?: string): Promise<HttpRes
             url: toAbsoluteUrl(options.url),
             method: (options.method ?? 'GET') as UniApp.RequestOptions['method'],
             data: options.data,
-            timeout: API_CONFIG.REQUEST_TIMEOUT_MS,
+            timeout: options.timeout ?? API_CONFIG.REQUEST_TIMEOUT_MS,
             header: {
                 'Content-Type': 'application/json',
                 ...(token ? { Authorization: `Bearer ${token}` } : {}),
