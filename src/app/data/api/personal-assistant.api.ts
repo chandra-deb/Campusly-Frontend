@@ -5,9 +5,18 @@ export interface AssistantPrompt {
     prompt: string;
 }
 
+export interface AssistantActivityDraft {
+    kind: 'activity';
+    title: string;
+    description: string;
+    activity_type: 'GENERAL' | 'COMPETITION' | 'WORKSHOP' | 'SEMINAR' | 'VOLUNTEER';
+    capacity: string;
+}
+
 export interface AssistantTurn extends AssistantPrompt {
     reply: string;
     transient?: boolean;
+    draft?: AssistantActivityDraft;
     sources?: { kind: 'organization' | 'activity'; id: number; label: string; current?: boolean }[];
 }
 
@@ -59,6 +68,54 @@ export function askAssistant(orgId: number, id: string, turn: AssistantPrompt) {
         url: `${conversationUrl(orgId, id)}/reply`,
         method: 'POST',
         data: { ...turn, campusly: true },
+        timeout: 8000,
+    });
+}
+
+export interface CreateActivityAction {
+    kind: 'create_activity';
+    title: string;
+    description: string;
+    activity_type: AssistantActivityDraft['activity_type'];
+    capacity: number | null;
+}
+
+export type AssistantAction = CreateActivityAction;
+
+export interface AssistantActionPreview {
+    approval: string;
+    action: AssistantAction;
+    organization: string;
+    expires_at: number;
+}
+
+export interface AssistantActionReceipt {
+    action_id: string;
+    kind: AssistantAction['kind'];
+    activity_id: number;
+    result_id: string;
+}
+
+export interface AssistantActionScope {
+    orgId: number;
+    conversationId: string;
+    actionId: string;
+}
+
+export function previewAssistantAction(scope: AssistantActionScope, action: AssistantAction) {
+    return request<AssistantActionPreview>({
+        url: `${conversationUrl(scope.orgId, scope.conversationId)}/actions/preview`,
+        method: 'POST',
+        data: { action_id: scope.actionId, action },
+        timeout: 8000,
+    });
+}
+
+export function confirmAssistantAction(scope: AssistantActionScope, preview: AssistantActionPreview) {
+    return request<AssistantActionReceipt>({
+        url: `${conversationUrl(scope.orgId, scope.conversationId)}/actions/confirm`,
+        method: 'POST',
+        data: { action_id: scope.actionId, action: preview.action, approval: preview.approval },
         timeout: 8000,
     });
 }
