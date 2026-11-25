@@ -317,7 +317,7 @@ async function deliver() {
                     </view>
                     <view class="transcript" aria-live="polite">
                         <view v-if="!turns.length && !pending" class="bubble">
-                            <text>Try “Which organizations do I manage?” or “When and where is the next workshop?” Use sample information.</text>
+                            <text>Try “When and where is the next workshop?” or “How many registered for the next workshop?” Use sample information.</text>
                         </view>
                         <template v-for="turn in turns" :key="turn.turn_id">
                             <view class="bubble prompt">{{ turn.prompt }}</view>
