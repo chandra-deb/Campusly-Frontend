@@ -7,6 +7,8 @@ export interface AssistantPrompt {
 
 export interface AssistantTurn extends AssistantPrompt {
     reply: string;
+    transient?: boolean;
+    sources?: { kind: 'organization' | 'activity'; id: number; label: string; current?: boolean }[];
 }
 
 export interface AssistantConversationSummary {
@@ -56,7 +58,7 @@ export function askAssistant(orgId: number, id: string, turn: AssistantPrompt) {
     return request<AssistantTurn>({
         url: `${conversationUrl(orgId, id)}/reply`,
         method: 'POST',
-        data: turn,
+        data: { ...turn, campusly: true },
         timeout: 8000,
     });
 }
