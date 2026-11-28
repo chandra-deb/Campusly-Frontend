@@ -4,6 +4,11 @@ import { onHide, onShow } from '@dcloudio/uni-app';
 import { Html5Qrcode, Html5QrcodeSupportedFormats, type CameraCapabilities } from 'html5-qrcode';
 import { parseAttendanceScanQuery } from '@/app/core/utils/attendance-links';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { scanQrCode } from '@/app/core/services/native-scanner.service';
+
+// APP-PLUS exposes the native 5+ runtime; H5 browsers do not. The native
+// scanner handles the Android runtime permission prompt itself.
+const isAppPlus = typeof plus !== 'undefined';
 
 const isVisible = ref(false);
 const mounted = ref(false);
@@ -11,6 +16,9 @@ const disposed = ref(false);
 const cameraError = ref(false);
 const scannerStarting = ref(false);
 const scanError = ref('');
+const nativeBusy = ref(false);
+const nativeError = ref('');
+const nativeLaunched = ref(false);
 /** Set once a valid QR is handled so a repeat decode cannot mark twice. */
 const handled = ref(false);
 /** Set when leaving the page so a lifecycle re-show cannot restart the camera. */
@@ -302,6 +310,31 @@ async function handleScan(decodedText: string): Promise<void> {
     });
 }
 
+/** Android path: hand the camera to the native scanner, then reuse handleScan. */
+async function runNativeScan(): Promise<void> {
+    if (nativeBusy.value || handled.value || leaving.value || disposed.value) {
+        return;
+    }
+    nativeBusy.value = true;
+    nativeError.value = '';
+    try {
+        const outcome = await scanQrCode();
+        if (disposed.value || leaving.value || handled.value) {
+            return;
+        }
+        if (outcome.status === 'success') {
+            void handleScan(outcome.text);
+        } else if (outcome.status === 'error') {
+            nativeError.value = `${outcome.message} — allow camera access and try again.`;
+        }
+        // A cancel simply returns to this page; the button remains available.
+    } finally {
+        if (!disposed.value) {
+            nativeBusy.value = false;
+        }
+    }
+}
+
 function retry(): void {
     cameraError.value = false;
     scanError.value = '';
@@ -325,6 +358,10 @@ function goBack(): void {
 }
 
 watch(scannerEligible, (eligible) => {
+    // The native scanner owns the camera on APP; never open html5-qrcode there.
+    if (isAppPlus) {
+        return;
+    }
     if (eligible) {
         void startScanner();
     } else {
@@ -337,6 +374,12 @@ onShow(() => {
     setPullRefreshDisabled(true);
     if (!disposed.value) {
         isVisible.value = true;
+    }
+    // Launch once on first entry; returning from the native camera must not
+    // immediately reopen it. The on-screen button covers further scans.
+    if (isAppPlus && !nativeLaunched.value && !disposed.value) {
+        nativeLaunched.value = true;
+        void runNativeScan();
     }
 });
 onHide(() => {
@@ -357,6 +400,7 @@ onUnmounted(() => {
     <!-- Edge-to-edge camera feed: the whole viewport is the scannable area. -->
     <view class="attendance-scan-page">
         <view
+            v-if="!isAppPlus"
             class="qr-card"
             @touchstart="onTouchStart"
             @touchmove="onTouchMove"
@@ -371,6 +415,15 @@ onUnmounted(() => {
                 <text class="camera-notice-text">Camera unavailable — allow camera access to scan the volunteer's QR.</text>
                 <button class="retry-btn" @click="retry">Retry</button>
             </view>
+        </view>
+        <!-- APP-PLUS: native camera + Android permission prompt. -->
+        <view v-if="isAppPlus" class="native-scan-panel">
+            <text class="native-scan-title">Scan the volunteer's QR</text>
+            <text class="native-camera-note">Allow camera access when Android asks.</text>
+            <button class="retry-btn" :disabled="nativeBusy" @click="runNativeScan">
+                {{ nativeBusy ? 'Opening camera…' : (nativeError ? 'Try again' : 'Scan QR code') }}
+            </button>
+            <text v-if="nativeError" class="native-scan-error">{{ nativeError }}</text>
         </view>
         <!-- Floating controls stay above the camera without shrinking the preview. -->
         <view v-if="scanError" class="scan-error" role="alert">
@@ -459,6 +512,43 @@ onUnmounted(() => {
     padding: $spacing-md;
     box-sizing: border-box;
     background: #ffffff;
+}
+
+.native-scan-panel {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: $spacing-sm;
+    padding: $spacing-lg;
+    box-sizing: border-box;
+    background: #ffffff;
+}
+
+.native-scan-title {
+    font-size: $h3-size;
+    font-weight: 700;
+    color: $text-primary;
+    text-align: center;
+}
+
+.native-camera-note {
+    font-size: $body-md-size;
+    color: $text-secondary;
+    text-align: center;
+}
+
+.native-scan-error {
+    font-size: $body-md-size;
+    color: #991b1b;
+    text-align: center;
+}
+
+.retry-btn:disabled {
+    opacity: 0.5;
 }
 
 .loading-text,

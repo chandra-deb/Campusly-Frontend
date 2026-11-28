@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onHide, onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { Html5Qrcode } from 'html5-qrcode';
+import { scanQrCode } from '@/app/core/services/native-scanner.service';
 import { ApiError } from '@/app/data/api/http.client';
 import {
     getVolunteerSpecialStatus,
@@ -18,6 +19,9 @@ import {
 } from '@/app/data/models/special-check.models';
 
 type ScanPhase = 'loading' | 'ready' | 'no-permission' | 'error';
+
+/** APP-PLUS uses the native scanner; H5 keeps the html5-qrcode preview. */
+const isAppPlus = typeof plus !== 'undefined';
 
 /** One row of the local "Recently Marked" feed — built from this device's marks. */
 interface MarkedEntry {
@@ -273,6 +277,34 @@ async function handleScan(decodedText: string): Promise<void> {
     }
 }
 
+/** Android path: native camera scan feeding the same preview/confirm flow. */
+async function runNativeScan(): Promise<void> {
+    if (!canMark.value || actionBusy.value || disposed.value) {
+        return;
+    }
+    scanBusy.value = true;
+    scanError.value = '';
+    try {
+        const outcome = await scanQrCode();
+        if (disposed.value || !isVisible.value) {
+            return;
+        }
+        if (outcome.status === 'success') {
+            // handleScan has its own busy guard; release ours first or it
+            // would reject the result as "already scanning".
+            scanBusy.value = false;
+            await handleScan(outcome.text);
+        } else if (outcome.status === 'error') {
+            scanError.value = `${outcome.message} — allow camera access and try again.`;
+        }
+        // A cancel returns to this page; the button stays available.
+    } finally {
+        if (!disposed.value) {
+            scanBusy.value = false;
+        }
+    }
+}
+
 // --- Status load + 3s poll while visible ---
 
 async function loadStatus(): Promise<void> {
@@ -395,6 +427,10 @@ async function runManualSearch(query: string): Promise<void> {
 }
 
 watch(scannerEligible, (eligible) => {
+    // The native scanner owns the camera on APP; never open html5-qrcode there.
+    if (isAppPlus) {
+        return;
+    }
     if (eligible) void startScanner();
     else void stopScanner();
 }, { flush: 'sync' });
@@ -651,7 +687,14 @@ onUnmounted(() => {
 
                     <!-- SCANNER -->
                     <view v-else class="qr-section">
-                        <view class="qr-card">
+                        <view v-if="isAppPlus" class="native-scan-card">
+                            <text class="native-scan-title">Scan a student QR</text>
+                            <text class="native-camera-note">Allow camera access when Android asks.</text>
+                            <button class="gradient-btn" :disabled="actionBusy" @click="runNativeScan">
+                                {{ scanBusy ? 'Opening camera…' : 'Scan student QR' }}
+                            </button>
+                        </view>
+                        <view v-if="!isAppPlus" class="qr-card">
                             <view v-if="!cameraError" id="special-check-qr-reader" class="scanner-container" />
                             <view v-if="scannerStarting" class="scanner-loading">
                                 <view class="spinner" />
@@ -924,6 +967,30 @@ onUnmounted(() => {
     flex-direction: column;
     align-items: stretch;
     padding: 0;
+}
+
+// APP-PLUS native scanner entry point (Android camera permission is native).
+.native-scan-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: $spacing-sm;
+    padding: $spacing-lg;
+    box-sizing: border-box;
+    background: #ffffff;
+}
+
+.native-scan-title {
+    font-size: $h3-size;
+    font-weight: 700;
+    color: $text-primary;
+    text-align: center;
+}
+
+.native-camera-note {
+    font-size: $body-md-size;
+    color: $text-secondary;
+    text-align: center;
 }
 
 // Edge-to-edge camera preview pinned to the top of the screen.
