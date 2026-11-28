@@ -44,6 +44,18 @@
             "ios" : {
                 "dSYMs" : false
             },
+            /* App图标：不配置时 DCloud 云打包会使用默认的绿色 H 图标，
+               启动界面也会回退到该图标。路径相对于项目根目录。 */
+            "icons" : {
+                "android" : {
+                    "ldpi" : "src/static/app-icons/icon-48.png",
+                    "mdpi" : "src/static/app-icons/icon-48.png",
+                    "hdpi" : "src/static/app-icons/icon-72.png",
+                    "xhdpi" : "src/static/app-icons/icon-96.png",
+                    "xxhdpi" : "src/static/app-icons/icon-144.png",
+                    "xxxhdpi" : "src/static/app-icons/icon-192.png"
+                }
+            },
             /* SDK配置 */
             "sdkConfigs" : {}
         }
