@@ -164,6 +164,7 @@ const registrationCloseTimestamp = computed(() => {
 });
 
 const registrationScheduleError = computed(() => {
+  if (activity.value?.entry_mode === 'WALK_IN') return '';
   const closeValue = activity.value?.registration_close;
   if (!closeValue) return 'Registration close time is missing. Update the activity schedule before adding sessions.';
   if (registrationCloseTimestamp.value === null) return 'Registration close time is invalid. Update the activity schedule before adding sessions.';
@@ -481,7 +482,7 @@ onUnload(() => {
 
     <template v-else>
       <view class="head">
-        <view class="heading-copy"><text class="title">{{ activity?.title || 'Manage activity' }}</text><text class="tag">{{ activity?.status }}</text></view>
+        <view class="heading-copy"><text class="title">{{ activity?.title || 'Manage activity' }}</text><text class="tag">{{ activity?.status }}</text><text v-if="activity?.entry_mode === 'WALK_IN'" class="walk-in-badge">Walk-in</text></view>
         <up-button v-if="activity?.status === 'DRAFT'" type="primary" size="small" @click="publish">Publish</up-button>
       </view>
 
@@ -575,7 +576,11 @@ onUnload(() => {
             <up-icon name="close" color="#909193" size="20" @click="showForm = false" />
           </view>
 
-          <view class="registration-card" :class="{ 'registration-card-error': registrationScheduleError }">
+          <view v-if="activity?.entry_mode === 'WALK_IN'" class="walk-in-note">
+            <text class="registration-title">Walk-in check-in</text>
+            <text class="registration-note">Attendance is recorded at check-in. Sessions do not need a registration window.</text>
+          </view>
+          <view v-else class="registration-card" :class="{ 'registration-card-error': registrationScheduleError }">
             <text class="registration-title">Registration window</text>
             <text class="registration-line">Opens {{ formatRegistrationDateTime(activity?.registration_open) }}</text>
             <text class="registration-line">Closes {{ formatRegistrationDateTime(activity?.registration_close) }}</text>
@@ -635,7 +640,7 @@ onUnload(() => {
 
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
-.page{min-height:100vh;background:$background;padding:32rpx;display:flex;flex-direction:column;gap:20rpx;padding-bottom:56rpx}.head,.section-head,.session-head,.session-title-row,.attendance-line,.attendance-actions,.window-row,.window-live{display:flex;align-items:center;gap:14rpx}.head,.section-head,.session-head,.attendance-line,.window-row{justify-content:space-between}.heading-copy,.session-copy{display:flex;flex-direction:column;gap:6rpx;min-width:0}.title{font-size:36rpx;font-weight:800}.tag{font-size:20rpx;color:$primary}.links{display:flex;gap:12rpx}.section{font-weight:750;font-size:30rpx}.section-hint,.muted,.window-hint,.inline-loading{display:block;color:$text-secondary;font-size:22rpx;margin-top:4rpx}.session-card,.sheet{background:#fff;border-radius:$radius-md;padding:24rpx;display:flex;flex-direction:column;gap:16rpx;box-shadow:$shadow-ambient}.session-title{font-weight:750;font-size:28rpx}.phase{font-size:19rpx;padding:6rpx 12rpx;border-radius:20rpx;background:#f1f5f9;color:#64748b}.phase-live{background:#e7f7ee;color:#16834a}.phase-past{background:#f2f2f2;color:#737373}.edit-actions{display:flex;gap:8rpx;flex-shrink:0}.attendance-panel,.past-summary{border-top:1rpx solid #edf0f3;padding-top:16rpx;display:flex;flex-direction:column;gap:12rpx}.attendance-label{font-size:23rpx;color:$text-secondary}.attendance-value{font-size:24rpx;font-weight:700}.window-live{justify-content:flex-start;color:#18834d;font-size:22rpx}.live-dot{width:12rpx;height:12rpx;background:#20a45d;border-radius:50%}.attendance-actions{flex-wrap:wrap}.attendance-actions :deep(.u-button){margin:0}.window-list{border-top:1rpx solid #edf0f3;padding-top:8rpx;display:flex;flex-direction:column;gap:10rpx}.window-row{padding:8rpx 0}.window-name,.window-time{display:block}.window-name{font-size:23rpx;font-weight:650}.window-time{font-size:20rpx;color:$text-secondary;margin-top:4rpx}.stats-strip{display:flex;justify-content:space-between;gap:8rpx;color:$text-secondary;font-size:20rpx}.window-summary{font-size:20rpx;color:$text-secondary}.sheet{border-radius:24rpx 24rpx 0 0}.picker-field{display:flex;align-items:center;gap:14rpx;border:2rpx solid #e5e7eb;border-radius:16rpx;padding:18rpx 20rpx}.picker-label{font-size:24rpx;font-weight:700}.picker-value{flex:1;color:$text-secondary;font-size:24rpx}
+.page{min-height:100vh;background:$background;padding:32rpx;display:flex;flex-direction:column;gap:20rpx;padding-bottom:56rpx}.head,.section-head,.session-head,.session-title-row,.attendance-line,.attendance-actions,.window-row,.window-live{display:flex;align-items:center;gap:14rpx}.head,.section-head,.session-head,.attendance-line,.window-row{justify-content:space-between}.heading-copy,.session-copy{display:flex;flex-direction:column;gap:6rpx;min-width:0}.title{font-size:36rpx;font-weight:800}.tag{font-size:20rpx;color:$primary}.walk-in-badge{font-size:19rpx;padding:6rpx 12rpx;border-radius:20rpx;background:#e8f1ff;color:#1558a8;font-weight:700}.walk-in-note{background:#f3f8ff;border-radius:$radius-md;padding:20rpx;display:flex;flex-direction:column;gap:8rpx}.links{display:flex;gap:12rpx}.section{font-weight:750;font-size:30rpx}.section-hint,.muted,.window-hint,.inline-loading{display:block;color:$text-secondary;font-size:22rpx;margin-top:4rpx}.session-card,.sheet{background:#fff;border-radius:$radius-md;padding:24rpx;display:flex;flex-direction:column;gap:16rpx;box-shadow:$shadow-ambient}.session-title{font-weight:750;font-size:28rpx}.phase{font-size:19rpx;padding:6rpx 12rpx;border-radius:20rpx;background:#f1f5f9;color:#64748b}.phase-live{background:#e7f7ee;color:#16834a}.phase-past{background:#f2f2f2;color:#737373}.edit-actions{display:flex;gap:8rpx;flex-shrink:0}.attendance-panel,.past-summary{border-top:1rpx solid #edf0f3;padding-top:16rpx;display:flex;flex-direction:column;gap:12rpx}.attendance-label{font-size:23rpx;color:$text-secondary}.attendance-value{font-size:24rpx;font-weight:700}.window-live{justify-content:flex-start;color:#18834d;font-size:22rpx}.live-dot{width:12rpx;height:12rpx;background:#20a45d;border-radius:50%}.attendance-actions{flex-wrap:wrap}.attendance-actions :deep(.u-button){margin:0}.window-list{border-top:1rpx solid #edf0f3;padding-top:8rpx;display:flex;flex-direction:column;gap:10rpx}.window-row{padding:8rpx 0}.window-name,.window-time{display:block}.window-name{font-size:23rpx;font-weight:650}.window-time{font-size:20rpx;color:$text-secondary;margin-top:4rpx}.stats-strip{display:flex;justify-content:space-between;gap:8rpx;color:$text-secondary;font-size:20rpx}.window-summary{font-size:20rpx;color:$text-secondary}.sheet{border-radius:24rpx 24rpx 0 0}.picker-field{display:flex;align-items:center;gap:14rpx;border:2rpx solid #e5e7eb;border-radius:16rpx;padding:18rpx 20rpx}.picker-label{font-size:24rpx;font-weight:700}.picker-value{flex:1;color:$text-secondary;font-size:24rpx}
 
 .links {
   display: grid;

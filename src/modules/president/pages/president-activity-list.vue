@@ -606,6 +606,7 @@ onUnload(() => {
               <view class="row-top">
                 <text class="row-title">{{ item.title }}</text>
                 <text class="status-badge small" :class="item.status.toLowerCase()">{{ statusLabel(item.status) }}</text>
+                <text v-if="item.entry_mode === 'WALK_IN'" class="walk-in-badge">Walk-in</text>
               </view>
               <view class="meta-row">
                 <up-icon name="calendar" size="14" color="#999999" />
@@ -771,6 +772,7 @@ onUnload(() => {
 .status-badge.draft { background: #fff1db; color: #a45d00; }
 .status-badge.cancelled { background: #fdecea; color: #c62828; }
 .status-badge.small { padding: 5rpx 12rpx; font-size: 18rpx; }
+.walk-in-badge { flex-shrink: 0; padding: 5rpx 12rpx; border-radius: 999rpx; background: #e8f1ff; color: #1558a8; font-size: 18rpx; font-weight: 700; }
 .list-footer { align-self: center; }
 .list-end { padding: 8rpx 0 4rpx; color: $text-hint; font-size: 21rpx; text-align: center; }
 
