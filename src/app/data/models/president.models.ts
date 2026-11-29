@@ -1,4 +1,4 @@
-import { type AcademicLevel, unwrapApiPayload } from '@/app/data/models/activity.models';
+import { type AcademicLevel, type ActivityEntryMode, unwrapApiPayload } from '@/app/data/models/activity.models';
 
 export interface OrgRoleSummary { org_id: number; org_name: string; role: string; is_active: boolean }
 export interface StudentSearchResult {
@@ -54,7 +54,7 @@ export function getActivePresidentRole(rawRoles: unknown): OrgRoleSummary | null
 }
 export type ActivityStatusFilter = 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
 export interface PresidentActivitySession { id: number; activity_id: number; session_number: number; session_date: string; start_time: string; end_time: string; location?: string; status: string }
-export interface ActivityDetailWithSessions { id: number; title: string; status: string; registration_open?: string | null; registration_close?: string | null; sessions: PresidentActivitySession[] }
+export interface ActivityDetailWithSessions { id: number; title: string; status: string; entry_mode: ActivityEntryMode; registration_open?: string | null; registration_close?: string | null; sessions: PresidentActivitySession[] }
 export function mapActivityDetailWithSessions(raw: unknown): ActivityDetailWithSessions {
     const p = unwrapApiPayload<Record<string, unknown>>(raw) ?? {};
     const sessions = Array.isArray(p.sessions) ? p.sessions.map(mapSession).filter(Boolean) as PresidentActivitySession[] : [];
@@ -62,6 +62,7 @@ export function mapActivityDetailWithSessions(raw: unknown): ActivityDetailWithS
         id: Number(p.id ?? 0),
         title: String(p.title ?? ''),
         status: String(p.status ?? ''),
+        entry_mode: p.entry_mode === 'WALK_IN' ? 'WALK_IN' : 'REGISTERED',
         registration_open: p.registration_open == null ? null : String(p.registration_open),
         registration_close: p.registration_close == null ? null : String(p.registration_close),
         sessions,
@@ -74,7 +75,7 @@ function mapSession(raw: unknown): PresidentActivitySession | null {
 }
 export type QuestionType = 'text' | 'single_choice' | 'multiple_choice' | 'boolean' | 'url' | 'number';
 export interface CreateQuestionPayload { id: string; type: QuestionType; label: string; required: boolean; max_length?: number; options?: string[]; min?: number; max?: number }
-export interface CreateActivityPayload { org_id: number; title: string; description?: string; category?: string; type: string; required_platform_for_competition?: string; max_participants?: number; has_waitlist: boolean; waitlist_max?: number; registration_open: string; registration_close: string; priority_departments?: string[]; priority_academic_levels?: AcademicLevel[]; requires_approval: boolean; questionnaire_schema?: { questions: CreateQuestionPayload[] }; reviewer_emails?: string[] }
+export interface CreateActivityPayload { org_id: number; title: string; description?: string; category?: string; type: string; entry_mode?: ActivityEntryMode; required_platform_for_competition?: string; max_participants?: number; has_waitlist?: boolean; waitlist_max?: number; registration_open?: string; registration_close?: string; priority_departments?: string[]; priority_academic_levels?: AcademicLevel[]; requires_approval?: boolean; questionnaire_schema?: { questions: CreateQuestionPayload[] }; reviewer_emails?: string[] }
 export interface CreateSessionPayload { session_date: string; start_time: string; end_time: string; location?: string }
 export interface SessionMutationResponse { session_id: number; activity_id: number; status?: string; message?: string }
 export interface AttendanceRosterSummary { activity_id: number; activity_title: string; total_sessions: number; total_registered: number; sessions: Array<{ session_number: number; date: string; completed_count: number }> }

@@ -2,6 +2,7 @@ export type AcademicLevel = 'BACHELOR' | 'MASTER' | 'PHD';
 export type PriorityMode = 'NONE' | 'MAJOR' | 'ACADEMIC_LEVEL' | 'COMBINED';
 
 export type ActivityType = 'GENERAL' | 'WORKSHOP' | 'COMPETITION' | 'SEMINAR' | 'VOLUNTEER';
+export type ActivityEntryMode = 'REGISTERED' | 'WALK_IN';
 export type ActivityStatus = 'DRAFT' | 'PUBLISHED' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED' | 'CANCELLED';
 
 export type UserRegistrationState =
@@ -56,6 +57,7 @@ export interface ActivitySummary {
     location?: string | null;
     category?: string | null;
     type: ActivityType;
+    entry_mode: ActivityEntryMode;
     status: ActivityStatus;
     max_participants?: number | null;
     current_participants: number;
@@ -729,6 +731,7 @@ export function mapActivitySummary(raw: unknown): ActivitySummary {
         location: readNullableString(source.location),
         category: readNullableString(source.category),
         type: readEnum(source.type, ACTIVITY_TYPES, 'GENERAL'),
+        entry_mode: readEnum(source.entry_mode, ['REGISTERED', 'WALK_IN'] as const, 'REGISTERED'),
         status: readEnum(source.status, ACTIVITY_STATUSES, 'DRAFT'),
         max_participants: readNullableNumber(source.max_participants),
         current_participants: readNumber(source.current_participants),
