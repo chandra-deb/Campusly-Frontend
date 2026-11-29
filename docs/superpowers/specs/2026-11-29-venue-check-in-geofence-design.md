@@ -166,7 +166,7 @@ with optional `latitude?`, `longitude?`, `accuracy_m?`, `location_captured_at?`
 
 - **New `src/app/data/api/venues.api.ts`** — mirror
   `special-checks.api.ts`: `listVenues()`, `createVenue(payload)`,
-  `updateVenue(id, patch)`, `deactivateVenue(id)`; each uses `request()` and
+  `updateVenue(id, patch)`; each uses `request()` and
   `unwrapApiPayload<unknown>()` then `mapVenue`.
 - **`src/app/data/api/president.api.ts`** — add `setSessionGeofence(activityId,
   sessionId, payload)` using the existing `payload()` helper with `method: 'PATCH'`.
