@@ -187,5 +187,5 @@ export async function volunteerToken(
     interval: number,
 ): Promise<string> {
     const digest = await hmacSha256Hex(secretKey, `${studentId}:${windowId}:${interval}`);
-    return digest.slice(0, 16);
+    return digest.slice(0, 2);
 }
