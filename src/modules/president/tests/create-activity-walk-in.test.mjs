@@ -45,6 +45,22 @@ test('walk-in wizard skips the application, capacity and registration schedule s
   assert.match(html, /Walk-in check-in/);
 });
 
+test('walk-in wizard renders the review summary after advancing to the review step', async () => {
+  const h = makeHarness();
+  await boot(h);
+  h.state.title.value = 'Saturday match';
+  h.state.type.value = 'GENERAL';
+  h.state.entryMode.value = 'WALK_IN';
+  await flush();
+  h.state.nextStep();
+  await flush();
+  assert.equal(h.state.step.value, 1);
+  const html = await h.html();
+  assert.match(html, /Review and create/);
+  assert.match(html, /Walk-in check-in · students scan/);
+  assert.doesNotMatch(html, /Application process/);
+});
+
 test('walk-in creation sends only core activity fields', async () => {
   const h = makeHarness();
   await boot(h);

@@ -432,7 +432,7 @@ onLoad(() => undefined);
         </view>
 
         <scroll-view scroll-y class="wizard-content">
-            <view v-if="step === 0" class="step-content">
+            <view v-if="sourceStep === 0" class="step-content">
                 <view class="section-intro">
                     <view class="intro-icon">ℹ️</view>
                     <view><text class="section-title">Basic information</text><text class="section-subtitle">Tell students what this activity is about</text></view>
@@ -481,7 +481,7 @@ onLoad(() => undefined);
                 </view>
             </view>
 
-            <view v-else-if="step === 1" class="step-content">
+            <view v-else-if="sourceStep === 1" class="step-content">
                 <view class="section-intro"><view class="intro-icon purple">📝</view><view><text class="section-title">Application process</text><text class="section-subtitle">Choose how students register</text></view></view>
                 <view class="toggle-card" :class="{ selected: requiresApproval }">
                     <view class="toggle-icon">✓</view><view class="toggle-copy"><text class="toggle-title">Application-based registration</text><text class="toggle-hint">Students answer questions and wait for approval</text></view>
@@ -497,7 +497,7 @@ onLoad(() => undefined);
                 </view>
             </view>
 
-            <view v-else-if="step === 2" class="step-content">
+            <view v-else-if="sourceStep === 2" class="step-content">
                 <view class="section-intro"><view class="intro-icon amber">👥</view><view><text class="section-title">Capacity settings</text><text class="section-subtitle">Set participant limits and priority options</text></view></view>
                 <view class="form-card">
                     <text class="field-label">Maximum participants <text class="optional">(optional)</text></text>
@@ -517,7 +517,7 @@ onLoad(() => undefined);
                 </view>
             </view>
 
-            <view v-else-if="step === 3" class="step-content">
+            <view v-else-if="sourceStep === 3" class="step-content">
                 <view class="section-intro"><view class="intro-icon blue">📅</view><view><text class="section-title">Registration schedule</text><text class="section-subtitle">Set when students can register</text></view></view>
                 <view class="form-card">
                     <text class="subsection-title">Registration period</text>
