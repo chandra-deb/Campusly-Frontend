@@ -12,9 +12,10 @@ import {
     handlePresidentApiError,
     usePresidentOrg,
 } from '../composables/use-president-org';
-import type { AcademicLevel } from '@/app/data/models/activity.models';
+import type { AcademicLevel, ActivityEntryMode } from '@/app/data/models/activity.models';
 import { ACADEMIC_LEVEL_LABELS } from '@/app/core/utils/priority-registration';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { buildCreateActivityPayload } from '../utils/create-activity-payload';
 
 type Step = 0 | 1 | 2 | 3 | 4;
 
@@ -33,6 +34,8 @@ const title = ref('');
 const description = ref('');
 const category = ref('');
 const type = ref('GENERAL');
+const entryMode = ref<ActivityEntryMode>('REGISTERED');
+const isWalkIn = computed(() => entryMode.value === 'WALK_IN');
 const competitionPlatform = ref('');
 const requiresApproval = ref(false);
 const selectedReviewerEmails = ref<string[]>([]);
@@ -63,7 +66,9 @@ const reviewerSearchError = ref('');
 const reviewerAddedMessage = ref('');
 let reviewerSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
-const stepTitles = ['Basic info', 'Application', 'Capacity', 'Schedule', 'Review'];
+const registeredStepTitles = ['Basic info', 'Application', 'Capacity', 'Schedule', 'Review'];
+const walkInStepTitles = ['Basic info', 'Review'];
+const stepTitles = computed(() => isWalkIn.value ? walkInStepTitles : registeredStepTitles);
 const categories = ['Technology', 'Sports', 'Culture', 'Academic', 'Social', 'Career', 'Volunteer', 'Music', 'Art', 'Other'];
 const departments = [
     { value: 'CST', label: 'Computer Science & Technology' },
@@ -87,8 +92,9 @@ const questionTypes: Array<{ value: QuestionType; label: string }> = [
     { value: 'number', label: 'Number' },
 ];
 
-const currentTitle = computed(() => stepTitles[step.value]);
-const progress = computed(() => ((step.value + 1) / stepTitles.length) * 100);
+const currentTitle = computed(() => stepTitles.value[step.value]);
+const progress = computed(() => ((step.value + 1) / stepTitles.value.length) * 100);
+const sourceStep = computed(() => isWalkIn.value && step.value === 1 ? 4 : step.value);
 const selectedType = computed(() => activityTypes.find((item) => item.value === type.value));
 
 function markDirty() {
@@ -148,9 +154,9 @@ function validateStep(target: Step): boolean {
 }
 
 function nextStep() {
-    if (!validateStep(step.value)) return;
+    if (!validateStep(sourceStep.value)) return;
     markDirty();
-    if (step.value < 4) step.value = (step.value + 1) as Step;
+    if (step.value < stepTitles.value.length - 1) step.value = (step.value + 1) as Step;
 }
 
 function previousStep() {
@@ -269,6 +275,10 @@ async function searchReviewers(query: string) {
     }, 350);
 }
 
+watch(entryMode, () => {
+    step.value = 0;
+});
+
 watch(requiresApproval, (enabled) => {
     if (enabled) {
         priorityDepartments.value = [];
@@ -344,29 +354,28 @@ function confirmRegistrationDate(target: 'open' | 'close') {
 }
 
 async function submit() {
-    if (!org.value || !validateStep(0) || !validateStep(1) || !validateStep(2) || !validateStep(3)) return;
+    const stepsToValidate = isWalkIn.value ? [0] : [0, 1, 2, 3];
+    if (!org.value || stepsToValidate.some((candidate) => !validateStep(candidate))) return;
     saving.value = true;
     try {
-        const result = await createActivity({
-            org_id: org.value.orgId,
-            title: title.value.trim(),
-            description: description.value.trim() || undefined,
-            category: category.value || undefined,
+        const result = await createActivity(buildCreateActivityPayload({
+            orgId: org.value.orgId,
+            title: title.value,
+            description: description.value,
+            category: category.value,
             type: type.value,
-            required_platform_for_competition: competitionPlatform.value || undefined,
-            max_participants: maxParticipants.value ? Number(maxParticipants.value) : undefined,
-            has_waitlist: hasWaitlist.value,
-            waitlist_max: hasWaitlist.value && waitlistMax.value ? Number(waitlistMax.value) : undefined,
-            registration_open: new Date(registrationOpen.value).toISOString(),
-            registration_close: new Date(registrationClose.value).toISOString(),
-            priority_departments: priorityDepartments.value,
-            priority_academic_levels: priorityAcademicLevels.value,
-            requires_approval: requiresApproval.value,
-            questionnaire_schema: requiresApproval.value ? { questions: questions.value } : undefined,
-            reviewer_emails: requiresApproval.value && selectedReviewerEmails.value.length
-                ? selectedReviewerEmails.value
-                : undefined,
-        });
+            requiredPlatformForCompetition: competitionPlatform.value,
+            maxParticipants: maxParticipants.value,
+            hasWaitlist: hasWaitlist.value,
+            waitlistMax: waitlistMax.value,
+            registrationOpen: registrationOpen.value,
+            registrationClose: registrationClose.value,
+            priorityDepartments: priorityDepartments.value,
+            priorityAcademicLevels: priorityAcademicLevels.value,
+            requiresApproval: requiresApproval.value,
+            questionnaireSchema: requiresApproval.value ? { questions: questions.value } : undefined,
+            reviewerEmails: selectedReviewerEmails.value,
+        }, entryMode.value));
         dirty.value = false;
         uni.showToast({ title: 'Activity created', icon: 'success' });
         uni.redirectTo({
@@ -427,6 +436,18 @@ onLoad(() => undefined);
                 <view class="section-intro">
                     <view class="intro-icon">ℹ️</view>
                     <view><text class="section-title">Basic information</text><text class="section-subtitle">Tell students what this activity is about</text></view>
+                </view>
+                <view class="form-card">
+                    <text class="field-label required">Entry mode</text>
+                    <view class="type-grid">
+                        <view class="type-card" :class="{ selected: !isWalkIn }" @click="entryMode = 'REGISTERED'; markDirty()">
+                            <text class="type-icon">📝</text><text class="type-name">Registration</text><text class="type-hint">Students register in advance</text>
+                        </view>
+                        <view class="type-card" :class="{ selected: isWalkIn }" @click="entryMode = 'WALK_IN'; markDirty()">
+                            <text class="type-icon">📷</text><text class="type-name">Walk-in check-in</text><text class="type-hint">Students scan a volunteer QR; no registration needed</text>
+                        </view>
+                    </view>
+                    <text v-if="isWalkIn" class="field-hint">Walk-in activities record attendance at check-in. Advance registration, capacity, and application settings are not available.</text>
                 </view>
                 <view class="form-card">
                     <text class="field-label required">Activity title</text>
@@ -510,15 +531,18 @@ onLoad(() => undefined);
             <view v-else class="step-content">
                 <view class="section-intro"><view class="intro-icon green">✓</view><view><text class="section-title">Review and create</text><text class="section-subtitle">Check your details before creating the draft</text></view></view>
                 <view class="summary-card"><view class="summary-head"><text class="summary-title">Basic information</text><text class="edit-link" @click="step = 0">Edit</text></view><text class="summary-main">{{ title || 'Untitled activity' }}</text><text class="summary-copy">{{ selectedType?.icon }} {{ selectedType?.label }} · {{ category || 'No category' }}</text><text v-if="description" class="summary-copy">{{ description }}</text><text class="summary-copy">Organization: {{ org?.orgName }}</text></view>
+                <template v-if="!isWalkIn">
                 <view class="summary-card"><view class="summary-head"><text class="summary-title">Application process</text><text class="edit-link" @click="step = 1">Edit</text></view><text class="summary-copy">{{ requiresApproval ? `Application-based · ${questions.length} question(s)` : hasPriority ? 'Application pending allocation' : 'Instant registration' }}</text><text v-if="requiresApproval && selectedReviewerEmails.length" class="summary-copy">{{ selectedReviewerEmails.length }} reviewer(s)</text></view>
                 <view class="summary-card"><view class="summary-head"><text class="summary-title">Capacity</text><text class="edit-link" @click="step = 2">Edit</text></view><text class="summary-copy">{{ maxParticipants ? `${maxParticipants} participants` : 'Unlimited participants' }} · {{ hasWaitlist ? `Waitlist ${waitlistMax || 'enabled'}` : 'No waitlist' }}</text></view>
                 <view v-if="hasPriority" class="summary-card"><view class="summary-head"><text class="summary-title">Priority preferences</text><text class="edit-link" @click="step = 2">Edit</text></view><text class="summary-copy">Majors: {{ priorityDepartments.join(', ') || 'No preference' }}</text><text class="summary-copy">Academic levels: {{ priorityAcademicLevels.map(level => ACADEMIC_LEVEL_LABELS[level]).join(', ') || 'No preference' }}</text><text class="summary-copy">Allocation scheduled one minute after closing. A place is confirmed only after allocation completes.</text></view>
                 <view class="summary-card"><view class="summary-head"><text class="summary-title">Schedule</text><text class="edit-link" @click="step = 3">Edit</text></view><text class="summary-copy">{{ formatDate(registrationOpen) }}</text><text class="summary-copy">to {{ formatDate(registrationClose) }}</text></view>
+                </template>
+                <view v-else class="summary-card"><view class="summary-head"><text class="summary-title">Entry mode</text><text class="edit-link" @click="step = 0">Edit</text></view><text class="summary-copy">Walk-in check-in · students scan the volunteer QR at the activity</text><text class="summary-copy">No advance registration, capacity, waitlist, or application</text></view>
                 <view class="info-card draft-note"><text class="info-icon">ℹ️</text><text class="info-copy">This activity will be created as a draft. Add sessions and publish it from the activity management page.</text></view>
             </view>
         </scroll-view>
 
-        <view class="wizard-footer"><up-button v-if="step > 0" :plain="true" icon="arrow-left" @click="previousStep">Previous</up-button><view v-else class="footer-spacer" /><up-button v-if="step < 4" type="primary" icon="arrow-right" icon-pos="right" @click="nextStep">Next</up-button><up-button v-else type="primary" :loading="saving" icon="checkmark" @click="submit">Create activity</up-button></view>
+        <view class="wizard-footer"><up-button v-if="step > 0" :plain="true" icon="arrow-left" @click="previousStep">Previous</up-button><view v-else class="footer-spacer" /><up-button v-if="step < stepTitles.length - 1" type="primary" icon="arrow-right" icon-pos="right" @click="nextStep">Next</up-button><up-button v-else type="primary" :loading="saving" icon="checkmark" @click="submit">Create activity</up-button></view>
 
         <up-popup v-model:show="showQuestionSheet" mode="bottom" round="24">
             <view class="question-sheet"><view class="sheet-handle" /><text class="sheet-title">Add question</text><text class="field-label required">Question label</text><up-input v-model="newQuestionLabel" placeholder="e.g. Why do you want to join?" border="surround" /><text class="field-label required">Answer type</text><view class="chip-grid"><view v-for="item in questionTypes" :key="item.value" class="choice-chip" :class="{ selected: newQuestionType === item.value }" @click="newQuestionType = item.value">{{ item.label }}</view></view><view v-if="newQuestionType === 'single_choice' || newQuestionType === 'multiple_choice'"><view class="options-head"><text class="field-label required">Options</text><text class="field-hint">Add each answer option separately</text></view><view v-for="(option, index) in newQuestionOptions" :key="index" class="option-row"><up-input v-model="newQuestionOptions[index]" :placeholder="`Option ${index + 1}`" border="surround" /><up-icon name="close-circle" color="#E63946" size="20" @click="removeQuestionOption(index)" /></view><up-button class="add-option-button" size="small" :plain="true" icon="plus" @click="addQuestionOption">Add option</up-button></view><view v-if="newQuestionType === 'text'"><text class="field-label">Maximum length <text class="optional">(optional)</text></text><up-input v-model="newQuestionMaxLength" type="number" placeholder="Optional — e.g. 500" border="surround" /></view><view v-if="newQuestionType === 'number'" class="number-fields"><view><text class="field-label">Minimum <text class="optional">(optional)</text></text><up-input v-model="newQuestionMin" type="number" placeholder="Optional — no minimum" border="surround" /></view><view><text class="field-label">Maximum <text class="optional">(optional)</text></text><up-input v-model="newQuestionMax" type="number" placeholder="Optional — no maximum" border="surround" /></view></view><view class="toggle-line"><text class="toggle-title">Required question</text><up-switch v-model="newQuestionRequired" activeColor="#E63946" /></view><up-button type="primary" block @click="addQuestion">Add question</up-button></view>
