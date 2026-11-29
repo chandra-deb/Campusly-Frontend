@@ -354,7 +354,7 @@ function confirmRegistrationDate(target: 'open' | 'close') {
 }
 
 async function submit() {
-    const stepsToValidate = isWalkIn.value ? [0] : [0, 1, 2, 3];
+    const stepsToValidate: Step[] = isWalkIn.value ? [0] : [0, 1, 2, 3];
     if (!org.value || stepsToValidate.some((candidate) => !validateStep(candidate))) return;
     saving.value = true;
     try {

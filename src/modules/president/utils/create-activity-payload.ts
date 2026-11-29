@@ -1,6 +1,5 @@
-import type { ActivityEntryMode } from '@/app/data/models/activity.models';
+import type { AcademicLevel, ActivityEntryMode } from '@/app/data/models/activity.models';
 import type {
-    AcademicLevel,
     CreateActivityPayload,
     CreateQuestionPayload,
 } from '@/app/data/models/president.models';
