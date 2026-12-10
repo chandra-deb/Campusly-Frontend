@@ -8,7 +8,6 @@ import {
   withdrawFromActivity,
   getRegistrationQuestionnaire,
 } from '@/app/data/api/activities.api';
-import { API_CONFIG } from '@/app/core/constants/api.constants';
 import { ApiError } from '@/app/data/api/http.client';
 import { extractBlockReason } from '@/app/data/models/student-blocks.models';
 import type {
@@ -24,6 +23,7 @@ import { useAuthStore } from '@/app/store/auth.store';
 import { getStoredUserEmail } from '@/app/core/services/token.service';
 import { ACADEMIC_LEVEL_LABELS, priorityAllocationPhase, registrationResultState } from '@/app/core/utils/priority-registration';
 import ApplicationFormModal from '../components/application-form-modal.vue';
+import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
 
 const authStore = useAuthStore();
 
@@ -738,9 +738,7 @@ function openRankings() {
 }
 
 function buildShareLink(activityIdToShare: number): string {
-  const origin = (typeof window !== 'undefined' && window.location?.origin)
-    ? window.location.origin
-    : API_CONFIG.PUBLIC_WEB_BASE_URL;
+  const origin = getPublicWebOrigin();
   const baseQuery = new URLSearchParams({ id: String(activityIdToShare) });
   if (inviteToken.value) {
     baseQuery.set('invite', inviteToken.value);

@@ -3,6 +3,7 @@ import { computed, onUnmounted, reactive, ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import AuthShell from '../components/auth-shell.vue';
+import { openExternalUrl } from '@/app/core/services/external-link.service';
 import { useAuthStore } from '@/app/store/auth.store';
 import {
   clearPendingVerification,
@@ -70,18 +71,13 @@ function openMailbox() {
 
   mailboxOpening.value = true;
   const mailboxUrl = 'https://mail.nuist.edu.cn';
-  if (typeof plus !== 'undefined' && plus.runtime?.openURL) {
-    plus.runtime.openURL(mailboxUrl, () => {
-      mailboxOpening.value = false;
-      uni.showToast({ title: 'Could not open browser', icon: 'none' });
-    });
-    return;
+  const opened = openExternalUrl(mailboxUrl, () => {
+    mailboxOpening.value = false;
+    uni.showToast({ title: 'Could not open browser', icon: 'none' });
+  });
+  if (!opened) {
+    mailboxOpening.value = false;
   }
-  if (typeof window !== 'undefined' && typeof window.open === 'function') {
-    window.open(mailboxUrl, '_blank', 'noopener,noreferrer');
-    return;
-  }
-  mailboxOpening.value = false;
 }
 
 onShow(() => {
