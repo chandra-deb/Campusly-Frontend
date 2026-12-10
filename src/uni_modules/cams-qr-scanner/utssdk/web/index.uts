@@ -1,0 +1,9 @@
+import type { NativeCameraScanOptions } from '../interface.uts';
+
+export function openNativeQrScanner(options: NativeCameraScanOptions): void {
+  options.fail?.({
+    errCode: 1002,
+    errMsg: 'Native Camera2 QR scanner is only available on Android.',
+  });
+  options.complete?.();
+}

@@ -351,12 +351,12 @@ onLoad(async (query = {}) => {
 
 .page {
   min-height: 100vh;
-  padding: $container-margin;
-  padding-bottom: 56rpx;
+  padding: calc(#{$container-margin} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $container-margin calc(56rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
   display: flex;
   flex-direction: column;
   gap: $spacing-sm;
   background: $background;
+  box-sizing: border-box;
 }
 
 .content-wrap {

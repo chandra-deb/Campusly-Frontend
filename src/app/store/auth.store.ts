@@ -18,6 +18,8 @@ const isHydratingSession = ref(false);
 const sessionHydrationError = ref<'network' | null>(null);
 const isAuthenticated = computed(() => Boolean(tokens.value?.accessToken));
 const hasPendingVerification = computed(() => getPendingVerificationStatus().hasRecord);
+let hydrationGeneration = 0;
+let inFlightHydration: Promise<boolean> | null = null;
 
 function hydrateSession(): void {
     tokens.value = hydrateTokensFromStorage();
@@ -34,6 +36,9 @@ async function login(email: string, password: string): Promise<void> {
     saveTokens(session);
     clearPendingVerification();
     removePresidentShortcut();
+    hydrationGeneration += 1;
+    inFlightHydration = null;
+    isHydratingSession.value = false;
     tokens.value = session;
     user.value = null;
     sessionHydrationError.value = null;
@@ -63,28 +68,49 @@ async function resetPassword(email: string, code: string, password: string): Pro
 
 
 async function hydrateSessionFromServer(): Promise<boolean> {
-    if (!tokens.value?.accessToken || isHydratingSession.value) {
-        return Boolean(tokens.value?.accessToken);
+    if (!tokens.value?.accessToken) {
+        return false;
     }
 
+    if (inFlightHydration) {
+        return inFlightHydration;
+    }
+
+    const generation = hydrationGeneration;
     isHydratingSession.value = true;
     sessionHydrationError.value = null;
 
-    try {
-        user.value = await meRequest();
-        return true;
-    } catch (error) {
-        if (isSessionInvalidError(error)) {
-            logout();
-        } else {
-            // Transport/server failures are transient: keep the stored session
-            // and let the UI offer a retry instead of destroying credentials.
-            sessionHydrationError.value = 'network';
+    const run = (async (): Promise<boolean> => {
+        try {
+            const profile = await meRequest();
+            if (generation !== hydrationGeneration) {
+                return false;
+            }
+            user.value = profile;
+            sessionHydrationError.value = null;
+            return true;
+        } catch (error) {
+            if (generation !== hydrationGeneration) {
+                return false;
+            }
+            if (isSessionInvalidError(error)) {
+                logout();
+            } else {
+                // Transport/server failures are transient: keep the stored session
+                // and let the UI offer a retry instead of destroying credentials.
+                sessionHydrationError.value = 'network';
+            }
+            return false;
+        } finally {
+            if (generation === hydrationGeneration) {
+                isHydratingSession.value = false;
+                inFlightHydration = null;
+            }
         }
-        return false;
-    } finally {
-        isHydratingSession.value = false;
-    }
+    })();
+
+    inFlightHydration = run;
+    return run;
 }
 
 function retrySessionHydration(): Promise<boolean> {
@@ -92,6 +118,9 @@ function retrySessionHydration(): Promise<boolean> {
 }
 
 function logout(): void {
+    hydrationGeneration += 1;
+    inFlightHydration = null;
+    isHydratingSession.value = false;
     clearPendingVerification();
     removePresidentShortcut();
     clearTokens();

@@ -13,7 +13,11 @@ export interface RequestOptions {
     header?: Record<string, string>;
     skipAuth?: boolean;
     retryOnUnauthorized?: boolean;
+    retryOnNetworkError?: boolean;
 }
+
+const IDEMPOTENT_METHODS = new Set<string>(['GET', 'HEAD']);
+const NETWORK_RETRY_DELAYS_MS = [200, 500];
 
 export class ApiError extends Error {
     statusCode: number;
@@ -40,18 +44,40 @@ function toAbsoluteUrl(url: string): string {
     return `${API_CONFIG.BASE_URL}${url}`;
 }
 
-function requestRaw<T>(options: RequestOptions, token?: string): Promise<HttpResponse<T>> {
+function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+        setTimeout(resolve, ms);
+    });
+}
+
+function shouldRetryNetworkError(options: RequestOptions): boolean {
+    if (options.retryOnNetworkError !== undefined) {
+        return options.retryOnNetworkError;
+    }
+    const method = (options.method ?? 'GET').toUpperCase();
+    return IDEMPOTENT_METHODS.has(method);
+}
+
+function requestOnce<T>(options: RequestOptions, token?: string): Promise<HttpResponse<T>> {
+    const methodName = (options.method ?? 'GET').toUpperCase();
+    const method = methodName as UniApp.RequestOptions['method'];
+    const hasBody = !IDEMPOTENT_METHODS.has(methodName) || options.data !== undefined;
+    const header: Record<string, string> = {
+        ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(options.header ?? {}),
+    };
+
     return new Promise((resolve, reject) => {
         uni.request({
             url: toAbsoluteUrl(options.url),
-            method: (options.method ?? 'GET') as UniApp.RequestOptions['method'],
+            method,
             data: options.data,
             timeout: API_CONFIG.REQUEST_TIMEOUT_MS,
-            header: {
-                'Content-Type': 'application/json',
-                ...(token ? { Authorization: `Bearer ${token}` } : {}),
-                ...(options.header ?? {}),
-            },
+            // Android dual-stack campus/mobile networks often stall or abort on IPv6 DNS
+            // lookups before falling back; preferring IPv4 prevents intermittent statusCode:-1 drops.
+            firstIpv4: true,
+            header,
             success: (response) => {
                 resolve({
                     data: response.data as T,
@@ -63,6 +89,25 @@ function requestRaw<T>(options: RequestOptions, token?: string): Promise<HttpRes
             },
         });
     });
+}
+
+async function requestRaw<T>(options: RequestOptions, token?: string): Promise<HttpResponse<T>> {
+    const maxRetries = shouldRetryNetworkError(options) ? NETWORK_RETRY_DELAYS_MS.length : 0;
+    let attempt = 0;
+
+    while (true) {
+        try {
+            return await requestOnce<T>(options, token);
+        } catch (error) {
+            const isTransportError = error instanceof ApiError && error.statusCode === 0;
+            if (!isTransportError || attempt >= maxRetries) {
+                throw error;
+            }
+            const delayMs = NETWORK_RETRY_DELAYS_MS[attempt] ?? 500;
+            attempt += 1;
+            await sleep(delayMs);
+        }
+    }
 }
 
 export async function request<T>(options: RequestOptions): Promise<T> {

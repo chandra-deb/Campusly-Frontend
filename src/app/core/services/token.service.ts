@@ -4,11 +4,42 @@ import type { AuthTokens } from '@/app/data/models/auth.models';
 
 let tokenCache: AuthTokens | null = null;
 
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function decodeBase64ToBinary(base64: string): string {
+    if (typeof atob === 'function') {
+        return atob(base64);
+    }
+
+    const cleaned = base64.replace(/=+$/, '');
+    let output = '';
+    let buffer = 0;
+    let bits = 0;
+
+    for (let i = 0; i < cleaned.length; i += 1) {
+        const value = BASE64_ALPHABET.indexOf(cleaned[i]);
+        if (value === -1) {
+            throw new Error('Invalid base64 character');
+        }
+        buffer = (buffer << 6) | value;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            output += String.fromCharCode((buffer >> bits) & 0xff);
+        }
+    }
+
+    return output;
+}
+
 function decodeJwtPayload(token: string) {
     try {
         const base64Url = token.split('.')[1];
-        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-        const jsonPayload = decodeURIComponent(atob(base64).split('').map(function (c) {
+        if (!base64Url) return null;
+        const normalized = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+        const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+        const binary = decodeBase64ToBinary(padded);
+        const jsonPayload = decodeURIComponent(binary.split('').map(function (c) {
             return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
         }).join(''));
         return JSON.parse(jsonPayload);

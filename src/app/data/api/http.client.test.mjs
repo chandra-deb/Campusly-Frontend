@@ -23,6 +23,7 @@ let refreshError = null;
 let refreshCalls = 0;
 let logoutCalls = 0;
 let requestQueue = [];
+let recordedRequests = [];
 
 const http = loadTs('./http.client.ts', {
   '@/app/core/constants/api.constants': {
@@ -54,6 +55,7 @@ const http = loadTs('./http.client.ts', {
 
 globalThis.uni = {
   request(args) {
+    recordedRequests.push(args);
     const next = requestQueue.shift();
     if (!next) throw new Error('No queued response');
     if (next.networkError) {
@@ -70,18 +72,50 @@ test.afterEach(() => {
   refreshCalls = 0;
   logoutCalls = 0;
   requestQueue = [];
+  recordedRequests = [];
 });
 
 test.after(() => {
   delete globalThis.uni;
 });
 
-test('a network failure on the original request does not log out', async () => {
-  requestQueue = [{ networkError: 'request:fail timeout' }];
+test('a network failure on the original request retries GET transiently and does not log out when exhausted', async () => {
+  requestQueue = [
+    { networkError: 'request:fail abort statusCode:-1' },
+    { networkError: 'request:fail abort statusCode:-1' },
+    { networkError: 'request:fail timeout' },
+  ];
 
   await assert.rejects(() => http.request({ url: '/protected' }), (error) => error.statusCode === 0);
 
+  assert.equal(recordedRequests.length, 3);
+  assert.equal(recordedRequests[0].firstIpv4, true);
+  assert.equal(recordedRequests[0].header['Content-Type'], undefined);
   assert.equal(logoutCalls, 0);
+});
+
+test('a transient transport failure on GET recovers automatically on retry', async () => {
+  requestQueue = [
+    { networkError: 'request:fail abort statusCode:-1' },
+    { statusCode: 200, data: { recovered: true } },
+  ];
+
+  const data = await http.request({ url: '/posts' });
+
+  assert.deepEqual(data, { recovered: true });
+  assert.equal(recordedRequests.length, 2);
+});
+
+test('non-idempotent POST requests are never auto-retried on network failure', async () => {
+  requestQueue = [{ networkError: 'request:fail timeout' }];
+
+  await assert.rejects(
+    () => http.request({ url: '/posts', method: 'POST', data: { body: 'hi' } }),
+    (error) => error.statusCode === 0,
+  );
+
+  assert.equal(recordedRequests.length, 1);
+  assert.equal(recordedRequests[0].header['Content-Type'], 'application/json');
 });
 
 test('a network failure while refreshing after a 401 does not log out', async () => {
