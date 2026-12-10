@@ -25,20 +25,60 @@ function getSubtleCrypto(): SubtleCrypto | null {
     }
 }
 
+function utf8ToBytes(value: string): Uint8Array<ArrayBuffer> {
+    if (typeof TextEncoder === 'function') {
+        const encoded = new TextEncoder().encode(value);
+        const copy = new Uint8Array(new ArrayBuffer(encoded.length));
+        copy.set(encoded);
+        return copy;
+    }
+    const bytes: number[] = [];
+    for (let i = 0; i < value.length; i += 1) {
+        let codePoint = value.charCodeAt(i);
+        if (codePoint >= 0xd800 && codePoint <= 0xdbff && i + 1 < value.length) {
+            const next = value.charCodeAt(i + 1);
+            if (next >= 0xdc00 && next <= 0xdfff) {
+                codePoint = ((codePoint - 0xd800) << 10) + (next - 0xdc00) + 0x10000;
+                i += 1;
+            }
+        }
+        if (codePoint < 0x80) {
+            bytes.push(codePoint);
+        } else if (codePoint < 0x800) {
+            bytes.push(0xc0 | (codePoint >> 6), 0x80 | (codePoint & 0x3f));
+        } else if (codePoint < 0x10000) {
+            bytes.push(
+                0xe0 | (codePoint >> 12),
+                0x80 | ((codePoint >> 6) & 0x3f),
+                0x80 | (codePoint & 0x3f),
+            );
+        } else {
+            bytes.push(
+                0xf0 | (codePoint >> 18),
+                0x80 | ((codePoint >> 12) & 0x3f),
+                0x80 | ((codePoint >> 6) & 0x3f),
+                0x80 | (codePoint & 0x3f),
+            );
+        }
+    }
+    const out = new Uint8Array(new ArrayBuffer(bytes.length));
+    out.set(bytes);
+    return out;
+}
+
 async function hmacViaSubtle(key: string, message: string): Promise<string> {
     const subtle = getSubtleCrypto();
     if (!subtle) {
         throw new Error('SubtleCrypto unavailable');
     }
-    const encoder = new TextEncoder();
     const cryptoKey = await subtle.importKey(
         'raw',
-        encoder.encode(key),
+        utf8ToBytes(key),
         { name: 'HMAC', hash: 'SHA-256' },
         false,
         ['sign'],
     );
-    const signature = await subtle.sign('HMAC', cryptoKey, encoder.encode(message));
+    const signature = await subtle.sign('HMAC', cryptoKey, utf8ToBytes(message));
     return Array.from(new Uint8Array(signature))
         .map((b) => b.toString(16).padStart(2, '0'))
         .join('');
@@ -148,14 +188,13 @@ function toHex(bytes: Uint8Array): string {
 }
 
 function hmacPureJs(key: string, message: string): string {
-    const encoder = new TextEncoder();
-    let keyBytes: Uint8Array = encoder.encode(key);
+    let keyBytes: Uint8Array = utf8ToBytes(key);
     if (keyBytes.length > 64) {
         keyBytes = sha256Bytes(keyBytes);
     }
     const paddedKey = new Uint8Array(64);
     paddedKey.set(keyBytes);
-    const msgBytes = encoder.encode(message);
+    const msgBytes = utf8ToBytes(message);
     const innerFull = new Uint8Array(64 + msgBytes.length);
     for (let i = 0; i < 64; i += 1) {
         innerFull[i] = paddedKey[i] ^ 0x36;

@@ -16,12 +16,15 @@ function stripTrailingSlash(value: string): string {
 }
 
 function isAbsoluteHttpUrl(value: string): boolean {
-    try {
-        const parsed = new URL(value);
-        return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.host !== '';
-    } catch {
-        return false;
+    if (typeof URL === 'function') {
+        try {
+            const parsed = new URL(value);
+            return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.host !== '';
+        } catch {
+            return false;
+        }
     }
+    return /^https?:\/\/[^/\s?#]+(?:[/?#].*)?$/i.test(value);
 }
 
 /**
@@ -55,18 +58,21 @@ function scanParams(raw: string): URLSearchParams | null {
     if (!text) {
         return null;
     }
-    try {
-        const url = new URL(text);
-        if (url.search) {
-            return url.searchParams;
+    if (typeof URL === 'function') {
+        try {
+            const url = new URL(text);
+            if (url.search) {
+                return url.searchParams;
+            }
+            return null;
+        } catch {
+            // Not an absolute URL — accept relative links and bare query strings.
         }
-        return null;
-    } catch {
-        // Not an absolute URL — accept relative links and bare query strings.
     }
-    const query = text.startsWith('?') ? text.slice(1)
-        : text.includes('?') ? (text.split('?')[1] ?? '')
-        : text;
+    const withoutFragment = text.split('#')[0] ?? '';
+    const query = withoutFragment.startsWith('?') ? withoutFragment.slice(1)
+        : withoutFragment.includes('?') ? (withoutFragment.split('?')[1] ?? '')
+        : withoutFragment;
     if (!query.includes('=')) {
         return null;
     }

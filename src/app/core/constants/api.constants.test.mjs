@@ -31,3 +31,15 @@ test('a trailing slash in the injected base URL is stripped', () => {
   const { API_CONFIG } = loadApiConstants({ VITE_API_BASE_URL: 'https://api.nuistcams.icu/api/' });
   assert.equal(API_CONFIG.BASE_URL, 'https://api.nuistcams.icu/api');
 });
+
+test('public web base URL defaults to https://ncams.tech for Android builds and respects env overrides', () => {
+  assert.equal(loadApiConstants({}).API_CONFIG.PUBLIC_WEB_BASE_URL, 'https://ncams.tech');
+  assert.equal(
+    loadApiConstants({ VITE_PUBLIC_WEB_BASE_URL: 'https://staging.ncams.tech/' }).API_CONFIG.PUBLIC_WEB_BASE_URL,
+    'https://staging.ncams.tech',
+  );
+  assert.equal(
+    loadApiConstants({ VITE_ATTENDANCE_PUBLIC_BASE_URL: 'https://alt.ncams.tech/' }).API_CONFIG.PUBLIC_WEB_BASE_URL,
+    'https://alt.ncams.tech',
+  );
+});

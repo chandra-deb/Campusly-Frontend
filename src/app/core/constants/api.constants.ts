@@ -1,12 +1,17 @@
 // Endpoints already start with '/', so strip any trailing slash to avoid
 // producing URLs like /api//auth/login.
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/+$/, '');
+const configuredPublicWebBaseUrl = (
+    (import.meta.env.VITE_PUBLIC_WEB_BASE_URL as string | undefined) ??
+    (import.meta.env.VITE_ATTENDANCE_PUBLIC_BASE_URL as string | undefined)
+)?.trim().replace(/\/+$/, '');
 
 // Any build that does not inject VITE_API_BASE_URL (notably the DCloud cloud
 // packaging used for the Android APK) must talk to the public backend, never
 // to localhost. Local development keeps using localhost via .env.development.
 export const API_CONFIG = {
     BASE_URL: configuredBaseUrl || 'https://api.nuistcams.icu/api',
+    PUBLIC_WEB_BASE_URL: configuredPublicWebBaseUrl || 'https://ncams.tech',
     REQUEST_TIMEOUT_MS: 30000,
     REFRESH_ENDPOINT: '/auth/refresh',
 } as const;
