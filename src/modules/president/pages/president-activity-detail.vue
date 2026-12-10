@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onLoad, onUnload } from '@dcloudio/uni-app';
 import { computed, reactive, ref } from 'vue';
-import { API_CONFIG } from '@/app/core/constants/api.constants';
 import {
   activateAttendanceWindow,
   createAttendanceWindow,
@@ -25,6 +24,7 @@ import type {
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
 import PresidentVolunteerManager from '../components/president-volunteer-manager.vue';
+import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
 
 interface SessionState {
   loading: boolean;
@@ -327,9 +327,7 @@ function go(route: string, query: string) { uni.navigateTo({ url: `${toPageUrl(r
 function copyActivityLink() {
   if (!activity.value || activity.value.status !== 'PUBLISHED') return;
 
-  const origin = (typeof window !== 'undefined' && window.location?.origin)
-    ? window.location.origin
-    : API_CONFIG.PUBLIC_WEB_BASE_URL;
+  const origin = getPublicWebOrigin();
   const url = `${origin.replace(/\/+$/, '')}/activity?id=${activity.value.id}`;
 
   uni.setClipboardData({

@@ -2,7 +2,6 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { onHide, onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import UQRCode from 'uqrcodejs';
-import { API_CONFIG } from '@/app/core/constants/api.constants';
 import { ApiError } from '@/app/data/api/http.client';
 import {
     endVolunteerShift,
@@ -37,6 +36,7 @@ import {
     shouldDisplayWindow,
     windowCloseCountdownLabel,
 } from '@/app/data/models/volunteer.models';
+import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
 
 type ShiftPhase = 'pre' | 'starting' | 'active' | 'error';
 
@@ -381,9 +381,7 @@ function applyMarkError(error: unknown): void {
 
 function currentBaseUrl(): string {
     const configured = (import.meta.env.VITE_ATTENDANCE_PUBLIC_BASE_URL as string | undefined) ?? '';
-    const origin = (typeof window !== 'undefined' && window.location?.origin)
-        ? window.location.origin
-        : API_CONFIG.PUBLIC_WEB_BASE_URL;
+    const origin = getPublicWebOrigin();
     return resolveQrBaseUrl(configured, origin);
 }
 

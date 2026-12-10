@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onLoad, onPullDownRefresh, onReachBottom, onUnload } from '@dcloudio/uni-app';
 import { computed, ref, watch } from 'vue';
-import { API_CONFIG } from '@/app/core/constants/api.constants';
 import { getActivities } from '@/app/data/api/activities.api';
 import { activateAttendanceWindow, createAttendanceWindow, deleteAttendanceWindow, extendAttendanceWindow, getActivityDetailForPresident, getSessionWindows } from '@/app/data/api/president.api';
 import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.models';
@@ -9,6 +8,7 @@ import type { ActivityDetailWithSessions, AttendanceWindow, PresidentActivitySes
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
 import PresidentVolunteerManager from '../components/president-volunteer-manager.vue';
+import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
 
 type ActivityTab = 'ALL' | 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
 type WindowPhase = 'live' | 'scheduled' | 'stopped' | 'past';
@@ -383,9 +383,7 @@ function copyVolunteerShiftLink() {
   const activityId = priorityActivity.value?.id;
   if (!session || !activityId) return;
 
-  const origin = (typeof window !== 'undefined' && window.location?.origin)
-    ? window.location.origin
-    : API_CONFIG.PUBLIC_WEB_BASE_URL;
+  const origin = getPublicWebOrigin();
   const url = `${origin.replace(/\/+$/, '')}/volunteer?sessionId=${session.id}&activityId=${activityId}`;
 
   uni.setClipboardData({
