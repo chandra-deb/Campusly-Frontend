@@ -59,3 +59,17 @@ test('unrelated QR text and incomplete volunteer links are rejected', () => {
   assert.equal(links.parseAttendanceScanQuery('/a?t=v&w=0&v=34&k=tok'), null);
   assert.equal(links.parseAttendanceScanQuery('/attendance?t=s'), null);
 });
+
+test('URL resolution and QR parsing work without global URL and strip URL fragments', () => {
+  const originalURL = Object.getOwnPropertyDescriptor(globalThis, 'URL');
+  Object.defineProperty(globalThis, 'URL', { value: undefined, configurable: true });
+  try {
+    assert.equal(links.resolveQrBaseUrl('https://ncams.tech/', ''), 'https://ncams.tech');
+    assert.equal(
+      links.parseAttendanceScanQuery('https://ncams.tech/a?t=v&w=12&v=34&k=abc123#section'),
+      't=v&w=12&v=34&k=abc123',
+    );
+  } finally {
+    if (originalURL) Object.defineProperty(globalThis, 'URL', originalURL);
+  }
+});

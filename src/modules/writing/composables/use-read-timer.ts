@@ -9,7 +9,11 @@ interface TimerOptions {
 }
 /** Monotonic, active-route AND visible-document timer. Injected clock supports deterministic lifecycle tests. */
 export function createReadTimer(send: (postId: number) => Promise<unknown>, options: TimerOptions = {}) {
-    const now = options.now ?? (() => performance.now());
+    const now = options.now ?? (() => (
+        typeof performance !== 'undefined' && typeof performance.now === 'function'
+            ? performance.now()
+            : Date.now()
+    ));
     const schedule = options.schedule ?? setTimeout, cancel = options.cancel ?? clearTimeout;
     let id: number | null = null, threshold = 0, elapsed = 0, since: number | null = null;
     let active = false, visible = true, done = false, pending = false, epoch = 0;
