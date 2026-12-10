@@ -25,10 +25,14 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Type-check and test (H5 + Android compatibility)
+        run: |
+          npm run type-check
+          npm test
       - name: Validate API base URL
         env:
           VITE_API_BASE_URL: ${{ secrets.API_BASE_URL || vars.API_BASE_URL }}
@@ -41,6 +45,8 @@ jobs:
         env:
           VITE_API_BASE_URL: ${{ secrets.API_BASE_URL || vars.API_BASE_URL }}
         run: npm run build:h5
+      - name: Verify H5 PWA & push worker build
+        run: node --test tests/webpushr-build.test.mjs
       - name: Copy Azure SWA routing config
         run: cp staticwebapp.config.json dist/build/h5/staticwebapp.config.json
       - name: Install OIDC Client from Core Package
