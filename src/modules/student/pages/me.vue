@@ -98,6 +98,8 @@ async function loadAccount() {
     const response = await meRequest();
     if (!isWritingStateCurrent(generation)) return;
     account.value = response;
+    authStore.user.value = response;
+    authStore.sessionHydrationError.value = null;
     presidentRole.value = getActivePresidentRole(response.organization_roles);
   } catch {
     if (!isWritingStateCurrent(generation)) return;
@@ -327,7 +329,7 @@ async function loadCompetitionProfiles() {
     competitionProfiles.value = await fetchStudentCompetitionProfiles();
   } catch (error) {
     console.error('Failed to load competition profiles:', error);
-    uni.showToast({ title: 'Failed to load profiles', icon: 'fail' });
+    uni.showToast({ title: 'Failed to load profiles', icon: 'none' });
   } finally {
     isLoadingProfiles.value = false;
   }
@@ -800,9 +802,9 @@ onShow(() => {
   display: flex;
   flex-direction: column;
   gap: 20rpx;
-  padding: 24rpx 24rpx 160rpx;
+  padding: calc(24rpx + var(--app-safe-top, env(safe-area-inset-top, 0px))) 24rpx calc(160rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
   background: #f7f7f8;
-  padding-bottom: 160rpx;
+  box-sizing: border-box;
 }
 
 .profile-card {

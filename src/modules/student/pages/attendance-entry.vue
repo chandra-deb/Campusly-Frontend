@@ -92,7 +92,7 @@ onLoad((query = {}) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: $spacing-xl;
+  padding: calc(#{$spacing-xl} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-xl calc(#{$spacing-xl} + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
   box-sizing: border-box;
 }
 
