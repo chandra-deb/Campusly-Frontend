@@ -1,0 +1,18 @@
+export type NativeCameraScanSuccess = {
+  result: string;
+  resolution?: string;
+};
+
+export type NativeCameraScanFail = {
+  errCode: number;
+  errMsg: string;
+};
+
+export type NativeCameraScanOptions = {
+  hint?: string;
+  success?: (res: NativeCameraScanSuccess) => void;
+  fail?: (err: NativeCameraScanFail) => void;
+  complete?: () => void;
+};
+
+export type OpenNativeQrScanner = (options: NativeCameraScanOptions) => void;

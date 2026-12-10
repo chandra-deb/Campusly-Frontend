@@ -73,6 +73,7 @@
     "@dcloudio/uni-automator": "3.0.0-5030420261029002",
     "@dcloudio/uni-cli-shared": "3.0.0-5030420261029002",
     "@dcloudio/uni-stacktracey": "3.0.0-5030420261029002",
+    "@dcloudio/uni-uts-v1": "^3.0.0-5030420261029002",
     "@dcloudio/vite-plugin-uni": "3.0.0-5030420261029002",
     "@uni-helper/uni-app-types": "^1.0.0-alpha.7",
     "@uview-plus/types": "^3.2.5",

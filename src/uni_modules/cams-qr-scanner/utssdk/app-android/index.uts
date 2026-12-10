@@ -1,0 +1,29 @@
+import {
+  NativeCameraScanOptions,
+  NativeCameraScanSuccess,
+  NativeCameraScanFail,
+  OpenNativeQrScanner,
+} from '../interface.uts';
+
+export const openNativeQrScanner: OpenNativeQrScanner = function (options: NativeCameraScanOptions): void {
+  const hint = options.hint ?? '';
+  CamsCamera2QrScanner.open(
+    hint,
+    (text: string, resolution: string) => {
+      const res: NativeCameraScanSuccess = {
+        result: text,
+        resolution: resolution,
+      };
+      options.success?.(res);
+      options.complete?.();
+    },
+    (code: Int, message: string) => {
+      const err: NativeCameraScanFail = {
+        errCode: code,
+        errMsg: message,
+      };
+      options.fail?.(err);
+      options.complete?.();
+    },
+  );
+};
