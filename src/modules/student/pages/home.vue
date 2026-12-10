@@ -17,6 +17,8 @@ import { vSocialControls } from '@/modules/writing/utils/controls';
 import PostComposerModal from '@/modules/writing/components/post-composer-modal.vue';
 import { useCurrentAssignment } from '@/modules/volunteer/composables/use-current-assignment';
 import { getStorageValue, setStorageValue } from '@/app/core/services/storage.service';
+import { scanQrCode } from '@/app/core/services/native-scanner.service';
+import { parseAttendanceScanQuery } from '@/app/core/utils/attendance-links';
 
 const discovery = useActivityDiscovery(), feed = useWritingFeed(), access = useWritingAccess();
 const social = usePostInteractions(feed.items), auth = useAuthStore();
@@ -90,7 +92,39 @@ function openVolunteerSpecialCheck() {
 }
 
 const go = (route: string) => uni.navigateTo({ url: toPageUrl(route) });
-const openAttendanceScanner = () => go(APP_ROUTES.STUDENT_ATTENDANCE_SCAN);
+let nativeScanInFlight = false;
+async function openAttendanceScanner() {
+  // On Android app-plus, open the native camera directly from this already-visible
+  // page instead of pushing an intermediate scan route whose showWebview() animation
+  // can slide in over __uniappscan.
+  if (typeof plus !== 'undefined') {
+    if (nativeScanInFlight) return;
+    nativeScanInFlight = true;
+    try {
+      const outcome = await scanQrCode();
+      if (outcome.status === 'success') {
+        const query = parseAttendanceScanQuery(outcome.text);
+        if (!query) {
+          uni.showToast({
+            title: "That code is not a valid attendance QR. Point at the QR on your volunteer's phone.",
+            icon: 'none',
+            duration: 3000,
+          });
+          return;
+        }
+        uni.navigateTo({
+          url: `${toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE_CONFIRMATION)}?${query}`,
+        });
+      } else if (outcome.status === 'error') {
+        uni.showToast({ title: outcome.message, icon: 'none', duration: 3000 });
+      }
+    } finally {
+      nativeScanInFlight = false;
+    }
+    return;
+  }
+  go(APP_ROUTES.STUDENT_ATTENDANCE_SCAN);
+}
 const composerOpen = ref(false);
 function openComposer() { composerOpen.value = true; }
 async function onPublished() {
@@ -132,7 +166,6 @@ function handleTabChange(tabIndex: number | string) {
 
 <template>
   <view v-social-controls class="home-page">
-    <SessionRetryBanner />
     <view class="top-block">
       <view class="brand-bar" aria-label="Campusly">
         <image class="brand-logo" src="/static/cams-funny-icon.svg" mode="aspectFit" />
@@ -141,6 +174,7 @@ function handleTabChange(tabIndex: number | string) {
       </view>
       <button v-if="access.canCompose.value" class="composer-entry" aria-label="Create a post" @click="openComposer"><text class="composer-avatar" aria-hidden="true">{{ initials }}</text><text class="composer-prompt">Any thoughts?</text><up-icon name="plus" color="#E63946" size="20" aria-hidden="true" /></button>
     </view>
+    <SessionRetryBanner />
     <ActivityStrip v-if="discovery.preview.value.length" :activities="discovery.preview.value" :loading="discovery.loading.value" :error="discovery.error.value" :now="discovery.now.value" @retry="discovery.load" @browse="go(APP_ROUTES.STUDENT_ACTIVITY_BROWSE)" @open="social.activity" />
     <view class="feed-heading">
       <view class="feed-title-wrap"><text class="feed-title">Campus voices</text><view class="feed-underline" /></view>
@@ -177,7 +211,7 @@ function handleTabChange(tabIndex: number | string) {
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 .home-page{box-sizing:border-box;width:100%;min-height:100vh;margin:auto;padding:0 0 calc(80px + env(safe-area-inset-bottom));background:#F5F5F5;color:$text-primary;font-family:$font-family}
-.top-block{padding-top:env(safe-area-inset-top);background:#fff}
+.top-block{padding-top:var(--app-safe-top, env(safe-area-inset-top, 0px));background:#fff}
 .brand-bar{display:flex;align-items:center;gap:12rpx;padding:24rpx 32rpx 16rpx;background:#fff}
 .brand-logo{width:80rpx;height:80rpx;border-radius:14rpx;flex-shrink:0}
 .brand-copy{display:flex;flex-direction:column;justify-content:center;min-width:0}

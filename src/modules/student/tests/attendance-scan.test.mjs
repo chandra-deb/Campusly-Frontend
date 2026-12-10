@@ -382,3 +382,60 @@ test('home scan button opens the in-app scanner instead of the coming-soon toast
         delete globalThis.uni;
     }
 });
+
+test('home scan button on APP-PLUS launches native scan directly and navigates straight to confirmation', async () => {
+    const navigated = [];
+    const scanCalls = [];
+    globalThis.plus = {};
+    const h = harness({
+        '../composables/use-activity-discovery': { useActivityDiscovery: () => ({
+            preview: { value: [] }, loading: { value: false }, error: { value: '' }, now: { value: 0 },
+            load: async () => {}, setVisible: () => {},
+        }) },
+        '@/modules/writing/composables/use-writing-feed': { useWritingFeed: () => ({
+            items: { value: [] }, loading: { value: false }, error: { value: null },
+            hasMore: { value: false }, refreshError: { value: null }, load: async () => {}, reset: () => {},
+        }) },
+        '@/modules/writing/composables/use-writing-access': { useWritingAccess: () => ({
+            config: { value: null }, loading: { value: false }, error: { value: '' },
+            enabled: { value: false }, canCompose: { value: false }, load: async () => {},
+        }) },
+        '@/modules/writing/composables/use-post-interactions': { usePostInteractions: () => ({
+            canLike: { value: false }, pending: { value: {} }, errors: { value: {} },
+        }) },
+        '@/app/core/services/president-shortcut.service': { hasPresidentShortcut: () => false },
+        '@/app/store/auth.store': { useAuthStore: () => ({ user: { value: { name: 'Student' } } }) },
+        '@/modules/writing/components/post-composer-modal.vue': { default: { setup: () => () => null } },
+        '@/app/core/services/native-scanner.service': {
+            scanQrCode: async () => {
+                scanCalls.push('called');
+                return { status: 'success', text: 'https://ncams.tech/a?t=v&w=12&v=34&k=abc123' };
+            },
+        },
+        '@/app/routes/app-routes': {
+            APP_ROUTES: {
+                STUDENT_ATTENDANCE_SCAN: SCAN_ROUTE,
+                STUDENT_ATTENDANCE_CONFIRMATION: CONFIRM_ROUTE,
+                STUDENT_ACTIVITY_BROWSE: 'browse',
+                MY_WRITING: 'writing',
+            },
+            toPageUrl: route => `/pages/${route}`,
+        },
+    });
+    const scope = effectScope();
+    globalThis.uni = {
+        navigateTo: ({ url: target }) => { navigated.push(target); },
+        showToast: () => {},
+        pageScrollTo() {}, stopPullDownRefresh() {}, redirectTo() {},
+    };
+    try {
+        const s = scope.run(() => h.setup('modules/student/pages/home.vue'));
+        await s.openAttendanceScanner();
+        assert.equal(scanCalls.length, 1);
+        assert.deepEqual(navigated, [`/pages/${CONFIRM_ROUTE}?t=v&w=12&v=34&k=abc123`]);
+    } finally {
+        scope.stop();
+        delete globalThis.uni;
+        delete globalThis.plus;
+    }
+});

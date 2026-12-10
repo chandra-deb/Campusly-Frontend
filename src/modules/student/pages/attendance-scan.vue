@@ -23,6 +23,108 @@ const nativeLaunched = ref(false);
 const handled = ref(false);
 /** Set when leaving the page so a lifecycle re-show cannot restart the camera. */
 const leaving = ref(false);
+let cancelNativeReadyWait: (() => void) | null = null;
+
+interface AppWebviewLike {
+    isVisible?: () => boolean;
+    addEventListener?: (event: string, listener: () => void) => void;
+    removeEventListener?: (event: string, listener: () => void) => void;
+}
+
+function getCurrentAppWebview(): AppWebviewLike | null {
+    if (typeof getCurrentPages !== 'function') {
+        return null;
+    }
+    const pages = getCurrentPages();
+    const current = pages[pages.length - 1] as { $getAppWebview?: () => AppWebviewLike } | undefined;
+    return current?.$getAppWebview?.() ?? null;
+}
+
+/**
+ * On Android app-plus, uni-app fires `onShow` synchronously during `registerPage`
+ * and schedules `webview.show()` ~100ms later (plus transition duration). Calling
+ * `uni.scanCode()` earlier opens `__uniappscan` first, and then this WebView
+ * slides in on top of the live camera. Wait until this WebView's native `show`
+ * event completes before auto-launching the native scanner.
+ */
+function waitForNativePageReady(): Promise<boolean> {
+    const webview = getCurrentAppWebview();
+    if (!webview) {
+        return Promise.resolve(true);
+    }
+    if (typeof webview.isVisible === 'function' && webview.isVisible()) {
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => {
+                cancelNativeReadyWait = null;
+                resolve(true);
+            }, 450);
+            cancelNativeReadyWait = () => {
+                clearTimeout(timer);
+                cancelNativeReadyWait = null;
+                resolve(false);
+            };
+        });
+    }
+    const addListener = webview.addEventListener;
+    if (typeof addListener !== 'function') {
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => {
+                cancelNativeReadyWait = null;
+                resolve(true);
+            }, 450);
+            cancelNativeReadyWait = () => {
+                clearTimeout(timer);
+                cancelNativeReadyWait = null;
+                resolve(false);
+            };
+        });
+    }
+    return new Promise((resolve) => {
+        let settled = false;
+        let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+        let settleTimer: ReturnType<typeof setTimeout> | null = null;
+        const cleanup = () => {
+            if (fallbackTimer !== null) {
+                clearTimeout(fallbackTimer);
+                fallbackTimer = null;
+            }
+            if (settleTimer !== null) {
+                clearTimeout(settleTimer);
+                settleTimer = null;
+            }
+            webview.removeEventListener?.('show', onShown);
+            cancelNativeReadyWait = null;
+        };
+        const onShown = () => {
+            if (settled) return;
+            settled = true;
+            if (fallbackTimer !== null) {
+                clearTimeout(fallbackTimer);
+                fallbackTimer = null;
+            }
+            webview.removeEventListener?.('show', onShown);
+            // Let Android finish committing this WebView's z-order before
+            // __uniappscan opens above it.
+            settleTimer = setTimeout(() => {
+                settleTimer = null;
+                cancelNativeReadyWait = null;
+                resolve(true);
+            }, 60);
+        };
+        cancelNativeReadyWait = () => {
+            if (settled && settleTimer === null) return;
+            settled = true;
+            cleanup();
+            resolve(false);
+        };
+        addListener.call(webview, 'show', onShown);
+        if (typeof webview.isVisible === 'function' && webview.isVisible()) {
+            onShown();
+            return;
+        }
+        fallbackTimer = setTimeout(onShown, 600);
+    });
+}
 
 // Camera zoom is optional: Chromium on Android exposes it, iOS/Firefox do not.
 type ZoomFeature = ReturnType<CameraCapabilities['zoomFeature']>;
@@ -293,8 +395,14 @@ function stopScanner(): Promise<void> {
     return scannerTransition;
 }
 
-async function handleScan(decodedText: string): Promise<void> {
-    if (!scannerEligible.value || handled.value) {
+async function handleScan(decodedText: string, source: 'web' | 'native' = 'web'): Promise<void> {
+    if (handled.value || disposed.value || leaving.value) {
+        return;
+    }
+    // Web continuous frames must stop the moment the page hides; native one-shot
+    // scans trigger `onHide` while the camera overlay is open and often resolve
+    // right before `onShow` restores `isVisible`.
+    if (source === 'web' && !scannerEligible.value) {
         return;
     }
     const query = parseAttendanceScanQuery(decodedText);
@@ -317,13 +425,14 @@ async function runNativeScan(): Promise<void> {
     }
     nativeBusy.value = true;
     nativeError.value = '';
+    scanError.value = '';
     try {
         const outcome = await scanQrCode();
         if (disposed.value || leaving.value || handled.value) {
             return;
         }
         if (outcome.status === 'success') {
-            void handleScan(outcome.text);
+            void handleScan(outcome.text, 'native');
         } else if (outcome.status === 'error') {
             nativeError.value = `${outcome.message} — allow camera access and try again.`;
         }
@@ -345,6 +454,7 @@ function goBack(): void {
     if (leaving.value) {
         return;
     }
+    cancelNativeReadyWait?.();
     // Freeze eligibility first: the sync watcher stops/releases the camera
     // before navigation, so a re-show during the transition cannot start a
     // second reader and leave it running on a page the student has left.
@@ -370,7 +480,7 @@ watch(scannerEligible, (eligible) => {
 }, { flush: 'sync' });
 
 onMounted(() => { mounted.value = true; });
-onShow(() => {
+onShow(async () => {
     setPullRefreshDisabled(true);
     if (!disposed.value) {
         isVisible.value = true;
@@ -379,15 +489,22 @@ onShow(() => {
     // immediately reopen it. The on-screen button covers further scans.
     if (isAppPlus && !nativeLaunched.value && !disposed.value) {
         nativeLaunched.value = true;
-        void runNativeScan();
+        await nextTick();
+        const ready = await waitForNativePageReady();
+        if (ready && !disposed.value && !leaving.value && !handled.value) {
+            void runNativeScan();
+        }
     }
 });
 onHide(() => {
     setPullRefreshDisabled(false);
     isVisible.value = false;
-    scanError.value = '';
+    if (!nativeBusy.value) {
+        scanError.value = '';
+    }
 });
 onUnmounted(() => {
+    cancelNativeReadyWait?.();
     setPullRefreshDisabled(false);
     disposed.value = true;
     mounted.value = false;
@@ -574,7 +691,7 @@ onUnmounted(() => {
 // top of the feed so students can exit and see guidance at a glance.
 .back-btn {
     position: absolute;
-    top: calc(env(safe-area-inset-top, 0px) + #{$spacing-md});
+    top: calc(var(--app-safe-top, env(safe-area-inset-top, 0px)) + #{$spacing-md});
     left: $spacing-md;
     z-index: 20;
     min-height: 44px;
@@ -589,7 +706,7 @@ onUnmounted(() => {
 // Deliberately faint: a diagnostic, not a UI element students need to read.
 .resolution-chip {
     position: absolute;
-    top: calc(env(safe-area-inset-top, 0px) + #{$spacing-md});
+    top: calc(var(--app-safe-top, env(safe-area-inset-top, 0px)) + #{$spacing-md});
     right: $spacing-md;
     z-index: 20;
     padding: 2px 8px;
