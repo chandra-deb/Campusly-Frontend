@@ -52,7 +52,8 @@
 		{
 			"path": "modules/student/pages/home",
 			"style": {
-				"navigationBarTitleText": "Home"
+				"navigationBarTitleText": "Home",
+				"enablePullDownRefresh": true
 			}
 		},
 		{
@@ -68,25 +69,29 @@
 		{
 			"path": "modules/student/pages/activity-participants",
 			"style": {
-				"navigationBarTitleText": "Participants"
+				"navigationBarTitleText": "Participants",
+				"enablePullDownRefresh": true
 			}
 		},
 		{
 			"path": "modules/student/pages/activity-rankings",
 			"style": {
-				"navigationBarTitleText": "Leaderboard"
+				"navigationBarTitleText": "Leaderboard",
+				"enablePullDownRefresh": true
 			}
 		},
 		{
 			"path": "modules/student/pages/progress-list",
 			"style": {
-				"navigationBarTitleText": "My Progress"
+				"navigationBarTitleText": "My Progress",
+				"enablePullDownRefresh": true
 			}
 		},
 		{
 			"path": "modules/student/pages/progress-detail",
 			"style": {
-				"navigationBarTitleText": "Progress Detail"
+				"navigationBarTitleText": "Progress Detail",
+				"enablePullDownRefresh": true
 			}
 		},
 		{
@@ -104,7 +109,11 @@
 		{
 			"path": "modules/student/pages/attendance-scan",
 			"style": {
-				"navigationBarTitleText": "Scan Attendance QR"
+				"navigationBarTitleText": "Scan Attendance QR",
+				"app-plus": {
+					"animationType": "none",
+					"animationDuration": 0
+				}
 			}
 		},
 		{
@@ -170,7 +179,7 @@
 		},
 		{
 			"path": "modules/president/pages/president-registrations",
-			"style": { "navigationBarTitleText": "Registrations" }
+			"style": { "navigationBarTitleText": "Registrations", "enablePullDownRefresh": true }
 		},
 		{
 			"path": "modules/president/pages/president-blocks",
@@ -195,6 +204,7 @@
 	],
 	"globalStyle": {
 		"navigationStyle": "custom",
+		"navigationBarTextStyle": "black",
 		"backgroundColor": "#F8F8F8"
 	}
 }

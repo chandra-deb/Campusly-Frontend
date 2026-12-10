@@ -623,7 +623,7 @@ onLoad(() => undefined);
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 .wizard-page { min-height: 100vh; background: $background; display: flex; flex-direction: column; }
-.wizard-header { background: #fff; padding: 28rpx 32rpx 20rpx; box-shadow: $shadow-ambient; z-index: 1; }
+.wizard-header { background: #fff; padding: calc(28rpx + var(--app-safe-top, env(safe-area-inset-top, 0px))) 32rpx 20rpx; box-shadow: $shadow-ambient; z-index: 1; }
 .header-row, .subsection-head, .summary-head, .toggle-line { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
 .eyebrow, .field-hint, .optional { color: $text-secondary; font-size: 22rpx; }
 .header-title { display: block; color: $text-primary; font-size: 40rpx; font-weight: 800; margin-top: 4rpx; }

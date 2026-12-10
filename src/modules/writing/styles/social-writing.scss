@@ -1,5 +1,5 @@
 @import '@/styles/design-tokens.scss';
-.page { box-sizing: border-box; width: 100%; min-height: 100vh; max-width: $app-content-max-width; margin: 0 auto; padding: $spacing-sm $container-margin; background: #F5F5F5; color: $text-primary; font-family: $font-family; }
+.page { box-sizing: border-box; width: 100%; min-height: 100vh; max-width: $app-content-max-width; margin: 0 auto; padding: calc(#{$spacing-sm} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $container-margin calc(#{$spacing-lg} + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px))); background: #F5F5F5; color: $text-primary; font-family: $font-family; }
 .heading { display: block; font-size: $h3-size; font-weight: 600; margin: $spacing-xs 0 $spacing-sm; }
 .section { display: block; font-size: $body-lg-size; font-weight: 600; margin: $spacing-sm 0 $spacing-xs; }
 button { min-height: 44px; font-size: $body-md-size; border-radius: 24rpx; }

@@ -966,7 +966,7 @@ function asStudentLine(student: BlockStudentInfo): string {
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 
-.page { min-height: 100vh; background: $background; padding: 24rpx 20rpx calc(200rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 20rpx; box-sizing: border-box; }
+.page { min-height: 100vh; background: $background; padding: calc(24rpx + var(--app-safe-top, env(safe-area-inset-top, 0px))) 20rpx calc(200rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px))); display: flex; flex-direction: column; gap: 20rpx; box-sizing: border-box; }
 .strong { font-weight: 800; color: $text-primary; }
 .link { color: $primary; font-weight: 700; margin-left: 8rpx; }
 

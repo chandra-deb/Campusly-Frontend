@@ -240,7 +240,7 @@ onPullDownRefresh(async () => {
 
 .header-section {
   background: #ffffff;
-  padding: 30rpx 24rpx;
+  padding: calc(30rpx + var(--app-safe-top, env(safe-area-inset-top, 0px))) 24rpx 30rpx;
   border-bottom: 1px solid #e2e8f0;
   position: sticky;
   top: 0;

@@ -1065,7 +1065,7 @@ onUnmounted(() => {
 .page {
     box-sizing: border-box;
     min-height: 100vh;
-    padding: $spacing-sm $spacing-sm calc($spacing-xl + env(safe-area-inset-bottom));
+    padding: calc(#{$spacing-sm} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-sm calc(#{$spacing-xl} + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
     background: $background;
     display: flex;
     flex-direction: column;

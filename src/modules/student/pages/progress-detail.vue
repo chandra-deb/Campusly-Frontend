@@ -444,11 +444,12 @@ onUnload(() => {
 
 .progress-detail-page {
   min-height: 100vh;
-  padding: $spacing-md;
+  padding: calc(#{$spacing-md} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-md calc(#{$spacing-lg} + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
   display: flex;
   flex-direction: column;
   gap: $spacing-sm;
   background: $background;
+  box-sizing: border-box;
 }
 
 .hero-card {

@@ -224,7 +224,7 @@ onUnmounted(() => {
 }
 
 .hero-banner {
-  padding: 10vh $spacing-lg 52px;
+  padding: calc(10vh + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-lg 52px;
   text-align: center;
 }
 

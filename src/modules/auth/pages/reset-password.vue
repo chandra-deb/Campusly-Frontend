@@ -94,7 +94,19 @@ function openMailbox() {
   }
 
   mailboxOpening.value = true;
-  window.open('https://mail.nuist.edu.cn', '_blank', 'noopener,noreferrer');
+  const mailboxUrl = 'https://mail.nuist.edu.cn';
+  if (typeof plus !== 'undefined' && plus.runtime?.openURL) {
+    plus.runtime.openURL(mailboxUrl, () => {
+      mailboxOpening.value = false;
+      uni.showToast({ title: 'Could not open browser', icon: 'none' });
+    });
+    return;
+  }
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    window.open(mailboxUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  mailboxOpening.value = false;
 }
 
 onShow(() => {

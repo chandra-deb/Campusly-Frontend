@@ -463,7 +463,7 @@ onUnload(() => {
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 
-.page { min-height: 100vh; background: $background; padding: 24rpx 24rpx calc(44rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 16rpx; }
+.page { min-height: 100vh; background: $background; padding: calc(24rpx + var(--app-safe-top, env(safe-area-inset-top, 0px))) 24rpx calc(44rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px))); display: flex; flex-direction: column; gap: 16rpx; box-sizing: border-box; }
 .head, .section-head, .row, .links, .actions, .sheet-head, .mode-toggle { display: flex; gap: 12rpx; align-items: center; }
 .head, .section-head, .row, .sheet-head { justify-content: space-between; }
 .heading-copy { display: flex; flex-direction: column; gap: 2rpx; min-width: 0; }

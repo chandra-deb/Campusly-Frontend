@@ -2,6 +2,7 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { onHide, onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import UQRCode from 'uqrcodejs';
+import { API_CONFIG } from '@/app/core/constants/api.constants';
 import { ApiError } from '@/app/data/api/http.client';
 import {
     endVolunteerShift,
@@ -380,7 +381,9 @@ function applyMarkError(error: unknown): void {
 
 function currentBaseUrl(): string {
     const configured = (import.meta.env.VITE_ATTENDANCE_PUBLIC_BASE_URL as string | undefined) ?? '';
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const origin = (typeof window !== 'undefined' && window.location?.origin)
+        ? window.location.origin
+        : API_CONFIG.PUBLIC_WEB_BASE_URL;
     return resolveQrBaseUrl(configured, origin);
 }
 
@@ -574,7 +577,21 @@ function stopFeedPolling(): void {
     }
 }
 
+function handleUniNetworkChange(res: { isConnected?: boolean }): void {
+    onOnlineStatus(res.isConnected !== false);
+}
+
 async function acquireWakeLock(): Promise<void> {
+    if (typeof uni !== 'undefined' && typeof uni.setKeepScreenOn === 'function') {
+        try {
+            uni.setKeepScreenOn({ keepScreenOn: true });
+        } catch {
+            // Best effort only.
+        }
+    }
+    if (typeof navigator === 'undefined') {
+        return;
+    }
     try {
         const nav = navigator as Navigator & {
             wakeLock?: { request: (type: string) => Promise<{ release: () => Promise<void> }> };
@@ -588,6 +605,13 @@ async function acquireWakeLock(): Promise<void> {
 }
 
 async function releaseWakeLock(): Promise<void> {
+    if (typeof uni !== 'undefined' && typeof uni.setKeepScreenOn === 'function') {
+        try {
+            uni.setKeepScreenOn({ keepScreenOn: false });
+        } catch {
+            // Best effort only.
+        }
+    }
     try {
         await wakeLock?.release();
     } catch {
@@ -724,8 +748,17 @@ onLoad((query = {}) => {
     const raw = safeQuery.sessionId ?? safeQuery.session_id ?? safeQuery.w;
     const parsed = typeof raw === 'string' ? Number.parseInt(raw, 10) : Number(raw);
     sessionId.value = Number.isFinite(parsed) ? (parsed as number) : null;
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && window.navigator) {
         isOnline.value = window.navigator.onLine !== false;
+    } else if (typeof uni !== 'undefined' && typeof uni.getNetworkType === 'function') {
+        uni.getNetworkType({
+            success: (res) => {
+                isOnline.value = res.networkType !== 'none';
+            },
+        });
+    }
+    if (typeof uni !== 'undefined' && typeof uni.onNetworkStatusChange === 'function') {
+        uni.onNetworkStatusChange(handleUniNetworkChange);
     }
     if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', handleVisibility);
@@ -738,6 +771,9 @@ onLoad((query = {}) => {
 
 onShow(() => {
     setFullscreenFrame(true);
+    if (phase.value === 'active') {
+        onVisibilityReturn();
+    }
 });
 
 onHide(() => {
@@ -755,6 +791,9 @@ onUnmounted(() => {
     if (manualDebounce !== null) {
         clearTimeout(manualDebounce);
         manualDebounce = null;
+    }
+    if (typeof uni !== 'undefined' && typeof uni.offNetworkStatusChange === 'function') {
+        uni.offNetworkStatusChange(handleUniNetworkChange);
     }
     if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);
@@ -1040,7 +1079,7 @@ onUnmounted(() => {
 }
 
 .hero-banner {
-    padding: 10vh $spacing-lg 52px;
+    padding: calc(10vh + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-lg 52px;
     text-align: center;
 }
 
@@ -1168,7 +1207,7 @@ onUnmounted(() => {
 }
 
 .shift-header {
-    padding: $spacing-lg $spacing-md $spacing-sm;
+    padding: calc(#{$spacing-lg} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-md $spacing-sm;
 }
 
 .shift-title-block {

@@ -434,7 +434,7 @@ onUnmounted(() => {
 .qr-hero {
     background: $primary-gradient;
     border-radius: 0 0 $radius-xl $radius-xl;
-    padding: $spacing-xl $container-margin calc($spacing-xl + $spacing-lg);
+    padding: calc(#{$spacing-xl} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $container-margin calc($spacing-xl + $spacing-lg);
     box-shadow: 0 8px 24px rgba(230, 57, 70, 0.18);
 }
 
@@ -466,6 +466,7 @@ onUnmounted(() => {
     background: $card;
     border-radius: $radius-lg;
     padding: $spacing-lg;
+    margin: calc(#{$spacing-lg} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $container-margin 0;
     box-shadow: $shadow-ambient;
     display: flex;
     flex-direction: column;

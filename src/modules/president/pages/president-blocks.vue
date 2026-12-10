@@ -355,7 +355,7 @@ onPullDownRefresh(() => { void loadBlocks(true); });
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 
-.page { min-height: 100vh; background: $background; padding: 24rpx 20rpx calc(48rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 20rpx; box-sizing: border-box; }
+.page { min-height: 100vh; background: $background; padding: calc(24rpx + var(--app-safe-top, env(safe-area-inset-top, 0px))) 20rpx calc(48rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px))); display: flex; flex-direction: column; gap: 20rpx; box-sizing: border-box; }
 .page.has-bar { padding-bottom: calc(180rpx + env(safe-area-inset-bottom)); }
 
 .topbar { display: flex; align-items: center; gap: 16rpx; }
