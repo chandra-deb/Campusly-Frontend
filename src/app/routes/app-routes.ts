@@ -41,6 +41,11 @@ export const APP_ROUTES = {
     MY_WRITING_COLLECTIONS: 'modules/writing/pages/my-collections',
     WRITING_COLLECTION_EDITOR: 'modules/writing/pages/collection-editor',
     ACTIVITY_REFLECTIONS: 'modules/writing/pages/activity-reflections',
+    CHAT_INBOX: 'modules/chat/pages/inbox',
+    CHAT_ROOM: 'modules/chat/pages/room',
+    CHAT_GROUP_INFO: 'modules/chat/pages/group-info',
+    CHAT_CREATE_GROUP: 'modules/chat/pages/create-group',
+    CHAT_JOIN: 'modules/chat/pages/join',
 } as const;
 
 const PROTECTED_ROUTES = new Set<string>([
@@ -80,6 +85,11 @@ const PROTECTED_ROUTES = new Set<string>([
     APP_ROUTES.MY_WRITING_COLLECTIONS,
     APP_ROUTES.WRITING_COLLECTION_EDITOR,
     APP_ROUTES.ACTIVITY_REFLECTIONS,
+    APP_ROUTES.CHAT_INBOX,
+    APP_ROUTES.CHAT_ROOM,
+    APP_ROUTES.CHAT_GROUP_INFO,
+    APP_ROUTES.CHAT_CREATE_GROUP,
+    APP_ROUTES.CHAT_JOIN,
 ]);
 
 export function normalizeRoutePath(urlOrPath: string): string {

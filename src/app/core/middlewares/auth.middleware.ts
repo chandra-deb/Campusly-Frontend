@@ -2,6 +2,7 @@ import { useAuthStore } from '@/app/store/auth.store';
 import { APP_ROUTES, isProtectedRoute, normalizeRoutePath, toPageUrl } from '@/app/routes/app-routes';
 import { getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
 import { shouldRedirectProtectedRouteToVerify } from '@/app/routes/auth-flow.resolver';
+import { CHAT_DATA_SOURCE } from '@/modules/chat/data/chat.config';
 
 type NavigationArg = {
     url?: string;
@@ -20,7 +21,23 @@ function hasPendingVerificationSession(): boolean {
     return getPendingVerificationStatus().hasRecord;
 }
 
+/**
+ * The chat preview runs entirely on seeded local data. In mock mode it is
+ * intentionally readable without a session so a fresh browser can open
+ * `#/modules/chat/pages/inbox` for a design review; switching the chat data
+ * source to `api` restores the normal login requirement.
+ */
+function isMockChatRoute(targetPath: string): boolean {
+    return (
+        CHAT_DATA_SOURCE === 'mock' &&
+        normalizeRoutePath(targetPath).startsWith('modules/chat/')
+    );
+}
+
 function shouldAllowNavigation(targetPath: string): boolean {
+    if (isMockChatRoute(targetPath)) {
+        return true;
+    }
     if (!isProtectedRoute(targetPath)) {
         return true;
     }

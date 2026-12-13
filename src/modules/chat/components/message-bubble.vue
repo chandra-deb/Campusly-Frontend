@@ -1,0 +1,242 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import type { ChatMessage } from '../models/chat.types';
+import { mentionSegments } from '../utils/chat-text';
+import { formatTime } from '../utils/chat-time';
+import ChatAvatar from './chat-avatar.vue';
+
+const props = withDefaults(
+  defineProps<{
+    message: ChatMessage;
+    mine: boolean;
+    replyTo?: ChatMessage | null;
+    highlight?: boolean;
+    showSender?: boolean;
+    senderRole?: 'leader' | 'member' | null;
+  }>(),
+  {
+    replyTo: null,
+    highlight: false,
+    showSender: true,
+    senderRole: null,
+  },
+);
+
+const emit = defineEmits<{
+  (event: 'longpress', message: ChatMessage): void;
+  (event: 'jump', messageId: string): void;
+}>();
+
+const segments = computed(() => mentionSegments(props.message.text, props.message.mentions));
+</script>
+
+<template>
+  <view :class="['message-row', { 'message-row--mine': mine }]">
+    <ChatAvatar
+      v-if="!mine"
+      :name="message.senderName"
+      :seed="message.senderId"
+      :size="64"
+    />
+    <view class="message-main">
+      <view v-if="showSender && !mine" class="sender-row">
+        <text class="sender-name">{{ message.senderName }}</text>
+        <text v-if="senderRole === 'leader'" class="sender-tag">Leader</text>
+      </view>
+      <view
+        :class="[
+          'bubble',
+          mine ? 'bubble--mine' : 'bubble--other',
+          { 'bubble--highlight': highlight },
+        ]"
+        @longpress.stop="emit('longpress', message)"
+      >
+        <view
+          v-if="replyTo"
+          class="quoted"
+          @click.stop="emit('jump', replyTo.id)"
+        >
+          <text class="quoted-name">{{ replyTo.senderName }}</text>
+          <text class="quoted-text">{{ replyTo.text }}</text>
+        </view>
+        <view class="bubble-text">
+          <text
+            v-for="(segment, index) in segments"
+            :key="`${message.id}-seg-${index}`"
+            :class="{
+              'mention-text': segment.mention,
+              'mention-text--agent': segment.assistant,
+            }"
+          >{{ segment.text }}</text>
+        </view>
+      </view>
+      <view :class="['bubble-meta', { 'bubble-meta--mine': mine }]">
+        <text class="bubble-time">{{ formatTime(message.createdAt) }}</text>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+.message-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding: 0 24rpx;
+  margin-bottom: 20rpx;
+  box-sizing: border-box;
+}
+
+.message-row--mine {
+  justify-content: flex-end;
+}
+
+.message-main {
+  display: flex;
+  flex-direction: column;
+  max-width: 76%;
+  min-width: 0;
+}
+
+.sender-row {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  margin: 0 0 6rpx 8rpx;
+}
+
+.sender-name {
+  font-size: 20rpx;
+  font-weight: 700;
+  color: #71717a;
+}
+
+.sender-tag {
+  padding: 2rpx 8rpx;
+  border-radius: 6rpx;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 16rpx;
+  font-weight: 800;
+  letter-spacing: 0.3rpx;
+}
+
+.bubble {
+  position: relative;
+  padding: 18rpx 22rpx;
+  border-radius: 24rpx;
+  box-sizing: border-box;
+  transition: box-shadow 0.2s ease;
+}
+
+.bubble--other {
+  background: #ffffff;
+  border: 1rpx solid #efeff1;
+  border-bottom-left-radius: 8rpx;
+  box-shadow: 0 6rpx 18rpx rgba(24, 24, 27, 0.04);
+}
+
+.bubble--mine {
+  background: linear-gradient(145deg, #e63946 0%, #ef4f4f 100%);
+  border-bottom-right-radius: 8rpx;
+  box-shadow: 0 8rpx 20rpx rgba(230, 57, 70, 0.18);
+}
+
+.bubble--highlight {
+  animation: bubble-flash 2.8s ease;
+}
+
+.bubble-text {
+  font-size: 28rpx;
+  line-height: 1.48;
+  color: #18181b;
+  word-break: break-word;
+}
+
+.bubble--mine .bubble-text {
+  color: #ffffff;
+}
+
+.mention-text {
+  color: #2563eb;
+  font-weight: 700;
+}
+
+.bubble--mine .mention-text {
+  color: #fff1f2;
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.5);
+}
+
+.mention-text--agent {
+  color: #5b4bd6;
+}
+
+.bubble--mine .mention-text--agent {
+  color: #ffffff;
+}
+
+.quoted {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  margin-bottom: 12rpx;
+  padding: 10rpx 14rpx;
+  border-left: 4rpx solid #e63946;
+  border-radius: 8rpx;
+  background: rgba(24, 24, 27, 0.045);
+}
+
+.bubble--mine .quoted {
+  border-left-color: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.quoted-name {
+  font-size: 19rpx;
+  font-weight: 800;
+  color: #e63946;
+}
+
+.bubble--mine .quoted-name {
+  color: #ffe4e6;
+}
+
+.quoted-text {
+  font-size: 21rpx;
+  line-height: 1.35;
+  color: #52525b;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.bubble--mine .quoted-text {
+  color: #ffe4e6;
+}
+
+.bubble-meta {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  margin-top: 5rpx;
+  padding-left: 8rpx;
+}
+
+.bubble-meta--mine {
+  justify-content: flex-end;
+  padding-right: 6rpx;
+}
+
+.bubble-time {
+  font-size: 18rpx;
+  color: #a1a1aa;
+}
+
+@keyframes bubble-flash {
+  0%, 100% { box-shadow: none; }
+  12% { box-shadow: 0 0 0 6rpx rgba(230, 57, 70, 0.22); }
+  50% { box-shadow: 0 0 0 4rpx rgba(230, 57, 70, 0.12); }
+}
+</style>

@@ -1,0 +1,1384 @@
+<script setup lang="ts">
+import { computed, nextTick, ref } from 'vue';
+import { onLoad, onShow } from '@dcloudio/uni-app';
+import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
+import type {
+  ChatActivity,
+  ChatGroupDetail,
+  ChatMember,
+  KnowledgeItem,
+  OpenQuestion,
+} from '../models/chat.types';
+import { getChatRepository } from '../data/chat.repository';
+import { CHAT_DATA_SOURCE } from '../data/chat.config';
+import { formatPauseUntil } from '../utils/chat-time';
+import ChatAvatar from '../components/chat-avatar.vue';
+import ChatSheet from '../components/chat-sheet.vue';
+import ChatActionSheet from '../components/chat-action-sheet.vue';
+import OpenQuestionsPanel from '../components/leader-panel/open-questions.vue';
+import KnowledgeList from '../components/leader-panel/knowledge-list.vue';
+import LinkedActivities from '../components/leader-panel/linked-activities.vue';
+import AssistantSettings from '../components/leader-panel/assistant-settings.vue';
+
+const repo = getChatRepository();
+const isMock = CHAT_DATA_SOURCE === 'mock';
+
+const conversationId = ref('');
+const detail = ref<ChatGroupDetail | null>(null);
+const loading = ref(true);
+const errorMessage = ref('');
+const busy = ref(false);
+const showInvite = ref(false);
+const showAddLeader = ref(false);
+const showMemberActions = ref(false);
+const selectedMember = ref<ChatMember | null>(null);
+const panelSection = ref('');
+let loadedOnce = false;
+
+const group = computed(() => detail.value?.group ?? null);
+const conversation = computed(() => detail.value?.conversation ?? null);
+const viewer = computed(() => detail.value?.viewer ?? { id: '', name: 'You' });
+const isLeader = computed(() => conversation.value?.isLeader === true);
+const isAdmin = computed(() => conversation.value?.isAdmin === true);
+const assistantPaused = computed(() => conversation.value?.assistantPaused === true);
+const pausedLabel = computed(() => formatPauseUntil(group.value?.assistant.pausedUntil ?? null));
+const coveredActivities = computed<ChatActivity[]>(
+  () => detail.value?.coveredActivities ?? [],
+);
+const linkableActivities = computed(() => detail.value?.linkableActivities ?? []);
+const members = computed(() => {
+  const list = [...(group.value?.members ?? [])];
+  return list.sort((a, b) => {
+    if (a.role !== b.role) return a.role === 'leader' ? -1 : 1;
+    if (a.id === viewer.value.id) return -1;
+    if (b.id === viewer.value.id) return 1;
+    return a.name.localeCompare(b.name);
+  });
+});
+const addableMembers = computed(() =>
+  members.value.filter((member) => member.role !== 'leader' && !member.isAgent),
+);
+const memberActions = computed(() => {
+  const member = selectedMember.value;
+  if (!member) return [];
+  if (member.role === 'leader') {
+    return [
+      {
+        key: 'remove-leader',
+        label: 'Remove as leader',
+        description: `${member.name} stays a member and keeps reading the group.`,
+        icon: 'account',
+        danger: true,
+      },
+    ];
+  }
+  return [
+    {
+      key: 'add-leader',
+      label: 'Make leader',
+      description: `${member.name} can answer questions, manage the assistant and invite people.`,
+      icon: 'account-fill',
+    },
+  ];
+});
+const memberSheetTitle = computed(() =>
+  selectedMember.value ? selectedMember.value.name : 'Member',
+);
+const displayedMembersNote = computed(() => {
+  if (!group.value) return '';
+  if (group.value.memberCount <= group.value.members.length) return '';
+  return `Showing ${group.value.members.length} of ${group.value.memberCount} members`;
+});
+
+const inviteLink = computed(() => {
+  if (!group.value) return '';
+  const origin = getPublicWebOrigin().replace(/\/+$/, '');
+  return `${origin}/#/modules/chat/pages/join?token=${encodeURIComponent(
+    group.value.inviteToken,
+  )}`;
+});
+
+function toast(title: string, icon: 'none' | 'success' = 'none') {
+  uni.showToast({ title, icon });
+}
+
+async function load() {
+  if (!conversationId.value) return;
+  if (!loadedOnce) loading.value = true;
+  errorMessage.value = '';
+  try {
+    detail.value = await repo.getGroupDetail(conversationId.value);
+    loadedOnce = true;
+    if (panelSection.value === 'leader' && detail.value.conversation.isLeader) {
+      panelSection.value = '';
+      void nextTick(() => {
+        setTimeout(() => {
+          uni.pageScrollTo({ selector: '#leader-panel', duration: 320, fail: () => {} });
+        }, 220);
+      });
+    }
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : 'Could not load group info.';
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function runAction(action: () => Promise<unknown>, success?: string) {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    await action();
+    if (success) toast(success, 'success');
+    await load();
+  } catch (error) {
+    toast(error instanceof Error ? error.message : 'That action could not be completed.');
+  } finally {
+    busy.value = false;
+  }
+}
+
+function copyInvite() {
+  if (!inviteLink.value) return;
+  uni.setClipboardData({
+    data: inviteLink.value,
+    success: () => {
+      toast('Invite link copied', 'success');
+      showInvite.value = false;
+    },
+    fail: () => toast('Could not copy the invite link'),
+  });
+}
+
+function previewInvite() {
+  if (!group.value) return;
+  showInvite.value = false;
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.CHAT_JOIN)}?token=${encodeURIComponent(
+      group.value.inviteToken,
+    )}`,
+  });
+}
+
+function openMemberActions(member: ChatMember) {
+  if (!isLeader.value) return;
+  selectedMember.value = member;
+  showMemberActions.value = true;
+}
+
+function selectMemberAction(key: string) {
+  const member = selectedMember.value;
+  showMemberActions.value = false;
+  if (!member) return;
+  if (key === 'remove-leader') {
+    uni.showModal({
+      title: 'Remove leader?',
+      content: `${member.name} will stay in the group as a member.`,
+      confirmText: 'Remove',
+      confirmColor: '#B91C1C',
+      success: (result) => {
+        if (result.confirm) {
+          void runAction(
+            () => repo.removeLeader(conversationId.value, member.id),
+            'Leader removed',
+          );
+        }
+      },
+    });
+    return;
+  }
+  if (key === 'add-leader') {
+    void runAction(
+      () => repo.addLeader(conversationId.value, member.id),
+      `${member.name} is now a leader`,
+    );
+  }
+}
+
+function addLeader(member: ChatMember) {
+  showAddLeader.value = false;
+  void runAction(
+    () => repo.addLeader(conversationId.value, member.id),
+    `${member.name} is now a leader`,
+  );
+}
+
+function jumpToQuestion(question: OpenQuestion) {
+  uni.redirectTo({
+    url: `${toPageUrl(APP_ROUTES.CHAT_ROOM)}?conversationId=${encodeURIComponent(
+      conversationId.value,
+    )}&highlight=${encodeURIComponent(question.questionMessageId)}`,
+  });
+}
+
+function jumpToMessage(messageId: string) {
+  if (!messageId) return;
+  uni.redirectTo({
+    url: `${toPageUrl(APP_ROUTES.CHAT_ROOM)}?conversationId=${encodeURIComponent(
+      conversationId.value,
+    )}&highlight=${encodeURIComponent(messageId)}`,
+  });
+}
+
+function dismissQuestion(question: OpenQuestion) {
+  void runAction(
+    () => repo.dismissOpenQuestion(conversationId.value, question.id),
+    'Question dismissed',
+  );
+}
+
+function removeKnowledge(item: KnowledgeItem) {
+  uni.showModal({
+    title: 'Remove this knowledge?',
+    content:
+      'The assistant will stop using this answer. Students may need an organizer again.',
+    confirmText: 'Remove',
+    confirmColor: '#B91C1C',
+    success: (result) => {
+      if (result.confirm) {
+        void runAction(
+          () => repo.removeKnowledge(conversationId.value, item.id),
+          'Knowledge removed',
+        );
+      }
+    },
+  });
+}
+
+function linkActivity(activity: ChatActivity) {
+  void runAction(
+    () => repo.linkActivity(conversationId.value, activity.id),
+    `${activity.title} linked`,
+  );
+}
+
+function unlinkActivity(activity: ChatActivity) {
+  uni.showModal({
+    title: `Unlink ${activity.title}?`,
+    content: 'The assistant will stop using this activity’s details in this group.',
+    confirmText: 'Unlink',
+    confirmColor: '#B91C1C',
+    success: (result) => {
+      if (result.confirm) {
+        void runAction(
+          () => repo.unlinkActivity(conversationId.value, activity.id),
+          'Activity unlinked',
+        );
+      }
+    },
+  });
+}
+
+function toggleAssistant(enabled: boolean) {
+  void runAction(
+    () => repo.updateAssistantSettings(conversationId.value, { enabled }),
+    enabled ? 'Assistant turned on' : 'Assistant turned off',
+  );
+}
+
+function pauseAssistant(minutes: number | null) {
+  if (minutes === null) {
+    void runAction(
+      () => repo.updateAssistantSettings(conversationId.value, { pausedUntil: null }),
+      'Assistant resumed',
+    );
+    return;
+  }
+  if (minutes >= 720) {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(9, 0, 0, 0);
+    void runAction(
+      () =>
+        repo.updateAssistantSettings(conversationId.value, {
+          pausedUntil: tomorrow.toISOString(),
+        }),
+      'Assistant paused until tomorrow',
+    );
+    return;
+  }
+  void runAction(
+    () => repo.updateAssistantSettings(conversationId.value, { pauseMinutes: minutes }),
+    `Assistant paused for ${minutes / 60} hour${minutes === 60 ? '' : 's'}`,
+  );
+}
+
+function leaveGroup() {
+  uni.showModal({
+    title: 'Leave this group?',
+    content: 'You will need an invite link to rejoin.',
+    confirmText: 'Leave',
+    confirmColor: '#B91C1C',
+    success: (result) => {
+      if (!result.confirm) return;
+      void (async () => {
+        try {
+          await repo.leaveGroup(conversationId.value);
+          uni.showToast({ title: 'You left the group', icon: 'none' });
+          setTimeout(() => {
+            uni.navigateBack({
+              fail: () => uni.reLaunch({ url: toPageUrl(APP_ROUTES.CHAT_INBOX) }),
+            });
+          }, 300);
+        } catch (error) {
+          toast(error instanceof Error ? error.message : 'Could not leave the group');
+        }
+      })();
+    },
+  });
+}
+
+function deleteGroup() {
+  uni.showModal({
+    title: 'Delete this group?',
+    content:
+      'This deletes the group, its messages, the assistant’s knowledge and all open questions for everyone.',
+    confirmText: 'Delete',
+    confirmColor: '#B91C1C',
+    success: (result) => {
+      if (!result.confirm) return;
+      void (async () => {
+        try {
+          await repo.deleteGroup(conversationId.value);
+          uni.showToast({ title: 'Group deleted', icon: 'none' });
+          setTimeout(() => {
+            uni.reLaunch({ url: toPageUrl(APP_ROUTES.CHAT_INBOX) });
+          }, 300);
+        } catch (error) {
+          toast(error instanceof Error ? error.message : 'Could not delete the group');
+        }
+      })();
+    },
+  });
+}
+
+function scrollToLeaderPanel() {
+  uni.pageScrollTo({ selector: '#leader-panel', duration: 300, fail: () => {} });
+}
+
+function goBack() {
+  uni.navigateBack({
+    fail: () => uni.reLaunch({ url: toPageUrl(APP_ROUTES.CHAT_INBOX) }),
+  });
+}
+
+onLoad((query) => {
+  conversationId.value = String(query?.conversationId ?? '');
+  panelSection.value = String(query?.panel ?? '');
+  if (!conversationId.value) {
+    errorMessage.value = 'Missing group id.';
+    loading.value = false;
+    return;
+  }
+  void load();
+});
+
+onShow(() => {
+  if (loadedOnce) void load();
+});
+</script>
+
+<template>
+  <view class="info-page">
+    <view class="info-header">
+      <view class="header-btn" @click="goBack">
+        <up-icon name="arrow-left" color="#18181b" size="20" />
+      </view>
+      <text class="header-title">Group info</text>
+      <view class="header-btn header-btn--ghost" @click="showInvite = true">
+        <up-icon name="share" color="#18181b" size="18" />
+      </view>
+    </view>
+
+    <view v-if="loading && !detail" class="info-skeleton">
+      <view class="skeleton-hero" />
+      <view class="skeleton-card" />
+      <view class="skeleton-card skeleton-card--short" />
+      <view class="skeleton-card" />
+    </view>
+
+    <view v-else-if="errorMessage" class="info-state">
+      <view class="info-state-icon">!</view>
+      <text class="info-state-title">Could not load group info</text>
+      <text class="info-state-text">{{ errorMessage }}</text>
+      <button class="info-state-btn" @click="load()">Try again</button>
+      <button class="info-state-ghost" @click="goBack">Back</button>
+    </view>
+
+    <view v-else-if="detail && group" class="info-content">
+      <view class="hero-card">
+        <view class="hero-top">
+          <ChatAvatar :name="group.name" :seed="group.id" :size="120" group ring />
+          <view class="hero-copy">
+            <text class="hero-name">{{ group.name }}</text>
+            <text class="hero-meta">
+              {{ group.memberCount }} {{ group.memberCount === 1 ? 'member' : 'members' }}
+              · {{ coveredActivities.length }}
+              {{ coveredActivities.length === 1 ? 'activity' : 'activities' }}
+            </text>
+          </view>
+        </view>
+        <text v-if="group.description" class="hero-description">{{ group.description }}</text>
+        <view class="hero-actions">
+          <view class="invite-btn" @click="showInvite = true">
+            <up-icon name="plus-people-fill" color="#ffffff" size="18" />
+            <text>Invite people</text>
+          </view>
+          <view class="share-btn" @click="copyInvite">
+            <up-icon name="share" color="#3f3f46" size="17" />
+            <text>Copy link</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="assistant-card" :class="{ 'assistant-card--paused': assistantPaused || !conversation?.assistantEnabled }">
+        <view class="assistant-mark">✦</view>
+        <view class="assistant-copy">
+          <view class="assistant-title-row">
+            <text class="assistant-title">Group assistant</text>
+            <text
+              :class="[
+                'assistant-state',
+                {
+                  'assistant-state--off': !conversation?.assistantEnabled,
+                  'assistant-state--paused': assistantPaused,
+                },
+              ]"
+            >
+              {{ !conversation?.assistantEnabled ? 'Off' : assistantPaused ? 'Paused' : 'On' }}
+            </text>
+          </view>
+          <text class="assistant-text">
+            {{
+              assistantPaused
+                ? `Paused${pausedLabel ? ` until ${pausedLabel}` : ''}. Questions will wait.`
+                : 'An assistant answers questions about activities here.'
+            }}
+          </text>
+        </view>
+        <text v-if="isLeader" class="assistant-manage" @click="scrollToLeaderPanel">
+          Manage
+        </text>
+      </view>
+
+      <view class="section-card">
+        <view class="section-head">
+          <text class="section-title">Activities</text>
+          <text class="section-count">{{ coveredActivities.length }}</text>
+        </view>
+        <view v-if="coveredActivities.length" class="activity-chips">
+          <view v-for="activity in coveredActivities" :key="activity.id" class="activity-chip">
+            <text class="activity-chip-icon">◎</text>
+            <view class="activity-chip-copy">
+              <text class="activity-chip-title">{{ activity.title }}</text>
+              <text class="activity-chip-meta">{{ activity.dateLabel }}</text>
+            </view>
+          </view>
+        </view>
+        <view v-else class="section-empty">
+          <text class="section-empty-title">No activities linked</text>
+          <text class="section-empty-text">
+            {{ isLeader ? 'Link one below so the assistant can answer from its details.' : 'The organizers can link activities here.' }}
+          </text>
+        </view>
+      </view>
+
+      <view v-if="isLeader" id="leader-panel" class="leader-panel">
+        <view class="leader-panel-head">
+          <view class="leader-panel-mark">L</view>
+          <view class="leader-panel-copy">
+            <text class="leader-panel-title">Leader panel</text>
+            <text class="leader-panel-subtitle">Only leaders of this group can see this.</text>
+          </view>
+        </view>
+
+        <OpenQuestionsPanel
+          :questions="detail.openQuestions"
+          @jump="jumpToQuestion"
+          @dismiss="dismissQuestion"
+        />
+        <KnowledgeList
+          :items="detail.knowledge"
+          @remove="removeKnowledge"
+          @jump="jumpToMessage"
+        />
+        <LinkedActivities
+          :covered="coveredActivities"
+          :linkable="linkableActivities"
+          :can-manage="isLeader"
+          @link="linkActivity"
+          @unlink="unlinkActivity"
+        />
+        <AssistantSettings
+          :enabled="conversation?.assistantEnabled !== false"
+          :paused="assistantPaused"
+          :paused-label="pausedLabel"
+          @toggle="toggleAssistant"
+          @pause="pauseAssistant"
+        />
+      </view>
+
+      <view class="section-card">
+        <view class="section-head">
+          <view class="section-title-row">
+            <text class="section-title">Members</text>
+            <text class="section-count">{{ group.memberCount }}</text>
+          </view>
+          <text v-if="isLeader" class="section-action" @click="showAddLeader = true">Add leader</text>
+        </view>
+
+        <view class="member-row member-row--agent">
+          <ChatAvatar name="Assistant" :size="76" agent />
+          <view class="member-copy">
+            <view class="member-name-row">
+              <text class="member-name">Assistant</text>
+              <text class="agent-badge">AI</text>
+            </view>
+            <text class="member-role">Group assistant</text>
+          </view>
+          <text class="member-note">Participant</text>
+        </view>
+
+        <view
+          v-for="member in members"
+          :key="member.id"
+          class="member-row"
+          @longpress="isLeader && openMemberActions(member)"
+        >
+          <ChatAvatar :name="member.name" :seed="member.id" :size="76" />
+          <view class="member-copy">
+            <view class="member-name-row">
+              <text class="member-name">{{ member.name }}</text>
+              <text v-if="member.id === viewer.id" class="you-tag">You</text>
+              <text v-if="member.role === 'leader'" class="leader-badge">Leader</text>
+            </view>
+            <text class="member-role">{{ member.headline ?? 'Member' }}</text>
+          </view>
+          <view
+            v-if="isLeader"
+            class="member-manage"
+            @click="openMemberActions(member)"
+          >
+            <up-icon name="more-dot-fill" color="#a1a1aa" size="18" />
+          </view>
+        </view>
+        <text v-if="displayedMembersNote" class="members-note">{{ displayedMembersNote }}</text>
+      </view>
+
+      <view class="section-card danger-card">
+        <text class="danger-title">Group controls</text>
+        <view class="danger-row" @click="leaveGroup">
+          <view class="danger-copy">
+            <text class="danger-label">Leave group</text>
+            <text class="danger-text">You can rejoin with an invite link.</text>
+          </view>
+          <up-icon name="arrow-right" color="#a1a1aa" size="15" />
+        </view>
+        <view v-if="isAdmin" class="danger-row" @click="deleteGroup">
+          <view class="danger-copy">
+            <text class="danger-label danger-label--delete">Delete group</text>
+            <text class="danger-text">Deletes messages, knowledge and open questions for everyone.</text>
+          </view>
+          <up-icon name="trash" color="#dc2626" size="17" />
+        </view>
+      </view>
+
+      <text v-if="isMock" class="demo-note">Previewing with demo data. Role: {{ viewer.name }}.</text>
+    </view>
+
+    <ChatSheet
+      :show="showInvite"
+      :title="`Invite to ${group?.name || 'this group'}`"
+      subtitle="Anyone with this link can join the group."
+      @close="showInvite = false"
+    >
+      <view class="invite-preview">
+        <view class="invite-preview-icon">#</view>
+        <view class="invite-preview-copy">
+          <text class="invite-preview-name">{{ group?.name }}</text>
+          <text class="invite-preview-meta">
+            {{ group?.memberCount }} {{ group?.memberCount === 1 ? 'member' : 'members' }} · Assistant on
+          </text>
+        </view>
+      </view>
+      <view class="invite-link-box">
+        <text class="invite-link-text">{{ inviteLink }}</text>
+      </view>
+      <button class="invite-copy-btn" @click="copyInvite">Copy invite link</button>
+      <button class="invite-preview-btn" @click="previewInvite">Preview invite page</button>
+    </ChatSheet>
+
+    <ChatSheet
+      :show="showAddLeader"
+      title="Add a leader"
+      subtitle="Leaders can answer questions, manage the assistant and invite people."
+      @close="showAddLeader = false"
+    >
+      <scroll-view scroll-y class="leader-picker">
+        <view
+          v-for="member in addableMembers"
+          :key="member.id"
+          class="leader-picker-row"
+          @click="addLeader(member)"
+        >
+          <ChatAvatar :name="member.name" :seed="member.id" :size="68" />
+          <view class="leader-picker-copy">
+            <text class="leader-picker-name">{{ member.name }}</text>
+            <text class="leader-picker-role">{{ member.headline ?? 'Member' }}</text>
+          </view>
+          <text class="leader-picker-action">Make leader</text>
+        </view>
+        <view v-if="!addableMembers.length" class="leader-picker-empty">
+          Everyone in this group is already a leader.
+        </view>
+      </scroll-view>
+    </ChatSheet>
+
+    <ChatActionSheet
+      :show="showMemberActions"
+      :title="memberSheetTitle"
+      subtitle="Leader permissions"
+      :actions="memberActions"
+      @select="selectMemberAction"
+      @close="showMemberActions = false"
+    />
+  </view>
+</template>
+
+<style scoped lang="scss">
+@import '@/styles/design-tokens.scss';
+
+.info-page {
+  font-family: $font-family;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+  padding: calc(20rpx + var(--app-safe-top, env(safe-area-inset-top, 0px))) 32rpx
+    calc(40rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  background: #f7f7f9;
+  box-sizing: border-box;
+}
+
+.info-header {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 22rpx;
+}
+
+.header-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 68rpx;
+  height: 68rpx;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1rpx solid #efeff1;
+  box-shadow: 0 4rpx 12rpx rgba(24, 24, 27, 0.04);
+}
+
+.header-btn--ghost {
+  background: #f4f4f5;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.header-title {
+  flex: 1;
+  text-align: center;
+  font-size: 30rpx;
+  font-weight: 800;
+  color: #18181b;
+}
+
+.info-content {
+  display: flex;
+  flex-direction: column;
+  gap: 22rpx;
+}
+
+.hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+  padding: 28rpx;
+  border-radius: 28rpx;
+  background: linear-gradient(145deg, #ffffff 0%, #fffafa 100%);
+  border: 1rpx solid #f3e7e7;
+  box-shadow: 0 14rpx 32rpx rgba(24, 24, 27, 0.06);
+}
+
+.hero-top {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 5rpx;
+  min-width: 0;
+}
+
+.hero-name {
+  font-size: 38rpx;
+  line-height: 1.2;
+  font-weight: 800;
+  color: #18181b;
+}
+
+.hero-meta {
+  font-size: 20rpx;
+  line-height: 1.4;
+  color: #a1a1aa;
+}
+
+.hero-description {
+  font-size: 23rpx;
+  line-height: 1.5;
+  color: #71717a;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 12rpx;
+}
+
+.invite-btn,
+.share-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  height: 80rpx;
+  border-radius: 20rpx;
+  font-size: 23rpx;
+  font-weight: 800;
+}
+
+.invite-btn {
+  flex: 1;
+  background: linear-gradient(135deg, #e63946 0%, #ff6b5e 100%);
+  color: #ffffff;
+  box-shadow: 0 10rpx 22rpx rgba(230, 57, 70, 0.22);
+}
+
+.share-btn {
+  padding: 0 22rpx;
+  background: #ffffff;
+  border: 1rpx solid #ececef;
+  color: #3f3f46;
+}
+
+.assistant-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding: 22rpx;
+  border-radius: 24rpx;
+  background: #fbfaff;
+  border: 1rpx solid #ece7ff;
+}
+
+.assistant-card--paused {
+  background: #fffbf3;
+  border-color: #f8ecd2;
+}
+
+.assistant-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48rpx;
+  height: 48rpx;
+  flex-shrink: 0;
+  border-radius: 16rpx;
+  background: #ede9fe;
+  color: #6d5bd0;
+  font-size: 22rpx;
+}
+
+.assistant-card--paused .assistant-mark {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.assistant-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  min-width: 0;
+}
+
+.assistant-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.assistant-title {
+  font-size: 25rpx;
+  font-weight: 800;
+  color: #3b2f86;
+}
+
+.assistant-card--paused .assistant-title {
+  color: #78350f;
+}
+
+.assistant-state {
+  padding: 2rpx 8rpx;
+  border-radius: 5rpx;
+  background: #e9e3ff;
+  color: #5b4bd6;
+  font-size: 15rpx;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.assistant-state--paused {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.assistant-state--off {
+  background: #f4f4f5;
+  color: #71717a;
+}
+
+.assistant-text {
+  font-size: 20rpx;
+  line-height: 1.4;
+  color: #6d5bd0;
+}
+
+.assistant-card--paused .assistant-text {
+  color: #92400e;
+}
+
+.assistant-manage {
+  flex-shrink: 0;
+  font-size: 20rpx;
+  font-weight: 800;
+  color: #6d5bd0;
+}
+
+.section-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+  padding: 24rpx;
+  border-radius: 24rpx;
+  background: #ffffff;
+  border: 1rpx solid #efeff1;
+  box-shadow: 0 10rpx 24rpx rgba(24, 24, 27, 0.04);
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14rpx;
+}
+
+.section-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.section-title {
+  font-size: 28rpx;
+  font-weight: 800;
+  color: #18181b;
+}
+
+.section-count {
+  min-width: 34rpx;
+  height: 34rpx;
+  line-height: 34rpx;
+  padding: 0 8rpx;
+  border-radius: 999rpx;
+  background: #f4f4f5;
+  color: #71717a;
+  font-size: 18rpx;
+  font-weight: 800;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.section-action {
+  font-size: 21rpx;
+  font-weight: 800;
+  color: #e63946;
+}
+
+.activity-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.activity-chip {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 14rpx 16rpx;
+  border-radius: 18rpx;
+  background: #fafafa;
+  border: 1rpx solid #f2f2f4;
+}
+
+.activity-chip-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 12rpx;
+  background: #f0f0f2;
+  color: #52525b;
+  font-size: 20rpx;
+}
+
+.activity-chip-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+}
+
+.activity-chip-title {
+  font-size: 23rpx;
+  font-weight: 700;
+  color: #27272a;
+}
+
+.activity-chip-meta {
+  font-size: 19rpx;
+  color: #a1a1aa;
+}
+
+.section-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  padding: 8rpx 0;
+}
+
+.section-empty-title {
+  font-size: 23rpx;
+  font-weight: 700;
+  color: #3f3f46;
+}
+
+.section-empty-text {
+  font-size: 20rpx;
+  line-height: 1.4;
+  color: #a1a1aa;
+}
+
+.leader-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+  scroll-margin-top: 20rpx;
+}
+
+.leader-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 4rpx 4rpx 0;
+}
+
+.leader-panel-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 18rpx;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 24rpx;
+  font-weight: 800;
+}
+
+.leader-panel-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+}
+
+.leader-panel-title {
+  font-size: 28rpx;
+  font-weight: 800;
+  color: #18181b;
+}
+
+.leader-panel-subtitle {
+  font-size: 19rpx;
+  color: #a1a1aa;
+}
+
+.member-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 14rpx 0;
+  border-bottom: 1rpx solid #f6f6f7;
+}
+
+.member-row:last-of-type {
+  border-bottom: none;
+}
+
+.member-row--agent {
+  padding-top: 0;
+}
+
+.member-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  min-width: 0;
+}
+
+.member-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
+}
+
+.member-name {
+  font-size: 25rpx;
+  font-weight: 700;
+  color: #27272a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.member-role {
+  font-size: 19rpx;
+  color: #a1a1aa;
+}
+
+.leader-badge {
+  flex-shrink: 0;
+  padding: 2rpx 7rpx;
+  border-radius: 5rpx;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 15rpx;
+  font-weight: 800;
+}
+
+.agent-badge {
+  flex-shrink: 0;
+  padding: 2rpx 7rpx;
+  border-radius: 5rpx;
+  background: #ede9fe;
+  color: #5b4bd6;
+  font-size: 15rpx;
+  font-weight: 800;
+}
+
+.you-tag {
+  flex-shrink: 0;
+  padding: 2rpx 7rpx;
+  border-radius: 5rpx;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 15rpx;
+  font-weight: 800;
+}
+
+.member-note {
+  font-size: 18rpx;
+  color: #a1a1aa;
+}
+
+.member-manage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48rpx;
+  height: 48rpx;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #fafafa;
+}
+
+.members-note {
+  padding-top: 10rpx;
+  font-size: 18rpx;
+  color: #a1a1aa;
+  text-align: center;
+}
+
+.danger-card {
+  gap: 4rpx;
+}
+
+.danger-title {
+  font-size: 23rpx;
+  font-weight: 800;
+  letter-spacing: 0.4rpx;
+  text-transform: uppercase;
+  color: #a1a1aa;
+  margin-bottom: 6rpx;
+}
+
+.danger-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 16rpx 0;
+  border-top: 1rpx solid #f6f6f7;
+}
+
+.danger-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+}
+
+.danger-label {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #27272a;
+}
+
+.danger-label--delete {
+  color: #b91c1c;
+}
+
+.danger-text {
+  font-size: 19rpx;
+  line-height: 1.4;
+  color: #a1a1aa;
+}
+
+.demo-note {
+  text-align: center;
+  font-size: 18rpx;
+  color: #c4c4c8;
+}
+
+.invite-preview {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 18rpx;
+  border-radius: 20rpx;
+  background: #fafafa;
+}
+
+.invite-preview-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 22rpx;
+  background: linear-gradient(145deg, #e63946 0%, #ff8c42 100%);
+  color: #ffffff;
+  font-size: 30rpx;
+  font-weight: 800;
+}
+
+.invite-preview-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3rpx;
+}
+
+.invite-preview-name {
+  font-size: 26rpx;
+  font-weight: 800;
+  color: #18181b;
+}
+
+.invite-preview-meta {
+  font-size: 20rpx;
+  color: #a1a1aa;
+}
+
+.invite-link-box {
+  padding: 16rpx;
+  border-radius: 16rpx;
+  background: #f7f7f9;
+  border: 1rpx solid #efeff1;
+}
+
+.invite-link-text {
+  font-size: 19rpx;
+  line-height: 1.4;
+  color: #52525b;
+  word-break: break-all;
+}
+
+.invite-copy-btn,
+.invite-preview-btn {
+  margin: 0;
+  height: 86rpx;
+  line-height: 86rpx;
+  border: none;
+  border-radius: 20rpx;
+  font-size: 25rpx;
+  font-weight: 800;
+}
+
+.invite-copy-btn {
+  background: linear-gradient(135deg, #e63946 0%, #ff6b5e 100%);
+  color: #ffffff;
+}
+
+.invite-preview-btn {
+  background: #f4f4f5;
+  color: #52525b;
+}
+
+.leader-picker {
+  max-height: 52vh;
+}
+
+.leader-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 14rpx 4rpx;
+  border-bottom: 1rpx solid #f6f6f7;
+}
+
+.leader-picker-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+}
+
+.leader-picker-name {
+  font-size: 25rpx;
+  font-weight: 700;
+  color: #27272a;
+}
+
+.leader-picker-role {
+  font-size: 19rpx;
+  color: #a1a1aa;
+}
+
+.leader-picker-action {
+  font-size: 20rpx;
+  font-weight: 800;
+  color: #e63946;
+}
+
+.leader-picker-empty {
+  padding: 30rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: #a1a1aa;
+}
+
+.info-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 22rpx;
+}
+
+.skeleton-hero {
+  height: 320rpx;
+  border-radius: 28rpx;
+  background: #ffffff;
+  border: 1rpx solid #f4f4f5;
+  animation: shimmer 1.2s ease-in-out infinite;
+}
+
+.skeleton-card {
+  height: 220rpx;
+  border-radius: 24rpx;
+  background: #ffffff;
+  border: 1rpx solid #f4f4f5;
+  animation: shimmer 1.2s ease-in-out infinite;
+}
+
+.skeleton-card--short {
+  height: 140rpx;
+}
+
+.info-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10rpx;
+  padding: 60rpx 30rpx;
+  text-align: center;
+}
+
+.info-state-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 80rpx;
+  height: 80rpx;
+  border-radius: 50%;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 34rpx;
+  font-weight: 800;
+}
+
+.info-state-title {
+  font-size: 28rpx;
+  font-weight: 800;
+  color: #18181b;
+}
+
+.info-state-text {
+  font-size: 22rpx;
+  color: #71717a;
+}
+
+.info-state-btn,
+.info-state-ghost {
+  width: 300rpx;
+  margin: 8rpx 0 0;
+  height: 80rpx;
+  line-height: 80rpx;
+  border: none;
+  border-radius: 20rpx;
+  font-size: 24rpx;
+  font-weight: 700;
+}
+
+.info-state-btn {
+  background: #18181b;
+  color: #ffffff;
+}
+
+.info-state-ghost {
+  background: #ffffff;
+  border: 1rpx solid #ececef;
+  color: #52525b;
+}
+
+.info-page :deep(button::after) {
+  border: none;
+}
+
+@keyframes shimmer {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+</style>

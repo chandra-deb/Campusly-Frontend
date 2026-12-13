@@ -200,7 +200,12 @@
 		{ "path": "modules/writing/pages/my-writing", "style": { "navigationBarTitleText": "My Writing", "enablePullDownRefresh": true } },
 		{ "path": "modules/writing/pages/my-collections", "style": { "navigationBarTitleText": "My collections", "enablePullDownRefresh": true } },
 		{ "path": "modules/writing/pages/collection-editor", "style": { "navigationBarTitleText": "Edit collection" } },
-		{ "path": "modules/writing/pages/activity-reflections", "style": { "navigationBarTitleText": "Activity reflections" } }
+		{ "path": "modules/writing/pages/activity-reflections", "style": { "navigationBarTitleText": "Activity reflections" } },
+		{ "path": "modules/chat/pages/inbox", "style": { "navigationBarTitleText": "Messages", "enablePullDownRefresh": true } },
+		{ "path": "modules/chat/pages/room", "style": { "navigationBarTitleText": "Chat" } },
+		{ "path": "modules/chat/pages/group-info", "style": { "navigationBarTitleText": "Group info" } },
+		{ "path": "modules/chat/pages/create-group", "style": { "navigationBarTitleText": "New group" } },
+		{ "path": "modules/chat/pages/join", "style": { "navigationBarTitleText": "Join group" } }
 	],
 	"globalStyle": {
 		"navigationStyle": "custom",
