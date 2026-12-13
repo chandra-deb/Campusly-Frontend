@@ -24,6 +24,7 @@ import { getStoredUserEmail } from '@/app/core/services/token.service';
 import { ACADEMIC_LEVEL_LABELS, priorityAllocationPhase, registrationResultState } from '@/app/core/utils/priority-registration';
 import ApplicationFormModal from '../components/application-form-modal.vue';
 import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
+import type { ChatConversation } from '@/modules/chat/models/chat.types';
 
 const authStore = useAuthStore();
 
@@ -750,6 +751,12 @@ function buildShareLink(activityIdToShare: number): string {
 function goHome() {
   uni.navigateTo({
     url: toPageUrl(APP_ROUTES.STUDENT_HOME),
+  });
+}
+
+function openActivityGroup(conversation: ChatConversation) {
+  uni.navigateTo({
+    url: `/modules/chat/pages/room?conversationId=${encodeURIComponent(conversation.id)}`,
   });
 }
 
@@ -1489,6 +1496,12 @@ onLoad((query = {}) => {
         </view>
         <text class="hero-title">{{ detail.title }}</text>
       </view>
+
+      <ActivityGroupCard
+        v-if="detail"
+        :activity-id="detail.id"
+        @open="openActivityGroup"
+      />
 
       <view v-if="hasInviteToken" class="invite-banner">
         <view class="invite-icon">

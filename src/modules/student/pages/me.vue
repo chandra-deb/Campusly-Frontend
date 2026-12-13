@@ -4,6 +4,10 @@ import { onShow } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/app/store/auth.store';
 import { ACADEMIC_LEVEL_LABELS } from '@/app/core/utils/priority-registration';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { getChatRepository } from '@/modules/chat/data/chat.repository';
+import { CHAT_DATA_SOURCE } from '@/modules/chat/data/chat.config';
+import { useChatSession } from '@/modules/chat/data/chat.session';
+import type { ChatViewerRole } from '@/modules/chat/models/chat.types';
 import { ApiError } from '@/app/data/api/http.client';
 import { getWritingConfig } from '@/app/data/api/writing';
 import { isWritingStateCurrent, registerWritingStateReset, writingStateGeneration } from '@/modules/writing/utils/memory';
@@ -249,6 +253,57 @@ function openWriting() {
 
 function openMyWriting() {
   uni.navigateTo({ url: toPageUrl(APP_ROUTES.MY_WRITING) });
+}
+
+const isChatMock = CHAT_DATA_SOURCE === 'mock';
+const chatRepo = getChatRepository();
+const chatSession = useChatSession();
+const chatRole = chatSession.role;
+const chatViewer = chatSession.viewer;
+const chatMeta = chatSession.meta;
+const showChatRoles = ref(false);
+const chatResetting = ref(false);
+
+function openMessages() {
+  uni.navigateTo({ url: toPageUrl(APP_ROUTES.CHAT_INBOX) });
+}
+
+async function pickChatRole(role: ChatViewerRole) {
+  try {
+    await chatRepo.setViewerRole(role);
+    showChatRoles.value = false;
+    uni.showToast({ title: `Viewing as ${chatMeta.value.label}`, icon: 'none' });
+  } catch (error) {
+    uni.showToast({
+      title: error instanceof Error ? error.message : 'Could not switch role',
+      icon: 'none',
+    });
+  }
+}
+
+function resetChatDemo() {
+  uni.showModal({
+    title: 'Reset demo data?',
+    content: 'This restores the seeded groups, messages and assistant knowledge.',
+    confirmText: 'Reset',
+    confirmColor: '#E63946',
+    success: async (result) => {
+      if (!result.confirm) return;
+      chatResetting.value = true;
+      try {
+        await chatRepo.resetDemoData();
+        showChatRoles.value = false;
+        uni.showToast({ title: 'Demo data reset', icon: 'success' });
+      } catch (error) {
+        uni.showToast({
+          title: error instanceof Error ? error.message : 'Could not reset the demo',
+          icon: 'none',
+        });
+      } finally {
+        chatResetting.value = false;
+      }
+    },
+  });
 }
 
 const currentAssignment = computed(() => currentAssignmentData.value.assignment);
@@ -607,6 +662,37 @@ onShow(() => {
       <button class="volunteer-open-btn" @click="openWriting">Read writing</button>
       <button v-if="account?.user_type === 'STUDENT'" class="volunteer-open-btn" @click="openMyWriting">My Writing</button>
     </view>
+
+    <view class="messaging-card">
+      <view class="messaging-head">
+        <view class="messaging-mark">✦</view>
+        <view class="messaging-info">
+          <text class="messaging-kicker">Campusly Messaging</text>
+          <text class="messaging-title">Groups & group assistant</text>
+          <text class="messaging-hint">
+            Activity groups, direct messages, and an assistant that answers from activity details.
+          </text>
+        </view>
+      </view>
+      <view v-if="isChatMock" class="messaging-role-row">
+        <text class="messaging-role-label">Previewing as</text>
+        <text class="messaging-role-value">{{ chatMeta.label }} · {{ chatViewer.name }}</text>
+      </view>
+      <view class="messaging-actions">
+        <button class="messaging-primary" @click="openMessages">Open messages</button>
+        <button v-if="isChatMock" class="messaging-secondary" @click="showChatRoles = true">Switch role</button>
+      </view>
+    </view>
+
+    <RoleSwitchSheet
+      v-if="isChatMock"
+      :show="showChatRoles"
+      :current="chatRole"
+      :resetting="chatResetting"
+      @select="pickChatRole"
+      @reset="resetChatDemo"
+      @close="showChatRoles = false"
+    />
 
     <view class="competition-card">
       <view class="competition-header">
@@ -1130,6 +1216,120 @@ onShow(() => {
   font-size: 30rpx;
   font-weight: 400;
   line-height: 1;
+}
+
+.messaging-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+  padding: 26rpx;
+  border-radius: 20rpx;
+  background: linear-gradient(150deg, #ffffff 0%, #fbfaff 100%);
+  border: 1rpx solid #ece7ff;
+  box-shadow: 0 14rpx 34rpx rgba(91, 75, 214, 0.08);
+}
+
+.messaging-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+}
+
+.messaging-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 68rpx;
+  height: 68rpx;
+  flex-shrink: 0;
+  border-radius: 20rpx;
+  background: linear-gradient(145deg, #5b4bd6 0%, #8b7cf6 100%);
+  color: #ffffff;
+  font-size: 30rpx;
+  box-shadow: 0 10rpx 22rpx rgba(91, 75, 214, 0.24);
+}
+
+.messaging-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.messaging-kicker {
+  font-size: 18rpx;
+  font-weight: 800;
+  letter-spacing: 1.4rpx;
+  text-transform: uppercase;
+  color: #6d5bd0;
+}
+
+.messaging-title {
+  font-size: 28rpx;
+  font-weight: 800;
+  color: #18181b;
+}
+
+.messaging-hint {
+  font-size: 21rpx;
+  line-height: 1.45;
+  color: #71717a;
+}
+
+.messaging-role-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  padding: 12rpx 16rpx;
+  border-radius: 14rpx;
+  background: #faf8ff;
+  border: 1rpx solid #f0ecff;
+}
+
+.messaging-role-label {
+  font-size: 19rpx;
+  color: #8b7cf6;
+}
+
+.messaging-role-value {
+  font-size: 20rpx;
+  font-weight: 700;
+  color: #3b2f86;
+}
+
+.messaging-actions {
+  display: flex;
+  gap: 12rpx;
+}
+
+.messaging-card :deep(button::after) {
+  border: none;
+}
+
+.messaging-primary,
+.messaging-secondary {
+  margin: 0;
+  height: 80rpx;
+  line-height: 80rpx;
+  border: none;
+  border-radius: 18rpx;
+  font-size: 23rpx;
+  font-weight: 800;
+}
+
+.messaging-primary {
+  flex: 1;
+  background: linear-gradient(135deg, #e63946 0%, #ff6b5e 100%);
+  color: #ffffff;
+  box-shadow: 0 10rpx 22rpx rgba(230, 57, 70, 0.2);
+}
+
+.messaging-secondary {
+  padding: 0 24rpx;
+  background: #ffffff;
+  border: 1rpx solid #ececef;
+  color: #52525b;
 }
 
 .competition-card {

@@ -25,6 +25,7 @@ import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
 import PresidentVolunteerManager from '../components/president-volunteer-manager.vue';
 import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
+import type { ChatConversation } from '@/modules/chat/models/chat.types';
 
 interface SessionState {
   loading: boolean;
@@ -324,6 +325,12 @@ function remove(session: PresidentActivitySession) {
 
 function go(route: string, query: string) { uni.navigateTo({ url: `${toPageUrl(route)}?${query}` }); }
 
+function openGroupChat(conversation: ChatConversation) {
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.CHAT_ROOM)}?conversationId=${encodeURIComponent(conversation.id)}`,
+  });
+}
+
 function copyActivityLink() {
   if (!activity.value || activity.value.status !== 'PUBLISHED') return;
 
@@ -498,6 +505,8 @@ onUnload(() => {
         </up-button>
       </view>
       <text class="muted">Special Checks: an organizer-only flag for this activity</text>
+
+      <ActivityGroupCard v-if="id" :activity-id="id" @open="openGroupChat" />
 
       <view class="section-head"><view><text class="section">Sessions</text><text class="section-hint">Attendance and stats stay with each session</text></view><up-button size="small" type="primary" @click="edit()">+ Add</up-button></view>
       <up-empty v-if="activity && !sessions.length" mode="list" text="No sessions yet" />

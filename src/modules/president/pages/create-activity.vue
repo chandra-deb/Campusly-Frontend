@@ -16,12 +16,15 @@ import type { AcademicLevel, ActivityEntryMode } from '@/app/data/models/activit
 import { ACADEMIC_LEVEL_LABELS } from '@/app/core/utils/priority-registration';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { buildCreateActivityPayload } from '../utils/create-activity-payload';
+import { getChatRepository } from '@/modules/chat/data/chat.repository';
+import { CHAT_DATA_SOURCE } from '@/modules/chat/data/chat.config';
 
 type Step = 0 | 1 | 2 | 3 | 4;
 
 const { org, load } = usePresidentOrg();
 const step = ref<Step>(0);
 const saving = ref(false);
+const createActivityGroup = ref(true);
 const dirty = ref(false);
 const showQuestionSheet = ref(false);
 const showReviewerSheet = ref(false);
@@ -376,6 +379,17 @@ async function submit() {
             questionnaireSchema: requiresApproval.value ? { questions: questions.value } : undefined,
             reviewerEmails: selectedReviewerEmails.value,
         }, entryMode.value));
+        if (createActivityGroup.value && CHAT_DATA_SOURCE === 'mock') {
+            try {
+                await getChatRepository().createGroupForActivity(
+                    result.id,
+                    title.value.trim(),
+                    [],
+                );
+            } catch {
+                // The activity exists; a missing demo group must not fail creation.
+            }
+        }
         dirty.value = false;
         uni.showToast({ title: 'Activity created', icon: 'success' });
         uni.redirectTo({
@@ -538,6 +552,14 @@ onLoad(() => undefined);
                 <view class="summary-card"><view class="summary-head"><text class="summary-title">Schedule</text><text class="edit-link" @click="step = 3">Edit</text></view><text class="summary-copy">{{ formatDate(registrationOpen) }}</text><text class="summary-copy">to {{ formatDate(registrationClose) }}</text></view>
                 </template>
                 <view v-else class="summary-card"><view class="summary-head"><text class="summary-title">Entry mode</text><text class="edit-link" @click="step = 0">Edit</text></view><text class="summary-copy">Walk-in check-in · students scan the volunteer QR at the activity</text><text class="summary-copy">No advance registration, capacity, waitlist, or application</text></view>
+                <view class="toggle-card" :class="{ selected: createActivityGroup }">
+                    <view class="toggle-icon">✦</view>
+                    <view class="toggle-copy">
+                        <text class="toggle-title">Create a group for this activity</text>
+                        <text class="toggle-hint">Students get a group chat and the assistant is on by default.</text>
+                    </view>
+                    <up-switch v-model="createActivityGroup" activeColor="#E63946" />
+                </view>
                 <view class="info-card draft-note"><text class="info-icon">ℹ️</text><text class="info-copy">This activity will be created as a draft. Add sessions and publish it from the activity management page.</text></view>
             </view>
         </scroll-view>
