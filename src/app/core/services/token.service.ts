@@ -77,6 +77,15 @@ export function getStoredUserEmail(): string | null {
     return null;
 }
 
+export function getStoredUserId(): string | null {
+    const token = getAccessToken();
+    if (!token) {
+        return null;
+    }
+    const payload = decodeJwtPayload(token);
+    return typeof payload?.sub === 'string' ? payload.sub : null;
+}
+
 export function hydrateTokensFromStorage(): AuthTokens | null {
     tokenCache = getStorageValue<AuthTokens>(STORAGE_KEYS.AUTH_TOKENS);
     return tokenCache;

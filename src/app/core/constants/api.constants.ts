@@ -74,6 +74,19 @@ export const VOLUNTEER_ENDPOINTS = {
         `/sessions/${sessionId}/volunteer/windows/${windowId}/mark-manual`,
 } as const;
 
+export const MESSAGING_ENDPOINTS = {
+    STATUS: '/messaging/status',
+    ROOMS: '/messaging/rooms',
+    ROOM: (conversationId: string) => `/messaging/rooms/${conversationId}`,
+    OPEN_ACTIVITY_ROOM: (activityId: number | string) =>
+        `/messaging/rooms/activity/${activityId}`,
+    OPEN_DIRECT: '/messaging/rooms/direct',
+    LIVE_TOKEN: (conversationId: string) =>
+        `/messaging/rooms/${conversationId}/token`,
+    ACCEPT_INVITATION: (inviteId: string) =>
+        `/messaging/invitations/${inviteId}/accept`,
+} as const;
+
 export const BLOCK_ENDPOINTS = {
     LIST: (orgId: number | string) => `/organizations/${orgId}/blocks`,
     CREATE: (orgId: number | string) => `/organizations/${orgId}/blocks`,
