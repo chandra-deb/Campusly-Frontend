@@ -8,12 +8,13 @@ defineProps<{
 
 const emit = defineEmits<{
   (event: 'remove', item: KnowledgeItem): void;
+  (event: 'edit', item: KnowledgeItem): void;
+  (event: 'add'): void;
   (event: 'jump', messageId: string): void;
 }>();
 
 const statusLabel = (status: KnowledgeItem['status']): string => {
   if (status === 'pending') return 'Not decided';
-  if (status === 'conflict') return 'In conflict';
   return 'Answer';
 };
 </script>
@@ -25,7 +26,10 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
         <text class="panel-title">What the assistant knows</text>
         <text class="panel-count panel-count--soft">{{ items.length }}</text>
       </view>
-      <text class="panel-subtitle">Learned from leaders’ messages</text>
+      <view class="panel-head-row">
+        <text class="panel-subtitle">Learned from leaders’ messages</text>
+        <text class="panel-add" @click="emit('add')">+ Add</text>
+      </view>
     </view>
 
     <view v-if="!items.length" class="panel-empty">
@@ -45,7 +49,12 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
       </view>
       <text class="knowledge-statement">{{ item.statement }}</text>
       <view class="knowledge-actions">
-        <text class="knowledge-source" @click="emit('jump', item.sourceMessageId)">View source</text>
+        <text
+          v-if="item.sourceMessageId"
+          class="knowledge-source"
+          @click="emit('jump', item.sourceMessageId)"
+        >View source</text>
+        <text class="knowledge-edit" @click="emit('edit', item)">Edit</text>
         <text class="knowledge-remove" @click="emit('remove', item)">Remove</text>
       </view>
     </view>
@@ -75,6 +84,14 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
   gap: 10rpx;
 }
 
+.panel-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14rpx;
+  width: 100%;
+}
+
 .panel-title {
   font-size: 28rpx;
   font-weight: 800;
@@ -97,12 +114,22 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
 
 .panel-count--soft {
   background: #f4f4f5;
-  color: #71717a;
+  color: #52525b;
 }
 
 .panel-subtitle {
   font-size: 20rpx;
-  color: #a1a1aa;
+  color: #71717a;
+}
+
+.panel-add {
+  flex-shrink: 0;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: #f5f3ff;
+  color: #5b4bd6;
+  font-size: 19rpx;
+  font-weight: 800;
 }
 
 .panel-empty {
@@ -139,7 +166,7 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
 
 .panel-empty-text {
   font-size: 20rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .knowledge-row {
@@ -179,14 +206,9 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
   color: #b45309;
 }
 
-.knowledge-status--conflict {
-  background: #fef2f2;
-  color: #b91c1c;
-}
-
 .knowledge-author {
   font-size: 19rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .knowledge-statement {
@@ -201,15 +223,20 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
   gap: 24rpx;
 }
 
-.knowledge-source {
+.knowledge-source,
+.knowledge-edit {
   font-size: 20rpx;
   font-weight: 700;
   color: #2563eb;
 }
 
+.knowledge-edit {
+  color: #5b4bd6;
+}
+
 .knowledge-remove {
   font-size: 20rpx;
   font-weight: 600;
-  color: #a1a1aa;
+  color: #71717a;
 }
 </style>

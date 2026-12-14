@@ -9,7 +9,7 @@ import type { ChatDataSource } from '../models/chat.types';
  */
 export const CHAT_DATA_SOURCE: ChatDataSource = 'mock';
 
-export const CHAT_DATA_STORAGE_KEY = 'cams.chat.demo.v4';
+export const CHAT_DATA_STORAGE_KEY = 'cams.chat.demo.v5';
 export const CHAT_ROLE_STORAGE_KEY = 'cams.chat.viewerRole';
 export const CHAT_HINTS_DISMISSED_KEY = 'cams.chat.hintsDismissed';
 

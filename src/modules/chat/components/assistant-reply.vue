@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { AssistantSource, ChatMessage } from '../models/chat.types';
+import type { AssistantOutcome, AssistantSource, ChatMessage } from '../models/chat.types';
 import { formatTime } from '../utils/chat-time';
 import ChatAvatar from './chat-avatar.vue';
 
@@ -8,10 +8,13 @@ const props = withDefaults(
   defineProps<{
     message: ChatMessage;
     replyTo?: ChatMessage | null;
+    /** The message rendered just before this one, for quote de-duplication. */
+    previousId?: string;
     highlight?: boolean;
   }>(),
   {
     replyTo: null,
+    previousId: '',
     highlight: false,
   },
 );
@@ -19,6 +22,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (event: 'longpress', message: ChatMessage): void;
   (event: 'jump', messageId: string): void;
+  (event: 'activity', activityId: number): void;
   (event: 'suggestion', message: string): void;
 }>();
 
@@ -34,7 +38,21 @@ const reply = computed(
     },
 );
 
-const outcome = computed(() => reply.value?.outcome ?? 'answer');
+const outcome = computed<AssistantOutcome>(() => reply.value?.outcome ?? 'answer');
+
+const COMPACT_OUTCOMES: AssistantOutcome[] = [
+  'passed-on',
+  'already-escalated',
+  'decline',
+  'personal-status',
+];
+
+const compact = computed(() => COMPACT_OUTCOMES.includes(outcome.value));
+
+/** A quotation repeating the message right above adds no information. */
+const showQuoted = computed(
+  () => Boolean(props.replyTo) && props.replyTo?.id !== props.previousId,
+);
 
 const outcomeLabel = computed(() => {
   if (reply.value?.topic === 'intro') return 'Group assistant';
@@ -51,31 +69,62 @@ const outcomeLabel = computed(() => {
       return 'Public details';
     case 'choose-activity':
       return 'Which activity?';
+    case 'personal-status':
+      return 'Your status';
     case 'decline':
       return 'Private';
-    case 'closed-loop':
-      return 'Answered';
     default:
       return 'Answer';
   }
 });
 
-const answerJumpId = computed(() => {
-  if (outcome.value !== 'closed-loop') return '';
-  return reply.value?.sources?.[0]?.messageId ?? '';
+const compactIcon = computed(() => {
+  switch (outcome.value) {
+    case 'passed-on':
+      return '↗';
+    case 'already-escalated':
+      return '⏳';
+    case 'personal-status':
+      return '◎';
+    default:
+      return '·';
+  }
 });
 
 function openSource(source: AssistantSource) {
+  if (source.activityId) {
+    emit('activity', source.activityId);
+    return;
+  }
   if (source.messageId) {
     emit('jump', source.messageId);
     return;
   }
   uni.showToast({ title: source.label, icon: 'none' });
 }
+
+function openSourceKey(source: AssistantSource, index: number): string {
+  return `${props.message.id}-source-${index}-${source.activityId ?? source.messageId ?? 'text'}`;
+}
 </script>
 
 <template>
-  <view class="assistant-row">
+  <view v-if="compact" class="assistant-row assistant-row--compact">
+    <ChatAvatar name="Assistant" :size="48" agent />
+    <view
+      :class="['assistant-compact', `assistant-compact--${outcome}`, { 'assistant-card--highlight': highlight }]"
+      @longpress.stop="emit('longpress', message)"
+    >
+      <view class="assistant-compact-head">
+        <text class="assistant-compact-icon">{{ compactIcon }}</text>
+        <text class="assistant-compact-label">{{ outcomeLabel }}</text>
+        <text class="assistant-compact-time">{{ formatTime(message.createdAt) }}</text>
+      </view>
+      <text class="assistant-compact-body">{{ reply?.body }}</text>
+    </view>
+  </view>
+
+  <view v-else class="assistant-row">
     <ChatAvatar name="Assistant" :size="64" agent />
     <view class="assistant-main">
       <view class="assistant-head">
@@ -100,7 +149,7 @@ function openSource(source: AssistantSource) {
         </view>
 
         <view
-          v-if="replyTo"
+          v-if="showQuoted && replyTo"
           class="assistant-quoted"
           @click.stop="emit('jump', replyTo.id)"
         >
@@ -108,16 +157,7 @@ function openSource(source: AssistantSource) {
           <text class="assistant-quoted-text">{{ replyTo.text }}</text>
         </view>
 
-        <template v-if="outcome === 'closed-loop'">
-          <view
-            :class="['assistant-answer-link', { 'assistant-answer-link--static': !answerJumpId }]"
-            @click.stop="answerJumpId && emit('jump', answerJumpId)"
-          >
-            <text class="assistant-answer-text">{{ reply?.body }}</text>
-            <up-icon v-if="answerJumpId" name="arrow-down" size="14" color="#166534" />
-          </view>
-        </template>
-        <text v-else class="assistant-body">{{ reply?.body }}</text>
+        <text class="assistant-body">{{ reply?.body }}</text>
 
         <view v-if="reply?.suggestions?.length" class="assistant-suggestions">
           <view
@@ -131,14 +171,14 @@ function openSource(source: AssistantSource) {
           </view>
         </view>
 
-        <view
-          v-if="reply?.sources?.length && outcome !== 'closed-loop'"
-          class="assistant-sources"
-        >
+        <view v-if="reply?.sources?.length" class="assistant-sources">
           <view
             v-for="(source, index) in reply.sources"
-            :key="`${message.id}-source-${index}`"
-            :class="['assistant-source', { 'assistant-source--link': Boolean(source.messageId) }]"
+            :key="openSourceKey(source, index)"
+            :class="[
+              'assistant-source',
+              { 'assistant-source--link': Boolean(source.messageId || source.activityId) },
+            ]"
             @click.stop="openSource(source)"
           >
             <text class="assistant-source-icon">{{ source.messageId ? '↗' : '◈' }}</text>
@@ -158,6 +198,13 @@ function openSource(source: AssistantSource) {
   padding: 0 24rpx;
   margin-bottom: 24rpx;
   box-sizing: border-box;
+}
+
+.assistant-row--compact {
+  align-items: center;
+  gap: 10rpx;
+  margin-bottom: 14rpx;
+  padding: 0 24rpx 0 30rpx;
 }
 
 .assistant-main {
@@ -200,7 +247,82 @@ function openSource(source: AssistantSource) {
 .assistant-time {
   margin-left: auto;
   font-size: 18rpx;
-  color: #a1a1aa;
+  color: #71717a;
+}
+
+.assistant-compact {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  min-width: 0;
+  padding: 10rpx 16rpx;
+  border-radius: 8rpx 18rpx 18rpx 18rpx;
+  background: #f7faff;
+  border: 1rpx solid #e4ecf9;
+}
+
+.assistant-compact--already-escalated {
+  background: #f7faff;
+  border-color: #e4ecf9;
+}
+
+.assistant-compact--decline {
+  background: #fafafa;
+  border-color: #ededf0;
+}
+
+.assistant-compact--personal-status {
+  background: #faf8ff;
+  border-color: #eae3ff;
+}
+
+.assistant-compact-head {
+  display: flex;
+  align-items: center;
+  gap: 7rpx;
+}
+
+.assistant-compact-icon {
+  font-size: 17rpx;
+  color: #5b8def;
+}
+
+.assistant-compact--personal-status .assistant-compact-icon {
+  color: #6d5bd0;
+}
+
+.assistant-compact--decline .assistant-compact-icon {
+  color: #71717a;
+}
+
+.assistant-compact-label {
+  font-size: 17rpx;
+  font-weight: 800;
+  letter-spacing: 0.5rpx;
+  text-transform: uppercase;
+  color: #1d4ed8;
+}
+
+.assistant-compact--personal-status .assistant-compact-label {
+  color: #5b4bd6;
+}
+
+.assistant-compact--decline .assistant-compact-label {
+  color: #52525b;
+}
+
+.assistant-compact-time {
+  margin-left: auto;
+  font-size: 17rpx;
+  color: #71717a;
+}
+
+.assistant-compact-body {
+  font-size: 22rpx;
+  line-height: 1.4;
+  color: #3f3f46;
+  word-break: break-word;
 }
 
 .assistant-card {
@@ -247,22 +369,6 @@ function openSource(source: AssistantSource) {
   background: #d9a21b;
 }
 
-.assistant-card--passed-on {
-  background: #f7faff;
-  border-color: #dbe8ff;
-  box-shadow: 0 8rpx 24rpx rgba(37, 99, 235, 0.06);
-}
-
-.assistant-card--passed-on::before,
-.assistant-card--already-escalated::before {
-  background: #5b8def;
-}
-
-.assistant-card--already-escalated {
-  background: #f7faff;
-  border-color: #dbe8ff;
-}
-
 .assistant-card--confirming {
   background: #fffbf2;
   border-color: #f6e2b8;
@@ -288,24 +394,6 @@ function openSource(source: AssistantSource) {
 
 .assistant-card--choose-activity::before {
   background: #7c3aed;
-}
-
-.assistant-card--decline {
-  background: #fafafa;
-  border-color: #ececee;
-}
-
-.assistant-card--decline::before {
-  background: #a1a1aa;
-}
-
-.assistant-card--closed-loop {
-  background: #f4fbf6;
-  border-color: #d3ecdc;
-}
-
-.assistant-card--closed-loop::before {
-  background: #22a06b;
 }
 
 .assistant-card--highlight {
@@ -334,19 +422,6 @@ function openSource(source: AssistantSource) {
   background: #d9a21b;
 }
 
-.assistant-card--passed-on .assistant-status-dot,
-.assistant-card--already-escalated .assistant-status-dot {
-  background: #5b8def;
-}
-
-.assistant-card--decline .assistant-status-dot {
-  background: #a1a1aa;
-}
-
-.assistant-card--closed-loop .assistant-status-dot {
-  background: #22a06b;
-}
-
 .assistant-label {
   font-size: 19rpx;
   font-weight: 800;
@@ -364,22 +439,13 @@ function openSource(source: AssistantSource) {
   color: #92400e;
 }
 
-.assistant-card--passed-on .assistant-label,
-.assistant-card--already-escalated .assistant-label {
-  color: #1d4ed8;
-}
-
 .assistant-card--public-only .assistant-label {
   color: #854d0e;
 }
 
-.assistant-card--decline .assistant-label {
-  color: #52525b;
-}
-
 .assistant-source-note {
   font-size: 18rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .assistant-quoted {
@@ -412,27 +478,6 @@ function openSource(source: AssistantSource) {
   line-height: 1.5;
   color: #27272a;
   word-break: break-word;
-}
-
-.assistant-answer-link {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 8rpx;
-  padding: 10rpx 16rpx;
-  border-radius: 999rpx;
-  background: #dcfce7;
-  border: 1rpx solid #b7e8c9;
-}
-
-.assistant-answer-link--static {
-  background: #f0fdf4;
-}
-
-.assistant-answer-text {
-  font-size: 24rpx;
-  font-weight: 800;
-  color: #166534;
 }
 
 .assistant-suggestions {

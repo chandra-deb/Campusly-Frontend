@@ -292,7 +292,7 @@ onMounted(load);
 
 .preview-meta {
   font-size: 20rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .form-card {
@@ -319,7 +319,7 @@ onMounted(load);
 .optional {
   font-size: 19rpx;
   font-weight: 500;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .text-input {
@@ -374,12 +374,12 @@ onMounted(load);
 .field-hint {
   font-size: 19rpx;
   line-height: 1.4;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .character-count {
   font-size: 18rpx;
-  color: #c4c4c8;
+  color: #71717a;
 }
 
 .character-count--right {
@@ -461,7 +461,7 @@ onMounted(load);
 
 .activity-meta {
   font-size: 19rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .activity-check {
@@ -516,7 +516,7 @@ onMounted(load);
 .activity-empty-text {
   font-size: 20rpx;
   line-height: 1.4;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .assistant-note {
@@ -575,7 +575,7 @@ onMounted(load);
   font-weight: 800;
   letter-spacing: 0.8rpx;
   text-transform: uppercase;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .summary-note-value {
@@ -588,7 +588,7 @@ onMounted(load);
   text-align: center;
   font-size: 19rpx;
   line-height: 1.4;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .create-footer {
@@ -605,7 +605,7 @@ onMounted(load);
   border: none;
   border-radius: 24rpx;
   background: #ececef;
-  color: #a1a1aa;
+  color: #71717a;
   font-size: 27rpx;
   font-weight: 800;
 }

@@ -342,11 +342,29 @@ onPullDownRefresh(() => {
               <view class="conversation-title-row">
                 <text class="conversation-title">{{ conversation.title }}</text>
                 <view
-                  v-if="conversation.assistantEnabled"
-                  :class="['assistant-pill', { 'assistant-pill--paused': conversation.assistantPaused }]"
+                  v-if="conversation.assistantMode !== 'off'"
+                  :class="[
+                    'assistant-pill',
+                    { 'assistant-pill--paused': conversation.assistantPaused },
+                    { 'assistant-pill--mention': conversation.assistantMode === 'mention_only' && !conversation.assistantPaused },
+                  ]"
                 >
                   <text class="assistant-spark">✦</text>
-                  <text>{{ conversation.assistantPaused ? 'Paused' : 'Assistant' }}</text>
+                  <text>
+                    {{
+                      conversation.assistantPaused
+                        ? 'Paused'
+                        : conversation.assistantMode === 'mention_only'
+                          ? 'Mention'
+                          : 'Assistant'
+                    }}
+                  </text>
+                </view>
+                <view
+                  v-if="conversation.openQuestionCount"
+                  class="open-question-badge"
+                >
+                  <text>? {{ conversation.openQuestionCount }}</text>
                 </view>
               </view>
               <view class="conversation-preview-row">
@@ -379,7 +397,11 @@ onPullDownRefresh(() => {
             class="conversation-row"
             @click="openRoom(conversation)"
           >
-            <ChatAvatar :name="conversation.title" :seed="conversation.id" :size="88" />
+            <ChatAvatar
+              :name="conversation.title"
+              :seed="conversation.peerId ?? conversation.id"
+              :size="88"
+            />
             <view class="conversation-copy">
               <view class="conversation-title-row">
                 <text class="conversation-title">{{ conversation.title }}</text>
@@ -685,7 +707,7 @@ onPullDownRefresh(() => {
   font-weight: 800;
   letter-spacing: 1.4rpx;
   text-transform: uppercase;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .section-count {
@@ -769,6 +791,22 @@ onPullDownRefresh(() => {
   color: #b45309;
 }
 
+.assistant-pill--mention {
+  background: #f4f4f5;
+  color: #52525b;
+}
+
+.open-question-badge {
+  flex-shrink: 0;
+  padding: 2rpx 8rpx;
+  border-radius: 6rpx;
+  background: #fffbeb;
+  border: 1rpx solid #fde68a;
+  color: #92400e;
+  font-size: 15rpx;
+  font-weight: 800;
+}
+
 .assistant-spark {
   font-size: 15rpx;
 }
@@ -794,7 +832,7 @@ onPullDownRefresh(() => {
   flex: 1;
   min-width: 0;
   font-size: 22rpx;
-  color: #a1a1aa;
+  color: #71717a;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -813,7 +851,7 @@ onPullDownRefresh(() => {
 .conversation-time {
   flex-shrink: 0;
   font-size: 19rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .conversation-meta-row {
@@ -825,7 +863,7 @@ onPullDownRefresh(() => {
 
 .conversation-meta {
   font-size: 18rpx;
-  color: #d4d4d8;
+  color: #71717a;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1063,7 +1101,7 @@ onPullDownRefresh(() => {
 
 .footer-note {
   font-size: 18rpx;
-  color: #c4c4c8;
+  color: #71717a;
 }
 
 .inbox-page :deep(button::after) {

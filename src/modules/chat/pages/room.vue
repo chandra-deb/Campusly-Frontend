@@ -3,6 +3,8 @@ import { computed, nextTick, ref } from 'vue';
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import type {
+  ChatActivity,
+  ChatConversation,
   ChatMessage,
   ChatRoom,
   LeaderNotification,
@@ -16,11 +18,13 @@ import MessageBubble from '../components/message-bubble.vue';
 import AssistantReply from '../components/assistant-reply.vue';
 import Composer from '../components/composer.vue';
 import ChatActionSheet from '../components/chat-action-sheet.vue';
+import ChatSheet from '../components/chat-sheet.vue';
 
 interface RoomItem {
   message: ChatMessage;
   replyTo: ChatMessage | null;
   senderRole: 'leader' | 'member' | null;
+  previousId: string;
 }
 
 interface DaySection {
@@ -44,13 +48,20 @@ const replyTo = ref<ChatMessage | null>(null);
 const actionMessage = ref<ChatMessage | null>(null);
 const showActions = ref(false);
 const draftState = ref<'idle' | 'drafting' | 'ready'>('idle');
-const assistantTyping = ref(false);
+const draftSource = ref('');
 const scrollTarget = ref('');
 const highlightId = ref('');
 const scrolledUp = ref(false);
 const pendingNew = ref(0);
 const notifications = ref<LeaderNotification[]>([]);
 const hintsVisible = ref(readHintsVisible());
+const activitySheetId = ref<number | null>(null);
+const activityLookup = ref<ChatActivity | null>(null);
+const showQueue = ref(false);
+const queueBusy = ref(false);
+const postSendPrompt = ref<ChatMessage | null>(null);
+const showSaveSheet = ref(false);
+const ledGroups = ref<ChatConversation[]>([]);
 
 let unsubscribe: (() => void) | null = null;
 let highlightTimer: ReturnType<typeof setTimeout> | null = null;
@@ -60,6 +71,7 @@ let pressOpenTimer: ReturnType<typeof setTimeout> | null = null;
 let lastTouchAt = 0;
 let lastScrollTop = 0;
 let highlightQuery = '';
+let pendingReplyId = '';
 let loadGeneration = 0;
 
 const viewer = computed(() => room.value?.viewer ?? session.viewer.value);
@@ -70,17 +82,90 @@ const isLeader = computed(() => conversation.value?.isLeader === true);
 const canDraftReply = computed(() => isDirect.value && isLeader.value);
 const members = computed(() => group.value?.members ?? []);
 const assistantPaused = computed(() => conversation.value?.assistantPaused === true);
-const assistantEnabled = computed(() => conversation.value?.assistantEnabled === true);
+const assistantMode = computed(() => conversation.value?.assistantMode ?? 'off');
+const assistantActive = computed(
+  () => assistantMode.value !== 'off' && !assistantPaused.value,
+);
 const pausedLabel = computed(() => formatPauseUntil(group.value?.assistant.pausedUntil ?? null));
 const roomNotifications = computed(() =>
   notifications.value.filter((item) => item.conversationId === conversationId.value),
 );
 const latestNotification = computed(() => roomNotifications.value[0] ?? null);
 const showJump = computed(() => scrolledUp.value || pendingNew.value > 0);
+const avatarSeed = computed(() =>
+  isDirect.value
+    ? conversation.value?.peerId ?? conversation.value?.id ?? ''
+    : conversation.value?.id ?? '',
+);
+
+const coveredActivities = computed<ChatActivity[]>(() => room.value?.activities ?? []);
+const viewerStatuses = computed(() => room.value?.viewerStatuses ?? []);
+const statusByActivity = computed(() => {
+  const map = new Map<number, (typeof viewerStatuses.value)[number]>();
+  for (const status of viewerStatuses.value) map.set(status.activityId, status);
+  return map;
+});
+
+const activityCountLabel = computed(() => {
+  const count = coveredActivities.value.length;
+  if (!count) return '';
+  if (count === 1) return coveredActivities.value[0].title;
+  return `${count} activities`;
+});
+
+const primaryActivity = computed(() => coveredActivities.value[0] ?? null);
+const activityMeta = computed(() => {
+  const activity = primaryActivity.value;
+  if (!activity) return '';
+  const extra =
+    coveredActivities.value.length > 1 ? ` · +${coveredActivities.value.length - 1} more` : '';
+  return `${activity.dateLabel} · ${activity.venue}${extra}`;
+});
+const primaryStatus = computed(() =>
+  primaryActivity.value ? statusByActivity.value.get(primaryActivity.value.id) ?? null : null,
+);
+const multiStatusSummary = computed(() => {
+  const statuses = coveredActivities.value
+    .map((activity) => statusByActivity.value.get(activity.id) ?? null)
+    .filter((status): status is NonNullable<typeof status> => Boolean(status));
+  if (!statuses.length) return '';
+  const unique = [...new Set(statuses.map((status) => status.label))];
+  if (unique.length === 1) {
+    return `${unique[0]} for ${statuses.length === 2 ? 'both' : 'all'}`;
+  }
+  return statuses.map((status) => status.label).join(' · ');
+});
+const multiStatusKind = computed(() => {
+  const kinds = new Set(
+    coveredActivities.value
+      .map((activity) => statusByActivity.value.get(activity.id)?.kind)
+      .filter((kind): kind is NonNullable<typeof kind> => Boolean(kind)),
+  );
+  return kinds.size === 1 ? [...kinds][0] ?? 'not-registered' : 'not-registered';
+});
+
+const activitySheet = computed<ChatActivity | null>(() => {
+  if (activitySheetId.value === null) return null;
+  return (
+    coveredActivities.value.find((activity) => activity.id === activitySheetId.value) ??
+    activityLookup.value
+  );
+});
+const activitySheetStatus = computed(() =>
+  activitySheet.value ? statusByActivity.value.get(activitySheet.value.id) ?? null : null,
+);
 
 const headerTitle = computed(() => {
   if (conversation.value) return conversation.value.title;
   return loading.value ? 'Opening chat' : 'Messages';
+});
+
+const assistantModeLabel = computed(() => {
+  if (isDirect.value) return '';
+  if (assistantMode.value === 'off') return 'Assistant off';
+  if (assistantPaused.value) return 'Assistant paused';
+  if (assistantMode.value === 'mention_only') return 'Mention only';
+  return 'Assistant on';
 });
 
 const headerSubtitle = computed(() => {
@@ -89,35 +174,31 @@ const headerSubtitle = computed(() => {
   const memberLabel = `${conversation.value.memberCount} ${
     conversation.value.memberCount === 1 ? 'member' : 'members'
   }`;
-  if (!assistantEnabled.value) return `${memberLabel} · Assistant off`;
-  if (assistantPaused.value) {
-    return `${memberLabel} · Paused${
-      pausedLabel.value ? ` until ${pausedLabel.value}` : ''
-    }`;
-  }
-  return `${memberLabel} · Assistant on`;
+  const suffix = assistantPaused.value && pausedLabel.value ? ` until ${pausedLabel.value}` : '';
+  return `${memberLabel} · ${assistantModeLabel.value}${suffix}`;
 });
 
-const assistantNotice = computed(() => {
-  if (!group.value) return '';
-  if (!assistantEnabled.value) {
-    return 'The assistant is off in this group.';
+const noticeKind = computed<'none' | 'paused' | 'off' | 'no-activities'>(() => {
+  if (!group.value || isDirect.value) return 'none';
+  if (assistantMode.value === 'off') return 'off';
+  if (assistantPaused.value) return 'paused';
+  if (!group.value.activityIds.length) return 'no-activities';
+  return 'none';
+});
+
+const noticeText = computed(() => {
+  if (noticeKind.value === 'off') {
+    return 'The assistant is off. Leaders can turn it back on in Group info.';
   }
-  if (assistantPaused.value) {
+  if (noticeKind.value === 'paused') {
     return pausedLabel.value
       ? `Assistant paused until ${pausedLabel.value}. Questions will wait.`
       : 'Assistant is paused. Questions will wait.';
   }
-  if (!group.value.activityIds.length) {
-    return 'An assistant is on here, but no activities are linked yet.';
+  if (noticeKind.value === 'no-activities') {
+    return 'No activities linked yet — the assistant can only answer @assistant mentions.';
   }
-  return 'An assistant answers questions about activities here.';
-});
-
-const assistantStateLabel = computed(() => {
-  if (!assistantEnabled.value) return 'Off';
-  if (assistantPaused.value) return 'Paused';
-  return 'On';
+  return '';
 });
 
 const messageActions = computed(() => {
@@ -172,9 +253,26 @@ const replyMap = computed(() => {
   return map;
 });
 
+const knowledgeByMessage = computed(() => {
+  const map = new Map<string, string>();
+  for (const item of room.value?.knowledge ?? []) {
+    if (item.sourceMessageId) map.set(item.sourceMessageId, item.id);
+  }
+  return map;
+});
+
+const lastIncomingId = computed(() => {
+  for (let index = messages.value.length - 1; index >= 0; index -= 1) {
+    const message = messages.value[index];
+    if (message && message.senderId !== viewer.value.id) return message.id;
+  }
+  return '';
+});
+
 const sections = computed<DaySection[]>(() => {
   const roleMap = new Map(members.value.map((member) => [member.id, member.role]));
   const result: DaySection[] = [];
+  let previousId = '';
   for (const message of messages.value) {
     const key = dayKey(message.createdAt);
     let section = result[result.length - 1];
@@ -190,7 +288,9 @@ const sections = computed<DaySection[]>(() => {
       message,
       replyTo: message.replyToId ? replyMap.value.get(message.replyToId) ?? null : null,
       senderRole: roleMap.get(message.senderId) ?? null,
+      previousId,
     });
+    previousId = message.id;
   }
   return result;
 });
@@ -203,13 +303,21 @@ const demoHints = computed(() => {
       'When do we get certificates?',
       'Can we submit in Java?',
       'Is the deadline Thursday or Friday?',
-      'When does Debate Cup registration close?',
+      'Am I registered?',
       'What is Rahim’s registration status?',
+      'When does Debate Cup registration close?',
+    ],
+    'g-finals': [
+      'Where are the finals?',
+      'How do I check in?',
+      'Am I registered?',
     ],
     'g-cess': [
       'What’s the venue?',
       'When do we get certificates?',
       'Is there a dress code for the finals?',
+      'Am I registered?',
+      'Can we submit in Java?',
     ],
   };
   return byGroup[conversationId.value] ?? [];
@@ -293,6 +401,14 @@ function onBottom() {
   pendingNew.value = 0;
 }
 
+async function refreshNotifications() {
+  try {
+    notifications.value = await repo.listLeaderNotifications();
+  } catch {
+    // The banner is a shortcut; a stale count never blocks chat.
+  }
+}
+
 async function load(silent = false) {
   if (!conversationId.value) return;
   const generation = ++loadGeneration;
@@ -303,13 +419,20 @@ async function load(silent = false) {
     if (generation !== loadGeneration) return;
     room.value = data;
     messages.value = [...data.messages];
-    assistantTyping.value = data.assistantTyping;
+    if (pendingReplyId) {
+      const target = messages.value.find((message) => message.id === pendingReplyId);
+      if (target) {
+        replyTo.value = target;
+        draftState.value = 'idle';
+      }
+      pendingReplyId = '';
+    }
     try {
       await repo.markRead(conversationId.value);
     } catch {
       // Read markers are a nicety; never block the conversation.
     }
-    notifications.value = await repo.listLeaderNotifications();
+    await refreshNotifications();
     if (!silent) {
       if (highlightQuery) {
         const target = highlightQuery;
@@ -334,11 +457,12 @@ async function load(silent = false) {
   }
 }
 
-async function dispatchMessage(text: string, replyToId?: string) {
+async function dispatchMessage(text: string, replyToId?: string, options: { manual?: boolean } = {}) {
   const trimmed = text.trim();
   if (!trimmed || sending.value) return;
   sending.value = true;
   errorMessage.value = '';
+  const usedDraft = draftState.value === 'ready';
   try {
     const message = await repo.sendMessage({
       conversationId: conversationId.value,
@@ -349,6 +473,16 @@ async function dispatchMessage(text: string, replyToId?: string) {
     draft.value = '';
     replyTo.value = null;
     draftState.value = 'idle';
+    draftSource.value = '';
+    if (
+      options.manual &&
+      !usedDraft &&
+      isDirect.value &&
+      isLeader.value &&
+      trimmed.length >= 12
+    ) {
+      postSendPrompt.value = message;
+    }
     await nextTick();
     scrollToLatest();
   } catch (error) {
@@ -362,19 +496,28 @@ async function dispatchMessage(text: string, replyToId?: string) {
 }
 
 function send() {
-  void dispatchMessage(draft.value, replyTo.value?.id);
+  void dispatchMessage(draft.value, replyTo.value?.id, {
+    manual: canDraftReply.value,
+  });
 }
 
 function useHint(question: string) {
   draft.value = question;
   replyTo.value = null;
   draftState.value = 'idle';
+  draftSource.value = '';
+  postSendPrompt.value = null;
   void nextTick(() => scrollToLatest());
 }
 
 function onVoiceTranscript(value: string) {
-  draft.value = value;
+  draft.value = draft.value.trim() ? `${draft.value.trim()} ${value}` : value;
   draftState.value = 'idle';
+  draftSource.value = '';
+}
+
+function onCancelRecording() {
+  // Cancelling voice input leaves the existing draft untouched.
 }
 
 function onSuggestion(message: string) {
@@ -435,13 +578,23 @@ function endMessagePress() {
   }, 50);
 }
 
+function discardDraft() {
+  draft.value = '';
+  draftSource.value = '';
+  draftState.value = 'idle';
+  replyTo.value = null;
+}
+
 async function createDraftReply(message: ChatMessage) {
   draftState.value = 'drafting';
+  draftSource.value = '';
   replyTo.value = message;
+  postSendPrompt.value = null;
   try {
-    const text = await repo.draftReply(conversationId.value, message.id);
-    await new Promise((resolve) => setTimeout(resolve, 900));
-    draft.value = text;
+    const result = await repo.draftReply(conversationId.value, message.id);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    draft.value = result.text;
+    draftSource.value = result.sourceLabel;
     draftState.value = 'ready';
     void nextTick(() => scrollToLatest());
   } catch (error) {
@@ -486,6 +639,7 @@ function openInfo() {
 
 function openLeaderPanel() {
   if (!conversation.value) return;
+  showQueue.value = false;
   uni.navigateTo({
     url: `${toPageUrl(APP_ROUTES.CHAT_GROUP_INFO)}?conversationId=${encodeURIComponent(
       conversation.value.id,
@@ -493,8 +647,120 @@ function openLeaderPanel() {
   });
 }
 
-function openNotification(notification: LeaderNotification) {
+function prefillReply(notification: LeaderNotification) {
+  const target = messages.value.find(
+    (message) => message.id === notification.questionMessageId,
+  );
+  if (target) {
+    replyTo.value = target;
+    draftState.value = 'idle';
+    draftSource.value = '';
+  }
+  showQueue.value = false;
   jumpToMessage(notification.questionMessageId);
+}
+
+function openNotification(notification: LeaderNotification) {
+  prefillReply(notification);
+}
+
+async function dismissNotification(notification: LeaderNotification) {
+  if (queueBusy.value) return;
+  queueBusy.value = true;
+  try {
+    await repo.dismissOpenQuestion(conversationId.value, notification.id);
+    await refreshNotifications();
+    await load(true);
+    uni.showToast({ title: 'Question dismissed', icon: 'none' });
+  } catch (error) {
+    uni.showToast({
+      title: error instanceof Error ? error.message : 'Could not dismiss that question',
+      icon: 'none',
+    });
+  } finally {
+    queueBusy.value = false;
+  }
+}
+
+async function undoKnowledge(message: ChatMessage) {
+  const knowledgeId = knowledgeByMessage.value.get(message.id);
+  if (!knowledgeId) return;
+  try {
+    await repo.removeKnowledge(conversationId.value, knowledgeId);
+    await load(true);
+    uni.showToast({ title: 'Removed from what the assistant knows', icon: 'none' });
+  } catch (error) {
+    uni.showToast({
+      title: error instanceof Error ? error.message : 'Could not remove that knowledge',
+      icon: 'none',
+    });
+  }
+}
+
+function openActivitySheet(activityId: number) {
+  activitySheetId.value = activityId;
+  activityLookup.value = null;
+  if (coveredActivities.value.some((activity) => activity.id === activityId)) return;
+  void (async () => {
+    try {
+      const activity = await repo.getActivity(activityId);
+      if (activity) {
+        activityLookup.value = activity;
+      } else {
+        activitySheetId.value = null;
+        uni.showToast({ title: 'Activity details are unavailable', icon: 'none' });
+      }
+    } catch {
+      activitySheetId.value = null;
+      uni.showToast({ title: 'Could not open the activity', icon: 'none' });
+    }
+  })();
+}
+
+function closeActivitySheet() {
+  activitySheetId.value = null;
+  activityLookup.value = null;
+}
+
+async function resumeAssistant() {
+  try {
+    await repo.updateAssistantSettings(conversationId.value, { pausedUntil: null });
+    await load(true);
+    uni.showToast({ title: 'Assistant resumed', icon: 'success' });
+  } catch (error) {
+    uni.showToast({
+      title: error instanceof Error ? error.message : 'Could not resume the assistant',
+      icon: 'none',
+    });
+  }
+}
+
+async function openSaveSheet() {
+  showSaveSheet.value = true;
+  try {
+    ledGroups.value = await repo.listLedGroups();
+  } catch {
+    ledGroups.value = [];
+  }
+}
+
+async function saveToGroup(target: ChatConversation) {
+  const prompt = postSendPrompt.value;
+  if (!prompt) return;
+  try {
+    await repo.addKnowledge(target.id, {
+      statement: prompt.text,
+      status: 'answer',
+    });
+    showSaveSheet.value = false;
+    postSendPrompt.value = null;
+    uni.showToast({ title: `Saved to ${target.title}`, icon: 'success' });
+  } catch (error) {
+    uni.showToast({
+      title: error instanceof Error ? error.message : 'Could not save that answer',
+      icon: 'none',
+    });
+  }
 }
 
 function goBack() {
@@ -505,15 +771,15 @@ function goBack() {
 
 function subscribe() {
   unsubscribe = repo.subscribe((event) => {
-    if (event.type === 'notification') return;
-    if (event.conversationId !== conversationId.value) return;
-    if (event.type === 'typing') {
-      assistantTyping.value = event.typing;
-      if (event.typing && !scrolledUp.value) {
-        scrollToId('typing-anchor');
-      }
+    if (event.type === 'notification') {
+      void refreshNotifications();
       return;
     }
+    if (event.type === 'conversation-changed') {
+      if (event.conversationId === conversationId.value) void refreshNotifications();
+      return;
+    }
+    if (event.conversationId !== conversationId.value) return;
     if (event.type === 'message') {
       upsert(event.message);
       if (event.message.senderId !== viewer.value.id) {
@@ -530,6 +796,7 @@ function subscribe() {
 onLoad((query) => {
   conversationId.value = String(query?.conversationId ?? '');
   highlightQuery = query?.highlight ? String(query.highlight) : '';
+  pendingReplyId = query?.replyTo ? String(query.replyTo) : '';
   if (!conversationId.value) {
     errorMessage.value = 'Missing conversation id.';
     loading.value = false;
@@ -564,7 +831,7 @@ onUnload(() => {
         <ChatAvatar
           v-if="conversation"
           :name="conversation.title"
-          :seed="conversation.id"
+          :seed="avatarSeed"
           :size="72"
           :group="!isDirect"
         />
@@ -583,15 +850,35 @@ onUnload(() => {
     </view>
 
     <view
-      v-if="group"
-      :class="['assistant-notice', { 'assistant-notice--paused': assistantPaused || !assistantEnabled }]"
-      @click="openInfo"
+      v-if="!isDirect && coveredActivities.length"
+      class="activity-bar"
+      @click="openActivitySheet(coveredActivities[0].id)"
     >
+      <view class="activity-bar-mark">◎</view>
+      <view class="activity-bar-copy">
+        <view class="activity-bar-title-row">
+          <text class="activity-bar-title">{{ activityCountLabel }}</text>
+          <text
+            v-if="coveredActivities.length === 1 && primaryStatus"
+            :class="['status-pill', `status-pill--${primaryStatus.kind}`]"
+          >{{ primaryStatus.label }}</text>
+          <text
+            v-else-if="multiStatusSummary"
+            :class="['status-pill', `status-pill--${multiStatusKind}`]"
+          >{{ multiStatusSummary }}</text>
+        </view>
+        <text class="activity-bar-meta">{{ activityMeta }}</text>
+      </view>
+      <up-icon name="arrow-right" size="14" color="#71717a" />
+    </view>
+
+    <view v-if="noticeKind !== 'none'" :class="['assistant-notice', `assistant-notice--${noticeKind}`]">
       <view class="notice-spark">✦</view>
-      <text class="notice-text">{{ assistantNotice }}</text>
-      <text :class="['notice-state', { 'notice-state--off': !assistantEnabled || assistantPaused }]">
-        {{ assistantStateLabel }}
-      </text>
+      <text class="notice-text">{{ noticeText }}</text>
+      <view v-if="noticeKind === 'paused' && isLeader" class="notice-resume" @click.stop="resumeAssistant">
+        <text>Resume</text>
+      </view>
+      <text v-else-if="isLeader" class="notice-manage" @click="openLeaderPanel">Manage</text>
     </view>
 
     <view
@@ -609,9 +896,9 @@ onUnload(() => {
         </view>
         <text class="leader-alert-question">{{ latestNotification.text }}</text>
       </view>
-      <view class="leader-alert-action" @click.stop="openLeaderPanel">
-        <text>Panel</text>
-        <up-icon name="arrow-right" size="12" color="#92400e" />
+      <view class="leader-alert-action" @click.stop="showQueue = true">
+        <text>Queue</text>
+        <text class="leader-alert-action-count">{{ roomNotifications.length }}</text>
       </view>
     </view>
 
@@ -626,15 +913,6 @@ onUnload(() => {
       @scrolltolower="onBottom"
     >
       <view class="message-inner">
-        <view v-if="canDraftReply" class="draft-hint">
-          <view class="draft-hint-icon">
-            <up-icon name="edit-pen" size="16" color="#6d5bd0" />
-          </view>
-          <text class="draft-hint-text">
-            Long-press a message to draft a reply with the assistant. You edit it before sending.
-          </text>
-        </view>
-
         <view v-if="!sections.length" class="empty-room">
           <view class="empty-room-art">
             <ChatAvatar name="Assistant" :size="86" agent />
@@ -669,32 +947,39 @@ onUnload(() => {
               v-if="item.message.senderKind === 'agent'"
               :message="item.message"
               :reply-to="item.replyTo"
+              :previous-id="item.previousId"
               :highlight="highlightId === item.message.id"
               @jump="jumpToMessage"
+              @activity="openActivitySheet"
               @suggestion="onSuggestion"
             />
-            <MessageBubble
-              v-else
-              :message="item.message"
-              :mine="item.message.senderId === viewer.id"
-              :reply-to="item.replyTo"
-              :highlight="highlightId === item.message.id"
-              :show-sender="!isDirect"
-              :sender-role="item.senderRole"
-              @jump="jumpToMessage"
-            />
-          </view>
-        </view>
-
-        <view v-if="assistantTyping" id="typing-anchor" class="typing-row">
-          <ChatAvatar name="Assistant" :size="58" agent />
-          <view class="typing-bubble">
-            <view class="typing-dots">
-              <view class="typing-dot" />
-              <view class="typing-dot" />
-              <view class="typing-dot" />
-            </view>
-            <text class="typing-text">Assistant is answering…</text>
+            <template v-else>
+              <MessageBubble
+                :message="item.message"
+                :mine="item.message.senderId === viewer.id"
+                :reply-to="item.replyTo"
+                :highlight="highlightId === item.message.id"
+                :show-sender="!isDirect"
+                :sender-role="item.senderRole"
+                :remembered="isLeader && knowledgeByMessage.has(item.message.id)"
+                @jump="jumpToMessage"
+                @undo-knowledge="undoKnowledge"
+              />
+              <view
+                v-if="
+                  canDraftReply &&
+                  draftState === 'idle' &&
+                  item.message.id === lastIncomingId &&
+                  !postSendPrompt
+                "
+                class="draft-chip-row"
+              >
+                <view class="draft-chip" @click="createDraftReply(item.message)">
+                  <text class="draft-chip-spark">✦</text>
+                  <text class="draft-chip-label">Draft reply</text>
+                </view>
+              </view>
+            </template>
           </view>
         </view>
 
@@ -731,6 +1016,16 @@ onUnload(() => {
       <text>{{ pendingNew ? `${pendingNew} new` : 'Latest' }}</text>
     </view>
 
+    <view v-if="postSendPrompt" class="save-prompt">
+      <view class="save-prompt-main" @click="openSaveSheet">
+        <text class="save-prompt-spark">✦</text>
+        <text class="save-prompt-text">Save this answer to a group’s knowledge?</text>
+      </view>
+      <view class="save-prompt-close" @click="postSendPrompt = null">
+        <up-icon name="close" size="13" color="#71717a" />
+      </view>
+    </view>
+
     <view v-if="room && hintsVisible && demoHints.length" class="try-dock">
       <view class="try-dock-head">
         <view class="try-dock-title-row">
@@ -763,13 +1058,15 @@ onUnload(() => {
       :sending="sending"
       :reply-to="replyTo"
       :draft-state="draftState"
+      :draft-source-label="draftSource"
       :members="members"
-      :assistant-enabled="assistantEnabled && !assistantPaused"
+      :assistant-enabled="assistantActive"
       :is-direct="isDirect"
       :allow-mentions="!isDirect"
       @send="send"
       @cancel-reply="replyTo = null"
-      @dismiss-draft="draftState = 'idle'"
+      @dismiss-draft="discardDraft"
+      @cancel-recording="onCancelRecording"
       @voice-transcript="onVoiceTranscript"
     />
 
@@ -781,6 +1078,130 @@ onUnload(() => {
       @select="selectAction"
       @close="showActions = false"
     />
+
+    <ChatSheet
+      :show="activitySheetId !== null"
+      :title="activitySheet?.title ?? 'Activity details'"
+      subtitle="Public details, and your own status — only you can see it."
+      @close="closeActivitySheet"
+    >
+      <scroll-view v-if="activitySheet" scroll-y class="activity-sheet-scroll">
+        <view v-if="coveredActivities.length > 1" class="sheet-activity-tabs">
+          <view
+            v-for="activity in coveredActivities"
+            :key="activity.id"
+            :class="['sheet-activity-tab', { 'sheet-activity-tab--active': activity.id === activitySheetId }]"
+            @click="activitySheetId = activity.id"
+          >{{ activity.title }}</view>
+        </view>
+        <view class="fact-grid">
+          <view class="fact-row">
+            <text class="fact-label">When</text>
+            <text class="fact-value">{{ activitySheet.dateLabel }}</text>
+          </view>
+          <view class="fact-row">
+            <text class="fact-label">Where</text>
+            <text class="fact-value">{{ activitySheet.venue }}</text>
+          </view>
+          <view v-if="activitySheet.registrationCloseLabel" class="fact-row">
+            <text class="fact-label">Registration</text>
+            <text class="fact-value">{{ activitySheet.registrationCloseLabel }}</text>
+          </view>
+        </view>
+
+        <view v-if="activitySheet.requirements?.length" class="requirement-block">
+          <text class="requirement-title">Key requirements</text>
+          <view
+            v-for="requirement in activitySheet.requirements"
+            :key="requirement"
+            class="requirement-row"
+          >
+            <text class="requirement-dot">•</text>
+            <text class="requirement-text">{{ requirement }}</text>
+          </view>
+        </view>
+
+        <view v-if="activitySheetStatus" :class="['personal-card', `personal-card--${activitySheetStatus.kind}`]">
+          <view class="personal-head">
+            <text class="personal-kicker">Your status</text>
+            <text :class="['status-pill', `status-pill--${activitySheetStatus.kind}`]">
+              {{ activitySheetStatus.label }}
+            </text>
+          </view>
+          <text class="personal-detail">{{ activitySheetStatus.detail }}</text>
+        </view>
+
+        <text class="activity-sheet-note">
+          The assistant sees these public details too. Students never see each other’s status.
+        </text>
+      </scroll-view>
+    </ChatSheet>
+
+    <ChatSheet
+      :show="showQueue"
+      title="Open questions"
+      :subtitle="`${roomNotifications.length} waiting in this group`"
+      @close="showQueue = false"
+    >
+      <scroll-view scroll-y class="queue-scroll">
+        <view v-if="!roomNotifications.length" class="queue-empty">
+          <text class="queue-empty-title">Nothing waiting</text>
+          <text class="queue-empty-text">The assistant is handling routine questions.</text>
+        </view>
+        <view
+          v-for="notification in roomNotifications"
+          :key="notification.id"
+          class="queue-row"
+        >
+          <view :class="['queue-mark', { 'queue-mark--conflict': notification.kind === 'conflict' }]">
+            <text>{{ notification.kind === 'conflict' ? '!' : '?' }}</text>
+          </view>
+          <view class="queue-copy">
+            <text class="queue-asker">{{ notification.askerName }} is waiting</text>
+            <text class="queue-question">{{ notification.text }}</text>
+            <view class="queue-actions">
+              <view class="queue-reply" @click="prefillReply(notification)">
+                <text>Reply</text>
+              </view>
+              <text class="queue-dismiss" @click="dismissNotification(notification)">Dismiss</text>
+            </view>
+          </view>
+        </view>
+      </scroll-view>
+      <view class="queue-shortcut" @click="openLeaderPanel">
+        <text>Open the Assistant tab</text>
+        <up-icon name="arrow-right" size="13" color="#6d5bd0" />
+      </view>
+    </ChatSheet>
+
+    <ChatSheet
+      :show="showSaveSheet"
+      title="Save to a group’s knowledge"
+      subtitle="The assistant will reuse this answer when students ask."
+      @close="showSaveSheet = false"
+    >
+      <scroll-view scroll-y class="save-scroll">
+        <view
+          v-for="target in ledGroups"
+          :key="target.id"
+          class="save-row"
+          @click="saveToGroup(target)"
+        >
+          <ChatAvatar :name="target.title" :seed="target.id" :size="68" group />
+          <view class="save-copy">
+            <text class="save-title">{{ target.title }}</text>
+            <text class="save-meta">
+              {{ target.activityTitles[0] ?? 'Social group' }}
+            </text>
+          </view>
+          <text class="save-action">Save</text>
+        </view>
+        <view v-if="!ledGroups.length" class="queue-empty">
+          <text class="queue-empty-title">You don’t lead a group yet</text>
+          <text class="queue-empty-text">Lead a group to save answers to its knowledge.</text>
+        </view>
+      </scroll-view>
+    </ChatSheet>
   </view>
 </template>
 
@@ -869,16 +1290,6 @@ onUnload(() => {
   white-space: nowrap;
 }
 
-.leader-tag {
-  flex-shrink: 0;
-  padding: 2rpx 7rpx;
-  border-radius: 5rpx;
-  background: #fef3c7;
-  color: #92400e;
-  font-size: 15rpx;
-  font-weight: 800;
-}
-
 .room-subtitle {
   font-size: 19rpx;
   color: #71717a;
@@ -887,19 +1298,104 @@ onUnload(() => {
   white-space: nowrap;
 }
 
+.activity-bar {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-shrink: 0;
+  padding: 12rpx 22rpx;
+  background: #ffffff;
+  border-bottom: 1rpx solid #f0f0f2;
+}
+
+.activity-bar-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40rpx;
+  height: 40rpx;
+  flex-shrink: 0;
+  border-radius: 12rpx;
+  background: #f4f4f5;
+  color: #52525b;
+  font-size: 19rpx;
+}
+
+.activity-bar-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3rpx;
+  min-width: 0;
+}
+
+.activity-bar-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  min-width: 0;
+}
+
+.activity-bar-title {
+  font-size: 22rpx;
+  font-weight: 800;
+  color: #27272a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-bar-meta {
+  font-size: 18rpx;
+  color: #71717a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-pill {
+  flex-shrink: 0;
+  padding: 3rpx 10rpx;
+  border-radius: 6rpx;
+  font-size: 16rpx;
+  font-weight: 800;
+}
+
+.status-pill--registered,
+.status-pill--checked-in {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.status-pill--waitlist,
+.status-pill--check-in-open {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.status-pill--not-registered {
+  background: #f4f4f5;
+  color: #52525b;
+}
+
 .assistant-notice {
   display: flex;
   align-items: center;
   gap: 10rpx;
   flex-shrink: 0;
   padding: 10rpx 22rpx;
-  background: #faf8ff;
-  border-bottom: 1rpx solid #f0ecff;
+  background: #fffbf3;
+  border-bottom: 1rpx solid #f8ecd2;
 }
 
-.assistant-notice--paused {
-  background: #fffbf3;
-  border-bottom-color: #f8ecd2;
+.assistant-notice--off {
+  background: #f7f7f9;
+  border-bottom-color: #efeff1;
+}
+
+.assistant-notice--no-activities {
+  background: #faf8ff;
+  border-bottom-color: #f0ecff;
 }
 
 .notice-spark {
@@ -910,44 +1406,54 @@ onUnload(() => {
   height: 30rpx;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #ede9fe;
-  color: #6d5bd0;
+  background: #fef3c7;
+  color: #b45309;
   font-size: 15rpx;
 }
 
-.assistant-notice--paused .notice-spark {
-  background: #fef3c7;
-  color: #b45309;
+.assistant-notice--off .notice-spark {
+  background: #ececef;
+  color: #52525b;
+}
+
+.assistant-notice--no-activities .notice-spark {
+  background: #ede9fe;
+  color: #6d5bd0;
 }
 
 .notice-text {
   flex: 1;
   font-size: 19rpx;
   line-height: 1.35;
-  color: #6d5bd0;
+  color: #92400e;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.assistant-notice--paused .notice-text {
-  color: #92400e;
+.assistant-notice--off .notice-text {
+  color: #52525b;
 }
 
-.notice-state {
+.assistant-notice--no-activities .notice-text {
+  color: #5b4bd6;
+}
+
+.notice-resume {
   flex-shrink: 0;
-  padding: 2rpx 8rpx;
-  border-radius: 5rpx;
-  background: #ede9fe;
-  color: #6d5bd0;
-  font-size: 15rpx;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  background: #f59e0b;
+  color: #ffffff;
+  font-size: 18rpx;
   font-weight: 800;
-  text-transform: uppercase;
 }
 
-.notice-state--off {
-  background: #fef3c7;
-  color: #92400e;
+.notice-manage {
+  flex-shrink: 0;
+  font-size: 18rpx;
+  font-weight: 800;
+  color: #6d5bd0;
 }
 
 .leader-alert {
@@ -1014,7 +1520,7 @@ onUnload(() => {
 .leader-alert-action {
   display: flex;
   align-items: center;
-  gap: 2rpx;
+  gap: 6rpx;
   flex-shrink: 0;
   padding: 8rpx 12rpx;
   border-radius: 999rpx;
@@ -1022,6 +1528,19 @@ onUnload(() => {
   color: #92400e;
   font-size: 18rpx;
   font-weight: 800;
+}
+
+.leader-alert-action-count {
+  min-width: 26rpx;
+  height: 26rpx;
+  line-height: 26rpx;
+  padding: 0 6rpx;
+  border-radius: 999rpx;
+  background: #f59e0b;
+  color: #ffffff;
+  font-size: 15rpx;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 .message-scroll {
@@ -1032,6 +1551,38 @@ onUnload(() => {
 
 .message-inner {
   padding: 18rpx 0 8rpx;
+}
+
+.draft-chip-row {
+  display: flex;
+  justify-content: flex-start;
+  padding: 0 24rpx 0 102rpx;
+  margin: -6rpx 0 18rpx;
+}
+
+.draft-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7rpx;
+  padding: 8rpx 16rpx;
+  border-radius: 999rpx;
+  background: #fbfaff;
+  border: 1rpx solid #e7e2ff;
+}
+
+.draft-chip:active {
+  background: #ede9fe;
+}
+
+.draft-chip-spark {
+  font-size: 16rpx;
+  color: #6d5bd0;
+}
+
+.draft-chip-label {
+  font-size: 19rpx;
+  font-weight: 700;
+  color: #5b4bd6;
 }
 
 .try-dock {
@@ -1070,7 +1621,7 @@ onUnload(() => {
 
 .try-dock-hint {
   font-size: 17rpx;
-  color: #a99ef0;
+  color: #7c6fd0;
 }
 
 .try-dock-close {
@@ -1128,33 +1679,49 @@ onUnload(() => {
   background: #ede9fe;
 }
 
-.draft-hint {
+.save-prompt {
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  margin: 4rpx 24rpx 22rpx;
-  padding: 16rpx 18rpx;
-  border-radius: 20rpx;
+  gap: 10rpx;
+  flex-shrink: 0;
+  margin: 0 20rpx 8rpx;
+  padding: 10rpx 12rpx 10rpx 16rpx;
+  border-radius: 16rpx;
   background: #fbfaff;
-  border: 1rpx solid #ece7ff;
+  border: 1rpx solid #e7e2ff;
 }
 
-.draft-hint-icon {
+.save-prompt-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
+}
+
+.save-prompt-spark {
+  font-size: 17rpx;
+  color: #6d5bd0;
+}
+
+.save-prompt-text {
+  font-size: 19rpx;
+  font-weight: 600;
+  color: #4c1d95;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.save-prompt-close {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40rpx;
-  height: 40rpx;
+  width: 34rpx;
+  height: 34rpx;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #ede9fe;
-}
-
-.draft-hint-text {
-  flex: 1;
-  font-size: 20rpx;
-  line-height: 1.4;
-  color: #6d5bd0;
+  background: #ffffff;
 }
 
 .day-section {
@@ -1180,56 +1747,11 @@ onUnload(() => {
   font-size: 18rpx;
   font-weight: 700;
   letter-spacing: 0.5rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .message-anchor {
   scroll-margin-top: 24rpx;
-}
-
-.typing-row {
-  display: flex;
-  align-items: center;
-  gap: 14rpx;
-  padding: 0 24rpx 24rpx;
-}
-
-.typing-bubble {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
-  padding: 14rpx 18rpx;
-  border-radius: 8rpx 20rpx 20rpx 20rpx;
-  background: #fbfaff;
-  border: 1rpx solid #e9e2ff;
-}
-
-.typing-dots {
-  display: flex;
-  align-items: center;
-  gap: 5rpx;
-}
-
-.typing-dot {
-  width: 8rpx;
-  height: 8rpx;
-  border-radius: 50%;
-  background: #8b7cf6;
-  animation: typing 1.1s ease-in-out infinite;
-}
-
-.typing-dot:nth-child(2) {
-  animation-delay: 140ms;
-}
-
-.typing-dot:nth-child(3) {
-  animation-delay: 280ms;
-}
-
-.typing-text {
-  font-size: 19rpx;
-  font-weight: 600;
-  color: #6d5bd0;
 }
 
 .scroll-spacer {
@@ -1259,7 +1781,7 @@ onUnload(() => {
   margin-top: 6rpx;
   font-size: 21rpx;
   line-height: 1.5;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .room-state {
@@ -1382,7 +1904,285 @@ onUnload(() => {
   bottom: calc(288rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
 }
 
+.activity-sheet-scroll,
+.queue-scroll,
+.save-scroll {
+  max-height: 56vh;
+}
 
+.sheet-activity-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  padding: 2rpx 0 8rpx;
+}
+
+.sheet-activity-tab {
+  padding: 9rpx 16rpx;
+  border-radius: 999rpx;
+  background: #fafafa;
+  border: 1rpx solid #efeff1;
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #52525b;
+}
+
+.sheet-activity-tab--active {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+  color: #5b4bd6;
+  font-weight: 800;
+}
+
+.fact-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  padding: 4rpx 0 14rpx;
+}
+
+.fact-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  padding: 12rpx 0;
+  border-bottom: 1rpx solid #f4f4f5;
+}
+
+.fact-label {
+  width: 180rpx;
+  flex-shrink: 0;
+  font-size: 20rpx;
+  font-weight: 700;
+  color: #71717a;
+}
+
+.fact-value {
+  flex: 1;
+  font-size: 23rpx;
+  font-weight: 600;
+  color: #27272a;
+}
+
+.requirement-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  padding: 10rpx 0 16rpx;
+}
+
+.requirement-title {
+  font-size: 20rpx;
+  font-weight: 800;
+  letter-spacing: 0.4rpx;
+  text-transform: uppercase;
+  color: #71717a;
+}
+
+.requirement-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8rpx;
+}
+
+.requirement-dot {
+  font-size: 22rpx;
+  color: #71717a;
+}
+
+.requirement-text {
+  flex: 1;
+  font-size: 22rpx;
+  line-height: 1.45;
+  color: #3f3f46;
+}
+
+.personal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  padding: 16rpx;
+  border-radius: 18rpx;
+  background: #f7fdf9;
+  border: 1rpx solid #d9f0e3;
+}
+
+.personal-card--waitlist,
+.personal-card--check-in-open {
+  background: #fffdf5;
+  border-color: #f3e7c3;
+}
+
+.personal-card--not-registered {
+  background: #fafafa;
+  border-color: #ededf0;
+}
+
+.personal-head {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.personal-kicker {
+  font-size: 19rpx;
+  font-weight: 800;
+  letter-spacing: 0.4rpx;
+  text-transform: uppercase;
+  color: #52525b;
+}
+
+.personal-detail {
+  font-size: 22rpx;
+  line-height: 1.45;
+  color: #3f3f46;
+}
+
+.activity-sheet-note {
+  display: block;
+  padding: 14rpx 0 4rpx;
+  font-size: 19rpx;
+  line-height: 1.45;
+  color: #71717a;
+}
+
+.queue-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  padding: 20rpx 0;
+}
+
+.queue-empty-title {
+  font-size: 23rpx;
+  font-weight: 800;
+  color: #3f3f46;
+}
+
+.queue-empty-text {
+  font-size: 20rpx;
+  color: #71717a;
+}
+
+.queue-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid #f4f4f5;
+}
+
+.queue-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44rpx;
+  height: 44rpx;
+  flex-shrink: 0;
+  border-radius: 14rpx;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 22rpx;
+  font-weight: 800;
+}
+
+.queue-mark--conflict {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.queue-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3rpx;
+  min-width: 0;
+}
+
+.queue-asker {
+  font-size: 19rpx;
+  font-weight: 700;
+  color: #52525b;
+}
+
+.queue-question {
+  font-size: 23rpx;
+  line-height: 1.4;
+  color: #27272a;
+}
+
+.queue-actions {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  margin-top: 4rpx;
+}
+
+.queue-reply {
+  padding: 7rpx 18rpx;
+  border-radius: 999rpx;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 19rpx;
+  font-weight: 800;
+}
+
+.queue-dismiss {
+  font-size: 19rpx;
+  font-weight: 600;
+  color: #71717a;
+}
+
+.queue-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+  padding: 14rpx;
+  border-radius: 16rpx;
+  background: #faf8ff;
+  border: 1rpx solid #efecff;
+  color: #6d5bd0;
+  font-size: 20rpx;
+  font-weight: 800;
+}
+
+.save-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 14rpx 0;
+  border-bottom: 1rpx solid #f4f4f5;
+}
+
+.save-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  min-width: 0;
+}
+
+.save-title {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #27272a;
+}
+
+.save-meta {
+  font-size: 19rpx;
+  color: #71717a;
+}
+
+.save-action {
+  flex-shrink: 0;
+  padding: 8rpx 18rpx;
+  border-radius: 999rpx;
+  background: #f5f3ff;
+  color: #5b4bd6;
+  font-size: 20rpx;
+  font-weight: 800;
+}
 
 .room-page :deep(.u-popup) {
   flex: 0 0 auto;
@@ -1390,11 +2190,6 @@ onUnload(() => {
 
 .room-page :deep(button::after) {
   border: none;
-}
-
-@keyframes typing {
-  0%, 60%, 100% { transform: translateY(0); opacity: 0.5; }
-  30% { transform: translateY(-4rpx); opacity: 1; }
 }
 
 @keyframes shimmer {

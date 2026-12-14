@@ -3,6 +3,7 @@ import type {
     ChatActivity,
     ChatGroup,
     ChatMessage,
+    ConflictDetails,
     KnowledgeItem,
     OpenQuestion,
 } from '../../models/chat.types';
@@ -10,20 +11,27 @@ import { formatShortDate } from '../../utils/chat-time';
 
 export interface AssistantContext {
     group: ChatGroup;
+    /** Every group, so knowledge can be shared inside one organization. */
+    groups?: ChatGroup[];
     activities: ChatActivity[];
     knowledge: KnowledgeItem[];
     openQuestions: OpenQuestion[];
     askerName: string;
+    /** The unanswered multi-activity question this message may be answering. */
+    pendingQuestion?: string;
 }
 
 export interface AssistantDecision extends Omit<AssistantReplyShape, 'sources'> {
-    sources: Array<{ label: string; messageId?: string }>;
+    sources: Array<{ label: string; messageId?: string; activityId?: number }>;
     suggestions: AssistantSuggestion[];
     activityId?: number;
     topic?: string;
+    /** Set by `choose-activity` so the next message can resolve the choice. */
+    pendingQuestion?: string;
     escalate?: {
         kind: 'question' | 'conflict';
         note?: string;
+        conflictDetails?: ConflictDetails;
     };
 }
 
@@ -36,11 +44,11 @@ interface AssistantReplyShape {
         | 'confirming'
         | 'public-only'
         | 'choose-activity'
-        | 'decline'
-        | 'closed-loop';
+        | 'personal-status'
+        | 'decline';
     headline: string;
     body: string;
-    sources: Array<{ label: string; messageId?: string }>;
+    sources: Array<{ label: string; messageId?: string; activityId?: number }>;
     suggestions: AssistantSuggestion[];
 }
 
@@ -51,20 +59,29 @@ const QUESTION_START =
     /^(what|when|where|which|who|why|how|do|does|did|can|could|will|would|should|is|are|was|were|am|any|has|have|may|might)\b/i;
 
 const OTHER_STUDENT_INFO =
-    /(registration|registered|status|student id|phone|email|attendance|check.?in|grade|score|application)/i;
+    /(registration|registered|status|student id|phone|email|attendance|check.?in|grade|score|application|waitlist)/i;
+
+const OWN_STATUS =
+    /(am i (?:registered|on the waitlist|in the waitlist|checked in|checking in)|my (?:registration|status|waitlist|check.?in)|is my registration|did i register|do i need to check in|can i check in|where am i on the waitlist|what(?:'s| is) my (?:registration|waitlist|check.?in))/i;
+
+/** Topics whose truth is owned by Core and read live from the activity page. */
+export const CORE_FACT_TOPICS = new Set(['venue', 'schedule', 'registration', 'deadline']);
+
+/** Short factual questions a 2–3 activity group answers in one reply. */
+const SHORT_FACT_TOPICS = new Set(['venue', 'schedule', 'registration', 'deadline']);
 
 const TOPIC_RULES: Array<{ topic: string; pattern: RegExp }> = [
     { topic: 'java', pattern: /\bjava\b/i },
     { topic: 'certificate', pattern: /certificate|certificates/i },
-    { topic: 'deadline', pattern: /deadline|submit by|submission (?:close|closes|cut.?off)/i },
-    { topic: 'venue', pattern: /\bvenue\b|where (?:is|will|do)|which (?:hall|building|room)/i },
+    { topic: 'deadline', pattern: /deadline|submit by|submission (?:close|closes|cut.?off|deadline)/i },
+    { topic: 'venue', pattern: /\bvenue\b|where (?:is|are|will|do)|which (?:hall|building|room)/i },
     { topic: 'laptop', pattern: /laptop|python|computer|bring/i },
     {
         topic: 'registration',
-        pattern: /register|registration|sign.?up|enrol|final/i,
+        pattern: /register|registration|sign.?up|enrol/i,
     },
     { topic: 'food', pattern: /\bfood\b|lunch|dinner|snack|catering|meal/i },
-    { topic: 'schedule', pattern: /schedule|\btime\b|what time|when (?:is|does|do)/i },
+    { topic: 'schedule', pattern: /schedule|\btime\b|what time|when (?:is|does|do|are|will)|what day/i },
     { topic: 'team', pattern: /team|group size|how many people/i },
     { topic: 'dress', pattern: /dress code|what should i wear|attire/i },
 ];
@@ -108,7 +125,13 @@ export function namedActivity(
 ): ChatActivity | undefined {
     const normalized = normalizeText(text);
     const sorted = [...activities].sort((a, b) => b.title.length - a.title.length);
-    return sorted.find((activity) => normalized.includes(activity.title.toLowerCase()));
+    const exact = sorted.find((activity) => normalized.includes(activity.title.toLowerCase()));
+    if (exact) return exact;
+    // "Code Sprint" alone should still find "Code Sprint 2026".
+    return sorted.find((activity) => {
+        const alias = activity.title.replace(/\s+\d{4}$/, '').trim().toLowerCase();
+        return alias.length >= 8 && normalized.includes(alias);
+    });
 }
 
 export function detectActivity(
@@ -118,29 +141,60 @@ export function detectActivity(
 ): ChatActivity | undefined {
     const named = namedActivity(text, activities);
     if (named) return named;
-    const covered = group.activityIds
-        .map((id) => activities.find((activity) => activity.id === id))
-        .filter((activity): activity is ChatActivity => Boolean(activity));
+    const covered = coveredActivities(group, activities);
     if (covered.length === 1) return covered[0];
     if (covered.some((activity) => /finals?/i.test(activity.title)) && /\bfinals?\b/i.test(text)) {
         return covered.find((activity) => /finals?/i.test(activity.title));
     }
     if (covered.length > 1) {
-        const codeSprint = covered.find((activity) => /code sprint/i.test(activity.title));
+        const codeSprint = covered.find(
+            (activity) => /code sprint/i.test(activity.title) && !/finals?/i.test(activity.title),
+        );
         if (codeSprint && /code sprint/i.test(text)) return codeSprint;
     }
     return undefined;
+}
+
+export function coveredActivities(group: ChatGroup, activities: ChatActivity[]): ChatActivity[] {
+    return group.activityIds
+        .map((id) => activities.find((activity) => activity.id === id))
+        .filter((activity): activity is ChatActivity => Boolean(activity));
 }
 
 function firstName(name: string): string {
     return name.trim().split(/\s+/)[0] ?? name;
 }
 
-function sourceLabel(item: KnowledgeItem): { label: string; messageId?: string } {
-    return {
-        label: `${firstName(item.authorName)} · ${formatShortDate(item.createdAt)}`,
-        messageId: item.sourceMessageId,
-    };
+function groupNameFor(context: AssistantContext, conversationId: string): string {
+    return (
+        (context.groups ?? []).find((group) => group.id === conversationId)?.name ??
+        context.group.name
+    );
+}
+
+/** Knowledge may cross groups inside one organization, never across orgs. */
+function sameOrgGroupIds(context: AssistantContext): Set<string> {
+    const groups = context.groups?.length ? context.groups : [context.group];
+    return new Set(
+        groups
+            .filter((group) => group.orgId === context.group.orgId)
+            .map((group) => group.id),
+    );
+}
+
+function sourceLabel(
+    item: KnowledgeItem,
+    context: AssistantContext,
+): { label: string; messageId?: string } {
+    const base = `${firstName(item.authorName)} · ${formatShortDate(item.createdAt)}`;
+    if (item.conversationId !== context.group.id) {
+        return { label: `${base} · ${groupNameFor(context, item.conversationId)}` };
+    }
+    return { label: base, messageId: item.sourceMessageId };
+}
+
+function activitySource(activity: ChatActivity) {
+    return { label: `From ${activity.title}`, activityId: activity.id };
 }
 
 function knowledgeFor(
@@ -148,28 +202,66 @@ function knowledgeFor(
     topic: string,
     activityId?: number,
 ): KnowledgeItem | undefined {
-    const items = context.knowledge.filter((item) => {
-        if (item.conversationId !== context.group.id) return false;
+    const groups = sameOrgGroupIds(context);
+    const candidates = context.knowledge.filter((item) => {
+        if (!groups.has(item.conversationId)) return false;
         if (item.topic !== topic) return false;
-        if (activityId && item.activityId && item.activityId !== activityId) return false;
+        if (item.status !== 'answer' && item.status !== 'pending') return false;
+        if (activityId) {
+            if (item.activityId && item.activityId !== activityId) return false;
+        } else if (item.activityId) {
+            return false;
+        }
+        if (!item.activityId && item.conversationId !== context.group.id) return false;
         return true;
     });
-    return items[0];
+    // Prefer this group's own knowledge, then the most recent statement.
+    return candidates.sort((a, b) => {
+        const ownA = a.conversationId === context.group.id ? 1 : 0;
+        const ownB = b.conversationId === context.group.id ? 1 : 0;
+        if (ownA !== ownB) return ownB - ownA;
+        return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    })[0];
+}
+
+function conflictFor(
+    context: AssistantContext,
+    topic: string,
+    activityId?: number,
+): OpenQuestion | undefined {
+    return context.openQuestions.find((question) => {
+        if (question.conversationId !== context.group.id) return false;
+        if (question.kind !== 'conflict' || question.status !== 'open') return false;
+        const details = question.conflictDetails;
+        if (details) {
+            if (details.topic !== topic) return false;
+            if (activityId && details.activityId && details.activityId !== activityId) return false;
+            return true;
+        }
+        return topic === 'deadline' && topicPattern(topic).test(question.questionText);
+    });
 }
 
 function openQuestionFor(
     context: AssistantContext,
     topic: string,
+    activityId?: number,
 ): OpenQuestion | undefined {
     const pattern = topicPattern(topic);
-    return context.openQuestions.find(
-        (question) =>
-            question.conversationId === context.group.id &&
-            question.status === 'open' &&
-            (question.kind === 'conflict' && topic === 'deadline'
-                ? true
-                : pattern.test(question.questionText)),
-    );
+    return context.openQuestions.find((question) => {
+        if (question.conversationId !== context.group.id) return false;
+        if (question.status !== 'open') return false;
+        if (question.kind === 'conflict') {
+            const details = question.conflictDetails;
+            if (details?.topic === topic) {
+                if (!activityId || !details.activityId || details.activityId === activityId) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return pattern.test(question.questionText);
+    });
 }
 
 function topicPattern(topic: string): RegExp {
@@ -197,11 +289,15 @@ function publicOnlyDecision(activity: ChatActivity, text: string): AssistantDeci
         outcome: 'public-only',
         headline: 'Public details only',
         body,
-        sources: [{ label: `From ${activity.title}’s public page` }],
+        sources: [{ label: `From ${activity.title}’s public page`, activityId: activity.id }],
         suggestions: [],
         activityId: activity.id,
         topic: inferTopic(text),
     };
+}
+
+function asksOwnStatus(text: string): boolean {
+    return OWN_STATUS.test(normalizeText(text));
 }
 
 function declinesAnotherStudent(context: AssistantContext, text: string): boolean {
@@ -219,18 +315,31 @@ function declinesAnotherStudent(context: AssistantContext, text: string): boolea
     );
 }
 
-function alreadyPassedOn(context: AssistantContext, topic: string): boolean {
-    return Boolean(openQuestionFor(context, topic));
+/** A message aimed at a human peer is not for the assistant. */
+function mentionsPeerOnly(context: AssistantContext, text: string): boolean {
+    if (/@assistant\b/i.test(text)) return false;
+    const tokens = [...text.matchAll(/@([A-Za-z][\w'-]*)/g)].map((match) =>
+        match[1].toLowerCase(),
+    );
+    if (!tokens.length) return false;
+    const leaders = new Set(context.group.leaderIds);
+    const peers = context.group.members
+        .filter((member) => !member.isAgent && !leaders.has(member.id))
+        .flatMap((member) => [
+            member.name.toLowerCase(),
+            firstName(member.name).toLowerCase(),
+        ]);
+    return tokens.some((token) => peers.includes(token));
 }
 
 function pageAnswer(activity: ChatActivity, topic: string): AssistantDecision | null {
-    const basicSources = [{ label: 'From the activity page' }];
+    const sources = [activitySource(activity)];
     if (topic === 'laptop') {
         return {
             outcome: 'answer',
             headline: 'From the activity page',
             body: 'Yes — bring a laptop with Python 3 installed.',
-            sources: basicSources,
+            sources,
             suggestions: [],
             activityId: activity.id,
             topic,
@@ -241,7 +350,7 @@ function pageAnswer(activity: ChatActivity, topic: string): AssistantDecision | 
             outcome: 'answer',
             headline: 'From the activity page',
             body: `${activity.title} is at ${activity.venue}.`,
-            sources: basicSources,
+            sources,
             suggestions: [],
             activityId: activity.id,
             topic,
@@ -252,7 +361,7 @@ function pageAnswer(activity: ChatActivity, topic: string): AssistantDecision | 
             outcome: 'answer',
             headline: 'From the activity page',
             body: `${activity.title} is on ${activity.dateLabel}.`,
-            sources: basicSources,
+            sources,
             suggestions: [],
             activityId: activity.id,
             topic,
@@ -262,8 +371,8 @@ function pageAnswer(activity: ChatActivity, topic: string): AssistantDecision | 
         return {
             outcome: 'answer',
             headline: 'From the activity page',
-            body: `${activity.registrationCloseLabel ?? 'See the activity page for registration details'}.`,
-            sources: basicSources,
+            body: `${activity.registrationCloseLabel ?? `See the ${activity.title} page for registration details`}.`,
+            sources,
             suggestions: [],
             activityId: activity.id,
             topic,
@@ -276,7 +385,7 @@ function pageAnswer(activity: ChatActivity, topic: string): AssistantDecision | 
                 outcome: 'answer',
                 headline: 'From the activity page',
                 body: `${fact}.`,
-                sources: basicSources,
+                sources,
                 suggestions: [],
                 activityId: activity.id,
                 topic,
@@ -286,17 +395,72 @@ function pageAnswer(activity: ChatActivity, topic: string): AssistantDecision | 
     return null;
 }
 
+function factValue(activity: ChatActivity, topic: string): string | null {
+    if (topic === 'venue') return activity.venue;
+    if (topic === 'schedule') return activity.dateLabel;
+    if (topic === 'registration') return activity.registrationCloseLabel ?? null;
+    return null;
+}
+
+/**
+ * A 2–3 activity group answers a short factual question for every covered
+ * activity at once instead of forcing a disambiguation round-trip.
+ */
+function multiActivityAnswer(
+    context: AssistantContext,
+    topic: string,
+): AssistantDecision | null {
+    if (!SHORT_FACT_TOPICS.has(topic)) return null;
+    const covered = coveredActivities(context.group, context.activities);
+    if (covered.length < 2) return null;
+    if (conflictFor(context, topic)) {
+        const conflict = conflictFor(context, topic);
+        if (conflict) return confirmingDecision(context, conflict);
+    }
+
+    const facts: Array<{ activity: ChatActivity; value: string }> = [];
+    for (const activity of covered) {
+        const value = factValue(activity, topic);
+        if (value) {
+            facts.push({ activity, value });
+            continue;
+        }
+        const knowledge = knowledgeFor(context, topic, activity.id);
+        if (knowledge?.status === 'answer') {
+            facts.push({ activity, value: knowledge.statement.replace(/\.$/, '') });
+        }
+    }
+    if (!facts.length) return null;
+
+    const distinct = [...new Set(facts.map((fact) => fact.value))];
+    let body: string;
+    if (distinct.length === 1 && facts.length === covered.length) {
+        const names = facts.map((fact) => fact.activity.title).join(' and ');
+        const separator = topic === 'venue' ? ' are at ' : ' share: ';
+        body = `${names}${separator}${distinct[0]}.`;
+    } else {
+        body = facts
+            .map((fact) => `${fact.activity.title}: ${fact.value}`)
+            .join('\n');
+    }
+    return {
+        outcome: 'answer',
+        headline: 'From the activity pages',
+        body,
+        sources: facts.map((fact) => activitySource(fact.activity)),
+        suggestions: [],
+        topic,
+    };
+}
+
 function chooseActivityDecision(
-    group: ChatGroup,
-    activities: ChatActivity[],
+    context: AssistantContext,
     originalText: string,
 ): AssistantDecision {
-    const covered = group.activityIds
-        .map((id) => activities.find((activity) => activity.id === id))
-        .filter((activity): activity is ChatActivity => Boolean(activity));
+    const covered = coveredActivities(context.group, context.activities);
     const suggestions = covered.map((activity) => ({
         label: activity.title,
-        message: `About ${activity.title}: ${originalText.trim()}`,
+        message: activity.title,
     }));
     const names = covered.map((activity) => activity.title).join(' or ');
     return {
@@ -306,69 +470,173 @@ function chooseActivityDecision(
         sources: [],
         suggestions,
         topic: inferTopic(originalText),
+        pendingQuestion: originalText,
     };
 }
 
-function answerFromKnowledge(item: KnowledgeItem): AssistantDecision {
+function answerFromKnowledge(
+    item: KnowledgeItem,
+    context: AssistantContext,
+): AssistantDecision {
     return {
         outcome: 'answer',
         headline: 'From what the organizers said',
         body: item.statement,
-        sources: [sourceLabel(item)],
+        sources: [sourceLabel(item, context)],
         suggestions: [],
         activityId: item.activityId,
         topic: item.topic,
     };
 }
 
-function undecidedDecision(item: KnowledgeItem): AssistantDecision {
+function undecidedDecision(
+    item: KnowledgeItem,
+    context: AssistantContext,
+): AssistantDecision {
     return {
         outcome: 'undecided',
         headline: 'Not decided yet',
         body: 'Not decided yet — the organizers will post it here.',
-        sources: [sourceLabel(item)],
+        sources: [sourceLabel(item, context)],
         suggestions: [],
         activityId: item.activityId,
         topic: item.topic,
     };
 }
 
-function confirmingDecision(context: AssistantContext): AssistantDecision {
-    const sources = context.knowledge
-        .filter(
-            (item) =>
-                item.conversationId === context.group.id &&
-                item.topic === 'deadline' &&
-                item.status === 'conflict',
-        )
-        .map(sourceLabel);
+function confirmingDecision(
+    context: AssistantContext,
+    conflict: OpenQuestion,
+): AssistantDecision {
+    const details = conflict.conflictDetails;
+    const sources: Array<{ label: string; messageId?: string }> = details
+        ? details.options
+              .filter((option) => option.messageId)
+              .map((option) => ({
+                  label: `${option.label} · ${formatShortDate(conflict.createdAt)}`,
+                  messageId: option.messageId,
+              }))
+        : [];
+    if (!sources.length) sources.push({ label: 'Activity page' });
     return {
         outcome: 'confirming',
         headline: 'Organizers confirming',
         body: 'The organizers are confirming this.',
         sources,
         suggestions: [],
-        topic: 'deadline',
-        activityId: 101,
+        topic: details?.topic ?? 'deadline',
+        activityId: details?.activityId,
+    };
+}
+
+function alreadyEscalatedDecision(topic: string, activityId?: number): AssistantDecision {
+    return {
+        outcome: 'already-escalated',
+        headline: 'Already with the organizers',
+        body: 'Good question — the organizers have it and will answer here.',
+        sources: [],
+        suggestions: [],
+        topic,
+        activityId,
+    };
+}
+
+function passedOnDecision(topic: string, activityId?: number): AssistantDecision {
+    return {
+        outcome: 'passed-on',
+        headline: 'Passed to the organizers',
+        body: 'I’ve passed this to the organizers.',
+        sources: [],
+        suggestions: [],
+        topic,
+        activityId,
+        escalate: { kind: 'question' },
     };
 }
 
 /**
+ * An activity from the same organization but not linked to this group is
+ * answered from its public details plus the org's matching knowledge.
+ */
+function sameOrgAnswer(
+    context: AssistantContext,
+    activity: ChatActivity,
+    topic: string,
+): AssistantDecision | null {
+    const conflict = conflictFor(context, topic, activity.id);
+    if (conflict) return confirmingDecision(context, conflict);
+    const knowledge = knowledgeFor(context, topic, activity.id);
+    if (knowledge?.status === 'answer') return answerFromKnowledge(knowledge, context);
+    if (knowledge?.status === 'pending') return undecidedDecision(knowledge, context);
+    return pageAnswer(activity, topic) ?? null;
+}
+
+function resolvePendingChoice(
+    context: AssistantContext,
+    text: string,
+): string {
+    const pending = context.pendingQuestion?.trim();
+    if (!pending) return text;
+    if (text.trim().length > 40) return text;
+    const chosen = detectActivity(text, context.group, context.activities);
+    if (!chosen) return text;
+    return `${text} ${pending}`;
+}
+
+/**
  * The scripted answer for a student question. `null` means the assistant stays
- * silent (chatter, a non-question, or a group with nothing activity-related).
+ * silent (chatter, a non-question, or a mode that ignores this message).
  */
 export function decideAssistantReply(
     text: string,
     context: AssistantContext,
 ): AssistantDecision | null {
-    if (!isQuestionLike(text)) return null;
-    if (!context.group.assistant.enabled) return null;
+    const mode = context.group.assistant.mode;
+    if (mode === 'off') return null;
     if (context.group.assistant.pausedUntil) {
         const pausedUntil = Date.parse(context.group.assistant.pausedUntil);
         if (Number.isFinite(pausedUntil) && pausedUntil > Date.now()) return null;
     }
 
     const mentioned = /@assistant\b/i.test(text);
+    if (mode === 'mention_only' && !mentioned) return null;
+    if (!mentioned && mentionsPeerOnly(context, text)) return null;
+
+    const resolvedText = resolvePendingChoice(context, text);
+    if (!isQuestionLike(resolvedText)) return null;
+
+    if (declinesAnotherStudent(context, resolvedText)) {
+        return {
+            outcome: 'decline',
+            headline: 'Private information',
+            body: 'I can’t share that here — please ask an organizer.',
+            sources: [],
+            suggestions: [],
+            topic: 'private',
+        };
+    }
+
+    if (asksOwnStatus(resolvedText)) {
+        return {
+            outcome: 'personal-status',
+            headline: 'Your status is private',
+            body: 'Tap the activity bar at the top to check your own registration and check-in status.',
+            sources: [],
+            suggestions: [],
+            topic: 'personal-status',
+        };
+    }
+
+    const allActivities = context.activities;
+    const topic = inferTopic(resolvedText);
+    const named = namedActivity(resolvedText, allActivities);
+    if (named && !context.group.activityIds.includes(named.id)) {
+        if (named.orgId !== context.group.orgId) return publicOnlyDecision(named, resolvedText);
+        const sameOrg = sameOrgAnswer(context, named, topic);
+        if (sameOrg) return sameOrg;
+        return passedOnDecision(topic, named.id);
+    }
+
     if (context.group.activityIds.length === 0) {
         if (!mentioned) return null;
         return {
@@ -381,34 +649,18 @@ export function decideAssistantReply(
         };
     }
 
-    if (declinesAnotherStudent(context, text)) {
-        return {
-            outcome: 'decline',
-            headline: 'Private information',
-            body: 'I can’t share that here — please ask an organizer.',
-            sources: [],
-            suggestions: [],
-            topic: 'private',
-        };
+    const covered = coveredActivities(context.group, allActivities);
+    const activity = detectActivity(resolvedText, context.group, allActivities);
+    if (covered.length > 1 && !named && !activity) {
+        if (covered.length <= 3 && SHORT_FACT_TOPICS.has(topic)) {
+            const combined = multiActivityAnswer(context, topic);
+            if (combined) return combined;
+        }
+        if (covered.length > 3 || !SHORT_FACT_TOPICS.has(topic)) {
+            return chooseActivityDecision(context, resolvedText);
+        }
     }
 
-    const allActivities = context.activities;
-    const named = namedActivity(text, allActivities);
-    if (named && !context.group.activityIds.includes(named.id)) {
-        return publicOnlyDecision(named, text);
-    }
-
-    const activity = detectActivity(text, context.group, allActivities);
-    const covered = context.group.activityIds
-        .map((id) => allActivities.find((item) => item.id === id))
-        .filter((item): item is ChatActivity => Boolean(item));
-    const topic = inferTopic(text);
-
-    const ambiguousTopics = new Set(['venue', 'schedule', 'deadline', 'certificate', 'dress']);
-    if (covered.length > 1 && !named && ambiguousTopics.has(topic)) {
-        const recentNamed = detectActivity(text, context.group, allActivities);
-        if (!recentNamed) return chooseActivityDecision(context.group, allActivities, text);
-    }
     if (!activity) {
         if (mentioned) {
             return {
@@ -423,88 +675,23 @@ export function decideAssistantReply(
         return null;
     }
 
-    if (topic === 'java') {
-        const knowledge = knowledgeFor(context, topic, activity.id);
-        if (knowledge?.status === 'answer') return answerFromKnowledge(knowledge);
-        if (knowledge?.status === 'pending') return undecidedDecision(knowledge);
-        if (knowledge?.status === 'conflict') return confirmingDecision(context);
-        if (alreadyPassedOn(context, topic)) {
-            return {
-                outcome: 'already-escalated',
-                headline: 'Already with the organizers',
-                body: 'Good question — the organizers have it and will answer here.',
-                sources: [],
-                suggestions: [],
-                topic,
-                activityId: activity.id,
-            };
-        }
-        return {
-            outcome: 'passed-on',
-            headline: 'Passed to the organizers',
-            body: 'I’ve passed this to the organizers.',
-            sources: [],
-            suggestions: [],
-            topic,
-            activityId: activity.id,
-            escalate: { kind: 'question', note: 'Nothing in the activity details or group knowledge answers this yet.' },
-        };
-    }
-
-    const knowledge = knowledgeFor(context, topic, activity.id);
-    if (knowledge?.status === 'answer') return answerFromKnowledge(knowledge);
-    if (knowledge?.status === 'pending') return undecidedDecision(knowledge);
-    if (knowledge?.status === 'conflict') return confirmingDecision(context);
+    const conflict = conflictFor(context, topic, activity.id);
+    if (conflict) return confirmingDecision(context, conflict);
 
     const fromPage = pageAnswer(activity, topic);
+    if (fromPage && CORE_FACT_TOPICS.has(topic)) return fromPage;
+
+    const knowledge = knowledgeFor(context, topic, activity.id);
+    if (knowledge?.status === 'answer') return answerFromKnowledge(knowledge, context);
+    if (knowledge?.status === 'pending') return undecidedDecision(knowledge, context);
+
     if (fromPage) return fromPage;
 
-    if (topic === 'food') {
-        if (alreadyPassedOn(context, topic)) {
-            return {
-                outcome: 'already-escalated',
-                headline: 'Already with the organizers',
-                body: 'Good question — the organizers have it and will answer here.',
-                sources: [],
-                suggestions: [],
-                topic,
-                activityId: activity.id,
-            };
-        }
-        return {
-            outcome: 'passed-on',
-            headline: 'Passed to the organizers',
-            body: 'I’ve passed this to the organizers.',
-            sources: [],
-            suggestions: [],
-            topic,
-            activityId: activity.id,
-            escalate: { kind: 'question' },
-        };
+    if (openQuestionFor(context, topic, activity.id)) {
+        return alreadyEscalatedDecision(topic, activity.id);
     }
 
-    if (alreadyPassedOn(context, topic)) {
-        return {
-            outcome: 'already-escalated',
-            headline: 'Already with the organizers',
-            body: 'Good question — the organizers have it and will answer here.',
-            sources: [],
-            suggestions: [],
-            topic,
-            activityId: activity.id,
-        };
-    }
-
-    return {
-        outcome: 'passed-on',
-        headline: 'Passed to the organizers',
-        body: 'I’ve passed this to the organizers.',
-        sources: [],
-        suggestions: [],
-        topic,
-        activityId: activity.id,
-        escalate: { kind: 'question' },
-    };
+    return passedOnDecision(topic, activity.id);
 }
 
 export interface LeaderStatementEffect {
@@ -515,8 +702,8 @@ export interface LeaderStatementEffect {
     answersQuestionIds: string[];
     /** Pending knowledge items this statement resolves. */
     resolvesKnowledgeIds: string[];
-    /** A deadline conflict this statement settles. */
-    resolvesConflict: boolean;
+    /** Conflict escalations this statement settles. */
+    resolvesConflictIds: string[];
 }
 
 /**
@@ -536,6 +723,8 @@ export function readLeaderStatement(
         ? context.openQuestions.find((question) => question.questionMessageId === replyToId)
         : undefined;
 
+    // Leader chatter never becomes knowledge unless it directly answers an
+    // open escalation ("Yes" / "No" are real answers there).
     if (!replyQuestion && normalized.length < 8) return null;
     if (!replyQuestion && isSocialChatter(normalized)) return null;
     if (/\?$/.test(normalized) && !replyToId) return null;
@@ -558,6 +747,7 @@ export function readLeaderStatement(
             if (question.questionMessageId === replyToId) return true;
             if (question.questionMessageId === messageId) return false;
             if (replyQuestion) return false;
+            if (question.kind === 'conflict') return false;
             return topicPattern(topic).test(question.questionText);
         })
         .map((question) => question.id);
@@ -570,37 +760,24 @@ export function readLeaderStatement(
         })
         .map((item) => item.id);
 
+    const resolvesConflictIds = context.openQuestions
+        .filter((question) => {
+            if (question.status !== 'open' || question.kind !== 'conflict') return false;
+            if (question.conversationId !== context.group.id) return false;
+            const details = question.conflictDetails;
+            if (!details) return topic === 'deadline';
+            if (details.topic !== topic) return false;
+            if (activityId && details.activityId && details.activityId !== activityId) return false;
+            return true;
+        })
+        .map((question) => question.id);
+
     return {
         topic,
         activityId,
         statement: normalized,
         answersQuestionIds,
         resolvesKnowledgeIds,
-        resolvesConflict:
-            topic === 'deadline' &&
-            context.knowledge.some(
-                (item) =>
-                    item.topic === 'deadline' &&
-                    item.status === 'conflict' &&
-                    item.conversationId === context.group.id,
-            ),
+        resolvesConflictIds,
     };
-}
-
-export function closedLoopReply(
-    leaderName: string,
-    leaderMessageId: string,
-): AssistantDecision {
-    return {
-        outcome: 'closed-loop',
-        headline: 'Answered',
-        body: `Answered by ${firstName(leaderName)} ↓`,
-        sources: [{ label: 'Jump to answer', messageId: leaderMessageId }],
-        suggestions: [],
-        topic: 'closed-loop',
-    };
-}
-
-export function seededAssistantMessages(messages: ChatMessage[]): ChatMessage[] {
-    return messages.filter((message) => message.senderKind === 'agent' && message.assistant);
 }

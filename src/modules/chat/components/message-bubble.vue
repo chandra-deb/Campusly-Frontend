@@ -13,18 +13,22 @@ const props = withDefaults(
     highlight?: boolean;
     showSender?: boolean;
     senderRole?: 'leader' | 'member' | null;
+    /** Leaders only: this message is stored as an active knowledge item. */
+    remembered?: boolean;
   }>(),
   {
     replyTo: null,
     highlight: false,
     showSender: true,
     senderRole: null,
+    remembered: false,
   },
 );
 
 const emit = defineEmits<{
   (event: 'longpress', message: ChatMessage): void;
   (event: 'jump', messageId: string): void;
+  (event: 'undo-knowledge', message: ChatMessage): void;
 }>();
 
 const segments = computed(() => mentionSegments(props.message.text, props.message.mentions));
@@ -72,6 +76,15 @@ const segments = computed(() => mentionSegments(props.message.text, props.messag
       </view>
       <view :class="['bubble-meta', { 'bubble-meta--mine': mine }]">
         <text class="bubble-time">{{ formatTime(message.createdAt) }}</text>
+      </view>
+      <view
+        v-if="remembered"
+        :class="['remembered', { 'remembered--mine': mine }]"
+        @click.stop="emit('undo-knowledge', message)"
+      >
+        <text class="remembered-spark">✦</text>
+        <text class="remembered-label">Remembered for assistant</text>
+        <text class="remembered-action">Undo</text>
       </view>
     </view>
   </view>
@@ -231,7 +244,45 @@ const segments = computed(() => mentionSegments(props.message.text, props.messag
 
 .bubble-time {
   font-size: 18rpx;
-  color: #a1a1aa;
+  color: #71717a;
+}
+
+.remembered {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  align-self: flex-start;
+  margin-top: 6rpx;
+  padding: 4rpx 10rpx 4rpx 8rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1rpx solid rgba(24, 24, 27, 0.07);
+}
+
+.remembered--mine {
+  align-self: flex-end;
+  margin-right: 6rpx;
+}
+
+.remembered-spark {
+  font-size: 16rpx;
+  color: #6d5bd0;
+}
+
+.remembered-label {
+  font-size: 17rpx;
+  font-weight: 600;
+  color: #71717a;
+}
+
+.remembered-action {
+  font-size: 17rpx;
+  font-weight: 800;
+  color: #5b4bd6;
+}
+
+.remembered:active {
+  background: #ede9fe;
 }
 
 @keyframes bubble-flash {

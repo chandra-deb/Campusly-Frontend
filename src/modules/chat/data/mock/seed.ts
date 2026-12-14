@@ -1,4 +1,5 @@
 import type {
+    AssistantMode,
     ChatActivity,
     ChatGroup,
     ChatMessage,
@@ -6,9 +7,11 @@ import type {
     ChatViewerRole,
     KnowledgeItem,
     OpenQuestion,
+    PersonalStatusKind,
+    ViewerActivityStatus,
 } from '../../models/chat.types';
 
-export const DEMO_STATE_VERSION = 4;
+export const DEMO_STATE_VERSION = 5;
 
 export interface DirectChat {
     id: string;
@@ -26,6 +29,8 @@ export interface MockChatState {
     knowledge: KnowledgeItem[];
     openQuestions: OpenQuestion[];
     dismissedNotificationIds: string[];
+    /** conversationId -> the unanswered multi-activity question awaiting a choice. */
+    pendingChoices: Record<string, string>;
     /** conversationId -> userId -> ISO time the user last opened it. */
     readMarkers: Record<string, Record<string, string>>;
 }
@@ -63,9 +68,16 @@ export const VIEWER_BY_ROLE: Record<ChatViewerRole, string> = {
     president: 'u-lin',
 };
 
+/** Organizations. Knowledge may be shared inside one org, never across orgs. */
+export const DEMO_ORGS = {
+    cess: 'org-cess',
+    debate: 'org-debate',
+} as const;
+
 export const DEMO_ACTIVITIES: ChatActivity[] = [
     {
         id: 101,
+        orgId: DEMO_ORGS.cess,
         title: 'Code Sprint 2026',
         status: 'PUBLISHED',
         description:
@@ -79,10 +91,16 @@ export const DEMO_ACTIVITIES: ChatActivity[] = [
             'Bring a laptop with Python 3 installed',
             'Teams of up to four',
         ],
+        requirements: [
+            'Bring a laptop with Python 3 installed',
+            'Teams of up to four',
+            'Student ID for check-in',
+        ],
         editableBy: ['u-chandra', 'u-lin'],
     },
     {
         id: 102,
+        orgId: DEMO_ORGS.cess,
         title: 'Code Sprint Finals',
         status: 'PUBLISHED',
         description:
@@ -96,10 +114,16 @@ export const DEMO_ACTIVITIES: ChatActivity[] = [
             'No separate registration needed',
             'Open to registered Code Sprint teams',
         ],
+        requirements: [
+            'Your Code Sprint registration covers the finals',
+            'Bring the same laptop',
+            'Arrive 15 minutes early',
+        ],
         editableBy: ['u-chandra', 'u-lin'],
     },
     {
         id: 103,
+        orgId: DEMO_ORGS.debate,
         title: 'Debate Cup',
         status: 'PUBLISHED',
         description: 'Campus debate tournament. Registration is open to all students.',
@@ -112,10 +136,12 @@ export const DEMO_ACTIVITIES: ChatActivity[] = [
             'Registration closes 20 Dec, 23:59',
             'Open to all students',
         ],
+        requirements: ['Open to all students', 'Two speakers per round'],
         editableBy: ['u-lin'],
     },
     {
         id: 104,
+        orgId: DEMO_ORGS.cess,
         title: 'Photography Walk',
         status: 'PUBLISHED',
         description: 'A relaxed campus photo walk. Bring any camera, including a phone.',
@@ -123,6 +149,7 @@ export const DEMO_ACTIVITIES: ChatActivity[] = [
         venue: 'Library steps',
         registrationCloseLabel: 'Registration closes 26 Dec',
         publicFacts: ['29 Dec 2026', 'Library steps', 'Bring any camera'],
+        requirements: ['Any camera, including a phone', 'Wear comfortable shoes'],
         editableBy: ['u-chandra'],
     },
 ];
@@ -196,24 +223,44 @@ function message(
     return { mentions: [], ...input };
 }
 
+function defaultMode(activityIds: number[]): AssistantMode {
+    return activityIds.length ? 'auto' : 'mention_only';
+}
+
 function seedGroups(now: Date): Record<string, ChatGroup> {
     const createdAt = dayAt(now, 6, 9, 0);
     return {
         'g-code-sprint': {
             id: 'g-code-sprint',
+            orgId: DEMO_ORGS.cess,
             name: 'Code Sprint 2026',
-            description: 'Questions and updates for Code Sprint and its finals.',
+            description: 'Questions and updates for Code Sprint 2026.',
             memberCount: 42,
             members: members(CODE_SPRINT_MEMBERS, createdAt),
             leaderIds: ['u-chandra', 'u-lin'],
             adminIds: ['u-lin'],
             activityIds: [101],
-            assistant: { enabled: true, pausedUntil: null },
+            assistant: { mode: 'auto', pausedUntil: null },
             inviteToken: 'code-sprint-26',
+            createdAt,
+        },
+        'g-finals': {
+            id: 'g-finals',
+            orgId: DEMO_ORGS.cess,
+            name: 'Code Sprint Finals',
+            description: 'Everything finalists need for the 27 Dec finals.',
+            memberCount: 42,
+            members: members(CODE_SPRINT_MEMBERS, createdAt),
+            leaderIds: ['u-chandra', 'u-lin'],
+            adminIds: ['u-lin'],
+            activityIds: [102],
+            assistant: { mode: 'auto', pausedUntil: null },
+            inviteToken: 'code-sprint-finals',
             createdAt,
         },
         'g-cess': {
             id: 'g-cess',
+            orgId: DEMO_ORGS.cess,
             name: 'CESS Members',
             description: 'The CESS community group for Code Sprint and the finals.',
             memberCount: 209,
@@ -221,12 +268,13 @@ function seedGroups(now: Date): Record<string, ChatGroup> {
             leaderIds: ['u-chandra', 'u-lin'],
             adminIds: ['u-lin'],
             activityIds: [101, 102],
-            assistant: { enabled: true, pausedUntil: null },
+            assistant: { mode: 'auto', pausedUntil: null },
             inviteToken: 'cess-members',
             createdAt,
         },
         'g-tech': {
             id: 'g-tech',
+            orgId: DEMO_ORGS.cess,
             name: 'Tech Team',
             description: 'A social group for the CESS tech team.',
             memberCount: 12,
@@ -234,7 +282,7 @@ function seedGroups(now: Date): Record<string, ChatGroup> {
             leaderIds: ['u-chandra'],
             adminIds: ['u-chandra'],
             activityIds: [],
-            assistant: { enabled: true, pausedUntil: null },
+            assistant: { mode: 'mention_only', pausedUntil: null },
             inviteToken: 'tech-team',
             createdAt,
         },
@@ -262,25 +310,23 @@ function seedDirectChats(now: Date): Record<string, DirectChat> {
 }
 
 function seedMessages(now: Date): ChatMessage[] {
-    const assistantIntro: ChatMessage = message({
-        id: 'm-cs-0',
-        conversationId: 'g-code-sprint',
-        senderId: 'agent-assistant',
-        senderName: 'Assistant',
-        senderKind: 'agent',
-        text: 'I answer questions about Code Sprint and the finals here. Mention @assistant or just ask.',
-        createdAt: dayAt(now, 2, 9, 13),
-    });
-
     return [
-        assistantIntro,
+        message({
+            id: 'm-cs-0',
+            conversationId: 'g-code-sprint',
+            senderId: 'agent-assistant',
+            senderName: 'Assistant',
+            senderKind: 'agent',
+            text: 'I answer questions about Code Sprint here. Mention @assistant or just ask.',
+            createdAt: dayAt(now, 2, 9, 13),
+        }),
         message({
             id: 'm-cs-1',
             conversationId: 'g-code-sprint',
             senderId: 'u-lin',
             senderName: 'Lin Wei',
             senderKind: 'human',
-            text: 'Welcome to Code Sprint 2026! This is the group for questions about the sprint and the finals. 🎉',
+            text: 'Welcome to Code Sprint 2026! This is the group for questions about the sprint. 🎉',
             createdAt: dayAt(now, 2, 9, 14),
         }),
         message({
@@ -341,7 +387,7 @@ function seedMessages(now: Date): ChatMessage[] {
                 outcome: 'undecided',
                 headline: 'Not decided yet',
                 body: 'Not decided yet — the organizers will post it here.',
-                sources: [{ label: 'Chandra · yesterday' }],
+                sources: [{ label: 'Chandra · 12 Dec' }],
                 suggestions: [],
                 topic: 'certificate',
                 activityId: 101,
@@ -388,8 +434,8 @@ function seedMessages(now: Date): ChatMessage[] {
                 headline: 'Organizers confirming',
                 body: 'The organizers are confirming this.',
                 sources: [
-                    { label: 'Chandra · yesterday', messageId: 'm-cs-9' },
-                    { label: 'Lin · yesterday', messageId: 'm-cs-10' },
+                    { label: 'Chandra · 12 Dec', messageId: 'm-cs-9' },
+                    { label: 'Lin · 12 Dec', messageId: 'm-cs-10' },
                 ],
                 suggestions: [],
                 topic: 'deadline',
@@ -402,7 +448,7 @@ function seedMessages(now: Date): ChatMessage[] {
             senderId: 'u-rahim',
             senderName: 'Rahim Uddin',
             senderKind: 'human',
-            text: 'Will there be food at the finals?',
+            text: 'Will there be food at the sprint?',
             createdAt: dayAt(now, 1, 20, 10),
         }),
         message({
@@ -421,7 +467,7 @@ function seedMessages(now: Date): ChatMessage[] {
                 sources: [],
                 suggestions: [],
                 topic: 'food',
-                activityId: 102,
+                activityId: 101,
             },
         }),
         message({
@@ -430,17 +476,85 @@ function seedMessages(now: Date): ChatMessage[] {
             senderId: 'u-lin',
             senderName: 'Lin Wei',
             senderKind: 'human',
-            text: 'Finals teams will be announced here on Friday.',
-            createdAt: isoAgo(now, 50),
+            text: 'Teams will be announced here on Friday.',
+            createdAt: dayAt(now, 1, 21, 4),
         }),
         message({
             id: 'm-cs-15',
             conversationId: 'g-code-sprint',
-            senderId: 'u-ayesha',
-            senderName: 'Ayesha Rahman',
+            senderId: 'u-chandra',
+            senderName: 'Chandra Deb',
+            senderKind: 'human',
+            text: 'Java is fine for the submission.',
+            createdAt: dayAt(now, 1, 21, 6),
+        }),
+        message({
+            id: 'm-cs-16',
+            conversationId: 'g-code-sprint',
+            senderId: 'u-rahim',
+            senderName: 'Rahim Uddin',
             senderKind: 'human',
             text: 'Thanks!',
             createdAt: isoAgo(now, 35),
+        }),
+
+        message({
+            id: 'm-fin-1',
+            conversationId: 'g-finals',
+            senderId: 'u-lin',
+            senderName: 'Lin Wei',
+            senderKind: 'human',
+            text: 'This is the group for the Code Sprint Finals on 27 Dec.',
+            createdAt: dayAt(now, 2, 10, 0),
+        }),
+        message({
+            id: 'm-fin-2',
+            conversationId: 'g-finals',
+            senderId: 'u-ayesha',
+            senderName: 'Ayesha Rahman',
+            senderKind: 'human',
+            text: 'Where are the finals?',
+            createdAt: dayAt(now, 1, 9, 40),
+        }),
+        message({
+            id: 'm-fin-3',
+            conversationId: 'g-finals',
+            senderId: 'u-chandra',
+            senderName: 'Chandra Deb',
+            senderKind: 'human',
+            text: 'The finals venue is Sports Hall.',
+            createdAt: dayAt(now, 1, 9, 44),
+        }),
+        message({
+            id: 'm-fin-4',
+            conversationId: 'g-finals',
+            senderId: 'u-tom',
+            senderName: 'Tom Chen',
+            senderKind: 'human',
+            text: 'Wait, is it Sports Hall?',
+            createdAt: dayAt(now, 1, 9, 46),
+        }),
+        message({
+            id: 'm-fin-5',
+            conversationId: 'g-finals',
+            senderId: 'agent-assistant',
+            senderName: 'Assistant',
+            senderKind: 'agent',
+            text: 'The organizers are confirming this.',
+            createdAt: dayAt(now, 1, 9, 47),
+            replyToId: 'm-fin-4',
+            assistant: {
+                outcome: 'confirming',
+                headline: 'Organizers confirming',
+                body: 'The organizers are confirming this.',
+                sources: [
+                    { label: 'Activity page' },
+                    { label: 'Chandra · 12 Dec', messageId: 'm-fin-3' },
+                ],
+                suggestions: [],
+                topic: 'venue',
+                activityId: 102,
+            },
         }),
 
         message({
@@ -616,33 +730,21 @@ function seedKnowledge(now: Date): KnowledgeItem[] {
             activityId: 101,
         },
         {
-            id: 'k-deadline-chandra',
+            id: 'k-java',
             conversationId: 'g-code-sprint',
-            topic: 'deadline',
-            statement: 'Submission deadline is Thursday 23:59.',
+            topic: 'java',
+            statement: 'Java is fine for the submission.',
             authorId: 'u-chandra',
             authorName: 'Chandra Deb',
-            createdAt: dayAt(now, 1, 18, 30),
-            status: 'conflict',
-            sourceMessageId: 'm-cs-9',
-            activityId: 101,
-        },
-        {
-            id: 'k-deadline-lin',
-            conversationId: 'g-code-sprint',
-            topic: 'deadline',
-            statement: 'The submission deadline is Friday 23:59, per the activity page.',
-            authorId: 'u-lin',
-            authorName: 'Lin Wei',
-            createdAt: dayAt(now, 1, 18, 35),
-            status: 'conflict',
-            sourceMessageId: 'm-cs-10',
+            createdAt: dayAt(now, 1, 21, 6),
+            status: 'answer',
+            sourceMessageId: 'm-cs-15',
             activityId: 101,
         },
         {
             id: 'k-dress-code',
             conversationId: 'g-cess',
-            topic: 'dress code',
+            topic: 'dress',
             statement: 'Smart casual is fine for the finals.',
             authorId: 'u-chandra',
             authorName: 'Chandra Deb',
@@ -660,7 +762,7 @@ function seedOpenQuestions(now: Date): OpenQuestion[] {
             id: 'q-food',
             conversationId: 'g-code-sprint',
             questionMessageId: 'm-cs-12',
-            questionText: 'Will there be food at the finals?',
+            questionText: 'Will there be food at the sprint?',
             askerName: 'Rahim Uddin',
             kind: 'question',
             status: 'open',
@@ -677,6 +779,66 @@ function seedOpenQuestions(now: Date): OpenQuestion[] {
             status: 'open',
             createdAt: dayAt(now, 1, 18, 36),
             note: 'Chandra said Thursday; Lin said Friday. The activity page says Friday.',
+            conflictDetails: {
+                kind: 'leader-vs-leader',
+                topic: 'deadline',
+                activityId: 101,
+                summary: 'Chandra said Thursday 23:59; Lin said Friday 23:59.',
+                options: [
+                    {
+                        id: 'chandra',
+                        label: 'Chandra',
+                        value: 'Submission deadline is Thursday 23:59.',
+                        authorId: 'u-chandra',
+                        authorName: 'Chandra Deb',
+                        messageId: 'm-cs-9',
+                    },
+                    {
+                        id: 'lin',
+                        label: 'Lin',
+                        value: 'The submission deadline is Friday 23:59, per the activity page.',
+                        authorId: 'u-lin',
+                        authorName: 'Lin Wei',
+                        messageId: 'm-cs-10',
+                    },
+                ],
+                coreField: 'Submission deadline',
+                coreValue: 'Friday 23:59',
+            },
+        },
+        {
+            id: 'q-fin-venue',
+            conversationId: 'g-finals',
+            questionMessageId: 'm-fin-4',
+            questionText: 'Wait, is it Sports Hall?',
+            askerName: 'Tom Chen',
+            kind: 'conflict',
+            status: 'open',
+            createdAt: dayAt(now, 1, 9, 47),
+            note: 'Chandra said Sports Hall; the activity page says Innovation Hall B201.',
+            conflictDetails: {
+                kind: 'leader-vs-core',
+                topic: 'venue',
+                activityId: 102,
+                summary: 'Chandra said Sports Hall; the activity page says Innovation Hall B201.',
+                options: [
+                    {
+                        id: 'leader',
+                        label: 'Chandra',
+                        value: 'The finals venue is Sports Hall.',
+                        authorId: 'u-chandra',
+                        authorName: 'Chandra Deb',
+                        messageId: 'm-fin-3',
+                    },
+                    {
+                        id: 'core',
+                        label: 'Activity page',
+                        value: 'Innovation Hall B201',
+                    },
+                ],
+                coreField: 'Venue',
+                coreValue: 'Innovation Hall B201',
+            },
         },
     ];
 }
@@ -687,6 +849,11 @@ function seedReadMarkers(now: Date): Record<string, Record<string, string>> {
             'u-ayesha': isoAgo(now, 80),
             'u-chandra': isoAgo(now, 120),
             'u-lin': dayAt(now, 1, 21, 0),
+        },
+        'g-finals': {
+            'u-ayesha': isoAgo(now, 90),
+            'u-chandra': dayAt(now, 1, 9, 50),
+            'u-lin': dayAt(now, 1, 9, 50),
         },
         'g-cess': {
             'u-ayesha': dayAt(now, 2, 12, 0),
@@ -718,6 +885,86 @@ function seedReadMarkers(now: Date): Record<string, Record<string, string>> {
     };
 }
 
+/**
+ * The viewer's own status per activity. Personal status is read privately for
+ * the signed-in member and never posted in the group.
+ */
+const PERSONAL_STATUS: Record<number, Record<string, Omit<ViewerActivityStatus, 'activityId'>>> = {
+    101: {
+        'u-ayesha': {
+            kind: 'registered',
+            label: 'Registered',
+            detail: 'Your Code Sprint registration is confirmed. Check in at the venue desk on 18 Dec.',
+        },
+        'u-chandra': {
+            kind: 'checked-in',
+            label: 'Organizer',
+            detail: 'You run check-in for this activity.',
+        },
+        'u-lin': {
+            kind: 'checked-in',
+            label: 'Organizer',
+            detail: 'You run check-in for this activity.',
+        },
+        'u-rahim': {
+            kind: 'waitlist',
+            label: 'Waitlist #3',
+            detail: 'You are third on the waitlist. The organizers will contact you here if a spot opens.',
+        },
+        'u-fatima': {
+            kind: 'check-in-open',
+            label: 'Check-in open',
+            detail: 'Check in at the venue desk before 10:00 on 18 Dec.',
+        },
+        'u-tom': {
+            kind: 'not-registered',
+            label: 'Not registered',
+            detail: 'Registration closed on 10 Dec and you are not registered.',
+        },
+    },
+    102: {
+        'u-ayesha': {
+            kind: 'registered',
+            label: 'Registered',
+            detail: 'Your Code Sprint registration covers the finals on 27 Dec.',
+        },
+        'u-chandra': {
+            kind: 'check-in-open',
+            label: 'Check-in open',
+            detail: 'Finalist check-in opens at 09:00 on 27 Dec.',
+        },
+        'u-lin': {
+            kind: 'check-in-open',
+            label: 'Check-in open',
+            detail: 'Finalist check-in opens at 09:00 on 27 Dec.',
+        },
+        'u-rahim': {
+            kind: 'waitlist',
+            label: 'Waitlist #3',
+            detail: 'You are third on the Code Sprint waitlist, which also covers the finals.',
+        },
+    },
+    104: {
+        'u-ayesha': {
+            kind: 'registered',
+            label: 'Registered',
+            detail: 'You are registered for the photo walk on 29 Dec.',
+        },
+    },
+};
+
+export function personalStatusFor(userId: string, activityId: number): ViewerActivityStatus {
+    const entry = PERSONAL_STATUS[activityId]?.[userId];
+    if (entry) return { activityId, ...entry };
+    const kind: PersonalStatusKind = 'not-registered';
+    return {
+        activityId,
+        kind,
+        label: 'Not registered',
+        detail: 'You are not registered for this activity.',
+    };
+}
+
 export function createSeedState(now = new Date()): MockChatState {
     const iso = now.toISOString();
     return {
@@ -730,6 +977,7 @@ export function createSeedState(now = new Date()): MockChatState {
         knowledge: seedKnowledge(now),
         openQuestions: seedOpenQuestions(now),
         dismissedNotificationIds: [],
+        pendingChoices: {},
         readMarkers: seedReadMarkers(now),
     };
 }
@@ -737,3 +985,5 @@ export function createSeedState(now = new Date()): MockChatState {
 export function activityById(id: number): ChatActivity | undefined {
     return DEMO_ACTIVITIES.find((activity) => activity.id === id);
 }
+
+export { defaultMode };

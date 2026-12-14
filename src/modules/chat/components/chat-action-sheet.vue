@@ -114,6 +114,6 @@ const emit = defineEmits<{
 
 .action-description {
   font-size: 21rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 </style>

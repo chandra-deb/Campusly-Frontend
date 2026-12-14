@@ -1,7 +1,10 @@
 <script setup lang="ts">
-withDefaults(
+import { computed } from 'vue';
+import type { AssistantMode } from '../../models/chat.types';
+
+const props = withDefaults(
   defineProps<{
-    enabled: boolean;
+    mode: AssistantMode;
     paused: boolean;
     pausedLabel?: string;
   }>(),
@@ -11,9 +14,33 @@ withDefaults(
 );
 
 const emit = defineEmits<{
-  (event: 'toggle', enabled: boolean): void;
+  (event: 'mode', mode: AssistantMode): void;
   (event: 'pause', minutes: number | null): void;
 }>();
+
+const MODES: Array<{ value: AssistantMode; label: string; hint: string }> = [
+  {
+    value: 'auto',
+    label: 'Auto-answer',
+    hint: 'Answers activity questions when students send them.',
+  },
+  {
+    value: 'mention_only',
+    label: 'Mention only',
+    hint: 'Only answers when someone mentions @assistant.',
+  },
+  {
+    value: 'off',
+    label: 'Off',
+    hint: 'Stays silent. You still see it in Group info.',
+  },
+];
+
+const stateLabel = computed(() => {
+  if (props.mode === 'off') return 'Off';
+  if (props.paused) return 'Paused';
+  return props.mode === 'auto' ? 'Auto' : 'Mention only';
+});
 </script>
 
 <template>
@@ -22,27 +49,38 @@ const emit = defineEmits<{
       <view class="panel-title-row">
         <text class="panel-title">Assistant settings</text>
       </view>
-      <text :class="['assistant-state', enabled && !paused ? 'assistant-state--on' : 'assistant-state--off']">
-        {{ !enabled ? 'Off' : paused ? 'Paused' : 'On' }}
+      <text
+        :class="[
+          'assistant-state',
+          mode === 'off'
+            ? 'assistant-state--off'
+            : paused
+              ? 'assistant-state--paused'
+              : 'assistant-state--on',
+        ]"
+      >
+        {{ stateLabel }}
       </text>
     </view>
 
-    <view class="toggle-row">
-      <view class="toggle-copy">
-        <text class="toggle-title">Answer questions in this group</text>
-        <text class="toggle-hint">
-          The assistant reads sent messages and replies to activity questions.
-        </text>
-      </view>
+    <view class="mode-list">
       <view
-        :class="['switch', { 'switch--on': enabled }]"
-        @click="emit('toggle', !enabled)"
+        v-for="option in MODES"
+        :key="option.value"
+        :class="['mode-row', { 'mode-row--active': mode === option.value }]"
+        @click="emit('mode', option.value)"
       >
-        <view class="switch-knob" />
+        <view :class="['mode-radio', { 'mode-radio--on': mode === option.value }]">
+          <view v-if="mode === option.value" class="mode-radio-dot" />
+        </view>
+        <view class="mode-copy">
+          <text class="mode-label">{{ option.label }}</text>
+          <text class="mode-hint">{{ option.hint }}</text>
+        </view>
       </view>
     </view>
 
-    <view v-if="enabled" class="pause-block">
+    <view v-if="mode !== 'off'" class="pause-block">
       <view class="pause-head">
         <text class="pause-title">Pause</text>
         <text v-if="paused && pausedLabel" class="pause-live">Paused until {{ pausedLabel }}</text>
@@ -61,7 +99,8 @@ const emit = defineEmits<{
     </view>
 
     <text class="settings-note">
-      The assistant only uses this group’s activity details and what its leaders say here.
+      The assistant uses this group’s activity details and what leaders in this organization say.
+      It never shares anything from another organization.
     </text>
   </view>
 </template>
@@ -109,68 +148,88 @@ const emit = defineEmits<{
   color: #047857;
 }
 
+.assistant-state--paused {
+  background: #fffbeb;
+  color: #b45309;
+}
+
 .assistant-state--off {
   background: #f4f4f5;
-  color: #71717a;
+  color: #52525b;
 }
 
-.toggle-row {
+.mode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.mode-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding: 16rpx;
+  border-radius: 18rpx;
+  background: #fafafa;
+  border: 1rpx solid #f0f0f2;
+}
+
+.mode-row--active {
+  background: #fbfaff;
+  border-color: #ddd6fe;
+}
+
+.mode-radio {
   display: flex;
   align-items: center;
-  gap: 18rpx;
-  padding-bottom: 18rpx;
+  justify-content: center;
+  width: 34rpx;
+  height: 34rpx;
+  flex-shrink: 0;
+  margin-top: 2rpx;
+  border-radius: 50%;
+  border: 2rpx solid #d4d4d8;
+  background: #ffffff;
+  box-sizing: border-box;
 }
 
-.toggle-copy {
+.mode-radio--on {
+  border-color: #5b4bd6;
+}
+
+.mode-radio-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  background: #5b4bd6;
+}
+
+.mode-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
+  gap: 2rpx;
+  min-width: 0;
 }
 
-.toggle-title {
+.mode-label {
   font-size: 24rpx;
-  font-weight: 700;
+  font-weight: 800;
   color: #27272a;
 }
 
-.toggle-hint {
+.mode-row--active .mode-label {
+  color: #3b2f86;
+}
+
+.mode-hint {
   font-size: 20rpx;
   line-height: 1.4;
-  color: #a1a1aa;
-}
-
-.switch {
-  position: relative;
-  width: 88rpx;
-  height: 52rpx;
-  flex-shrink: 0;
-  border-radius: 999rpx;
-  background: #e4e4e7;
-  transition: background 0.18s ease;
-}
-
-.switch--on {
-  background: #e63946;
-}
-
-.switch-knob {
-  position: absolute;
-  top: 5rpx;
-  left: 5rpx;
-  width: 42rpx;
-  height: 42rpx;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 3rpx 8rpx rgba(24, 24, 27, 0.18);
-  transition: transform 0.18s ease;
-}
-
-.switch--on .switch-knob {
-  transform: translateX(36rpx);
+  color: #71717a;
 }
 
 .pause-block {
+  margin-top: 18rpx;
   padding-top: 18rpx;
   border-top: 1rpx solid #f4f4f5;
   display: flex;
@@ -223,7 +282,7 @@ const emit = defineEmits<{
 .settings-note {
   font-size: 19rpx;
   line-height: 1.45;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .settings-note {

@@ -98,7 +98,7 @@ const available = computed(() =>
 
 .panel-subtitle {
   font-size: 20rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .panel-empty {
@@ -135,7 +135,7 @@ const available = computed(() =>
 
 .panel-empty-text {
   font-size: 20rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .activity-row {
@@ -166,7 +166,7 @@ const available = computed(() =>
 
 .activity-icon--soft {
   background: #fafafa;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .activity-copy {
@@ -188,7 +188,7 @@ const available = computed(() =>
 
 .activity-meta {
   font-size: 19rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .activity-action {
@@ -208,7 +208,7 @@ const available = computed(() =>
 
 .activity-locked {
   font-size: 19rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .link-block {
@@ -228,7 +228,7 @@ const available = computed(() =>
 
 .link-hint {
   font-size: 19rpx;
-  color: #a1a1aa;
+  color: #71717a;
   margin-bottom: 4rpx;
 }
 
@@ -236,6 +236,6 @@ const available = computed(() =>
   padding: 8rpx 0;
   font-size: 20rpx;
   line-height: 1.4;
-  color: #a1a1aa;
+  color: #71717a;
 }
 </style>

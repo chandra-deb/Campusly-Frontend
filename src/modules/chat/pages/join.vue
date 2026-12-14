@@ -374,7 +374,7 @@ onLoad((query) => {
 
 .join-stat-label {
   font-size: 17rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .join-divider {
@@ -421,7 +421,7 @@ onLoad((query) => {
   font-size: 17rpx;
   letter-spacing: 0.7rpx;
   text-transform: uppercase;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .join-leaders-value {
@@ -556,7 +556,7 @@ onLoad((query) => {
   gap: 6rpx;
   padding: 8rpx 12rpx;
   font-size: 18rpx;
-  color: #a1a1aa;
+  color: #71717a;
   text-align: center;
 }
 

@@ -77,7 +77,7 @@ watch(() => props.activityId, load);
     <view class="group-entry-copy">
       <view class="group-entry-kicker-row">
         <text class="group-entry-kicker">Activity group</text>
-        <text v-if="preview.assistantEnabled" class="group-entry-ai">✦ Assistant</text>
+        <text v-if="preview.assistantMode !== 'off'" class="group-entry-ai">✦ Assistant</text>
       </view>
       <text class="group-entry-title">{{ preview.title }}</text>
       <text class="group-entry-meta">{{ meta }}</text>
@@ -176,7 +176,7 @@ watch(() => props.activityId, load);
 
 .group-entry-meta {
   font-size: 20rpx;
-  color: #a1a1aa;
+  color: #71717a;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

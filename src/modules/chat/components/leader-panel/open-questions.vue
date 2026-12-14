@@ -104,7 +104,7 @@ const emit = defineEmits<{
 
 .panel-subtitle {
   font-size: 20rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .panel-empty {
@@ -141,7 +141,7 @@ const emit = defineEmits<{
 
 .panel-empty-text {
   font-size: 20rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .question-row {
@@ -199,7 +199,7 @@ const emit = defineEmits<{
 .question-dot,
 .question-time {
   font-size: 19rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .question-tag {
@@ -220,7 +220,7 @@ const emit = defineEmits<{
 .question-note {
   font-size: 19rpx;
   line-height: 1.4;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .question-actions {
@@ -239,6 +239,6 @@ const emit = defineEmits<{
 .question-dismiss {
   font-size: 21rpx;
   font-weight: 600;
-  color: #a1a1aa;
+  color: #71717a;
 }
 </style>

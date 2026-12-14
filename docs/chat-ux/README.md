@@ -18,85 +18,54 @@ The single mock/API switch is
 
 ## Screens
 
-| Screen | File |
-|---|---|
-| Inbox as student | `screenshots/inbox-student.png` |
-| Inbox as leader (question banner) | `screenshots/inbox-leader.png` |
-| Inbox as president | `screenshots/inbox-president.png` |
-| Inbox search empty state | `screenshots/inbox-no-results.png` |
-| Role preview sheet | `screenshots/role-switch-sheet.png` |
-| Me page messaging card | `screenshots/me-messaging-card.png` |
-| Me page role sheet | `screenshots/me-role-sheet.png` |
-| Group room | `screenshots/room-code-sprint.png` |
-| Answer from activity page | `screenshots/room-laptop-answer.png` |
-| Passed on | `screenshots/room-java-passed-on.png` |
-| Already with organizers | `screenshots/room-java-already.png` |
-| Leader question alert | `screenshots/room-leader-alert.png` |
-| Assistant paused | `screenshots/room-assistant-paused.png` |
-| Jump to latest | `screenshots/room-jump-latest.png` |
-| Assistant typing | `screenshots/assistant-typing.png` |
-| Mention picker | `screenshots/mention-picker.png` |
-| Mention highlight + answer | `screenshots/mention-highlight-answer.png` |
-| Voice recording | `screenshots/voice-recording.png` |
-| Voice transcript inserted | `screenshots/voice-transcript.png` |
-| Which activity? | `screenshots/outcome-choose-activity.png` |
-| Quick reply answer | `screenshots/outcome-quick-reply-answer.png` |
-| Public details only | `screenshots/outcome-public-only.png` |
-| Decline | `screenshots/outcome-decline.png` |
-| Closed loop (`Answered by Chandra`) | `screenshots/outcome-closed-loop.png` |
-| Later answer cited from leader | `screenshots/outcome-java-answer-from-leader.png` |
-| Direct chat | `screenshots/dm-chandra-ayesha.png` |
-| Message long-press menu | `screenshots/dm-action-sheet.png` |
-| Draft reply in composer | `screenshots/dm-draft-reply.png` |
-| Draft reply sent as leader | `screenshots/dm-draft-sent.png` |
-| Group info as student | `screenshots/group-info-student.png` |
-| Group info members | `screenshots/group-info-student-members.png` |
-| Group info as leader | `screenshots/group-info-leader-top.png` |
-| Leader panel | `screenshots/group-info-leader-panel.png` |
-| What the assistant knows | `screenshots/group-info-knowledge.png` |
-| Assistant settings | `screenshots/group-info-assistant-settings.png` |
-| Group info as president | `screenshots/group-info-president.png` |
-| Invite sheet | `screenshots/invite-sheet.png` |
-| Link activities | `screenshots/president-link-activities.png` |
-| Debate Cup linked | `screenshots/president-debate-linked.png` |
-| President group controls | `screenshots/president-group-controls.png` |
-| Member leader menu | `screenshots/member-action-sheet.png` |
-| Member now leader | `screenshots/member-now-leader.png` |
-| Add leader sheet | `screenshots/add-leader-sheet.png` |
-| New group form empty | `screenshots/create-group-empty.png` |
-| New group form filled | `screenshots/create-group-filled.png` |
-| New group room | `screenshots/new-group-room.png` |
-| Invite sheet for new group | `screenshots/new-group-invite-sheet.png` |
-| Join preview | `screenshots/join-preview.png` |
-| Joined group room | `screenshots/join-preview-joined-room.png` |
-| Activity detail group entry | `screenshots/activity-detail-group-entry.png` |
-| President activity detail | `screenshots/president-activity-detail.png` |
-| President activity group card | `screenshots/president-activity-group-card.png` |
-| Create activity group toggle | `screenshots/create-activity-review-toggle.png` |
-| Leader paused settings | `screenshots/leader-paused-settings.png` |
-| Notification jump highlight | `screenshots/notification-jump-highlight.png` |
+Screens from the current UX are attached to the change summary. The captures in
+`screenshots/` are from the first preview pass and still show a few retired
+pieces (typing indicator, `Answered by …` closed-loop reply); the flows below
+describe the current behavior.
 
 ## Demo script
 
-1. As **Student**, open **Code Sprint 2026** and use the “Try a question” dock:
-   laptop → answer; certificates → not decided; Java → passed on; ask Java again
-   → already with organizers; deadline → organizers confirming; Debate Cup →
-   public details only; Rahim's registration → decline.
-2. In **CESS Members**, ask “What's the venue?” → choose an activity → answer.
-3. Switch to **Leader**: open the question banner, answer “Java is fine” in the
-   room, see “Answered by Chandra ↓”. Switch back to Student and ask Java again.
-4. Long-press Ayesha's DM question → **Draft reply** → edit/send.
-5. Group info → leader panel: dismiss questions, remove knowledge, link/unlink
-   activities, pause the assistant.
-6. As **President**, create a group, open its invite link, and try the activity
-   detail “Activity group / Open” card.
-7. Create activity → Review: the “Create a group for this activity” toggle is on
-   by default.
+1. As **Student**, open **Code Sprint 2026**. The top activity bar shows the
+   activity, its date/venue and your own **Registered** status (only you see it).
+2. Tap the activity bar → public facts, key requirements and your private status.
+3. Ask “Am I registered?” → a slim “Your status” row points at the activity bar;
+   nothing personal is posted in the group.
+4. Use the try-a-question dock: laptop → answer from the activity page;
+   certificates → not decided; Java → answer from what the leader said;
+   deadline → organizers confirming; Debate Cup → public details only;
+   Rahim's registration → decline; @Tom … → the assistant stays silent.
+5. Ask “Can we submit in Java?” in **CESS Members** → answered from Code Sprint
+   2026's knowledge in the same organization, cited as
+   `Chandra · 13 Dec · Code Sprint 2026` with no cross-room jump.
+6. Ask “What's the venue?” in **CESS Members** → both covered activities are
+   answered in one reply. Ask “When do we get certificates?” → which-activity
+   chips; tap **Code Sprint 2026** → the pending answer from the other group.
+7. Open **Code Sprint Finals**, ask “Where are the finals?” → organizers
+   confirming (leader said Sports Hall; the page says Innovation Hall B201).
+8. Switch to **Leader**:
+   - In the room, **✦ Remembered for assistant · Undo** sits under the leader
+     messages that became knowledge. Tap **Undo** to remove one.
+   - The leader alert opens the full queue with 1-tap **Reply** (pre-fills the
+     composer) and **Dismiss**.
+   - Pause the assistant from Group info → the room shows a **Resume** banner;
+     resume it there.
+   - Group info has **Group** / **Assistant** tabs. The Assistant tab starts with
+     **Conflicts**: keep one leader's answer (with an optional clarification) or
+     keep the activity page. **What the assistant knows** has + Add, Edit,
+     View source and Remove.
+   - In a DM, tap **✦ Draft reply** under the latest question; the composer
+     banner names the source and **Discard** clears it. Sending a manual answer
+     offers “Save this answer to a group's knowledge?”.
+9. As **President**, open the same group info: the Group tab keeps invite,
+   members and group controls, and the Assistant tab is available with the
+   delete/unlink rights.
+10. **Tech Team** has no linked activity, so it runs in **Mention only** mode and
+    shows the “No activities linked” notice.
 
 ## Notes
 
 - The mock repository persists state in `uni.setStorageSync` under
-  `cams.chat.demo.v4`. Use **Reset demo data** in the role sheet.
+  `cams.chat.demo.v5`. Use **Reset demo data** in the role sheet.
 - The API adapter is intentionally partial until the messaging + AI endpoints
   exist; leader-panel and Draft-reply methods throw “not connected yet”.
 - Screenshots were captured with the Webpushr prompt hidden; it is not part of

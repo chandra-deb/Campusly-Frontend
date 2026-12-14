@@ -110,7 +110,7 @@ const filtered = computed(() => {
 
 .mention-hint {
   font-size: 20rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .mention-scroll {
@@ -180,13 +180,13 @@ const filtered = computed(() => {
 
 .mention-role {
   font-size: 21rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .mention-empty {
   padding: 30rpx;
   text-align: center;
   font-size: 23rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 </style>

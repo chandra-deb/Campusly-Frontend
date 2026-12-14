@@ -15,8 +15,14 @@ import type {
     ChatUser,
     ChatViewerRole,
     CreateGroupInput,
+    DraftReply,
+    KnowledgeInput,
+    KnowledgeItem,
     LeaderNotification,
+    OpenQuestion,
+    ResolveConflictInput,
     SendMessageInput,
+    ViewerActivityStatus,
 } from '../../models/chat.types';
 import {
     DEMO_ACTIVITIES,
@@ -25,11 +31,13 @@ import {
     VIEWER_BY_ROLE,
     activityById,
     createSeedState,
+    personalStatusFor,
     type MockChatState,
 } from './seed';
 import {
-    closedLoopReply,
+    CORE_FACT_TOPICS,
     decideAssistantReply,
+    inferTopic,
     isSocialChatter,
     readLeaderStatement,
     type AssistantContext,
@@ -59,7 +67,12 @@ const LEARNABLE_TOPICS = new Set([
     'laptop',
     'dress',
     'team',
+    'schedule',
+    'registration',
 ]);
+
+const SUPERSEDE_PATTERN =
+    /(moved|changed|updated|actually|instead|now (?:it|the|we)|correction|sorry,? the|rescheduled|postponed)/i;
 
 function isPendingStatement(text: string): boolean {
     return /(depends on|waiting on|not decided|not confirmed|will tell|we.ll tell|let you know|tbd|still)/i.test(
@@ -75,12 +88,46 @@ function clone<T>(value: T): T {
     return JSON.parse(JSON.stringify(value)) as T;
 }
 
+function normalizeStatement(text: string): string {
+    return text.trim().toLowerCase().replace(/[.!]+$/, '');
+}
+
+function looseTokens(text: string): string[] {
+    return text
+        .toLowerCase()
+        .replace(/[–—]/g, '-')
+        .split(/[^a-z0-9]+/)
+        .filter((token) => token.length >= 3);
+}
+
+/** Conservative agreement test for a leader statement vs a Core-owned value. */
+function statementsAgree(statement: string, coreValue: string): boolean {
+    const core = looseTokens(coreValue);
+    if (!core.length) return true;
+    const spoken = new Set(looseTokens(statement));
+    const hits = core.filter((token) => spoken.has(token)).length;
+    return hits / core.length >= 0.5;
+}
+
+function coreFieldLabel(topic: string): string {
+    if (topic === 'venue') return 'Venue';
+    if (topic === 'schedule') return 'Date';
+    if (topic === 'registration') return 'Registration close';
+    return 'Activity page';
+}
+
+function coreValueFor(activity: ChatActivity, topic: string): string | null {
+    if (topic === 'venue') return activity.venue;
+    if (topic === 'schedule') return activity.dateLabel;
+    if (topic === 'registration') return activity.registrationCloseLabel ?? null;
+    return null;
+}
+
 export class MockChatRepository implements ChatRepository {
     readonly source = 'mock' as const;
 
     private state: MockChatState;
     private listeners = new Set<ChatRepositoryListener>();
-    private typing = new Set<string>();
     private pendingTimers = new Set<ReturnType<typeof setTimeout>>();
     private messageCounter = 0;
     private readonly now: () => Date;
@@ -89,7 +136,7 @@ export class MockChatRepository implements ChatRepository {
 
     constructor(options: MockRepositoryOptions = {}) {
         this.now = options.now ?? (() => new Date());
-        this.assistantDelayMs = options.assistantDelayMs ?? 1450;
+        this.assistantDelayMs = options.assistantDelayMs ?? 900;
         this.persistEnabled = options.persist ?? true;
         this.state = this.loadState();
         this.state.viewerRole = this.getViewerRole();
@@ -111,7 +158,10 @@ export class MockChatRepository implements ChatRepository {
                         ? (JSON.parse(stored) as MockChatState)
                         : stored;
                 if (parsed && parsed.version === DEMO_STATE_VERSION && parsed.groups) {
-                    return parsed;
+                    return {
+                        ...parsed,
+                        pendingChoices: parsed.pendingChoices ?? {},
+                    };
                 }
             } catch {
                 // Corrupt demo storage should never block the preview.
@@ -216,10 +266,6 @@ export class MockChatRepository implements ChatRepository {
         return this.state.groups[conversationId];
     }
 
-    private isGroupConversation(conversationId: string): boolean {
-        return Boolean(this.groupFor(conversationId));
-    }
-
     private directChatFor(conversationId: string) {
         return this.state.directChats[conversationId];
     }
@@ -262,6 +308,10 @@ export class MockChatRepository implements ChatRepository {
         );
     }
 
+    private isLeaderOf(group: ChatGroup, userId: string): boolean {
+        return group.leaderIds.includes(userId);
+    }
+
     private markReadMarker(conversationId: string, userId: string): void {
         const markers = this.state.readMarkers[conversationId] ?? {};
         markers[userId] = this.now().toISOString();
@@ -278,15 +328,27 @@ export class MockChatRepository implements ChatRepository {
         ).length;
     }
 
+    private openQuestionCount(group: ChatGroup, userId: string): number {
+        if (!this.isLeaderOf(group, userId)) return 0;
+        return this.state.openQuestions.filter(
+            (question) => question.conversationId === group.id && question.status === 'open',
+        ).length;
+    }
+
+    private coveredActivities(group: ChatGroup): ChatActivity[] {
+        return group.activityIds
+            .map((id) => activityById(id))
+            .filter((activity): activity is ChatActivity => Boolean(activity));
+    }
+
     private conversationFor(conversationId: string): ChatConversation {
         const viewer = this.getViewer();
         const group = this.groupFor(conversationId);
         const messages = this.groupMessages(conversationId);
         const last = messages[messages.length - 1];
         if (group) {
-            const activityTitles = group.activityIds
-                .map((id) => activityById(id)?.title)
-                .filter((title): title is string => Boolean(title));
+            const activities = this.coveredActivities(group);
+            const activityTitles = activities.map((activity) => activity.title);
             return {
                 id: group.id,
                 kind: 'group',
@@ -298,12 +360,14 @@ export class MockChatRepository implements ChatRepository {
                 lastMessageAt: last?.createdAt ?? group.createdAt,
                 lastMessageSenderId: last?.senderId ?? null,
                 unreadCount: this.unreadCount(group.id, viewer.id),
-                assistantEnabled: group.assistant.enabled,
+                assistantMode: group.assistant.mode,
                 assistantPaused: this.isPaused(group),
                 isLeader: group.leaderIds.includes(viewer.id),
                 isAdmin: group.adminIds.includes(viewer.id),
                 memberCount: group.memberCount,
                 activityTitles,
+                peerId: null,
+                openQuestionCount: this.openQuestionCount(group, viewer.id),
             };
         }
         const direct = this.directChatFor(conversationId);
@@ -319,12 +383,14 @@ export class MockChatRepository implements ChatRepository {
             lastMessageAt: last?.createdAt ?? direct.createdAt,
             lastMessageSenderId: last?.senderId ?? null,
             unreadCount: this.unreadCount(direct.id, viewer.id),
-            assistantEnabled: false,
+            assistantMode: 'off',
             assistantPaused: false,
             isLeader: this.leadsAnyGroup(viewer.id),
             isAdmin: false,
             memberCount: 2,
             activityTitles: [],
+            peerId: otherId ?? null,
+            openQuestionCount: 0,
         };
     }
 
@@ -355,17 +421,31 @@ export class MockChatRepository implements ChatRepository {
 
     async getRoom(conversationId: string): Promise<ChatRoom> {
         const group = this.requireMembership(conversationId);
+        const viewer = this.getViewer();
         const conversation = this.conversationFor(conversationId);
         const messages = this.groupMessages(conversationId).map((message) => ({
             ...message,
             mentions: message.mentions ?? [],
         }));
+        const isLeader = group ? this.isLeaderOf(group, viewer.id) : false;
+        const activities = group ? this.coveredActivities(group) : [];
+        const viewerStatuses: ViewerActivityStatus[] = activities.map((activity) =>
+            personalStatusFor(viewer.id, activity.id),
+        );
         return {
             conversation,
             group: group ? clone(group) : null,
             messages,
-            assistantTyping: this.typing.has(conversationId),
-            viewer: this.getViewer(),
+            activities,
+            knowledge: isLeader
+                ? clone(
+                      this.state.knowledge.filter(
+                          (item) => item.conversationId === conversationId,
+                      ),
+                  )
+                : [],
+            viewerStatuses,
+            viewer,
         };
     }
 
@@ -379,10 +459,12 @@ export class MockChatRepository implements ChatRepository {
     private assistantContext(group: ChatGroup): AssistantContext {
         return {
             group,
+            groups: Object.values(this.state.groups),
             activities: DEMO_ACTIVITIES,
             knowledge: this.state.knowledge,
             openQuestions: this.state.openQuestions,
             askerName: this.getViewer().name,
+            pendingQuestion: this.state.pendingChoices[group.id],
         };
     }
 
@@ -424,18 +506,24 @@ export class MockChatRepository implements ChatRepository {
     }
 
     private maybeAnswer(group: ChatGroup, question: ChatMessage): void {
-        if (this.isPaused(group)) return;
+        if (this.isPaused(group) || group.assistant.mode === 'off') return;
         const decision = decideAssistantReply(
             question.text,
             this.assistantContext(group),
         );
+
+        // Remember (or clear) the multi-activity question awaiting a choice.
+        if (decision?.pendingQuestion) {
+            this.state.pendingChoices[group.id] = decision.pendingQuestion;
+        } else {
+            delete this.state.pendingChoices[group.id];
+        }
+
         if (!decision) return;
 
-        let escalationId: string | undefined;
         if (decision.escalate) {
-            escalationId = `q-${this.nextMessageId('k')}`;
             this.state.openQuestions.push({
-                id: escalationId,
+                id: `q-${this.nextMessageId('k')}`,
                 conversationId: group.id,
                 questionMessageId: question.id,
                 questionText: question.text,
@@ -444,39 +532,14 @@ export class MockChatRepository implements ChatRepository {
                 status: 'open',
                 createdAt: this.now().toISOString(),
                 note: decision.escalate.note,
+                conflictDetails: decision.escalate.conflictDetails,
             });
             this.save();
             this.emitNotification(group, question, decision.escalate.kind);
-        } else if (
-            decision.outcome === 'confirming' &&
-            !this.state.openQuestions.some(
-                (item) =>
-                    item.conversationId === group.id &&
-                    item.kind === 'conflict' &&
-                    item.status === 'open',
-            )
-        ) {
-            const id = `q-${this.nextMessageId('k')}`;
-            this.state.openQuestions.push({
-                id,
-                conversationId: group.id,
-                questionMessageId: question.id,
-                questionText: question.text,
-                askerName: question.senderName,
-                kind: 'conflict',
-                status: 'open',
-                createdAt: this.now().toISOString(),
-                note: 'Leader statements disagree about this topic.',
-            });
-            this.save();
-            this.emitNotification(group, question, 'conflict');
         }
 
         const delay = this.assistantDelayMs;
-        this.typing.add(group.id);
-        this.emit({ type: 'typing', conversationId: group.id, typing: true });
         this.schedule(() => {
-            this.typing.delete(group.id);
             const assistantMessage = this.assistantMessage(
                 group.id,
                 decision,
@@ -486,7 +549,6 @@ export class MockChatRepository implements ChatRepository {
             this.state.messages.push(assistantMessage);
             this.save();
             this.emit({ type: 'message', conversationId: group.id, message: assistantMessage });
-            this.emit({ type: 'typing', conversationId: group.id, typing: false });
             this.emit({ type: 'conversation-changed', conversationId: group.id });
         }, delay);
     }
@@ -540,7 +602,7 @@ export class MockChatRepository implements ChatRepository {
     }
 
     private processLeaderMessage(group: ChatGroup, message: ChatMessage): void {
-        if (!group.assistant.enabled || this.isPaused(group)) return;
+        if (group.assistant.mode === 'off' || this.isPaused(group)) return;
         if (!message.replyToId && isSocialChatter(message.text)) return;
         const effect = readLeaderStatement(
             message.text,
@@ -554,56 +616,19 @@ export class MockChatRepository implements ChatRepository {
             LEARNABLE_TOPICS.has(effect.topic) ||
             effect.answersQuestionIds.length > 0 ||
             effect.resolvesKnowledgeIds.length > 0 ||
-            effect.resolvesConflict;
+            effect.resolvesConflictIds.length > 0;
         if (!shouldLearn) return;
 
         this.applyKnowledgeEffect(group, message, effect);
 
-        const loopTargets: string[] = [];
         for (const questionId of effect.answersQuestionIds) {
             const question = this.state.openQuestions.find((item) => item.id === questionId);
             if (!question || question.status !== 'open') continue;
             question.status = 'answered';
-            if (question.questionMessageId !== message.replyToId) {
-                loopTargets.push(question.questionMessageId);
-            }
-        }
-
-        if (effect.resolvesConflict) {
-            for (const question of this.state.openQuestions) {
-                if (
-                    question.conversationId === group.id &&
-                    question.kind === 'conflict' &&
-                    question.status === 'open'
-                ) {
-                    question.status = 'answered';
-                    if (question.questionMessageId !== message.replyToId) {
-                        loopTargets.push(question.questionMessageId);
-                    }
-                }
-            }
-        }
-
-        if (effect.resolvesKnowledgeIds.length) {
-            const undecided = this.state.messages
-                .filter(
-                    (item) =>
-                        item.conversationId === group.id &&
-                        item.senderKind === 'agent' &&
-                        item.assistant?.outcome === 'undecided' &&
-                        item.assistant.topic === effect.topic,
-                )
-                .slice(-1)[0];
-            if (undecided?.replyToId && undecided.replyToId !== message.replyToId) {
-                loopTargets.push(undecided.replyToId);
-            }
         }
 
         this.save();
         this.emit({ type: 'conversation-changed', conversationId: group.id });
-        for (const targetId of [...new Set(loopTargets)]) {
-            this.scheduleClosedLoop(group, message, targetId);
-        }
     }
 
     private applyKnowledgeEffect(
@@ -611,16 +636,24 @@ export class MockChatRepository implements ChatRepository {
         message: ChatMessage,
         effect: LeaderStatementEffect,
     ): void {
-        if (effect.resolvesConflict) {
-            this.state.knowledge = this.state.knowledge.filter(
-                (item) =>
-                    !(
-                        item.conversationId === group.id &&
-                        item.topic === effect.topic &&
-                        item.status === 'conflict'
-                    ),
-            );
-        } else if (effect.resolvesKnowledgeIds.length) {
+        const activity = effect.activityId ? activityById(effect.activityId) : undefined;
+        const isCoreTopic = Boolean(activity && CORE_FACT_TOPICS.has(effect.topic));
+
+        if (activity && isCoreTopic) {
+            const coreValue = coreValueFor(activity, effect.topic);
+            if (coreValue) {
+                if (statementsAgree(effect.statement, coreValue)) {
+                    // The page already answers it; a fresh statement settles any
+                    // open conflict without storing a duplicate Core fact.
+                    this.closeConflicts(group, effect.topic, activity.id);
+                    return;
+                }
+                this.openCoreConflict(group, message, effect, activity, coreValue);
+                return;
+            }
+        }
+
+        if (effect.resolvesKnowledgeIds.length) {
             for (const item of this.state.knowledge) {
                 if (effect.resolvesKnowledgeIds.includes(item.id)) {
                     item.status = 'answer';
@@ -631,6 +664,7 @@ export class MockChatRepository implements ChatRepository {
                     item.sourceMessageId = message.id;
                 }
             }
+            this.closeConflicts(group, effect.topic, effect.activityId);
             return;
         }
 
@@ -638,14 +672,31 @@ export class MockChatRepository implements ChatRepository {
             (item) =>
                 item.conversationId === group.id &&
                 item.topic === effect.topic &&
-                item.status === 'answer',
+                item.status === 'answer' &&
+                (!effect.activityId || !item.activityId || item.activityId === effect.activityId),
         );
+
+        if (
+            existing &&
+            existing.authorId !== message.senderId &&
+            !SUPERSEDE_PATTERN.test(message.text) &&
+            normalizeStatement(existing.statement) !== normalizeStatement(effect.statement)
+        ) {
+            this.openLeaderConflict(group, message, effect, existing);
+            this.state.knowledge = this.state.knowledge.filter(
+                (item) => item.id !== existing.id,
+            );
+            return;
+        }
+
         if (existing) {
             existing.statement = effect.statement;
             existing.authorId = message.senderId;
             existing.authorName = message.senderName;
             existing.createdAt = message.createdAt;
             existing.sourceMessageId = message.id;
+            existing.activityId = effect.activityId ?? existing.activityId;
+            this.closeConflicts(group, effect.topic, effect.activityId);
             return;
         }
 
@@ -661,30 +712,134 @@ export class MockChatRepository implements ChatRepository {
             sourceMessageId: message.id,
             activityId: effect.activityId,
         });
+        this.closeConflicts(group, effect.topic, effect.activityId);
     }
 
-    private scheduleClosedLoop(
+    private closeConflicts(group: ChatGroup, topic: string, activityId?: number): void {
+        for (const question of this.state.openQuestions) {
+            if (question.conversationId !== group.id) continue;
+            if (question.kind !== 'conflict' || question.status !== 'open') continue;
+            const details = question.conflictDetails;
+            if (!details || details.topic !== topic) continue;
+            if (activityId && details.activityId && details.activityId !== activityId) continue;
+            question.status = 'answered';
+        }
+    }
+
+    private upsertConflict(question: OpenQuestion): void {
+        const details = question.conflictDetails;
+        const existing = this.state.openQuestions.find(
+            (item) =>
+                item.conversationId === question.conversationId &&
+                item.kind === 'conflict' &&
+                item.status === 'open' &&
+                item.conflictDetails?.topic === details?.topic &&
+                (item.conflictDetails?.activityId ?? null) === (details?.activityId ?? null),
+        );
+        if (existing) {
+            existing.note = question.note;
+            existing.conflictDetails = question.conflictDetails;
+            existing.questionMessageId = question.questionMessageId;
+            existing.questionText = question.questionText;
+            return;
+        }
+        this.state.openQuestions.push(question);
+    }
+
+    private openCoreConflict(
         group: ChatGroup,
-        leaderMessage: ChatMessage,
-        questionMessageId: string,
+        message: ChatMessage,
+        effect: LeaderStatementEffect,
+        activity: ChatActivity,
+        coreValue: string,
     ): void {
-        this.typing.add(group.id);
-        this.emit({ type: 'typing', conversationId: group.id, typing: true });
-        this.schedule(() => {
-            this.typing.delete(group.id);
-            const decision = closedLoopReply(leaderMessage.senderName, leaderMessage.id);
-            const reply = this.assistantMessage(
-                group.id,
-                decision,
-                questionMessageId,
-                undefined,
-            );
-            this.state.messages.push(reply);
-            this.save();
-            this.emit({ type: 'message', conversationId: group.id, message: reply });
-            this.emit({ type: 'typing', conversationId: group.id, typing: false });
-            this.emit({ type: 'conversation-changed', conversationId: group.id });
-        }, Math.min(this.assistantDelayMs, 1100));
+        const id = `q-${this.nextMessageId('k')}`;
+        this.upsertConflict({
+            id,
+            conversationId: group.id,
+            questionMessageId: message.id,
+            questionText: message.text,
+            askerName: message.senderName,
+            kind: 'conflict',
+            status: 'open',
+            createdAt: message.createdAt,
+            note: `${firstName(message.senderName)} said “${message.text}”; the activity page says ${coreValue}.`,
+            conflictDetails: {
+                kind: 'leader-vs-core',
+                topic: effect.topic,
+                activityId: activity.id,
+                summary: `${firstName(message.senderName)} said “${message.text}”; the activity page says ${coreValue}.`,
+                options: [
+                    {
+                        id: 'leader',
+                        label: firstName(message.senderName),
+                        value: message.text,
+                        authorId: message.senderId,
+                        authorName: message.senderName,
+                        messageId: message.id,
+                    },
+                    {
+                        id: 'core',
+                        label: 'Activity page',
+                        value: coreValue,
+                    },
+                ],
+                coreField: coreFieldLabel(effect.topic),
+                coreValue,
+            },
+        });
+        this.save();
+        this.emitNotification(group, message, 'conflict');
+    }
+
+    private openLeaderConflict(
+        group: ChatGroup,
+        message: ChatMessage,
+        effect: LeaderStatementEffect,
+        existing: KnowledgeItem,
+    ): void {
+        const id = `q-${this.nextMessageId('k')}`;
+        this.upsertConflict({
+            id,
+            conversationId: group.id,
+            questionMessageId: message.id,
+            questionText: message.text,
+            askerName: message.senderName,
+            kind: 'conflict',
+            status: 'open',
+            createdAt: message.createdAt,
+            note: `${firstName(existing.authorName)} said “${existing.statement}”; ${firstName(
+                message.senderName,
+            )} said “${message.text}”.`,
+            conflictDetails: {
+                kind: 'leader-vs-leader',
+                topic: effect.topic,
+                activityId: effect.activityId,
+                summary: `${firstName(existing.authorName)} and ${firstName(
+                    message.senderName,
+                )} disagree.`,
+                options: [
+                    {
+                        id: 'existing',
+                        label: firstName(existing.authorName),
+                        value: existing.statement,
+                        authorId: existing.authorId,
+                        authorName: existing.authorName,
+                        messageId: existing.sourceMessageId,
+                    },
+                    {
+                        id: 'new',
+                        label: firstName(message.senderName),
+                        value: message.text,
+                        authorId: message.senderId,
+                        authorName: message.senderName,
+                        messageId: message.id,
+                    },
+                ],
+            },
+        });
+        this.save();
+        this.emitNotification(group, message, 'conflict');
     }
 
     async getGroupDetail(conversationId: string): Promise<ChatGroupDetail> {
@@ -694,29 +849,27 @@ export class MockChatRepository implements ChatRepository {
         const linkable = DEMO_ACTIVITIES.filter((activity) =>
             activity.editableBy.includes(viewer.id),
         );
+        const isLeader = group.leaderIds.includes(viewer.id);
+        const open = isLeader
+            ? this.state.openQuestions.filter(
+                  (item) => item.conversationId === conversationId && item.status === 'open',
+              )
+            : [];
+        const covered = this.coveredActivities(group);
         return {
             conversation: this.conversationFor(conversationId),
             group: clone(group),
-            assistantActivityTitles: group.activityIds
-                .map((id) => activityById(id)?.title)
-                .filter((title): title is string => Boolean(title)),
-            coveredActivities: clone(
-                group.activityIds
-                    .map((id) => activityById(id))
-                    .filter((activity): activity is ChatActivity => Boolean(activity)),
-            ),
-            knowledge: clone(
-                this.state.knowledge.filter(
-                    (item) => item.conversationId === conversationId,
-                ),
-            ),
-            openQuestions: clone(
-                this.state.openQuestions.filter(
-                    (item) =>
-                        item.conversationId === conversationId &&
-                        item.status === 'open',
-                ),
-            ),
+            assistantActivityTitles: covered.map((activity) => activity.title),
+            coveredActivities: clone(covered),
+            knowledge: isLeader
+                ? clone(
+                      this.state.knowledge.filter(
+                          (item) => item.conversationId === conversationId,
+                      ),
+                  )
+                : [],
+            openQuestions: clone(open.filter((item) => item.kind === 'question')),
+            conflicts: clone(open.filter((item) => item.kind === 'conflict')),
             linkableActivities: clone(linkable),
             viewer,
         };
@@ -729,6 +882,18 @@ export class MockChatRepository implements ChatRepository {
                 activity.editableBy.includes(viewer.id),
             ),
         );
+    }
+
+    async getActivity(activityId: number): Promise<ChatActivity | null> {
+        const activity = activityById(activityId);
+        return activity ? clone(activity) : null;
+    }
+
+    async listLedGroups(): Promise<ChatConversation[]> {
+        const viewer = this.getViewer();
+        return Object.values(this.state.groups)
+            .filter((group) => group.leaderIds.includes(viewer.id))
+            .map((group) => this.conversationFor(group.id));
     }
 
     async createGroup(input: CreateGroupInput): Promise<ChatConversation> {
@@ -744,6 +909,9 @@ export class MockChatRepository implements ChatRepository {
         const nowIso = this.now().toISOString();
         const group: ChatGroup = {
             id,
+            orgId: allowedActivities
+                ? (activityById(allowedActivities[0])?.orgId ?? 'org-cess')
+                : 'org-cess',
             name,
             description: input.description.trim(),
             memberCount: 1,
@@ -757,7 +925,10 @@ export class MockChatRepository implements ChatRepository {
             leaderIds: [viewer.id],
             adminIds: [viewer.id],
             activityIds: allowedActivities,
-            assistant: { enabled: true, pausedUntil: null },
+            assistant: {
+                mode: allowedActivities.length ? 'auto' : 'mention_only',
+                pausedUntil: null,
+            },
             inviteToken: `invite-${this.now().getTime().toString(36)}`,
             createdAt: nowIso,
         };
@@ -798,13 +969,12 @@ export class MockChatRepository implements ChatRepository {
             groupName: group.name,
             description: group.description,
             memberCount: group.memberCount,
-            activityTitles: group.activityIds
-                .map((id) => activityById(id)?.title)
-                .filter((title): title is string => Boolean(title)),
+            activityTitles: this.coveredActivities(group).map((activity) => activity.title),
             leaderNames: group.leaderIds
                 .map((id) => DEMO_USERS[id]?.name)
                 .filter((name): name is string => Boolean(name)),
             alreadyMember: group.members.some((member) => member.id === viewer.id),
+            assistantMode: group.assistant.mode,
         };
     }
 
@@ -863,6 +1033,7 @@ export class MockChatRepository implements ChatRepository {
             (item) => item.conversationId !== conversationId,
         );
         delete this.state.readMarkers[conversationId];
+        delete this.state.pendingChoices[conversationId];
         this.save();
         this.emit({ type: 'conversation-changed', conversationId });
     }
@@ -894,8 +1065,8 @@ export class MockChatRepository implements ChatRepository {
         input: AssistantSettingsInput,
     ): Promise<void> {
         const group = this.requireLeader(conversationId);
-        if (typeof input.enabled === 'boolean') {
-            group.assistant.enabled = input.enabled;
+        if (input.mode) {
+            group.assistant.mode = input.mode;
         }
         if (input.pausedUntil !== undefined) {
             group.assistant.pausedUntil = input.pausedUntil;
@@ -921,6 +1092,9 @@ export class MockChatRepository implements ChatRepository {
         if (!group.activityIds.includes(activityId)) {
             group.activityIds.push(activityId);
         }
+        if (group.assistant.mode === 'mention_only') {
+            group.assistant.mode = 'auto';
+        }
         this.save();
         this.emit({ type: 'conversation-changed', conversationId });
     }
@@ -928,6 +1102,53 @@ export class MockChatRepository implements ChatRepository {
     async unlinkActivity(conversationId: string, activityId: number): Promise<void> {
         const group = this.requireLeader(conversationId);
         group.activityIds = group.activityIds.filter((id) => id !== activityId);
+        this.save();
+        this.emit({ type: 'conversation-changed', conversationId });
+    }
+
+    async addKnowledge(conversationId: string, input: KnowledgeInput): Promise<void> {
+        const group = this.requireLeader(conversationId);
+        const viewer = this.getViewer();
+        const statement = input.statement.trim();
+        if (!statement) throw new Error('Write what the assistant should remember.');
+        const activityId = input.activityId ?? group.activityIds[0];
+        this.state.knowledge.push({
+            id: `k-${this.nextMessageId('k')}`,
+            conversationId: group.id,
+            topic: input.topic?.trim() || inferTopic(statement),
+            statement,
+            authorId: viewer.id,
+            authorName: viewer.name,
+            createdAt: this.now().toISOString(),
+            status: input.status,
+            activityId,
+        });
+        this.save();
+        this.emit({ type: 'conversation-changed', conversationId });
+    }
+
+    async updateKnowledge(
+        conversationId: string,
+        knowledgeId: string,
+        input: KnowledgeInput,
+    ): Promise<void> {
+        const group = this.requireLeader(conversationId);
+        const viewer = this.getViewer();
+        const item = this.state.knowledge.find(
+            (entry) =>
+                entry.id === knowledgeId && entry.conversationId === conversationId,
+        );
+        if (!item) throw new Error('That knowledge item no longer exists.');
+        const statement = input.statement.trim();
+        if (!statement) throw new Error('Write what the assistant should remember.');
+        item.statement = statement;
+        item.topic = input.topic?.trim() || item.topic;
+        item.status = input.status;
+        item.activityId = input.activityId ?? item.activityId;
+        item.authorId = viewer.id;
+        item.authorName = viewer.name;
+        item.createdAt = this.now().toISOString();
+        void group;
         this.save();
         this.emit({ type: 'conversation-changed', conversationId });
     }
@@ -940,6 +1161,80 @@ export class MockChatRepository implements ChatRepository {
         );
         this.save();
         this.emit({ type: 'conversation-changed', conversationId });
+    }
+
+    async resolveConflict(
+        conversationId: string,
+        questionId: string,
+        input: ResolveConflictInput,
+    ): Promise<void> {
+        const group = this.requireLeader(conversationId);
+        const viewer = this.getViewer();
+        const question = this.state.openQuestions.find(
+            (item) =>
+                item.id === questionId &&
+                item.conversationId === conversationId &&
+                item.kind === 'conflict',
+        );
+        if (!question) throw new Error('That conflict is no longer open.');
+        const details = question.conflictDetails;
+        if (!details) {
+            question.status = 'answered';
+            this.save();
+            this.emit({ type: 'conversation-changed', conversationId });
+            return;
+        }
+        const option = details.options.find(
+            (item) => item.id === input.winningOptionId,
+        );
+        if (!option) throw new Error('Choose the answer to keep.');
+
+        let clarificationId: string | undefined;
+        if (input.postClarification && details.kind === 'leader-vs-leader') {
+            const clarification: ChatMessage = {
+                id: this.nextMessageId(),
+                conversationId,
+                senderId: viewer.id,
+                senderName: viewer.name,
+                senderKind: 'human',
+                text: option.value,
+                createdAt: this.now().toISOString(),
+                mentions: [],
+            };
+            this.state.messages.push(clarification);
+            clarificationId = clarification.id;
+            this.emit({ type: 'message', conversationId, message: clarification });
+        }
+
+        if (details.kind === 'leader-vs-leader') {
+            this.state.knowledge = this.state.knowledge.filter(
+                (item) =>
+                    !(
+                        item.conversationId === conversationId &&
+                        item.topic === details.topic &&
+                        (!details.activityId ||
+                            !item.activityId ||
+                            item.activityId === details.activityId)
+                    ),
+            );
+            this.state.knowledge.push({
+                id: `k-${this.nextMessageId('k')}`,
+                conversationId,
+                topic: details.topic,
+                statement: option.value,
+                authorId: option.authorId ?? viewer.id,
+                authorName: option.authorName ?? option.label,
+                createdAt: this.now().toISOString(),
+                status: 'answer',
+                sourceMessageId: clarificationId ?? option.messageId,
+                activityId: details.activityId,
+            });
+        }
+
+        question.status = 'answered';
+        this.save();
+        this.emit({ type: 'conversation-changed', conversationId });
+        void group;
     }
 
     async dismissOpenQuestion(conversationId: string, questionId: string): Promise<void> {
@@ -987,7 +1282,7 @@ export class MockChatRepository implements ChatRepository {
         }
     }
 
-    async draftReply(conversationId: string, messageId: string): Promise<string> {
+    async draftReply(conversationId: string, messageId: string): Promise<DraftReply> {
         const direct = this.directChatFor(conversationId);
         if (!direct) throw new Error('Draft reply is available in direct messages.');
         const viewer = this.getViewer();
@@ -1003,21 +1298,39 @@ export class MockChatRepository implements ChatRepository {
         if (!message) throw new Error('Message not found.');
         const text = message.text.toLowerCase();
         if (/finals?|register|registration/.test(text)) {
-            return 'No — you don’t need to register again. Your Code Sprint registration covers the finals on 27 Dec at Innovation Hall B201.';
+            return {
+                text: 'No — you don’t need to register again. Your Code Sprint registration covers the finals on 27 Dec at Innovation Hall B201.',
+                sourceLabel: 'Code Sprint Finals',
+            };
         }
         if (/certificate/.test(text)) {
-            return 'The certificate date is still with the teacher. I’ll post here as soon as it’s confirmed.';
+            return {
+                text: 'The certificate date is still with the teacher. I’ll post here as soon as it’s confirmed.',
+                sourceLabel: 'Code Sprint 2026',
+            };
         }
         if (/debate cup|first year/.test(text)) {
-            return 'Yes — Debate Cup is open to all students. Registration closes 20 Dec, 23:59.';
+            return {
+                text: 'Yes — Debate Cup is open to all students. Registration closes 20 Dec, 23:59.',
+                sourceLabel: 'Debate Cup',
+            };
         }
         if (/food|lunch|dinner/.test(text)) {
-            return 'We don’t have the food details confirmed yet. I’ll post here when the organizers know.';
+            return {
+                text: 'We don’t have the food details confirmed yet. I’ll post here when the organizers know.',
+                sourceLabel: 'Code Sprint Finals',
+            };
         }
         if (/venue|where/.test(text)) {
-            return 'Code Sprint is at Innovation Hall B201. For the finals, keep an eye on this chat — I’ll post the venue here.';
+            return {
+                text: 'Code Sprint is at Innovation Hall B201. For the finals, keep an eye on this chat — I’ll post the venue here.',
+                sourceLabel: 'Code Sprint 2026',
+            };
         }
-        return 'Thanks for asking — let me check with the organizers and get back to you here.';
+        return {
+            text: 'Thanks for asking — let me check with the organizers and get back to you here.',
+            sourceLabel: 'Your groups',
+        };
     }
 
     async openActivityGroup(activityId: number): Promise<ChatConversation | null> {
@@ -1041,7 +1354,7 @@ export class MockChatRepository implements ChatRepository {
             title: group.name,
             memberCount: group.memberCount,
             activityTitle: activity?.title ?? group.name,
-            assistantEnabled: group.assistant.enabled,
+            assistantMode: group.assistant.mode,
         };
     }
 
@@ -1055,9 +1368,9 @@ export class MockChatRepository implements ChatRepository {
         const id = `g-${this.now().getTime()}`;
         const nowIso = this.now().toISOString();
         const uniqueLeaders = [...new Set([viewer.id, ...leaderIds])];
-        const leaderSet = new Set(uniqueLeaders);
         const group: ChatGroup = {
             id,
+            orgId: activity?.orgId ?? 'org-cess',
             name: title.trim() || activity?.title || 'New activity group',
             description: activity?.description.slice(0, 120) ?? '',
             memberCount: uniqueLeaders.length,
@@ -1069,7 +1382,7 @@ export class MockChatRepository implements ChatRepository {
             leaderIds: uniqueLeaders,
             adminIds: [viewer.id],
             activityIds: [activityId],
-            assistant: { enabled: true, pausedUntil: null },
+            assistant: { mode: 'auto', pausedUntil: null },
             inviteToken: `invite-${this.now().getTime().toString(36)}`,
             createdAt: nowIso,
         };
@@ -1084,7 +1397,6 @@ export class MockChatRepository implements ChatRepository {
         const role = this.getViewerRole();
         this.state = createSeedState(this.now());
         this.state.viewerRole = role;
-        this.typing.clear();
         for (const timer of this.pendingTimers) clearTimeout(timer);
         this.pendingTimers.clear();
         this.save();

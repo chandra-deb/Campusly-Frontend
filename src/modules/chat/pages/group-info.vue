@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
 import type {
+  AssistantMode,
   ChatActivity,
   ChatGroupDetail,
   ChatMember,
@@ -16,6 +17,7 @@ import { formatPauseUntil } from '../utils/chat-time';
 import ChatAvatar from '../components/chat-avatar.vue';
 import ChatSheet from '../components/chat-sheet.vue';
 import ChatActionSheet from '../components/chat-action-sheet.vue';
+import ConflictsPanel from '../components/leader-panel/conflicts.vue';
 import OpenQuestionsPanel from '../components/leader-panel/open-questions.vue';
 import KnowledgeList from '../components/leader-panel/knowledge-list.vue';
 import LinkedActivities from '../components/leader-panel/linked-activities.vue';
@@ -32,8 +34,13 @@ const busy = ref(false);
 const showInvite = ref(false);
 const showAddLeader = ref(false);
 const showMemberActions = ref(false);
+const showKnowledgeSheet = ref(false);
+const editingKnowledge = ref<KnowledgeItem | null>(null);
+const knowledgeStatement = ref('');
+const knowledgeStatus = ref<'answer' | 'pending'>('answer');
+const knowledgeActivityId = ref<number | null>(null);
 const selectedMember = ref<ChatMember | null>(null);
-const panelSection = ref('');
+const activeTab = ref<'group' | 'assistant'>('group');
 let loadedOnce = false;
 
 const group = computed(() => detail.value?.group ?? null);
@@ -41,12 +48,28 @@ const conversation = computed(() => detail.value?.conversation ?? null);
 const viewer = computed(() => detail.value?.viewer ?? { id: '', name: 'You' });
 const isLeader = computed(() => conversation.value?.isLeader === true);
 const isAdmin = computed(() => conversation.value?.isAdmin === true);
+const assistantMode = computed<AssistantMode>(
+  () => conversation.value?.assistantMode ?? 'off',
+);
 const assistantPaused = computed(() => conversation.value?.assistantPaused === true);
 const pausedLabel = computed(() => formatPauseUntil(group.value?.assistant.pausedUntil ?? null));
 const coveredActivities = computed<ChatActivity[]>(
   () => detail.value?.coveredActivities ?? [],
 );
 const linkableActivities = computed(() => detail.value?.linkableActivities ?? []);
+const conflicts = computed(() => detail.value?.conflicts ?? []);
+const openQuestions = computed(() => detail.value?.openQuestions ?? []);
+const assistantAttention = computed(() => conflicts.value.length + openQuestions.value.length);
+const modeLabel = computed(() => {
+  if (assistantMode.value === 'off') return 'Off';
+  if (assistantMode.value === 'mention_only') return 'Mention only';
+  return 'Auto-answer';
+});
+const assistantStateLabel = computed(() => {
+  if (assistantMode.value === 'off') return 'Off';
+  if (assistantPaused.value) return 'Paused';
+  return assistantMode.value === 'auto' ? 'On' : 'Mention only';
+});
 const members = computed(() => {
   const list = [...(group.value?.members ?? [])];
   return list.sort((a, b) => {
@@ -98,6 +121,12 @@ const inviteLink = computed(() => {
     group.value.inviteToken,
   )}`;
 });
+const inviteAssistantMeta = computed(() => {
+  const members = group.value?.memberCount ?? 0;
+  if (assistantMode.value === 'off') return `${members} members · Assistant off`;
+  if (assistantPaused.value) return `${members} members · Assistant paused`;
+  return `${members} members · Assistant ${modeLabel.value.toLowerCase()}`;
+});
 
 function toast(title: string, icon: 'none' | 'success' = 'none') {
   uni.showToast({ title, icon });
@@ -110,14 +139,6 @@ async function load() {
   try {
     detail.value = await repo.getGroupDetail(conversationId.value);
     loadedOnce = true;
-    if (panelSection.value === 'leader' && detail.value.conversation.isLeader) {
-      panelSection.value = '';
-      void nextTick(() => {
-        setTimeout(() => {
-          uni.pageScrollTo({ selector: '#leader-panel', duration: 320, fail: () => {} });
-        }, 220);
-      });
-    }
   } catch (error) {
     errorMessage.value =
       error instanceof Error ? error.message : 'Could not load group info.';
@@ -138,6 +159,12 @@ async function runAction(action: () => Promise<unknown>, success?: string) {
   } finally {
     busy.value = false;
   }
+}
+
+function switchTab(tab: 'group' | 'assistant') {
+  if (activeTab.value === tab) return;
+  activeTab.value = tab;
+  uni.pageScrollTo({ scrollTop: 0, duration: 0, fail: () => {} });
 }
 
 function copyInvite() {
@@ -209,7 +236,9 @@ function jumpToQuestion(question: OpenQuestion) {
   uni.redirectTo({
     url: `${toPageUrl(APP_ROUTES.CHAT_ROOM)}?conversationId=${encodeURIComponent(
       conversationId.value,
-    )}&highlight=${encodeURIComponent(question.questionMessageId)}`,
+    )}&highlight=${encodeURIComponent(question.questionMessageId)}&replyTo=${encodeURIComponent(
+      question.questionMessageId,
+    )}`,
   });
 }
 
@@ -229,6 +258,29 @@ function dismissQuestion(question: OpenQuestion) {
   );
 }
 
+function resolveConflict(
+  question: OpenQuestion,
+  optionId: string,
+  postClarification: boolean,
+) {
+  void runAction(
+    () =>
+      repo.resolveConflict(conversationId.value, question.id, {
+        winningOptionId: optionId,
+        postClarification,
+      }),
+    'Conflict resolved',
+  );
+}
+
+function updateActivity(question: OpenQuestion) {
+  const title =
+    coveredActivities.value.find(
+      (activity) => activity.id === question.conflictDetails?.activityId,
+    )?.title ?? 'the activity';
+  toast(`Open ${title} in Core to update it`);
+}
+
 function removeKnowledge(item: KnowledgeItem) {
   uni.showModal({
     title: 'Remove this knowledge?',
@@ -245,6 +297,45 @@ function removeKnowledge(item: KnowledgeItem) {
       }
     },
   });
+}
+
+function openKnowledgeSheet(item?: KnowledgeItem) {
+  editingKnowledge.value = item ?? null;
+  knowledgeStatement.value = item?.statement ?? '';
+  knowledgeStatus.value = item?.status ?? 'answer';
+  knowledgeActivityId.value =
+    item?.activityId ?? coveredActivities.value[0]?.id ?? null;
+  showKnowledgeSheet.value = true;
+}
+
+function closeKnowledgeSheet() {
+  showKnowledgeSheet.value = false;
+  editingKnowledge.value = null;
+  knowledgeStatement.value = '';
+}
+
+function saveKnowledge() {
+  const statement = knowledgeStatement.value.trim();
+  if (!statement) {
+    toast('Write what the assistant should remember');
+    return;
+  }
+  const input = {
+    statement,
+    status: knowledgeStatus.value,
+    activityId: knowledgeActivityId.value ?? undefined,
+  };
+  const editing = editingKnowledge.value;
+  showKnowledgeSheet.value = false;
+  void runAction(
+    () =>
+      editing
+        ? repo.updateKnowledge(conversationId.value, editing.id, input)
+        : repo.addKnowledge(conversationId.value, input),
+    editing ? 'Knowledge updated' : 'Knowledge added',
+  );
+  editingKnowledge.value = null;
+  knowledgeStatement.value = '';
 }
 
 function linkActivity(activity: ChatActivity) {
@@ -271,10 +362,15 @@ function unlinkActivity(activity: ChatActivity) {
   });
 }
 
-function toggleAssistant(enabled: boolean) {
+function setMode(mode: AssistantMode) {
+  if (mode === assistantMode.value) return;
   void runAction(
-    () => repo.updateAssistantSettings(conversationId.value, { enabled }),
-    enabled ? 'Assistant turned on' : 'Assistant turned off',
+    () => repo.updateAssistantSettings(conversationId.value, { mode }),
+    mode === 'off'
+      ? 'Assistant turned off'
+      : mode === 'mention_only'
+        ? 'Assistant set to mention only'
+        : 'Assistant set to auto-answer',
   );
 }
 
@@ -354,10 +450,6 @@ function deleteGroup() {
   });
 }
 
-function scrollToLeaderPanel() {
-  uni.pageScrollTo({ selector: '#leader-panel', duration: 300, fail: () => {} });
-}
-
 function goBack() {
   uni.navigateBack({
     fail: () => uni.reLaunch({ url: toPageUrl(APP_ROUTES.CHAT_INBOX) }),
@@ -366,7 +458,9 @@ function goBack() {
 
 onLoad((query) => {
   conversationId.value = String(query?.conversationId ?? '');
-  panelSection.value = String(query?.panel ?? '');
+  if (String(query?.panel ?? '') === 'leader') {
+    activeTab.value = 'assistant';
+  }
   if (!conversationId.value) {
     errorMessage.value = 'Missing group id.';
     loading.value = false;
@@ -408,100 +502,205 @@ onShow(() => {
     </view>
 
     <view v-else-if="detail && group" class="info-content">
-      <view class="hero-card">
-        <view class="hero-top">
-          <ChatAvatar :name="group.name" :seed="group.id" :size="120" group ring />
-          <view class="hero-copy">
-            <text class="hero-name">{{ group.name }}</text>
-            <text class="hero-meta">
-              {{ group.memberCount }} {{ group.memberCount === 1 ? 'member' : 'members' }}
-              · {{ coveredActivities.length }}
-              {{ coveredActivities.length === 1 ? 'activity' : 'activities' }}
-            </text>
-          </view>
+      <view v-if="isLeader" class="tab-bar">
+        <view
+          :class="['tab', { 'tab--active': activeTab === 'group' }]"
+          @click="switchTab('group')"
+        >
+          <text>Group</text>
         </view>
-        <text v-if="group.description" class="hero-description">{{ group.description }}</text>
-        <view class="hero-actions">
-          <view class="invite-btn" @click="showInvite = true">
-            <up-icon name="plus-people-fill" color="#ffffff" size="18" />
-            <text>Invite people</text>
-          </view>
-          <view class="share-btn" @click="copyInvite">
-            <up-icon name="share" color="#3f3f46" size="17" />
-            <text>Copy link</text>
-          </view>
+        <view
+          :class="['tab', { 'tab--active': activeTab === 'assistant' }]"
+          @click="switchTab('assistant')"
+        >
+          <text>Assistant</text>
+          <text v-if="assistantAttention" class="tab-badge">{{ assistantAttention }}</text>
         </view>
       </view>
 
-      <view class="assistant-card" :class="{ 'assistant-card--paused': assistantPaused || !conversation?.assistantEnabled }">
-        <view class="assistant-mark">✦</view>
-        <view class="assistant-copy">
-          <view class="assistant-title-row">
-            <text class="assistant-title">Group assistant</text>
-            <text
-              :class="[
-                'assistant-state',
-                {
-                  'assistant-state--off': !conversation?.assistantEnabled,
-                  'assistant-state--paused': assistantPaused,
-                },
-              ]"
-            >
-              {{ !conversation?.assistantEnabled ? 'Off' : assistantPaused ? 'Paused' : 'On' }}
-            </text>
+      <template v-if="!isLeader || activeTab === 'group'">
+        <view class="hero-card">
+          <view class="hero-top">
+            <ChatAvatar :name="group.name" :seed="group.id" :size="120" group ring />
+            <view class="hero-copy">
+              <text class="hero-name">{{ group.name }}</text>
+              <text class="hero-meta">
+                {{ group.memberCount }} {{ group.memberCount === 1 ? 'member' : 'members' }}
+                · {{ coveredActivities.length }}
+                {{ coveredActivities.length === 1 ? 'activity' : 'activities' }}
+              </text>
+            </view>
           </view>
-          <text class="assistant-text">
-            {{
-              assistantPaused
-                ? `Paused${pausedLabel ? ` until ${pausedLabel}` : ''}. Questions will wait.`
-                : 'An assistant answers questions about activities here.'
-            }}
-          </text>
-        </view>
-        <text v-if="isLeader" class="assistant-manage" @click="scrollToLeaderPanel">
-          Manage
-        </text>
-      </view>
-
-      <view class="section-card">
-        <view class="section-head">
-          <text class="section-title">Activities</text>
-          <text class="section-count">{{ coveredActivities.length }}</text>
-        </view>
-        <view v-if="coveredActivities.length" class="activity-chips">
-          <view v-for="activity in coveredActivities" :key="activity.id" class="activity-chip">
-            <text class="activity-chip-icon">◎</text>
-            <view class="activity-chip-copy">
-              <text class="activity-chip-title">{{ activity.title }}</text>
-              <text class="activity-chip-meta">{{ activity.dateLabel }}</text>
+          <text v-if="group.description" class="hero-description">{{ group.description }}</text>
+          <view class="hero-actions">
+            <view class="invite-btn" @click="showInvite = true">
+              <up-icon name="plus-people-fill" color="#ffffff" size="18" />
+              <text>Invite people</text>
+            </view>
+            <view class="share-btn" @click="copyInvite">
+              <up-icon name="share" color="#3f3f46" size="17" />
+              <text>Copy link</text>
             </view>
           </view>
         </view>
-        <view v-else class="section-empty">
-          <text class="section-empty-title">No activities linked</text>
-          <text class="section-empty-text">
-            {{ isLeader ? 'Link one below so the assistant can answer from its details.' : 'The organizers can link activities here.' }}
-          </text>
-        </view>
-      </view>
 
-      <view v-if="isLeader" id="leader-panel" class="leader-panel">
-        <view class="leader-panel-head">
-          <view class="leader-panel-mark">L</view>
-          <view class="leader-panel-copy">
-            <text class="leader-panel-title">Leader panel</text>
-            <text class="leader-panel-subtitle">Only leaders of this group can see this.</text>
+        <view
+          class="assistant-card"
+          :class="{ 'assistant-card--paused': assistantPaused || assistantMode === 'off' }"
+        >
+          <view class="assistant-mark">✦</view>
+          <view class="assistant-copy">
+            <view class="assistant-title-row">
+              <text class="assistant-title">Group assistant</text>
+              <text
+                :class="[
+                  'assistant-state',
+                  {
+                    'assistant-state--off': assistantMode === 'off',
+                    'assistant-state--paused': assistantPaused,
+                  },
+                ]"
+              >
+                {{ assistantStateLabel }}
+              </text>
+            </view>
+            <text class="assistant-text">
+              {{
+                assistantPaused
+                  ? `Paused${pausedLabel ? ` until ${pausedLabel}` : ''}. Questions will wait.`
+                  : assistantMode === 'off'
+                    ? 'Off. It won’t answer or learn until a leader turns it back on.'
+                    : assistantMode === 'mention_only'
+                      ? 'Answers only when someone mentions @assistant.'
+                      : 'Answers activity questions from its details and what leaders say.'
+              }}
+            </text>
+          </view>
+          <text
+            v-if="isLeader"
+            class="assistant-manage"
+            @click="switchTab('assistant')"
+          >Manage</text>
+        </view>
+
+        <view class="section-card">
+          <view class="section-head">
+            <text class="section-title">Activities</text>
+            <text class="section-count">{{ coveredActivities.length }}</text>
+          </view>
+          <view v-if="coveredActivities.length" class="activity-chips">
+            <view v-for="activity in coveredActivities" :key="activity.id" class="activity-chip">
+              <text class="activity-chip-icon">◎</text>
+              <view class="activity-chip-copy">
+                <text class="activity-chip-title">{{ activity.title }}</text>
+                <text class="activity-chip-meta">{{ activity.dateLabel }} · {{ activity.venue }}</text>
+              </view>
+            </view>
+          </view>
+          <view v-else class="section-empty">
+            <text class="section-empty-title">No activities linked</text>
+            <text class="section-empty-text">
+              {{
+                isLeader
+                  ? 'Open the Assistant tab to link one so the assistant can answer from its details.'
+                  : 'The organizers can link activities here.'
+              }}
+            </text>
           </view>
         </view>
 
+        <view class="section-card">
+          <view class="section-head">
+            <view class="section-title-row">
+              <text class="section-title">Members</text>
+              <text class="section-count">{{ group.memberCount }}</text>
+            </view>
+            <text v-if="isLeader" class="section-action" @click="showAddLeader = true">Add leader</text>
+          </view>
+
+          <view class="member-row member-row--agent">
+            <ChatAvatar name="Assistant" :size="76" agent />
+            <view class="member-copy">
+              <view class="member-name-row">
+                <text class="member-name">Assistant</text>
+                <text class="agent-badge">AI</text>
+              </view>
+              <text class="member-role">Group assistant</text>
+            </view>
+            <text class="member-note">Participant</text>
+          </view>
+
+          <view
+            v-for="member in members"
+            :key="member.id"
+            class="member-row"
+            @longpress="isLeader && openMemberActions(member)"
+          >
+            <ChatAvatar :name="member.name" :seed="member.id" :size="76" />
+            <view class="member-copy">
+              <view class="member-name-row">
+                <text class="member-name">{{ member.name }}</text>
+                <text v-if="member.id === viewer.id" class="you-tag">You</text>
+                <text v-if="member.role === 'leader'" class="leader-badge">Leader</text>
+              </view>
+              <text class="member-role">{{ member.headline ?? 'Member' }}</text>
+            </view>
+            <view
+              v-if="isLeader"
+              class="member-manage"
+              @click="openMemberActions(member)"
+            >
+              <up-icon name="more-dot-fill" color="#71717a" size="18" />
+            </view>
+          </view>
+          <text v-if="displayedMembersNote" class="members-note">{{ displayedMembersNote }}</text>
+        </view>
+
+        <view class="section-card danger-card">
+          <text class="danger-title">Group controls</text>
+          <view class="danger-row" @click="leaveGroup">
+            <view class="danger-copy">
+              <text class="danger-label">Leave group</text>
+              <text class="danger-text">You can rejoin with an invite link.</text>
+            </view>
+            <up-icon name="arrow-right" color="#71717a" size="15" />
+          </view>
+          <view v-if="isAdmin" class="danger-row" @click="deleteGroup">
+            <view class="danger-copy">
+              <text class="danger-label danger-label--delete">Delete group</text>
+              <text class="danger-text">Deletes messages, knowledge and open questions for everyone.</text>
+            </view>
+            <up-icon name="trash" color="#dc2626" size="17" />
+          </view>
+        </view>
+      </template>
+
+      <template v-else>
+        <view class="assistant-panel-head">
+          <view class="assistant-panel-mark">L</view>
+          <view class="assistant-panel-copy">
+            <text class="assistant-panel-title">Assistant</text>
+            <text class="assistant-panel-subtitle">Only leaders of this group can see this.</text>
+          </view>
+        </view>
+
+        <ConflictsPanel
+          :conflicts="conflicts"
+          :busy="busy"
+          @resolve="resolveConflict"
+          @update-activity="updateActivity"
+          @jump="jumpToQuestion"
+        />
         <OpenQuestionsPanel
-          :questions="detail.openQuestions"
+          :questions="openQuestions"
           @jump="jumpToQuestion"
           @dismiss="dismissQuestion"
         />
         <KnowledgeList
           :items="detail.knowledge"
           @remove="removeKnowledge"
+          @edit="openKnowledgeSheet"
+          @add="openKnowledgeSheet()"
           @jump="jumpToMessage"
         />
         <LinkedActivities
@@ -512,78 +711,13 @@ onShow(() => {
           @unlink="unlinkActivity"
         />
         <AssistantSettings
-          :enabled="conversation?.assistantEnabled !== false"
+          :mode="assistantMode"
           :paused="assistantPaused"
           :paused-label="pausedLabel"
-          @toggle="toggleAssistant"
+          @mode="setMode"
           @pause="pauseAssistant"
         />
-      </view>
-
-      <view class="section-card">
-        <view class="section-head">
-          <view class="section-title-row">
-            <text class="section-title">Members</text>
-            <text class="section-count">{{ group.memberCount }}</text>
-          </view>
-          <text v-if="isLeader" class="section-action" @click="showAddLeader = true">Add leader</text>
-        </view>
-
-        <view class="member-row member-row--agent">
-          <ChatAvatar name="Assistant" :size="76" agent />
-          <view class="member-copy">
-            <view class="member-name-row">
-              <text class="member-name">Assistant</text>
-              <text class="agent-badge">AI</text>
-            </view>
-            <text class="member-role">Group assistant</text>
-          </view>
-          <text class="member-note">Participant</text>
-        </view>
-
-        <view
-          v-for="member in members"
-          :key="member.id"
-          class="member-row"
-          @longpress="isLeader && openMemberActions(member)"
-        >
-          <ChatAvatar :name="member.name" :seed="member.id" :size="76" />
-          <view class="member-copy">
-            <view class="member-name-row">
-              <text class="member-name">{{ member.name }}</text>
-              <text v-if="member.id === viewer.id" class="you-tag">You</text>
-              <text v-if="member.role === 'leader'" class="leader-badge">Leader</text>
-            </view>
-            <text class="member-role">{{ member.headline ?? 'Member' }}</text>
-          </view>
-          <view
-            v-if="isLeader"
-            class="member-manage"
-            @click="openMemberActions(member)"
-          >
-            <up-icon name="more-dot-fill" color="#a1a1aa" size="18" />
-          </view>
-        </view>
-        <text v-if="displayedMembersNote" class="members-note">{{ displayedMembersNote }}</text>
-      </view>
-
-      <view class="section-card danger-card">
-        <text class="danger-title">Group controls</text>
-        <view class="danger-row" @click="leaveGroup">
-          <view class="danger-copy">
-            <text class="danger-label">Leave group</text>
-            <text class="danger-text">You can rejoin with an invite link.</text>
-          </view>
-          <up-icon name="arrow-right" color="#a1a1aa" size="15" />
-        </view>
-        <view v-if="isAdmin" class="danger-row" @click="deleteGroup">
-          <view class="danger-copy">
-            <text class="danger-label danger-label--delete">Delete group</text>
-            <text class="danger-text">Deletes messages, knowledge and open questions for everyone.</text>
-          </view>
-          <up-icon name="trash" color="#dc2626" size="17" />
-        </view>
-      </view>
+      </template>
 
       <text v-if="isMock" class="demo-note">Previewing with demo data. Role: {{ viewer.name }}.</text>
     </view>
@@ -598,9 +732,7 @@ onShow(() => {
         <view class="invite-preview-icon">#</view>
         <view class="invite-preview-copy">
           <text class="invite-preview-name">{{ group?.name }}</text>
-          <text class="invite-preview-meta">
-            {{ group?.memberCount }} {{ group?.memberCount === 1 ? 'member' : 'members' }} · Assistant on
-          </text>
+          <text class="invite-preview-meta">{{ inviteAssistantMeta }}</text>
         </view>
       </view>
       <view class="invite-link-box">
@@ -608,6 +740,49 @@ onShow(() => {
       </view>
       <button class="invite-copy-btn" @click="copyInvite">Copy invite link</button>
       <button class="invite-preview-btn" @click="previewInvite">Preview invite page</button>
+    </ChatSheet>
+
+    <ChatSheet
+      :show="showKnowledgeSheet"
+      :title="editingKnowledge ? 'Edit knowledge' : 'Add knowledge'"
+      subtitle="The assistant reuses this when students ask. You can remove it any time."
+      @close="closeKnowledgeSheet"
+    >
+      <textarea
+        v-model="knowledgeStatement"
+        class="knowledge-input"
+        :maxlength="280"
+        :show-confirm-bar="false"
+        placeholder="e.g. Java is fine for the submission."
+        placeholder-class="knowledge-placeholder"
+      />
+      <view class="knowledge-form-row">
+        <text class="knowledge-form-label">Status</text>
+        <view class="knowledge-chips">
+          <view
+            :class="['knowledge-chip', { 'knowledge-chip--active': knowledgeStatus === 'answer' }]"
+            @click="knowledgeStatus = 'answer'"
+          >Answer</view>
+          <view
+            :class="['knowledge-chip', { 'knowledge-chip--active': knowledgeStatus === 'pending' }]"
+            @click="knowledgeStatus = 'pending'"
+          >Not decided yet</view>
+        </view>
+      </view>
+      <view v-if="coveredActivities.length" class="knowledge-form-row">
+        <text class="knowledge-form-label">About</text>
+        <view class="knowledge-chips">
+          <view
+            v-for="activity in coveredActivities"
+            :key="activity.id"
+            :class="['knowledge-chip', { 'knowledge-chip--active': knowledgeActivityId === activity.id }]"
+            @click="knowledgeActivityId = activity.id"
+          >{{ activity.title }}</view>
+        </view>
+      </view>
+      <button class="knowledge-save" @click="saveKnowledge">
+        {{ editingKnowledge ? 'Save changes' : 'Add knowledge' }}
+      </button>
     </ChatSheet>
 
     <ChatSheet
@@ -700,6 +875,48 @@ onShow(() => {
   gap: 22rpx;
 }
 
+.tab-bar {
+  display: flex;
+  gap: 6rpx;
+  padding: 6rpx;
+  border-radius: 999rpx;
+  background: #ececef;
+}
+
+.tab {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  height: 64rpx;
+  border-radius: 999rpx;
+  font-size: 23rpx;
+  font-weight: 700;
+  color: #52525b;
+}
+
+.tab--active {
+  background: #ffffff;
+  color: #18181b;
+  font-weight: 800;
+  box-shadow: 0 4rpx 12rpx rgba(24, 24, 27, 0.08);
+}
+
+.tab-badge {
+  min-width: 28rpx;
+  height: 28rpx;
+  line-height: 28rpx;
+  padding: 0 7rpx;
+  border-radius: 999rpx;
+  background: #f59e0b;
+  color: #ffffff;
+  font-size: 16rpx;
+  font-weight: 800;
+  text-align: center;
+  box-sizing: border-box;
+}
+
 .hero-card {
   display: flex;
   flex-direction: column;
@@ -734,13 +951,13 @@ onShow(() => {
 .hero-meta {
   font-size: 20rpx;
   line-height: 1.4;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .hero-description {
   font-size: 23rpx;
   line-height: 1.5;
-  color: #71717a;
+  color: #52525b;
 }
 
 .hero-actions {
@@ -848,13 +1065,13 @@ onShow(() => {
 
 .assistant-state--off {
   background: #f4f4f5;
-  color: #71717a;
+  color: #52525b;
 }
 
 .assistant-text {
   font-size: 20rpx;
   line-height: 1.4;
-  color: #6d5bd0;
+  color: #5b4bd6;
 }
 
 .assistant-card--paused .assistant-text {
@@ -905,7 +1122,7 @@ onShow(() => {
   padding: 0 8rpx;
   border-radius: 999rpx;
   background: #f4f4f5;
-  color: #71717a;
+  color: #52525b;
   font-size: 18rpx;
   font-weight: 800;
   text-align: center;
@@ -960,7 +1177,7 @@ onShow(() => {
 
 .activity-chip-meta {
   font-size: 19rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .section-empty {
@@ -979,24 +1196,17 @@ onShow(() => {
 .section-empty-text {
   font-size: 20rpx;
   line-height: 1.4;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
-.leader-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 20rpx;
-  scroll-margin-top: 20rpx;
-}
-
-.leader-panel-head {
+.assistant-panel-head {
   display: flex;
   align-items: center;
   gap: 14rpx;
   padding: 4rpx 4rpx 0;
 }
 
-.leader-panel-mark {
+.assistant-panel-mark {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1009,21 +1219,21 @@ onShow(() => {
   font-weight: 800;
 }
 
-.leader-panel-copy {
+.assistant-panel-copy {
   display: flex;
   flex-direction: column;
   gap: 2rpx;
 }
 
-.leader-panel-title {
+.assistant-panel-title {
   font-size: 28rpx;
   font-weight: 800;
   color: #18181b;
 }
 
-.leader-panel-subtitle {
+.assistant-panel-subtitle {
   font-size: 19rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .member-row {
@@ -1068,7 +1278,7 @@ onShow(() => {
 
 .member-role {
   font-size: 19rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .leader-badge {
@@ -1103,7 +1313,7 @@ onShow(() => {
 
 .member-note {
   font-size: 18rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .member-manage {
@@ -1120,7 +1330,7 @@ onShow(() => {
 .members-note {
   padding-top: 10rpx;
   font-size: 18rpx;
-  color: #a1a1aa;
+  color: #71717a;
   text-align: center;
 }
 
@@ -1133,7 +1343,7 @@ onShow(() => {
   font-weight: 800;
   letter-spacing: 0.4rpx;
   text-transform: uppercase;
-  color: #a1a1aa;
+  color: #71717a;
   margin-bottom: 6rpx;
 }
 
@@ -1165,13 +1375,13 @@ onShow(() => {
 .danger-text {
   font-size: 19rpx;
   line-height: 1.4;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .demo-note {
   text-align: center;
   font-size: 18rpx;
-  color: #c4c4c8;
+  color: #71717a;
 }
 
 .invite-preview {
@@ -1210,7 +1420,7 @@ onShow(() => {
 
 .invite-preview-meta {
   font-size: 20rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .invite-link-box {
@@ -1248,6 +1458,72 @@ onShow(() => {
   color: #52525b;
 }
 
+.knowledge-input {
+  width: 100%;
+  min-height: 150rpx;
+  padding: 18rpx;
+  border-radius: 18rpx;
+  background: #f7f7f9;
+  border: 1rpx solid #efeff1;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: #18181b;
+  box-sizing: border-box;
+}
+
+.knowledge-placeholder {
+  color: #71717a;
+}
+
+.knowledge-form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.knowledge-form-label {
+  font-size: 19rpx;
+  font-weight: 800;
+  letter-spacing: 0.4rpx;
+  text-transform: uppercase;
+  color: #71717a;
+}
+
+.knowledge-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+
+.knowledge-chip {
+  padding: 9rpx 16rpx;
+  border-radius: 999rpx;
+  background: #fafafa;
+  border: 1rpx solid #efeff1;
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #52525b;
+}
+
+.knowledge-chip--active {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+  color: #5b4bd6;
+  font-weight: 800;
+}
+
+.knowledge-save {
+  margin: 6rpx 0 0;
+  height: 86rpx;
+  line-height: 86rpx;
+  border: none;
+  border-radius: 20rpx;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 25rpx;
+  font-weight: 800;
+}
+
 .leader-picker {
   max-height: 52vh;
 }
@@ -1275,7 +1551,7 @@ onShow(() => {
 
 .leader-picker-role {
   font-size: 19rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .leader-picker-action {
@@ -1288,7 +1564,7 @@ onShow(() => {
   padding: 30rpx;
   text-align: center;
   font-size: 22rpx;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .info-skeleton {

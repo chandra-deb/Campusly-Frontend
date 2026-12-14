@@ -14,9 +14,13 @@ export type ChatViewerRole = 'student' | 'leader' | 'president';
 export type ConversationKind = 'group' | 'direct';
 export type SenderKind = 'human' | 'agent';
 export type MemberRole = 'leader' | 'member';
-export type KnowledgeStatus = 'answer' | 'pending' | 'conflict';
+/** `What the assistant knows` only ever holds clean items. */
+export type KnowledgeStatus = 'answer' | 'pending';
 export type OpenQuestionKind = 'question' | 'conflict';
 export type OpenQuestionStatus = 'open' | 'dismissed' | 'answered';
+
+/** An explicit group-assistant mode; temporary pause is separate. */
+export type AssistantMode = 'auto' | 'mention_only' | 'off';
 
 export type AssistantOutcome =
     | 'answer'
@@ -26,8 +30,8 @@ export type AssistantOutcome =
     | 'confirming'
     | 'public-only'
     | 'choose-activity'
-    | 'decline'
-    | 'closed-loop';
+    | 'personal-status'
+    | 'decline';
 
 export interface ChatUser {
     id: string;
@@ -44,6 +48,8 @@ export interface ChatMember extends ChatUser {
 
 export interface ChatActivity {
     id: number;
+    /** Organization that owns the activity. Knowledge never crosses orgs. */
+    orgId: string;
     title: string;
     status: 'DRAFT' | 'PUBLISHED' | 'ACTIVE' | 'COMPLETED';
     description: string;
@@ -51,17 +57,21 @@ export interface ChatActivity {
     venue: string;
     registrationCloseLabel?: string;
     publicFacts: string[];
+    /** Key requirements shown in the activity sheet. */
+    requirements?: string[];
     /** User ids that may link this activity to a group. */
     editableBy: string[];
 }
 
 export interface AssistantConfig {
-    enabled: boolean;
+    mode: AssistantMode;
     pausedUntil: string | null;
 }
 
 export interface ChatGroup {
     id: string;
+    /** Owning organization; same-org activity knowledge may be shared. */
+    orgId: string;
     name: string;
     description: string;
     memberCount: number;
@@ -78,6 +88,8 @@ export interface AssistantSource {
     label: string;
     /** Present when the source is a message the room can jump to. */
     messageId?: string;
+    /** Present when the source is a covered activity page. */
+    activityId?: number;
 }
 
 export interface AssistantSuggestion {
@@ -93,9 +105,6 @@ export interface AssistantReply {
     suggestions: AssistantSuggestion[];
     topic?: string;
     activityId?: number;
-    /** For closed-loop replies: the leader message that answered the question. */
-    answeringMessageId?: string;
-    answeringName?: string;
 }
 
 export interface ChatMessage {
@@ -128,19 +137,45 @@ export interface ChatConversation {
     lastMessageAt: string | null;
     lastMessageSenderId: string | null;
     unreadCount: number;
-    assistantEnabled: boolean;
+    assistantMode: AssistantMode;
     assistantPaused: boolean;
     isLeader: boolean;
     isAdmin: boolean;
     memberCount: number;
     activityTitles: string[];
+    /** The other participant's user id for direct conversations (avatar seed). */
+    peerId: string | null;
+    /** Open escalations waiting on this viewer, leaders only. */
+    openQuestionCount: number;
+}
+
+/** A viewer's own, private status for a covered activity. */
+export type PersonalStatusKind =
+    | 'registered'
+    | 'waitlist'
+    | 'checked-in'
+    | 'check-in-open'
+    | 'not-registered';
+
+export interface ViewerActivityStatus {
+    activityId: number;
+    kind: PersonalStatusKind;
+    /** Short label, e.g. "Registered" or "Waitlist #3". */
+    label: string;
+    /** One line of private context for the viewer. */
+    detail: string;
 }
 
 export interface ChatRoom {
     conversation: ChatConversation;
     group: ChatGroup | null;
     messages: ChatMessage[];
-    assistantTyping: boolean;
+    /** Activities the group covers, for the top activity bar and its sheet. */
+    activities: ChatActivity[];
+    /** Leader-only clean knowledge for inline `Remembered · Undo`. */
+    knowledge: KnowledgeItem[];
+    /** The viewer's own status per covered activity; never posted publicly. */
+    viewerStatuses: ViewerActivityStatus[];
     viewer: ChatUser;
 }
 
@@ -151,6 +186,7 @@ export interface ChatGroupDetail {
     coveredActivities: ChatActivity[];
     knowledge: KnowledgeItem[];
     openQuestions: OpenQuestion[];
+    conflicts: OpenQuestion[];
     linkableActivities: ChatActivity[];
     viewer: ChatUser;
 }
@@ -164,8 +200,36 @@ export interface KnowledgeItem {
     authorName: string;
     createdAt: string;
     status: KnowledgeStatus;
-    sourceMessageId: string;
+    /** Absent for knowledge typed in the leader panel. */
+    sourceMessageId?: string;
     activityId?: number;
+}
+
+export type ConflictKind = 'leader-vs-leader' | 'leader-vs-core';
+
+export interface ConflictOption {
+    id: string;
+    /** "Chandra", "Lin" or "Activity page". */
+    label: string;
+    value: string;
+    authorId?: string;
+    authorName?: string;
+    messageId?: string;
+}
+
+/**
+ * Structured conflict details live on the conflict escalation itself, so
+ * disputed Core facts never pollute `What the assistant knows`.
+ */
+export interface ConflictDetails {
+    kind: ConflictKind;
+    topic: string;
+    activityId?: number;
+    summary: string;
+    options: ConflictOption[];
+    /** Leader-vs-Core: the disputed Core field and its current value. */
+    coreField?: string;
+    coreValue?: string;
 }
 
 export interface OpenQuestion {
@@ -178,6 +242,7 @@ export interface OpenQuestion {
     status: OpenQuestionStatus;
     createdAt: string;
     note?: string;
+    conflictDetails?: ConflictDetails;
 }
 
 export interface LeaderNotification {
@@ -200,6 +265,7 @@ export interface ChatInvitePreview {
     activityTitles: string[];
     leaderNames: string[];
     alreadyMember: boolean;
+    assistantMode: AssistantMode;
 }
 
 export interface ActivityGroupPreview {
@@ -207,7 +273,7 @@ export interface ActivityGroupPreview {
     title: string;
     memberCount: number;
     activityTitle: string;
-    assistantEnabled: boolean;
+    assistantMode: AssistantMode;
 }
 
 export interface CreateGroupInput {
@@ -223,14 +289,33 @@ export interface SendMessageInput {
 }
 
 export interface AssistantSettingsInput {
-    enabled?: boolean;
+    mode?: AssistantMode;
     pauseMinutes?: number | null;
     pausedUntil?: string | null;
 }
 
+export interface KnowledgeInput {
+    statement: string;
+    topic?: string;
+    status: KnowledgeStatus;
+    activityId?: number;
+}
+
+export interface ResolveConflictInput {
+    /** The option the leader chose as canonical. */
+    winningOptionId?: string;
+    /** Leader-vs-leader: also post the chosen answer in the group. */
+    postClarification?: boolean;
+}
+
+/** A private DM draft plus the source it was grounded in. */
+export interface DraftReply {
+    text: string;
+    sourceLabel: string;
+}
+
 export type ChatRepositoryEvent =
     | { type: 'message'; conversationId: string; message: ChatMessage }
-    | { type: 'typing'; conversationId: string; typing: boolean }
     | { type: 'conversation-changed'; conversationId: string }
     | { type: 'notification'; notification: LeaderNotification };
 
@@ -245,6 +330,9 @@ export interface ChatRepository {
     markRead(conversationId: string): Promise<void>;
     getGroupDetail(conversationId: string): Promise<ChatGroupDetail>;
     listEditableActivities(): Promise<ChatActivity[]>;
+    /** One activity by id, for source pills and the activity sheet. */
+    getActivity(activityId: number): Promise<ChatActivity | null>;
+    listLedGroups(): Promise<ChatConversation[]>;
     createGroup(input: CreateGroupInput): Promise<ChatConversation>;
     getInvitePreview(token: string): Promise<ChatInvitePreview | null>;
     joinGroup(token: string): Promise<ChatConversation>;
@@ -258,11 +346,22 @@ export interface ChatRepository {
     ): Promise<void>;
     linkActivity(conversationId: string, activityId: number): Promise<void>;
     unlinkActivity(conversationId: string, activityId: number): Promise<void>;
+    addKnowledge(conversationId: string, input: KnowledgeInput): Promise<void>;
+    updateKnowledge(
+        conversationId: string,
+        knowledgeId: string,
+        input: KnowledgeInput,
+    ): Promise<void>;
     removeKnowledge(conversationId: string, knowledgeId: string): Promise<void>;
+    resolveConflict(
+        conversationId: string,
+        questionId: string,
+        input: ResolveConflictInput,
+    ): Promise<void>;
     dismissOpenQuestion(conversationId: string, questionId: string): Promise<void>;
     listLeaderNotifications(): Promise<LeaderNotification[]>;
     dismissLeaderNotification(notificationId: string): Promise<void>;
-    draftReply(conversationId: string, messageId: string): Promise<string>;
+    draftReply(conversationId: string, messageId: string): Promise<DraftReply>;
     openActivityGroup(activityId: number): Promise<ChatConversation | null>;
     getActivityGroupPreview(activityId: number): Promise<ActivityGroupPreview | null>;
     createGroupForActivity(

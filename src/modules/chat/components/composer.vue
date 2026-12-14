@@ -13,6 +13,7 @@ const props = withDefaults(
     sending?: boolean;
     replyTo?: ChatMessage | null;
     draftState?: 'idle' | 'drafting' | 'ready';
+    draftSourceLabel?: string;
     members?: ChatMember[];
     assistantEnabled?: boolean;
     isDirect?: boolean;
@@ -24,6 +25,7 @@ const props = withDefaults(
     sending: false,
     replyTo: null,
     draftState: 'idle',
+    draftSourceLabel: '',
     members: () => [],
     assistantEnabled: true,
     isDirect: false,
@@ -36,6 +38,7 @@ const emit = defineEmits<{
   (event: 'send'): void;
   (event: 'cancel-reply'): void;
   (event: 'dismiss-draft'): void;
+  (event: 'cancel-recording'): void;
   (event: 'voice-transcript', value: string): void;
 }>();
 
@@ -73,7 +76,8 @@ const showMentionPicker = computed(
 
 const draftLabel = computed(() => {
   if (props.draftState === 'drafting') return 'Assistant is drafting a reply…';
-  return 'Draft from the assistant — edit before sending';
+  const source = props.draftSourceLabel.trim() || 'the assistant';
+  return `Draft from ${source} · edit before sending`;
 });
 
 watch(
@@ -156,6 +160,16 @@ function onMicTap() {
   startRecording();
 }
 
+function cancelRecording() {
+  stopRecording();
+  if (transcribeTimer) {
+    clearTimeout(transcribeTimer);
+    transcribeTimer = null;
+  }
+  transcribing.value = false;
+  emit('cancel-recording');
+}
+
 onUnmounted(() => {
   clearRecordingTimer();
   if (transcribeTimer) clearTimeout(transcribeTimer);
@@ -177,6 +191,11 @@ onUnmounted(() => {
         <text>{{ draftState === 'drafting' ? '✦' : '✎' }}</text>
       </view>
       <text class="draft-text">{{ draftLabel }}</text>
+      <text
+        v-if="draftState === 'ready'"
+        class="draft-discard"
+        @click="emit('dismiss-draft')"
+      >Discard</text>
       <view v-if="draftState === 'ready'" class="draft-close" @click="emit('dismiss-draft')">
         <up-icon name="close" size="14" color="#6d5bd0" />
       </view>
@@ -205,6 +224,9 @@ onUnmounted(() => {
         <view v-for="index in 5" :key="index" class="wave-bar" :style="{ animationDelay: `${index * 90}ms` }" />
       </view>
       <text class="recording-hint">Tap mic to stop</text>
+      <view class="recording-cancel" @click="cancelRecording">
+        <text>Cancel</text>
+      </view>
     </view>
     <view v-else-if="transcribing" class="recording-bar recording-bar--calm">
       <view class="transcribing-dots">
@@ -261,6 +283,7 @@ onUnmounted(() => {
 <style scoped lang="scss">
 .composer-wrap {
   position: relative;
+  flex-shrink: 0;
   padding: 14rpx 20rpx calc(14rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
   background: rgba(255, 255, 255, 0.98);
   border-top: 1rpx solid #efeff1;
@@ -461,6 +484,13 @@ onUnmounted(() => {
   color: #5b4bd6;
 }
 
+.draft-discard {
+  flex-shrink: 0;
+  font-size: 18rpx;
+  font-weight: 800;
+  color: #5b4bd6;
+}
+
 .draft-close {
   display: flex;
   align-items: center;
@@ -545,7 +575,18 @@ onUnmounted(() => {
 .recording-hint {
   margin-left: auto;
   font-size: 19rpx;
-  color: #a1a1aa;
+  color: #71717a;
+}
+
+.recording-cancel {
+  flex-shrink: 0;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: #ffffff;
+  border: 1rpx solid #fecdd3;
+  color: #9f1239;
+  font-size: 19rpx;
+  font-weight: 800;
 }
 
 .transcribing-dots {

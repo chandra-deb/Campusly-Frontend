@@ -21,6 +21,7 @@ import type {
     ChatUser,
     ChatViewerRole,
     CreateGroupInput,
+    DraftReply,
     LeaderNotification,
     SendMessageInput,
 } from '../../models/chat.types';
@@ -60,12 +61,14 @@ function toConversation(room: ApiChatRoom): ChatConversation {
         lastMessageAt: room.created_at,
         lastMessageSenderId: null,
         unreadCount: 0,
-        assistantEnabled: false,
+        assistantMode: 'off',
         assistantPaused: false,
         isLeader: false,
         isAdmin: false,
         memberCount: room.member_count,
         activityTitles: [],
+        peerId: null,
+        openQuestionCount: 0,
     };
 }
 
@@ -144,7 +147,9 @@ export class ApiChatRepository implements ChatRepository {
             conversation,
             group: null,
             messages,
-            assistantTyping: false,
+            activities: [],
+            knowledge: [],
+            viewerStatuses: [],
             viewer: this.getViewer(),
         };
     }
@@ -171,6 +176,14 @@ export class ApiChatRepository implements ChatRepository {
     }
 
     async listEditableActivities(): Promise<ChatActivity[]> {
+        return [];
+    }
+
+    async getActivity(): Promise<ChatActivity | null> {
+        return null;
+    }
+
+    async listLedGroups(): Promise<ChatConversation[]> {
         return [];
     }
 
@@ -214,8 +227,20 @@ export class ApiChatRepository implements ChatRepository {
         return unavailable('Linking activities');
     }
 
+    addKnowledge(): Promise<void> {
+        return unavailable('Knowledge management');
+    }
+
+    updateKnowledge(): Promise<void> {
+        return unavailable('Knowledge management');
+    }
+
     removeKnowledge(): Promise<void> {
         return unavailable('Knowledge management');
+    }
+
+    resolveConflict(): Promise<void> {
+        return unavailable('Conflict resolution');
     }
 
     dismissOpenQuestion(): Promise<void> {
@@ -230,7 +255,7 @@ export class ApiChatRepository implements ChatRepository {
         // No-op until the AI API is connected.
     }
 
-    draftReply(): Promise<string> {
+    draftReply(): Promise<DraftReply> {
         return unavailable('Draft reply');
     }
 

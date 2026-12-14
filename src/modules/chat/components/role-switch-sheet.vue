@@ -124,7 +124,7 @@ const currentMeta = computed(
 .role-hint {
   font-size: 20rpx;
   line-height: 1.4;
-  color: #a1a1aa;
+  color: #71717a;
 }
 
 .role-check {
@@ -161,6 +161,6 @@ const currentMeta = computed(
   text-align: center;
   font-size: 19rpx;
   line-height: 1.4;
-  color: #a1a1aa;
+  color: #71717a;
 }
 </style>
