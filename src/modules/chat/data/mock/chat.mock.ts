@@ -7,6 +7,7 @@ import type {
     ChatGroup,
     ChatGroupDetail,
     ChatInvitePreview,
+    ChatInviteSummary,
     ChatMessage,
     ChatRepository,
     ChatRepositoryEvent,
@@ -454,6 +455,117 @@ export class MockChatRepository implements ChatRepository {
         this.requireMembership(conversationId);
         this.markReadMarker(conversationId, viewer.id);
         this.save();
+    }
+
+    async searchUsers(query: string): Promise<ChatUser[]> {
+        const trimmed = query.trim().toLowerCase();
+        if (!trimmed) return [];
+        const viewer = this.getViewer();
+        return Object.values(DEMO_USERS)
+            .filter(
+                (user) =>
+                    !user.isAgent &&
+                    user.id !== viewer.id &&
+                    user.name.toLowerCase().includes(trimmed),
+            )
+            .map((user) => clone(user));
+    }
+
+    async openDirectConversation(userId: string): Promise<ChatConversation> {
+        const viewer = this.getViewer();
+        if (userId === viewer.id) {
+            throw new Error('You cannot start a direct message with yourself.');
+        }
+        const peer = DEMO_USERS[userId];
+        if (!peer || peer.isAgent) {
+            throw new Error('User not found.');
+        }
+        const existing = Object.values(this.state.directChats).find(
+            (direct) =>
+                direct.participantIds.includes(viewer.id) &&
+                direct.participantIds.includes(userId),
+        );
+        if (existing) {
+            return this.conversationFor(existing.id);
+        }
+        const id = `dm-${this.now().getTime()}-${Math.random().toString(36).slice(2, 6)}`;
+        this.state.directChats[id] = {
+            id,
+            participantIds: [viewer.id, userId],
+            createdAt: this.now().toISOString(),
+        };
+        this.markReadMarker(id, viewer.id);
+        this.save();
+        this.emit({ type: 'conversation-changed', conversationId: id });
+        return this.conversationFor(id);
+    }
+
+    async recallMessage(conversationId: string, messageId: string): Promise<ChatMessage> {
+        this.requireMembership(conversationId);
+        const viewer = this.getViewer();
+        const target = this.state.messages.find(
+            (item) => item.id === messageId && item.conversationId === conversationId,
+        );
+        if (!target) {
+            throw new Error('Message not found.');
+        }
+        if (target.senderId !== viewer.id) {
+            throw new Error('You can only recall your own messages.');
+        }
+        target.recalled = true;
+        target.redactedAt = this.now().toISOString();
+        target.text = '';
+        target.mentions = [];
+        delete target.replyToId;
+        this.save();
+        const snapshot = clone(target);
+        this.emit({ type: 'message-recalled', conversationId, message: snapshot });
+        this.emit({ type: 'conversation-changed', conversationId });
+        return snapshot;
+    }
+
+    async loadOlderMessages(
+        _conversationId: string,
+        _beforeSeq: number,
+    ): Promise<ChatMessage[]> {
+        return [];
+    }
+
+    async regenerateInvite(
+        conversationId: string,
+        maxUses: number | null = null,
+    ): Promise<ChatInviteSummary> {
+        const group = this.requireLeader(conversationId);
+        const code = `invite-${this.now().getTime().toString(36)}-${Math.random()
+            .toString(36)
+            .slice(2, 6)}`;
+        group.inviteToken = code;
+        group.inviteMaxUses = maxUses;
+        group.inviteUseCount = 0;
+        this.save();
+        this.emit({ type: 'conversation-changed', conversationId });
+        return {
+            code,
+            maxUses,
+            useCount: 0,
+        };
+    }
+
+    async revokeInvite(conversationId: string): Promise<void> {
+        const group = this.requireLeader(conversationId);
+        group.inviteToken = '';
+        group.inviteMaxUses = null;
+        group.inviteUseCount = 0;
+        this.save();
+        this.emit({ type: 'conversation-changed', conversationId });
+    }
+
+    async enterRoom(_conversationId: string): Promise<void> {
+        // Mock data is already in-memory.
+    }
+
+    async exitRoom(_conversationId: string): Promise<void> {
+        // Mock data has no live transport to detach.
     }
 
     private assistantContext(group: ChatGroup): AssistantContext {

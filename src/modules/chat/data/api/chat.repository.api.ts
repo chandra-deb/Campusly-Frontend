@@ -1,114 +1,313 @@
-import { useAuthStore } from '@/app/store/auth.store';
 import {
-    getChatLiveToken,
-    getChatRoom,
-    getEngineMessages,
-    listChatRooms,
-    openActivityChatRoom,
-    sendEngineMessage,
-} from '../../api/chat.api';
+    DisposedError,
+    MessagingSession,
+    cursorStorageKey,
+    defaultClock,
+    newClientKey,
+    type Clock,
+    type CursorStore,
+    type HttpTransport,
+    type InboxConversation,
+    type Member,
+    type Message,
+    type Principal,
+    type ReadSeqSyncer,
+    type RoomSyncer,
+    type WebSocketTransport,
+} from '@campusly/messaging-sdk';
+import {
+    CHAT_CACHE_KEY_PREFIX,
+    createUniCursorStore,
+    createUniHttpTransport,
+    createUniWebSocketTransport,
+    sweepUserMessagingStorage,
+    type UniMessagingFacade,
+} from '@/app/core/messaging/uni-adapters';
+import {
+    currentAuthEpoch,
+    onAuthSessionChange,
+    type AuthSessionChangeEvent,
+} from '@/app/core/services/session-lifecycle.service';
+import { getAccessToken, getStoredUserId } from '@/app/core/services/token.service';
+import { useAuthStore } from '@/app/store/auth.store';
+import { defaultCoreMessagingApi, type CoreMessagingApi } from '../../api/chat.api';
+import { MESSAGING_HTTP_BASE_URL, MESSAGING_WS_URL } from '../chat.config';
+import type {
+    MessagingGroupDetailResponse,
+    MessagingPrincipalProfile,
+} from '../../models/chat.models';
 import type {
     ActivityGroupPreview,
     AssistantSettingsInput,
     ChatActivity,
     ChatConversation,
+    ChatGroup,
     ChatGroupDetail,
     ChatInvitePreview,
+    ChatInviteSummary,
+    ChatMember,
     ChatMessage,
     ChatRepository,
+    ChatRepositoryEvent,
     ChatRepositoryListener,
     ChatRoom,
     ChatUser,
     ChatViewerRole,
     CreateGroupInput,
     DraftReply,
+    KnowledgeInput,
     LeaderNotification,
+    MemberRole,
+    ResolveConflictInput,
     SendMessageInput,
+    SenderKind,
 } from '../../models/chat.types';
-import type { ChatEngineSession, ChatRoom as ApiChatRoom } from '../../models/chat.models';
 
-function unavailable(feature: string): never {
-    throw new Error(`${feature} is not connected to the messaging API yet.`);
+const NEGATIVE_CACHE_TTL_MS = 5 * 60_000;
+const RESOLVE_BATCH_LIMIT = 100;
+const MAX_MENTIONS_PER_MESSAGE = 20;
+const DEFAULT_HISTORY_LIMIT = 50;
+
+export interface ApiChatRepositoryOptions {
+    coreApi?: CoreMessagingApi;
+    uniRuntime?: UniMessagingFacade;
+    httpTransport?: HttpTransport;
+    wsTransport?: WebSocketTransport;
+    cursorStore?: CursorStore;
+    clock?: Clock;
+    getViewer?: () => { id: string | null; name: string | null };
+    getAccessToken?: () => string | null;
+    httpBaseUrl?: string;
+    wsUrl?: string;
+    subscribeAuthSessionChange?: typeof onAuthSessionChange;
+    getCurrentAuthEpoch?: typeof currentAuthEpoch;
+    sweepStorage?: (userId: string) => void;
 }
 
-function sessionFromToken(token: {
-    token: string;
-    api_base: string;
-    ws_url: string;
-    expires_at: string;
-}): ChatEngineSession {
-    const expiresAtMs = Date.parse(token.expires_at);
+interface CachedGroupMeta {
+    conversationId: string;
+    name: string;
+    description: string;
+    createdAt: string;
+}
+
+interface CachedPrincipal {
+    id: string;
+    displayName: string;
+    org: string | null;
+    negative?: boolean;
+    expiresAtMs?: number;
+}
+
+interface PersistedUserChatCache {
+    groups: Record<string, CachedGroupMeta>;
+    principals: Record<string, { id: string; displayName: string; org: string | null }>;
+}
+
+interface RoomRuntimeState {
+    conversationId: string;
+    roomSyncer: RoomSyncer;
+    readSeqSyncer: ReadSeqSyncer;
+    messagesBySeq: Map<number, ChatMessage>;
+    lastSeq: number;
+    degraded: boolean;
+}
+
+interface ActiveUserChatContext {
+    readonly userId: string;
+    readonly authEpoch: number;
+    session: MessagingSession | null;
+    sessionInitPromise: Promise<MessagingSession> | null;
+    disposed: boolean;
+    rooms: Map<string, RoomRuntimeState>;
+    enteringRooms: Map<string, Promise<void>>;
+    roomMessagesByRoom: Map<string, Map<number, ChatMessage>>;
+    seedEngineMessagesByRoom: Map<string, Message[]>;
+    seqByIdByRoom: Map<string, Map<string, number>>;
+    idBySeqByRoom: Map<string, Map<number, string>>;
+    lastSeqByRoom: Map<string, number>;
+    lastInboxByRoom: Map<string, InboxConversation>;
+    membersByRoom: Map<string, Map<string, ChatMember>>;
+    groupMetaCache: Map<string, CachedGroupMeta>;
+    principalCache: Map<string, CachedPrincipal>;
+}
+
+function parsePrincipalString(principal: string): { kind: SenderKind; sub: string } {
+    const colon = principal.indexOf(':');
+    if (colon === -1) {
+        return { kind: 'human', sub: principal };
+    }
+    const prefix = principal.slice(0, colon);
+    const sub = principal.slice(colon + 1);
     return {
-        apiBase: token.api_base,
-        wsUrl: token.ws_url,
-        token: token.token,
-        expiresAtMs: Number.isFinite(expiresAtMs)
-            ? expiresAtMs
-            : Date.now() + 4 * 60_000,
+        kind: prefix === 'agent' ? 'agent' : 'human',
+        sub,
     };
 }
 
-function toConversation(room: ApiChatRoom): ChatConversation {
-    return {
-        id: room.conversation_id,
-        kind: room.kind,
-        title: room.title,
-        subtitle:
-            room.kind === 'direct'
-                ? 'Direct message'
-                : `${room.member_count} members`,
-        lastMessage: '',
-        lastMessageAt: room.created_at,
-        lastMessageSenderId: null,
-        unreadCount: 0,
-        assistantMode: 'off',
-        assistantPaused: false,
-        isLeader: false,
-        isAdmin: false,
-        memberCount: room.member_count,
-        activityTitles: [],
-        peerId: null,
-        openQuestionCount: 0,
-    };
-}
-
-function toMessage(
-    conversationId: string,
-    message: { id: string; seq: number; sender: string; text: string },
-    names: Map<string, string>,
-    index: number,
-): ChatMessage {
-    const kind = message.sender.startsWith('agent:') ? 'agent' : 'human';
-    const subject = message.sender.includes(':')
-        ? message.sender.slice(message.sender.indexOf(':') + 1)
-        : message.sender;
-    return {
-        id: message.id,
-        conversationId,
-        senderId: subject,
-        senderName:
-            kind === 'agent'
-                ? 'Assistant'
-                : names.get(subject) ?? (subject === 'assistant' ? 'Assistant' : 'Member'),
-        senderKind: kind,
-        text: message.text,
-        createdAt: new Date(Date.now() + index).toISOString(),
-        mentions: [],
-    };
+function isHttpStatus(error: unknown, statusCode: number): boolean {
+    if (!error || typeof error !== 'object') return false;
+    const record = error as { statusCode?: unknown; status?: unknown };
+    return record.statusCode === statusCode || record.status === statusCode;
 }
 
 /**
- * Live adapter for the existing messaging endpoints. The richer group-assistant
- * screens need the AI API, so those methods fail loudly instead of pretending.
+ * Pure string parser for invite codes or invite URLs
+ * (e.g. `ABCD1234`, `#/modules/chat/pages/join?token=ABCD1234`,
+ * or `https://example.com/#/modules/chat/pages/join?token=ABCD1234`).
+ * Avoids browser-only URL parsing globals for Android `app-plus` V8 parity.
  */
+export function extractInviteCode(raw: string): string {
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+
+    const queryIdx = trimmed.indexOf('?');
+    if (queryIdx !== -1) {
+        const queryPart = trimmed.slice(queryIdx + 1);
+        const hashIdx = queryPart.indexOf('#');
+        const cleanQuery = hashIdx === -1 ? queryPart : queryPart.slice(0, hashIdx);
+        const pairs = cleanQuery.split('&');
+        for (let i = 0; i < pairs.length; i += 1) {
+            const pair = pairs[i];
+            if (!pair) continue;
+            const eq = pair.indexOf('=');
+            const key = eq === -1 ? pair : pair.slice(0, eq);
+            if (key === 'token' || key === 'code') {
+                const value = eq === -1 ? '' : pair.slice(eq + 1);
+                try {
+                    return decodeURIComponent(value).trim();
+                } catch {
+                    return value.trim();
+                }
+            }
+        }
+    }
+
+    if (trimmed.indexOf('/') !== -1) {
+        const hashIdx = trimmed.indexOf('#');
+        const pathPart = hashIdx === -1 ? trimmed : trimmed.slice(0, hashIdx);
+        const segments = pathPart.split('/').filter(Boolean);
+        const last = segments[segments.length - 1] ?? '';
+        if (last) {
+            try {
+                return decodeURIComponent(last).trim();
+            } catch {
+                return last.trim();
+            }
+        }
+    }
+
+    return trimmed;
+}
+
+function extractHumanMentionPrincipals(
+    text: string,
+    members: Map<string, ChatMember> | undefined,
+): Principal[] {
+    if (!members || members.size === 0) return [];
+    const lower = text.toLowerCase();
+    const candidates: Array<{ id: string; name: string }> = [];
+    members.forEach((member) => {
+        if (member.isAgent) return;
+        const name = member.name.trim();
+        if (!name || name.toLowerCase() === 'assistant') return;
+        candidates.push({ id: member.id, name });
+    });
+    // Match longer display names first so partial prefix names don't shadow full names.
+    candidates.sort((a, b) => b.name.length - a.name.length);
+
+    const seenSubs = new Set<string>();
+    const mentions: Principal[] = [];
+
+    for (let i = 0; i < candidates.length; i += 1) {
+        if (mentions.length >= MAX_MENTIONS_PER_MESSAGE) break;
+        const candidate = candidates[i];
+        if (!candidate || seenSubs.has(candidate.id)) continue;
+        const needle = `@${candidate.name.toLowerCase()}`;
+        let index = lower.indexOf(needle);
+        while (index !== -1) {
+            const before = index === 0 ? ' ' : lower[index - 1];
+            const afterIdx = index + needle.length;
+            const after = afterIdx >= lower.length ? ' ' : lower[afterIdx];
+            const boundaryBefore = before === undefined || /[\s(,.:;!?]/.test(before);
+            const boundaryAfter = after === undefined || /[\s,.:;!?)]/.test(after);
+            if (boundaryBefore && boundaryAfter) {
+                seenSubs.add(candidate.id);
+                mentions.push({ kind: 'human', sub: candidate.id });
+                break;
+            }
+            index = lower.indexOf(needle, index + 1);
+        }
+    }
+
+    return mentions;
+}
+
+function chunkIds(ids: string[], size: number): string[][] {
+    const out: string[][] = [];
+    for (let i = 0; i < ids.length; i += size) {
+        out.push(ids.slice(i, i + size));
+    }
+    return out;
+}
+
 export class ApiChatRepository implements ChatRepository {
     readonly source = 'api' as const;
 
+    private readonly coreApi: CoreMessagingApi;
+    private readonly uniRuntime: UniMessagingFacade | undefined;
+    private readonly httpTransport: HttpTransport;
+    private readonly wsTransport: WebSocketTransport;
+    private readonly cursorStore: CursorStore;
+    private readonly clock: Clock;
+    private readonly viewerResolver: () => { id: string | null; name: string | null };
+    private readonly accessTokenResolver: () => string | null;
+    private readonly configuredHttpBaseUrl: string | undefined;
+    private readonly configuredWsUrl: string | undefined;
+    private readonly getCurrentAuthEpoch: typeof currentAuthEpoch;
+    private readonly sweepStorageFn: (userId: string) => void;
+    private readonly unsubscribeAuth: () => void;
+
+    private activeCtx: ActiveUserChatContext | null = null;
+    private listeners = new Set<ChatRepositoryListener>();
+
+    constructor(options: ApiChatRepositoryOptions = {}) {
+        this.coreApi = options.coreApi ?? defaultCoreMessagingApi;
+        this.uniRuntime =
+            options.uniRuntime ??
+            (typeof uni !== 'undefined' ? (uni as unknown as UniMessagingFacade) : undefined);
+        this.httpTransport = options.httpTransport ?? createUniHttpTransport(this.uniRuntime);
+        this.wsTransport = options.wsTransport ?? createUniWebSocketTransport(this.uniRuntime);
+        this.cursorStore = options.cursorStore ?? createUniCursorStore(this.uniRuntime);
+        this.clock = options.clock ?? defaultClock;
+        this.viewerResolver =
+            options.getViewer ??
+            (() => {
+                const authUser = useAuthStore().user.value;
+                return {
+                    id: authUser?.id ?? getStoredUserId(),
+                    name: authUser?.name ?? null,
+                };
+            });
+        this.accessTokenResolver = options.getAccessToken ?? getAccessToken;
+        this.configuredHttpBaseUrl = options.httpBaseUrl ?? MESSAGING_HTTP_BASE_URL;
+        this.configuredWsUrl = options.wsUrl ?? MESSAGING_WS_URL;
+        this.getCurrentAuthEpoch = options.getCurrentAuthEpoch ?? currentAuthEpoch;
+        this.sweepStorageFn =
+            options.sweepStorage ??
+            ((userId: string) => sweepUserMessagingStorage(userId, this.uniRuntime));
+
+        const subscribeAuth = options.subscribeAuthSessionChange ?? onAuthSessionChange;
+        this.unsubscribeAuth = subscribeAuth((evt) => {
+            this.handleAuthSessionChange(evt);
+        });
+    }
+
     getViewer(): ChatUser {
-        const user = useAuthStore().user.value;
+        const resolved = this.viewerResolver();
         return {
-            id: user?.id ?? 'me',
-            name: user?.name ?? 'You',
+            id: resolved.id ?? '',
+            name: resolved.name ?? 'You',
         };
     }
 
@@ -116,36 +315,937 @@ export class ApiChatRepository implements ChatRepository {
         return 'student';
     }
 
+    subscribe(listener: ChatRepositoryListener): () => void {
+        this.listeners.add(listener);
+        return () => {
+            this.listeners.delete(listener);
+        };
+    }
+
+    private emit(event: ChatRepositoryEvent): void {
+        const snapshot = [...this.listeners];
+        for (let i = 0; i < snapshot.length; i += 1) {
+            const listener = snapshot[i];
+            if (!listener) continue;
+            try {
+                listener(event);
+            } catch {
+                // UI listener errors must not break repository state.
+            }
+        }
+    }
+
+    async dispose(options?: { forgetCursors?: boolean }): Promise<void> {
+        this.unsubscribeAuth();
+        const old = this.activeCtx;
+        this.activeCtx = null;
+        if (old) {
+            await this.disposeContext(old, { forgetCursors: options?.forgetCursors === true });
+        }
+    }
+
+    private handleAuthSessionChange(evt: AuthSessionChangeEvent): void {
+        const old = this.activeCtx;
+        this.activeCtx = null;
+        const forgetCursors = evt.type === 'logout';
+
+        if (old) {
+            old.disposed = true;
+            // Synchronously stop RoomSyncers via session.dispose() before sweeping storage
+            // so no active syncer can write back a cursor key after logout cleanup.
+            void this.disposeContext(old, { forgetCursors });
+        }
+
+        if (evt.type === 'logout') {
+            if (evt.prevUserId) {
+                this.sweepStorageFn(evt.prevUserId);
+            }
+            if (old && old.userId && old.userId !== evt.prevUserId) {
+                this.sweepStorageFn(old.userId);
+            }
+        }
+    }
+
+    private async disposeContext(
+        ctx: ActiveUserChatContext,
+        options: { forgetCursors: boolean },
+    ): Promise<void> {
+        ctx.disposed = true;
+        const session = ctx.session;
+        ctx.session = null;
+        ctx.sessionInitPromise = null;
+        ctx.rooms.clear();
+        ctx.enteringRooms.clear();
+        ctx.roomMessagesByRoom.clear();
+        ctx.seedEngineMessagesByRoom.clear();
+        ctx.seqByIdByRoom.clear();
+        ctx.idBySeqByRoom.clear();
+        ctx.lastSeqByRoom.clear();
+        ctx.lastInboxByRoom.clear();
+        ctx.membersByRoom.clear();
+        ctx.groupMetaCache.clear();
+        ctx.principalCache.clear();
+
+        if (session) {
+            try {
+                await session.dispose({ forgetCursors: options.forgetCursors });
+            } catch {
+                // Best-effort teardown.
+            }
+        }
+    }
+
+    private requireActiveContext(): ActiveUserChatContext {
+        const viewer = this.viewerResolver();
+        const userId = viewer.id;
+        if (!userId) {
+            throw new Error('Sign in to access messages.');
+        }
+        const epoch = this.getCurrentAuthEpoch();
+
+        if (
+            this.activeCtx &&
+            !this.activeCtx.disposed &&
+            this.activeCtx.userId === userId &&
+            this.activeCtx.authEpoch === epoch
+        ) {
+            return this.activeCtx;
+        }
+
+        const previous = this.activeCtx;
+        this.activeCtx = null;
+        if (previous) {
+            previous.disposed = true;
+            void this.disposeContext(previous, { forgetCursors: false });
+        }
+
+        const next: ActiveUserChatContext = {
+            userId,
+            authEpoch: epoch,
+            session: null,
+            sessionInitPromise: null,
+            disposed: false,
+            rooms: new Map(),
+            enteringRooms: new Map(),
+            roomMessagesByRoom: new Map(),
+            seedEngineMessagesByRoom: new Map(),
+            seqByIdByRoom: new Map(),
+            idBySeqByRoom: new Map(),
+            lastSeqByRoom: new Map(),
+            lastInboxByRoom: new Map(),
+            membersByRoom: new Map(),
+            groupMetaCache: new Map(),
+            principalCache: new Map(),
+        };
+        this.hydrateUserCache(next);
+        this.activeCtx = next;
+        return next;
+    }
+
+    private cacheStorageKey(userId: string): string {
+        return `${CHAT_CACHE_KEY_PREFIX}${userId}`;
+    }
+
+    private hydrateUserCache(ctx: ActiveUserChatContext): void {
+        const host = this.uniRuntime;
+        if (!host || typeof host.getStorageSync !== 'function') return;
+        try {
+            const raw = host.getStorageSync(this.cacheStorageKey(ctx.userId));
+            if (typeof raw !== 'string' || raw.length === 0) return;
+            const parsed = JSON.parse(raw) as Partial<PersistedUserChatCache>;
+            if (parsed && typeof parsed === 'object') {
+                if (parsed.groups && typeof parsed.groups === 'object') {
+                    const groupKeys = Object.keys(parsed.groups);
+                    for (let i = 0; i < groupKeys.length; i += 1) {
+                        const key = groupKeys[i];
+                        if (!key) continue;
+                        const item = parsed.groups[key];
+                        if (item && typeof item.name === 'string') {
+                            ctx.groupMetaCache.set(key, {
+                                conversationId: item.conversationId || key,
+                                name: item.name,
+                                description: item.description ?? '',
+                                createdAt: item.createdAt ?? '',
+                            });
+                        }
+                    }
+                }
+                if (parsed.principals && typeof parsed.principals === 'object') {
+                    const principalKeys = Object.keys(parsed.principals);
+                    for (let i = 0; i < principalKeys.length; i += 1) {
+                        const key = principalKeys[i];
+                        if (!key) continue;
+                        const item = parsed.principals[key];
+                        if (item && typeof item.displayName === 'string') {
+                            ctx.principalCache.set(key, {
+                                id: item.id || key,
+                                displayName: item.displayName,
+                                org: item.org ?? null,
+                            });
+                        }
+                    }
+                }
+            }
+        } catch {
+            // Corrupt cache must never block messaging.
+        }
+    }
+
+    private persistUserCache(ctx: ActiveUserChatContext): void {
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) return;
+        const host = this.uniRuntime;
+        if (!host || typeof host.setStorageSync !== 'function') return;
+        try {
+            const groups: Record<string, CachedGroupMeta> = {};
+            ctx.groupMetaCache.forEach((value, key) => {
+                groups[key] = value;
+            });
+            const principals: Record<
+                string,
+                { id: string; displayName: string; org: string | null }
+            > = {};
+            ctx.principalCache.forEach((value, key) => {
+                if (value.negative) return;
+                principals[key] = {
+                    id: value.id,
+                    displayName: value.displayName,
+                    org: value.org,
+                };
+            });
+            const payload: PersistedUserChatCache = { groups, principals };
+            host.setStorageSync(this.cacheStorageKey(ctx.userId), JSON.stringify(payload));
+        } catch {
+            // Storage quota or private mode: in-memory cache still works.
+        }
+    }
+
+    private async ensureSession(ctx: ActiveUserChatContext): Promise<MessagingSession> {
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset due to an auth change');
+        }
+        if (ctx.session && !ctx.session.disposed) {
+            return ctx.session;
+        }
+        if (ctx.sessionInitPromise) {
+            return ctx.sessionInitPromise;
+        }
+
+        const initPromise = (async (): Promise<MessagingSession> => {
+            if (
+                ctx.disposed ||
+                this.getCurrentAuthEpoch() !== ctx.authEpoch ||
+                !this.accessTokenResolver()
+            ) {
+                throw new DisposedError('Cannot initialize messaging session without active auth');
+            }
+
+            const firstToken = await this.coreApi.fetchMessagingToken({
+                retryOnUnauthorized: false,
+            });
+
+            if (
+                ctx.disposed ||
+                this.getCurrentAuthEpoch() !== ctx.authEpoch ||
+                !this.accessTokenResolver()
+            ) {
+                throw new DisposedError('Auth session changed during messaging initialization');
+            }
+
+            const httpBaseUrl = (
+                this.configuredHttpBaseUrl || firstToken.http_base_url
+            ).replace(/\/+$/, '');
+            const wsUrl = this.configuredWsUrl || firstToken.ws_url;
+            const expectedApp = firstToken.app_id || 'campusly';
+            const expectedIssuer = firstToken.issuer || 'campusly-core-local';
+            const boundUserId = ctx.userId;
+            const boundEpoch = ctx.authEpoch;
+
+            let bootstrapToken: { token: string; expiresIn?: number } | null = {
+                token: firstToken.token,
+                expiresIn: firstToken.expires_in,
+            };
+
+            const session = new MessagingSession({
+                baseUrl: httpBaseUrl,
+                wsUrl,
+                http: this.httpTransport,
+                ws: this.wsTransport,
+                cursorStore: this.cursorStore,
+                cursorScope: boundUserId,
+                clock: this.clock,
+                tokenOptions: {
+                    expectedSub: boundUserId,
+                    expectedApp,
+                    expectedIssuer,
+                    jitterRatio: 0.1,
+                },
+                tokenProvider: async (providerCtx) => {
+                    if (
+                        ctx.disposed ||
+                        this.getCurrentAuthEpoch() !== boundEpoch ||
+                        !this.accessTokenResolver()
+                    ) {
+                        throw new DisposedError(
+                            'Auth session changed; blocking messaging token refresh',
+                        );
+                    }
+                    if (
+                        bootstrapToken !== null &&
+                        providerCtx.reason !== 'rejected' &&
+                        providerCtx.reason !== 'forced'
+                    ) {
+                        const initial = bootstrapToken;
+                        bootstrapToken = null;
+                        return initial;
+                    }
+                    bootstrapToken = null;
+                    const resp = await this.coreApi.fetchMessagingToken({
+                        retryOnUnauthorized: false,
+                    });
+                    if (
+                        ctx.disposed ||
+                        this.getCurrentAuthEpoch() !== boundEpoch ||
+                        !this.accessTokenResolver()
+                    ) {
+                        throw new DisposedError(
+                            'Auth session changed during messaging token refresh',
+                        );
+                    }
+                    return {
+                        token: resp.token,
+                        expiresIn: resp.expires_in,
+                    };
+                },
+            });
+
+            if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) {
+                void session.dispose({ forgetCursors: false });
+                throw new DisposedError('Auth session changed during messaging initialization');
+            }
+
+            ctx.session = session;
+            return session;
+        })();
+
+        ctx.sessionInitPromise = initPromise;
+        try {
+            return await initPromise;
+        } finally {
+            if (ctx.sessionInitPromise === initPromise) {
+                ctx.sessionInitPromise = null;
+            }
+        }
+    }
+
+    private isPrincipalCached(ctx: ActiveUserChatContext, userId: string): boolean {
+        const entry = ctx.principalCache.get(userId);
+        if (!entry) return false;
+        if (!entry.negative) return true;
+        if (entry.expiresAtMs !== undefined && this.clock.wallNowMs() < entry.expiresAtMs) {
+            return true;
+        }
+        ctx.principalCache.delete(userId);
+        return false;
+    }
+
+    private resolvePrincipalName(
+        ctx: ActiveUserChatContext,
+        userId: string,
+        roomMembers?: Map<string, ChatMember>,
+    ): string {
+        const cached = ctx.principalCache.get(userId);
+        if (cached) {
+            if (!cached.negative) {
+                return cached.displayName;
+            }
+            if (cached.expiresAtMs !== undefined && this.clock.wallNowMs() < cached.expiresAtMs) {
+                return 'Former member';
+            }
+            ctx.principalCache.delete(userId);
+        }
+        const memberName = roomMembers?.get(userId)?.name;
+        if (memberName && memberName !== 'Member') {
+            return memberName;
+        }
+        if (userId === ctx.userId) {
+            const viewerName = this.viewerResolver().name;
+            if (viewerName) return viewerName;
+        }
+        return 'Member';
+    }
+
+    private resolvePrincipalHeadline(
+        ctx: ActiveUserChatContext,
+        userId: string,
+    ): string | undefined {
+        const cached = ctx.principalCache.get(userId);
+        if (cached && !cached.negative && cached.org) {
+            return cached.org;
+        }
+        return undefined;
+    }
+
+    private cachePrincipalProfile(
+        ctx: ActiveUserChatContext,
+        profile: MessagingPrincipalProfile,
+    ): void {
+        ctx.principalCache.set(profile.id, {
+            id: profile.id,
+            displayName: profile.display_name,
+            org: profile.org,
+        });
+    }
+
+    private async enrichGroups(
+        ctx: ActiveUserChatContext,
+        conversationIds: string[],
+    ): Promise<void> {
+        const missingSet = new Set<string>();
+        for (let i = 0; i < conversationIds.length; i += 1) {
+            const cid = conversationIds[i];
+            if (!cid || ctx.groupMetaCache.has(cid)) continue;
+            missingSet.add(cid);
+        }
+        const missing = [...missingSet];
+        if (missing.length === 0) return;
+
+        let updated = false;
+        const batches = chunkIds(missing, RESOLVE_BATCH_LIMIT);
+        for (let b = 0; b < batches.length; b += 1) {
+            const batch = batches[b];
+            if (!batch || batch.length === 0) continue;
+            try {
+                const res = await this.coreApi.resolveMessagingGroups(batch);
+                if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) return;
+                for (let i = 0; i < res.groups.length; i += 1) {
+                    const g = res.groups[i];
+                    if (!g) continue;
+                    ctx.groupMetaCache.set(g.conversation_id, {
+                        conversationId: g.conversation_id,
+                        name: g.name,
+                        description: g.description ?? '',
+                        createdAt: g.created_at,
+                    });
+                    updated = true;
+                }
+            } catch {
+                // Core outage / transient failure: soft-fallback to cached or default names.
+                return;
+            }
+        }
+
+        if (updated) {
+            this.persistUserCache(ctx);
+        }
+    }
+
+    private async enrichPrincipals(
+        ctx: ActiveUserChatContext,
+        userIds: string[],
+    ): Promise<void> {
+        const missingSet = new Set<string>();
+        for (let i = 0; i < userIds.length; i += 1) {
+            const id = userIds[i];
+            if (!id || this.isPrincipalCached(ctx, id)) continue;
+            missingSet.add(id);
+        }
+        const missing = [...missingSet];
+        if (missing.length === 0) return;
+
+        let updatedPositive = false;
+        const batches = chunkIds(missing, RESOLVE_BATCH_LIMIT);
+        for (let b = 0; b < batches.length; b += 1) {
+            const batch = batches[b];
+            if (!batch || batch.length === 0) continue;
+            try {
+                const res = await this.coreApi.resolveMessagingPrincipals(batch);
+                if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) return;
+                const found = new Set<string>();
+                for (let i = 0; i < res.principals.length; i += 1) {
+                    const profile = res.principals[i];
+                    if (!profile) continue;
+                    found.add(profile.id);
+                    this.cachePrincipalProfile(ctx, profile);
+                    updatedPositive = true;
+                }
+                const expiresAtMs = this.clock.wallNowMs() + NEGATIVE_CACHE_TTL_MS;
+                for (let i = 0; i < batch.length; i += 1) {
+                    const requestedId = batch[i];
+                    if (!requestedId || found.has(requestedId)) continue;
+                    // Only negative-cache when Core returned 200 OK and omitted this user.
+                    ctx.principalCache.set(requestedId, {
+                        id: requestedId,
+                        displayName: 'Former member',
+                        org: null,
+                        negative: true,
+                        expiresAtMs,
+                    });
+                }
+            } catch {
+                // NEVER negative-cache on Core network/5xx errors.
+                return;
+            }
+        }
+
+        if (updatedPositive) {
+            this.persistUserCache(ctx);
+        }
+    }
+
+    private getSeqByIdMap(ctx: ActiveUserChatContext, conversationId: string): Map<string, number> {
+        let map = ctx.seqByIdByRoom.get(conversationId);
+        if (!map) {
+            map = new Map();
+            ctx.seqByIdByRoom.set(conversationId, map);
+        }
+        return map;
+    }
+
+    private getIdBySeqMap(ctx: ActiveUserChatContext, conversationId: string): Map<number, string> {
+        let map = ctx.idBySeqByRoom.get(conversationId);
+        if (!map) {
+            map = new Map();
+            ctx.idBySeqByRoom.set(conversationId, map);
+        }
+        return map;
+    }
+
+    private getRoomMessagesMap(
+        ctx: ActiveUserChatContext,
+        conversationId: string,
+    ): Map<number, ChatMessage> {
+        let map = ctx.roomMessagesByRoom.get(conversationId);
+        if (!map) {
+            map = new Map();
+            ctx.roomMessagesByRoom.set(conversationId, map);
+        }
+        return map;
+    }
+
+    private recordMessageIndex(
+        ctx: ActiveUserChatContext,
+        conversationId: string,
+        message: Message,
+    ): void {
+        this.getSeqByIdMap(ctx, conversationId).set(message.id, message.seq);
+        this.getIdBySeqMap(ctx, conversationId).set(message.seq, message.id);
+        const currentLast = ctx.lastSeqByRoom.get(conversationId) ?? 0;
+        if (message.seq > currentLast) {
+            ctx.lastSeqByRoom.set(conversationId, message.seq);
+        }
+    }
+
+    private toChatMessage(
+        ctx: ActiveUserChatContext,
+        conversationId: string,
+        message: Message,
+    ): ChatMessage {
+        this.recordMessageIndex(ctx, conversationId, message);
+        const idBySeq = this.getIdBySeqMap(ctx, conversationId);
+        const roomMembers = ctx.membersByRoom.get(conversationId);
+        const { kind, sub } = parsePrincipalString(message.sender);
+        const senderName =
+            kind === 'agent'
+                ? 'Assistant'
+                : this.resolvePrincipalName(ctx, sub, roomMembers);
+
+        if (message.redacted_at !== undefined) {
+            return {
+                id: message.id,
+                conversationId,
+                senderId: sub,
+                senderName,
+                senderKind: kind,
+                text: '',
+                createdAt: message.created_at,
+                seq: message.seq,
+                redactedAt: message.redacted_at,
+                recalled: true,
+                mentions: [],
+            };
+        }
+
+        const replyToId =
+            message.reply_to_seq !== undefined
+                ? idBySeq.get(message.reply_to_seq)
+                : undefined;
+
+        const mentions: string[] = [];
+        if (message.mentions && message.mentions.length > 0) {
+            for (let i = 0; i < message.mentions.length; i += 1) {
+                const rawMention = message.mentions[i];
+                if (!rawMention) continue;
+                const parsed = parsePrincipalString(rawMention);
+                if (parsed.kind === 'agent') {
+                    mentions.push('Assistant');
+                } else {
+                    mentions.push(this.resolvePrincipalName(ctx, parsed.sub, roomMembers));
+                }
+            }
+        }
+
+        return {
+            id: message.id,
+            conversationId,
+            senderId: sub,
+            senderName,
+            senderKind: kind,
+            text: message.text,
+            createdAt: message.created_at,
+            seq: message.seq,
+            recalled: false,
+            ...(replyToId !== undefined ? { replyToId } : {}),
+            mentions,
+        };
+    }
+
+    private toConversationFromInbox(
+        ctx: ActiveUserChatContext,
+        inbox: InboxConversation,
+    ): ChatConversation {
+        const peerSub =
+            inbox.kind === 'direct' && inbox.peer
+                ? parsePrincipalString(inbox.peer).sub
+                : null;
+        const groupMeta =
+            inbox.kind === 'group' ? ctx.groupMetaCache.get(inbox.id) : undefined;
+        const title =
+            inbox.kind === 'group'
+                ? groupMeta?.name ?? 'Group'
+                : peerSub
+                  ? this.resolvePrincipalName(ctx, peerSub)
+                  : 'Direct message';
+
+        let lastMessage = 'No messages yet';
+        let lastMessageSenderId: string | null = null;
+        let lastMessageAt: string | null = inbox.last_activity_at || inbox.created_at || null;
+        if (inbox.last_message) {
+            this.recordMessageIndex(ctx, inbox.id, inbox.last_message);
+            lastMessageSenderId = parsePrincipalString(inbox.last_message.sender).sub;
+            lastMessageAt = inbox.last_message.created_at;
+            lastMessage =
+                inbox.last_message.redacted_at !== undefined
+                    ? 'Message recalled'
+                    : inbox.last_message.text;
+        }
+
+        const memberCount =
+            inbox.kind === 'direct' ? 2 : ctx.membersByRoom.get(inbox.id)?.size ?? 0;
+
+        return {
+            id: inbox.id,
+            kind: inbox.kind,
+            title,
+            subtitle:
+                inbox.kind === 'direct'
+                    ? 'Direct message'
+                    : groupMeta?.description || 'Group chat',
+            lastMessage,
+            lastMessageAt,
+            lastMessageSenderId,
+            unreadCount: inbox.unread_count,
+            assistantMode: 'off',
+            assistantPaused: false,
+            isLeader: inbox.role === 'manager',
+            isAdmin: inbox.role === 'manager',
+            memberCount,
+            activityTitles: [],
+            peerId: peerSub,
+            openQuestionCount: 0,
+        };
+    }
+
+    private async listAllEngineMembers(
+        session: MessagingSession,
+        conversationId: string,
+    ): Promise<Member[]> {
+        const all: Member[] = [];
+        let cursor: string | undefined;
+        for (let page = 0; page < 20; page += 1) {
+            const res = await session.client.listMembers(conversationId, {
+                limit: 100,
+                ...(cursor !== undefined ? { cursor } : {}),
+            });
+            for (let i = 0; i < res.members.length; i += 1) {
+                const m = res.members[i];
+                if (m) all.push(m);
+            }
+            if (!res.next_cursor) break;
+            cursor = res.next_cursor;
+        }
+        return all;
+    }
+
+    private buildMembersList(
+        ctx: ActiveUserChatContext,
+        conversationId: string,
+        engineMembers: Member[],
+    ): { members: ChatMember[]; leaderIds: string[]; adminIds: string[] } {
+        const members: ChatMember[] = [];
+        const leaderIds: string[] = [];
+        const adminIds: string[] = [];
+        const byId = new Map<string, ChatMember>();
+
+        for (let i = 0; i < engineMembers.length; i += 1) {
+            const raw = engineMembers[i];
+            if (!raw) continue;
+            const parsed = parsePrincipalString(raw.principal);
+            const role: MemberRole = raw.role === 'manager' ? 'leader' : 'member';
+            const displayName =
+                parsed.kind === 'agent'
+                    ? 'Assistant'
+                    : this.resolvePrincipalName(ctx, parsed.sub);
+            const headline =
+                parsed.kind === 'agent'
+                    ? undefined
+                    : this.resolvePrincipalHeadline(ctx, parsed.sub);
+            const member: ChatMember = {
+                id: parsed.sub,
+                name: displayName,
+                ...(headline !== undefined ? { headline } : {}),
+                ...(parsed.kind === 'agent' ? { isAgent: true } : {}),
+                role,
+                joinedAt: raw.joined_at,
+            };
+            members.push(member);
+            byId.set(member.id, member);
+            if (role === 'leader') {
+                leaderIds.push(member.id);
+                adminIds.push(member.id);
+            }
+        }
+
+        ctx.membersByRoom.set(conversationId, byId);
+        return { members, leaderIds, adminIds };
+    }
+
     async listConversations(): Promise<ChatConversation[]> {
-        const response = await listChatRooms();
-        return response.rooms.map(toConversation);
+        const ctx = this.requireActiveContext();
+        const session = await this.ensureSession(ctx);
+        const page = await session.client.listConversations({ limit: 100 });
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset');
+        }
+
+        const uncachedGroupIds: string[] = [];
+        const uncachedPrincipalIds: string[] = [];
+
+        for (let i = 0; i < page.conversations.length; i += 1) {
+            const conv = page.conversations[i];
+            if (!conv) continue;
+            ctx.lastInboxByRoom.set(conv.id, conv);
+            if (conv.last_seq > (ctx.lastSeqByRoom.get(conv.id) ?? 0)) {
+                ctx.lastSeqByRoom.set(conv.id, conv.last_seq);
+            }
+            if (conv.kind === 'group' && !ctx.groupMetaCache.has(conv.id)) {
+                uncachedGroupIds.push(conv.id);
+            }
+            if (conv.kind === 'direct' && conv.peer) {
+                const parsed = parsePrincipalString(conv.peer);
+                if (parsed.kind === 'human' && !this.isPrincipalCached(ctx, parsed.sub)) {
+                    uncachedPrincipalIds.push(parsed.sub);
+                }
+            }
+            if (conv.last_message) {
+                const sender = parsePrincipalString(conv.last_message.sender);
+                if (sender.kind === 'human' && !this.isPrincipalCached(ctx, sender.sub)) {
+                    uncachedPrincipalIds.push(sender.sub);
+                }
+            }
+        }
+
+        await Promise.all([
+            this.enrichGroups(ctx, uncachedGroupIds),
+            this.enrichPrincipals(ctx, uncachedPrincipalIds),
+        ]);
+
+        const conversations = page.conversations.map((conv) =>
+            this.toConversationFromInbox(ctx, conv),
+        );
+        conversations.sort((a, b) => {
+            const aMs = a.lastMessageAt ? Date.parse(a.lastMessageAt) : 0;
+            const bMs = b.lastMessageAt ? Date.parse(b.lastMessageAt) : 0;
+            if (aMs === bMs) return a.title.localeCompare(b.title);
+            return bMs - aMs;
+        });
+        return conversations;
     }
 
     async getRoom(conversationId: string): Promise<ChatRoom> {
-        const [room, live] = await Promise.all([
-            getChatRoom(conversationId),
-            getChatLiveToken(conversationId),
+        const ctx = this.requireActiveContext();
+        const session = await this.ensureSession(ctx);
+
+        const [history, engineMembers] = await Promise.all([
+            session.client.getHistory(conversationId, { limit: DEFAULT_HISTORY_LIMIT }),
+            this.listAllEngineMembers(session, conversationId).catch(() => [] as Member[]),
         ]);
-        const names = new Map(room.members.map((member) => [member.user_id, member.name]));
-        const session = sessionFromToken(live);
-        const history = await getEngineMessages(session, conversationId, 0, 100);
-        const messages = history.messages.map((message, index) =>
-            toMessage(conversationId, message, names, index),
+
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset');
+        }
+
+        ctx.seedEngineMessagesByRoom.set(conversationId, history.messages);
+        if (history.last_seq > (ctx.lastSeqByRoom.get(conversationId) ?? 0)) {
+            ctx.lastSeqByRoom.set(conversationId, history.last_seq);
+        }
+
+        // Index all history messages first so reply_to_seq -> replyToId resolves within the page.
+        for (let i = 0; i < history.messages.length; i += 1) {
+            const m = history.messages[i];
+            if (m) this.recordMessageIndex(ctx, conversationId, m);
+        }
+
+        // Collect ONLY uncached IDs for best-effort soft-fail enrichment.
+        const uncachedPrincipalIds: string[] = [];
+        for (let i = 0; i < engineMembers.length; i += 1) {
+            const m = engineMembers[i];
+            if (!m) continue;
+            const parsed = parsePrincipalString(m.principal);
+            if (parsed.kind === 'human' && !this.isPrincipalCached(ctx, parsed.sub)) {
+                uncachedPrincipalIds.push(parsed.sub);
+            }
+        }
+        for (let i = 0; i < history.messages.length; i += 1) {
+            const msg = history.messages[i];
+            if (!msg) continue;
+            const sender = parsePrincipalString(msg.sender);
+            if (sender.kind === 'human' && !this.isPrincipalCached(ctx, sender.sub)) {
+                uncachedPrincipalIds.push(sender.sub);
+            }
+            if (msg.mentions) {
+                for (let j = 0; j < msg.mentions.length; j += 1) {
+                    const mentionRaw = msg.mentions[j];
+                    if (!mentionRaw) continue;
+                    const parsedMention = parsePrincipalString(mentionRaw);
+                    if (
+                        parsedMention.kind === 'human' &&
+                        !this.isPrincipalCached(ctx, parsedMention.sub)
+                    ) {
+                        uncachedPrincipalIds.push(parsedMention.sub);
+                    }
+                }
+            }
+        }
+
+        const inbox = ctx.lastInboxByRoom.get(conversationId);
+        const isKnownDirect = inbox?.kind === 'direct';
+        const uncachedGroupIds =
+            !isKnownDirect && !ctx.groupMetaCache.has(conversationId) ? [conversationId] : [];
+
+        if (uncachedGroupIds.length > 0 || uncachedPrincipalIds.length > 0) {
+            await Promise.all([
+                this.enrichGroups(ctx, uncachedGroupIds),
+                this.enrichPrincipals(ctx, uncachedPrincipalIds),
+            ]);
+        }
+
+        const { members, leaderIds, adminIds } = this.buildMembersList(
+            ctx,
+            conversationId,
+            engineMembers,
         );
-        const conversation = toConversation({
-            conversation_id: room.conversation_id,
-            kind: room.kind,
-            activity_id: room.activity_id,
-            title: room.title,
-            member_count: room.member_count,
-            created_at: room.created_at,
-        });
-        const last = messages[messages.length - 1];
-        conversation.lastMessage = last?.text ?? '';
-        conversation.lastMessageAt = last?.createdAt ?? conversation.lastMessageAt;
+
+        const roomMessagesMap = this.getRoomMessagesMap(ctx, conversationId);
+        for (let i = 0; i < history.messages.length; i += 1) {
+            const m = history.messages[i];
+            if (!m) continue;
+            const mapped = this.toChatMessage(ctx, conversationId, m);
+            roomMessagesMap.set(m.seq, mapped);
+        }
+
+        const activeRoom = ctx.rooms.get(conversationId);
+        if (activeRoom) {
+            activeRoom.messagesBySeq.forEach((msg, seq) => {
+                roomMessagesMap.set(seq, msg);
+            });
+            if (history.last_seq > activeRoom.lastSeq) {
+                activeRoom.lastSeq = history.last_seq;
+            }
+        }
+
+        const messages = [...roomMessagesMap.values()].sort(
+            (a, b) => (a.seq ?? 0) - (b.seq ?? 0),
+        );
+        const lastMsg = messages[messages.length - 1];
+
+        const groupMeta = ctx.groupMetaCache.get(conversationId);
+        const kind: 'group' | 'direct' = inbox
+            ? inbox.kind
+            : groupMeta
+              ? 'group'
+              : members.length === 2 && leaderIds.length === 0
+                ? 'direct'
+                : 'group';
+
+        const peerId =
+            kind === 'direct'
+                ? inbox?.peer
+                    ? parsePrincipalString(inbox.peer).sub
+                    : members.find((m) => m.id !== ctx.userId)?.id ?? null
+                : null;
+
+        const title =
+            kind === 'group'
+                ? groupMeta?.name ?? 'Group'
+                : peerId
+                  ? this.resolvePrincipalName(ctx, peerId, ctx.membersByRoom.get(conversationId))
+                  : 'Direct message';
+
+        const viewerIsManager =
+            leaderIds.includes(ctx.userId) || inbox?.role === 'manager';
+
+        const conversation: ChatConversation = {
+            id: conversationId,
+            kind,
+            title,
+            subtitle:
+                kind === 'direct'
+                    ? 'Direct message'
+                    : groupMeta?.description ||
+                      `${members.length} member${members.length === 1 ? '' : 's'}`,
+            lastMessage: lastMsg
+                ? lastMsg.recalled
+                    ? 'Message recalled'
+                    : lastMsg.text
+                : 'No messages yet',
+            lastMessageAt:
+                lastMsg?.createdAt ??
+                inbox?.last_activity_at ??
+                groupMeta?.createdAt ??
+                null,
+            lastMessageSenderId: lastMsg?.senderId ?? null,
+            unreadCount: inbox?.unread_count ?? 0,
+            assistantMode: 'off',
+            assistantPaused: false,
+            isLeader: viewerIsManager,
+            isAdmin: viewerIsManager,
+            memberCount: kind === 'direct' ? 2 : members.length,
+            activityTitles: [],
+            peerId,
+            openQuestionCount: 0,
+        };
+
+        const group: ChatGroup | null =
+            kind === 'group'
+                ? {
+                      id: conversationId,
+                      orgId: '',
+                      name: groupMeta?.name ?? 'Group',
+                      description: groupMeta?.description ?? '',
+                      memberCount: members.length,
+                      members,
+                      leaderIds,
+                      adminIds,
+                      activityIds: [],
+                      assistant: { mode: 'off', pausedUntil: null },
+                      inviteToken: '',
+                      createdAt: groupMeta?.createdAt ?? inbox?.created_at ?? '',
+                  }
+                : null;
+
         return {
             conversation,
-            group: null,
+            group,
             messages,
             activities: [],
             knowledge: [],
@@ -154,140 +1254,741 @@ export class ApiChatRepository implements ChatRepository {
         };
     }
 
+    async enterRoom(conversationId: string): Promise<void> {
+        const ctx = this.requireActiveContext();
+        if (ctx.rooms.has(conversationId)) {
+            return;
+        }
+        const inFlight = ctx.enteringRooms.get(conversationId);
+        if (inFlight) {
+            return inFlight;
+        }
+
+        const boundEpoch = ctx.authEpoch;
+        const enterPromise = (async (): Promise<void> => {
+            const session = await this.ensureSession(ctx);
+            if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) {
+                throw new DisposedError('Chat session was reset');
+            }
+            if (ctx.rooms.has(conversationId)) {
+                return;
+            }
+
+            const roomMessagesMap = this.getRoomMessagesMap(ctx, conversationId);
+            const seedEngineMessages = ctx.seedEngineMessagesByRoom.get(conversationId);
+
+            let storedCursor: number | null | 'error' = null;
+            try {
+                storedCursor = await this.cursorStore.load(
+                    cursorStorageKey(ctx.userId, conversationId),
+                );
+            } catch {
+                storedCursor = 'error';
+            }
+            if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) {
+                return;
+            }
+            if (ctx.rooms.has(conversationId)) {
+                return;
+            }
+
+            const readSeqSyncer = session.createReadSeqSyncer(conversationId, {
+                onAck: () => {
+                    if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
+                    this.emit({ type: 'conversation-changed', conversationId });
+                },
+                onError: () => {
+                    // Handled internally by ReadSeqSyncer retry/terminal logic.
+                },
+            });
+
+            const knownReadSeq = ctx.lastInboxByRoom.get(conversationId)?.read_seq ?? 0;
+            if (knownReadSeq > 0) {
+                readSeqSyncer.noteServerReadSeq(knownReadSeq);
+            }
+
+            const roomState: RoomRuntimeState = {
+                conversationId,
+                roomSyncer: null as unknown as RoomSyncer,
+                readSeqSyncer,
+                messagesBySeq: new Map(roomMessagesMap),
+                lastSeq: ctx.lastSeqByRoom.get(conversationId) ?? 0,
+                degraded: false,
+            };
+
+            const syncerOptions: Parameters<MessagingSession['createRoomSyncer']>[1] = {
+                onMessage: (engineMsg) => {
+                    if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
+                    const existing = roomState.messagesBySeq.get(engineMsg.seq);
+                    const mapped = this.toChatMessage(ctx, conversationId, engineMsg);
+                    roomState.messagesBySeq.set(engineMsg.seq, mapped);
+                    roomMessagesMap.set(engineMsg.seq, mapped);
+                    if (engineMsg.seq > roomState.lastSeq) {
+                        roomState.lastSeq = engineMsg.seq;
+                    }
+                    const unchanged =
+                        existing !== undefined &&
+                        existing.id === mapped.id &&
+                        existing.recalled === mapped.recalled &&
+                        existing.text === mapped.text;
+                    if (!unchanged) {
+                        this.emit({
+                            type: mapped.recalled ? 'message-recalled' : 'message',
+                            conversationId,
+                            message: mapped,
+                        });
+                        this.emit({ type: 'conversation-changed', conversationId });
+                    }
+                },
+                onRedaction: (tombstoneMsg) => {
+                    if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
+                    const existing = roomState.messagesBySeq.get(tombstoneMsg.seq);
+                    const mapped = this.toChatMessage(ctx, conversationId, tombstoneMsg);
+                    roomState.messagesBySeq.set(tombstoneMsg.seq, mapped);
+                    roomMessagesMap.set(tombstoneMsg.seq, mapped);
+                    const unchanged =
+                        existing !== undefined &&
+                        existing.recalled === true &&
+                        existing.redactedAt === mapped.redactedAt;
+                    if (!unchanged) {
+                        this.emit({
+                            type: 'message-recalled',
+                            conversationId,
+                            message: mapped,
+                        });
+                        this.emit({ type: 'conversation-changed', conversationId });
+                    }
+                },
+                onDegraded: (info) => {
+                    if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
+                    roomState.degraded = true;
+                    this.emit({
+                        type: 'room-degraded',
+                        conversationId,
+                        reason: info.reason,
+                    });
+                },
+                onError: () => {
+                    // Non-fatal sync observer; RoomSyncer handles backoff/recovery internally.
+                },
+            };
+
+            const seedOpts =
+                storedCursor === null && seedEngineMessages && seedEngineMessages.length > 0
+                    ? {
+                          cursor: seedEngineMessages.reduce(
+                              (max, item) => (item.seq > max ? item.seq : max),
+                              0,
+                          ),
+                          seedMessages: seedEngineMessages,
+                      }
+                    : {};
+
+            const roomSyncer = session.createRoomSyncer(conversationId, {
+                ...syncerOptions,
+                ...seedOpts,
+            });
+            roomState.roomSyncer = roomSyncer;
+            ctx.rooms.set(conversationId, roomState);
+
+            await roomSyncer.start();
+        })();
+
+        ctx.enteringRooms.set(conversationId, enterPromise);
+        try {
+            await enterPromise;
+        } finally {
+            if (ctx.enteringRooms.get(conversationId) === enterPromise) {
+                ctx.enteringRooms.delete(conversationId);
+            }
+        }
+    }
+
+    async exitRoom(conversationId: string): Promise<void> {
+        const ctx = this.activeCtx;
+        if (!ctx) return;
+        const roomState = ctx.rooms.get(conversationId);
+        if (!roomState) return;
+        ctx.rooms.delete(conversationId);
+        roomState.roomSyncer.stop();
+        try {
+            await roomState.readSeqSyncer.stop();
+        } catch {
+            // Best-effort read-state flush on room exit.
+        }
+    }
+
     async sendMessage(input: SendMessageInput): Promise<ChatMessage> {
-        const live = await getChatLiveToken(input.conversationId);
-        const session = sessionFromToken(live);
-        const clientKey = `cams-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-        const response = await sendEngineMessage(
-            session,
-            input.conversationId,
-            input.text,
-            clientKey,
+        const text = input.text.trim();
+        if (!text) {
+            throw new Error('Write a message first.');
+        }
+        const ctx = this.requireActiveContext();
+        const session = await this.ensureSession(ctx);
+
+        const seqById = this.getSeqByIdMap(ctx, input.conversationId);
+        const replyToSeq =
+            input.replyToId !== undefined ? seqById.get(input.replyToId) : undefined;
+        const mentions = extractHumanMentionPrincipals(
+            text,
+            ctx.membersByRoom.get(input.conversationId),
         );
-        return toMessage(input.conversationId, response, new Map(), 0);
+
+        const sent = await session.client.sendMessage(input.conversationId, {
+            client_key: newClientKey('msg'),
+            text,
+            ...(replyToSeq !== undefined ? { reply_to_seq: replyToSeq } : {}),
+            ...(mentions.length > 0 ? { mentions } : {}),
+        });
+
+        const mapped = this.toChatMessage(ctx, input.conversationId, sent);
+        this.getRoomMessagesMap(ctx, input.conversationId).set(sent.seq, mapped);
+
+        const roomState = ctx.rooms.get(input.conversationId);
+        if (roomState) {
+            roomState.messagesBySeq.set(sent.seq, mapped);
+            if (sent.seq > roomState.lastSeq) {
+                roomState.lastSeq = sent.seq;
+            }
+            roomState.roomSyncer.recordSentMessage(sent);
+            roomState.readSeqSyncer.noteServerReadSeq(sent.seq);
+        }
+
+        this.emit({
+            type: 'message',
+            conversationId: input.conversationId,
+            message: mapped,
+        });
+        this.emit({
+            type: 'conversation-changed',
+            conversationId: input.conversationId,
+        });
+        return mapped;
     }
 
-    async markRead(): Promise<void> {
-        // Read receipts are owned by the messaging service, not this adapter.
+    async recallMessage(conversationId: string, messageId: string): Promise<ChatMessage> {
+        const ctx = this.requireActiveContext();
+        const session = await this.ensureSession(ctx);
+
+        const seq = this.getSeqByIdMap(ctx, conversationId).get(messageId);
+        if (seq === undefined) {
+            throw new Error('Message sequence not found for recall.');
+        }
+
+        const redacted = await session.client.redactMessage(conversationId, seq);
+        const mapped = this.toChatMessage(ctx, conversationId, redacted);
+        this.getRoomMessagesMap(ctx, conversationId).set(redacted.seq, mapped);
+
+        const roomState = ctx.rooms.get(conversationId);
+        if (roomState) {
+            roomState.messagesBySeq.set(redacted.seq, mapped);
+        }
+
+        this.emit({
+            type: 'message-recalled',
+            conversationId,
+            message: mapped,
+        });
+        this.emit({
+            type: 'conversation-changed',
+            conversationId,
+        });
+        return mapped;
     }
 
-    getGroupDetail(): Promise<ChatGroupDetail> {
-        return unavailable('The leader panel');
+    async markRead(conversationId: string): Promise<void> {
+        const ctx = this.requireActiveContext();
+        const session = await this.ensureSession(ctx);
+
+        const roomState = ctx.rooms.get(conversationId);
+        const lastSeq = Math.max(
+            ctx.lastSeqByRoom.get(conversationId) ?? 0,
+            roomState?.lastSeq ?? 0,
+            ctx.lastInboxByRoom.get(conversationId)?.last_seq ?? 0,
+        );
+        if (lastSeq <= 0) {
+            return;
+        }
+
+        if (roomState) {
+            roomState.readSeqSyncer.markRead(lastSeq);
+            return;
+        }
+
+        await session.client.markRead(conversationId, lastSeq);
+        this.emit({ type: 'conversation-changed', conversationId });
     }
+
+    async loadOlderMessages(
+        conversationId: string,
+        beforeSeq: number,
+    ): Promise<ChatMessage[]> {
+        if (!Number.isSafeInteger(beforeSeq) || beforeSeq <= 1) {
+            return [];
+        }
+        const ctx = this.requireActiveContext();
+        const session = await this.ensureSession(ctx);
+        const history = await session.client.getHistory(conversationId, {
+            before: beforeSeq,
+            limit: DEFAULT_HISTORY_LIMIT,
+        });
+
+        for (let i = 0; i < history.messages.length; i += 1) {
+            const m = history.messages[i];
+            if (m) this.recordMessageIndex(ctx, conversationId, m);
+        }
+
+        const roomMessagesMap = this.getRoomMessagesMap(ctx, conversationId);
+        const roomState = ctx.rooms.get(conversationId);
+        const mapped = history.messages.map((m) => {
+            const item = this.toChatMessage(ctx, conversationId, m);
+            roomMessagesMap.set(m.seq, item);
+            if (roomState) {
+                roomState.messagesBySeq.set(m.seq, item);
+            }
+            return item;
+        });
+        mapped.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+        return mapped;
+    }
+
+    async searchUsers(query: string): Promise<ChatUser[]> {
+        const trimmed = query.trim();
+        if (!trimmed) return [];
+        const ctx = this.requireActiveContext();
+        const res = await this.coreApi.searchMessagingPrincipals(trimmed, 20, true);
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            return [];
+        }
+        let updated = false;
+        const users: ChatUser[] = [];
+        for (let i = 0; i < res.principals.length; i += 1) {
+            const p = res.principals[i];
+            if (!p) continue;
+            this.cachePrincipalProfile(ctx, p);
+            updated = true;
+            users.push({
+                id: p.id,
+                name: p.display_name,
+                ...(p.org ? { headline: p.org } : {}),
+            });
+        }
+        if (updated) {
+            this.persistUserCache(ctx);
+        }
+        return users;
+    }
+
+    async openDirectConversation(userId: string): Promise<ChatConversation> {
+        const ctx = this.requireActiveContext();
+        const res = await this.coreApi.openDirectMessage(userId);
+        this.cachePrincipalProfile(ctx, res.peer);
+        this.persistUserCache(ctx);
+
+        this.emit({ type: 'conversation-changed', conversationId: res.conversation_id });
+        return {
+            id: res.conversation_id,
+            kind: 'direct',
+            title: res.peer.display_name,
+            subtitle: 'Direct message',
+            lastMessage: 'No messages yet',
+            lastMessageAt: null,
+            lastMessageSenderId: null,
+            unreadCount: 0,
+            assistantMode: 'off',
+            assistantPaused: false,
+            isLeader: false,
+            isAdmin: false,
+            memberCount: 2,
+            activityTitles: [],
+            peerId: res.peer.id,
+            openQuestionCount: 0,
+        };
+    }
+
+    async createGroup(input: CreateGroupInput): Promise<ChatConversation> {
+        const name = input.name.trim();
+        if (name.length < 2) {
+            throw new Error('Give the group a name.');
+        }
+        const ctx = this.requireActiveContext();
+        const clientKey = newClientKey('grp');
+        const created = await this.coreApi.createMessagingGroup({
+            name,
+            description: input.description.trim(),
+            client_key: clientKey,
+        });
+
+        ctx.groupMetaCache.set(created.conversation_id, {
+            conversationId: created.conversation_id,
+            name: created.name,
+            description: created.description ?? '',
+            createdAt: created.created_at,
+        });
+        this.persistUserCache(ctx);
+        this.emit({ type: 'conversation-changed', conversationId: created.conversation_id });
+
+        return {
+            id: created.conversation_id,
+            kind: 'group',
+            title: created.name,
+            subtitle: created.description || '1 member',
+            lastMessage: 'No messages yet',
+            lastMessageAt: created.created_at,
+            lastMessageSenderId: null,
+            unreadCount: 0,
+            assistantMode: 'off',
+            assistantPaused: false,
+            isLeader: true,
+            isAdmin: true,
+            memberCount: 1,
+            activityTitles: [],
+            peerId: null,
+            openQuestionCount: 0,
+        };
+    }
+
+    async getGroupDetail(conversationId: string): Promise<ChatGroupDetail> {
+        const ctx = this.requireActiveContext();
+        const session = await this.ensureSession(ctx);
+
+        const [engineMembers, coreDetail] = await Promise.all([
+            this.listAllEngineMembers(session, conversationId),
+            this.coreApi
+                .getMessagingGroupDetail(conversationId)
+                .catch((): MessagingGroupDetailResponse | null => null),
+        ]);
+
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset');
+        }
+
+        if (coreDetail) {
+            ctx.groupMetaCache.set(conversationId, {
+                conversationId,
+                name: coreDetail.name,
+                description: coreDetail.description ?? '',
+                createdAt: coreDetail.created_at,
+            });
+            this.persistUserCache(ctx);
+        }
+
+        const memberIds: string[] = [];
+        for (let i = 0; i < engineMembers.length; i += 1) {
+            const m = engineMembers[i];
+            if (!m) continue;
+            const parsed = parsePrincipalString(m.principal);
+            if (parsed.kind === 'human') {
+                memberIds.push(parsed.sub);
+            }
+        }
+        await this.enrichPrincipals(ctx, memberIds);
+
+        const { members, leaderIds, adminIds } = this.buildMembersList(
+            ctx,
+            conversationId,
+            engineMembers,
+        );
+        const cachedMeta = ctx.groupMetaCache.get(conversationId);
+        const name = coreDetail?.name ?? cachedMeta?.name ?? 'Group';
+        const description = coreDetail?.description ?? cachedMeta?.description ?? '';
+        const createdAt = coreDetail?.created_at ?? cachedMeta?.createdAt ?? '';
+        const memberCount = coreDetail?.member_count ?? members.length;
+        const isManager =
+            coreDetail !== null
+                ? coreDetail.caller_role === 'manager'
+                : leaderIds.includes(ctx.userId);
+
+        const group: ChatGroup = {
+            id: conversationId,
+            orgId: '',
+            name,
+            description,
+            memberCount,
+            members,
+            leaderIds,
+            adminIds,
+            activityIds: [],
+            assistant: { mode: 'off', pausedUntil: null },
+            inviteToken: coreDetail?.active_invite?.code ?? '',
+            inviteMaxUses: coreDetail?.active_invite?.max_uses ?? null,
+            inviteUseCount: coreDetail?.active_invite?.use_count ?? 0,
+            createdAt,
+        };
+
+        const inbox = ctx.lastInboxByRoom.get(conversationId);
+        const conversation: ChatConversation = {
+            id: conversationId,
+            kind: 'group',
+            title: name,
+            subtitle: description || `${memberCount} member${memberCount === 1 ? '' : 's'}`,
+            lastMessage:
+                inbox?.last_message?.redacted_at !== undefined
+                    ? 'Message recalled'
+                    : inbox?.last_message?.text ?? 'No messages yet',
+            lastMessageAt: inbox?.last_activity_at ?? createdAt ?? null,
+            lastMessageSenderId: inbox?.last_message
+                ? parsePrincipalString(inbox.last_message.sender).sub
+                : null,
+            unreadCount: inbox?.unread_count ?? 0,
+            assistantMode: 'off',
+            assistantPaused: false,
+            isLeader: isManager,
+            isAdmin: isManager,
+            memberCount,
+            activityTitles: [],
+            peerId: null,
+            openQuestionCount: 0,
+        };
+
+        return {
+            conversation,
+            group,
+            assistantActivityTitles: [],
+            coveredActivities: [],
+            knowledge: [],
+            openQuestions: [],
+            conflicts: [],
+            linkableActivities: [],
+            viewer: this.getViewer(),
+        };
+    }
+
+    async getInvitePreview(token: string): Promise<ChatInvitePreview | null> {
+        const code = extractInviteCode(token);
+        if (!code) return null;
+        try {
+            const res = await this.coreApi.getMessagingInvitePreview(code);
+            return {
+                token: res.code,
+                conversationId: res.conversation_id ?? '',
+                groupName: res.group_name,
+                description: res.description,
+                memberCount: res.member_count,
+                activityTitles: [],
+                leaderNames: res.manager_names,
+                alreadyMember: res.already_member,
+                assistantMode: 'off',
+            };
+        } catch (error) {
+            if (isHttpStatus(error, 404)) {
+                return null;
+            }
+            throw error;
+        }
+    }
+
+    async joinGroup(token: string): Promise<ChatConversation> {
+        const code = extractInviteCode(token);
+        if (!code) {
+            throw new Error('This invitation is no longer valid.');
+        }
+        const ctx = this.requireActiveContext();
+        const res = await this.coreApi.redeemMessagingInvite(code);
+
+        const nowIso = new Date(this.clock.wallNowMs()).toISOString();
+        ctx.groupMetaCache.set(res.conversation_id, {
+            conversationId: res.conversation_id,
+            name: res.name,
+            description: res.description ?? '',
+            createdAt: nowIso,
+        });
+        this.persistUserCache(ctx);
+        this.emit({ type: 'conversation-changed', conversationId: res.conversation_id });
+
+        return {
+            id: res.conversation_id,
+            kind: 'group',
+            title: res.name,
+            subtitle: res.description || 'Group chat',
+            lastMessage: 'No messages yet',
+            lastMessageAt: nowIso,
+            lastMessageSenderId: null,
+            unreadCount: 0,
+            assistantMode: 'off',
+            assistantPaused: false,
+            isLeader: false,
+            isAdmin: false,
+            memberCount: 0,
+            activityTitles: [],
+            peerId: null,
+            openQuestionCount: 0,
+        };
+    }
+
+    async regenerateInvite(
+        conversationId: string,
+        maxUses: number | null = null,
+    ): Promise<ChatInviteSummary> {
+        const res = await this.coreApi.createMessagingGroupInvite(conversationId, maxUses);
+        this.emit({ type: 'conversation-changed', conversationId });
+        return {
+            code: res.code,
+            maxUses: res.max_uses,
+            useCount: res.use_count,
+        };
+    }
+
+    async revokeInvite(conversationId: string): Promise<void> {
+        await this.coreApi.revokeMessagingGroupInvite(conversationId);
+        this.emit({ type: 'conversation-changed', conversationId });
+    }
+
+    async addLeader(conversationId: string, userId: string): Promise<void> {
+        await this.coreApi.setMessagingGroupMemberRole(conversationId, userId, 'manager');
+        this.emit({ type: 'conversation-changed', conversationId });
+    }
+
+    async removeLeader(conversationId: string, userId: string): Promise<void> {
+        await this.coreApi.setMessagingGroupMemberRole(conversationId, userId, 'member');
+        this.emit({ type: 'conversation-changed', conversationId });
+    }
+
+    async leaveGroup(conversationId: string): Promise<void> {
+        const ctx = this.requireActiveContext();
+        const session = await this.ensureSession(ctx);
+        await session.client.leaveGroup(conversationId);
+        await this.exitRoom(conversationId);
+        this.evictRoomState(ctx, conversationId, false);
+        this.emit({ type: 'conversation-changed', conversationId });
+    }
+
+    async deleteGroup(conversationId: string): Promise<void> {
+        const ctx = this.requireActiveContext();
+        // Group deletion MUST route through Core so human tokens never carry
+        // `conversations:delete` and Core atomically revokes invites/tombstones metadata.
+        try {
+            await this.coreApi.deleteMessagingGroup(conversationId);
+        } catch (error) {
+            if (!isHttpStatus(error, 404)) {
+                throw error;
+            }
+        }
+        await this.exitRoom(conversationId);
+        this.evictRoomState(ctx, conversationId, true);
+        this.persistUserCache(ctx);
+        this.emit({ type: 'conversation-changed', conversationId });
+    }
+
+    private evictRoomState(
+        ctx: ActiveUserChatContext,
+        conversationId: string,
+        evictGroupMeta: boolean,
+    ): void {
+        ctx.lastInboxByRoom.delete(conversationId);
+        ctx.membersByRoom.delete(conversationId);
+        ctx.roomMessagesByRoom.delete(conversationId);
+        ctx.seedEngineMessagesByRoom.delete(conversationId);
+        ctx.seqByIdByRoom.delete(conversationId);
+        ctx.idBySeqByRoom.delete(conversationId);
+        ctx.lastSeqByRoom.delete(conversationId);
+        if (evictGroupMeta) {
+            ctx.groupMetaCache.delete(conversationId);
+        }
+    }
+
+    // --- Non-engine AI / leader-panel / activity methods (graceful no-ops for F7.2b) ---
 
     async listEditableActivities(): Promise<ChatActivity[]> {
+        // TODO(F8): Wire activity-linked group assistant APIs when durable AI consumer lands.
         return [];
     }
 
-    async getActivity(): Promise<ChatActivity | null> {
+    async getActivity(_activityId: number): Promise<ChatActivity | null> {
+        // TODO(F8): Wire activity lookup when activity-linked chat assistant is enabled.
         return null;
     }
 
     async listLedGroups(): Promise<ChatConversation[]> {
+        // TODO(F8): Wire leader knowledge saving targets once AI assistant APIs exist.
         return [];
     }
 
-    createGroup(): Promise<ChatConversation> {
-        return unavailable('Creating groups');
+    async updateAssistantSettings(
+        _conversationId: string,
+        _input: AssistantSettingsInput,
+    ): Promise<void> {
+        // TODO(F8): Assistant settings remain mock-only until F8 AI consumer integration.
     }
 
-    getInvitePreview(): Promise<ChatInvitePreview | null> {
-        return unavailable('Invite previews');
+    async linkActivity(_conversationId: string, _activityId: number): Promise<void> {
+        // TODO(F8): Activity linking is decoupled from F7.2b generic messaging groups.
     }
 
-    joinGroup(): Promise<ChatConversation> {
-        return unavailable('Joining by invite link');
+    async unlinkActivity(_conversationId: string, _activityId: number): Promise<void> {
+        // TODO(F8): Activity linking is decoupled from F7.2b generic messaging groups.
     }
 
-    leaveGroup(): Promise<void> {
-        return unavailable('Leaving groups');
+    async addKnowledge(_conversationId: string, _input: KnowledgeInput): Promise<void> {
+        // TODO(F8): Knowledge management remains mock-only until F8.
     }
 
-    deleteGroup(): Promise<void> {
-        return unavailable('Deleting groups');
+    async updateKnowledge(
+        _conversationId: string,
+        _knowledgeId: string,
+        _input: KnowledgeInput,
+    ): Promise<void> {
+        // TODO(F8): Knowledge management remains mock-only until F8.
     }
 
-    addLeader(): Promise<void> {
-        return unavailable('Managing leaders');
+    async removeKnowledge(_conversationId: string, _knowledgeId: string): Promise<void> {
+        // TODO(F8): Knowledge management remains mock-only until F8.
     }
 
-    removeLeader(): Promise<void> {
-        return unavailable('Managing leaders');
+    async resolveConflict(
+        _conversationId: string,
+        _questionId: string,
+        _input: ResolveConflictInput,
+    ): Promise<void> {
+        // TODO(F8): Conflict resolution remains mock-only until F8.
     }
 
-    updateAssistantSettings(): Promise<void> {
-        return unavailable('Assistant settings');
-    }
-
-    linkActivity(): Promise<void> {
-        return unavailable('Linking activities');
-    }
-
-    unlinkActivity(): Promise<void> {
-        return unavailable('Linking activities');
-    }
-
-    addKnowledge(): Promise<void> {
-        return unavailable('Knowledge management');
-    }
-
-    updateKnowledge(): Promise<void> {
-        return unavailable('Knowledge management');
-    }
-
-    removeKnowledge(): Promise<void> {
-        return unavailable('Knowledge management');
-    }
-
-    resolveConflict(): Promise<void> {
-        return unavailable('Conflict resolution');
-    }
-
-    dismissOpenQuestion(): Promise<void> {
-        return unavailable('Open questions');
+    async dismissOpenQuestion(_conversationId: string, _questionId: string): Promise<void> {
+        // TODO(F8): Open questions remain mock-only until F8.
     }
 
     async listLeaderNotifications(): Promise<LeaderNotification[]> {
+        // TODO(F8): Leader escalation notifications remain mock-only until F8.
         return [];
     }
 
-    async dismissLeaderNotification(): Promise<void> {
-        // No-op until the AI API is connected.
+    async dismissLeaderNotification(_notificationId: string): Promise<void> {
+        // TODO(F8): Leader escalation notifications remain mock-only until F8.
     }
 
-    draftReply(): Promise<DraftReply> {
-        return unavailable('Draft reply');
+    async draftReply(_conversationId: string, _messageId: string): Promise<DraftReply> {
+        // TODO(F8): Assistant draft replies remain mock-only until F8.
+        return { text: '', sourceLabel: '' };
     }
 
-    async openActivityGroup(activityId: number): Promise<ChatConversation | null> {
-        try {
-            return toConversation(await openActivityChatRoom(activityId));
-        } catch {
-            return null;
-        }
+    async openActivityGroup(_activityId: number): Promise<ChatConversation | null> {
+        // TODO(F8): Activity-bound groups are decoupled in F7.2b.
+        return null;
     }
 
-    async getActivityGroupPreview(): Promise<ActivityGroupPreview | null> {
+    async getActivityGroupPreview(_activityId: number): Promise<ActivityGroupPreview | null> {
+        // TODO(F8): Activity-bound groups are decoupled in F7.2b.
         return null;
     }
 
     async createGroupForActivity(
-        activityId: number,
-        _title: string,
+        _activityId: number,
+        title: string,
         _leaderIds: string[],
     ): Promise<ChatConversation> {
-        return toConversation(await openActivityChatRoom(activityId));
+        // TODO(F8): Activity linking is decoupled in F7.2b; create a standalone group instead.
+        return this.createGroup({
+            name: title,
+            description: '',
+            activityIds: [],
+        });
     }
 
     async resetDemoData(): Promise<void> {
-        // Live data has nothing to reset.
+        // Live mode has no demo data to reset.
     }
 
-    subscribe(_listener: ChatRepositoryListener): () => void {
-        return () => undefined;
-    }
-
-    async setViewerRole(): Promise<void> {
-        // The live adapter always uses the signed-in account.
+    async setViewerRole(_role: ChatViewerRole): Promise<void> {
+        // Live mode always reflects the authenticated user.
     }
 }
