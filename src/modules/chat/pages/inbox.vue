@@ -239,6 +239,14 @@ function preview(conversation: ChatConversation): string {
 }
 
 function groupMeta(conversation: ChatConversation): string {
+  const activities = conversation.activityTitles.length
+    ? ` · ${conversation.activityTitles.join(' · ')}`
+    : '';
+  // Live inbox rows load before a room is opened; the Engine inbox does not
+  // include a member count, so avoid rendering a misleading "0 members".
+  if (conversation.memberCount <= 0) {
+    return `Group chat${activities}`;
+  }
   const memberLabel = `${conversation.memberCount} ${
     conversation.memberCount === 1 ? 'member' : 'members'
   }`;
@@ -248,9 +256,6 @@ function groupMeta(conversation: ChatConversation): string {
   ) {
     return memberLabel;
   }
-  const activities = conversation.activityTitles.length
-    ? ` · ${conversation.activityTitles.join(' · ')}`
-    : '';
   return `${memberLabel}${activities}`;
 }
 

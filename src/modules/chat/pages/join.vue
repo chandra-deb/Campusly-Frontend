@@ -142,11 +142,14 @@ onLoad((query) => {
             <text class="join-stat-value">{{ preview.memberCount }}</text>
             <text class="join-stat-label">{{ preview.memberCount === 1 ? 'member' : 'members' }}</text>
           </view>
-          <view class="join-divider" />
-          <view class="join-stat">
-            <text class="join-stat-value">{{ preview.activityTitles.length }}</text>
-            <text class="join-stat-label">{{ preview.activityTitles.length === 1 ? 'activity' : 'activities' }}</text>
-          </view>
+          <!-- TODO(F8): re-enable activity capacity stat when activity-linked groups return -->
+          <template v-if="isMock">
+            <view class="join-divider" />
+            <view class="join-stat">
+              <text class="join-stat-value">{{ preview.activityTitles.length }}</text>
+              <text class="join-stat-label">{{ preview.activityTitles.length === 1 ? 'activity' : 'activities' }}</text>
+            </view>
+          </template>
           <!-- TODO(F8): re-enable assistant capacity stat when AI consumer ships -->
           <template v-if="isMock">
             <view class="join-divider" />
