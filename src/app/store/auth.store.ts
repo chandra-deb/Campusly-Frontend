@@ -1,6 +1,13 @@
 import { computed, ref } from 'vue';
 import { rememberWebpushrUser } from '@/app/core/services/webpushr.service';
-import { clearTokens, getTokens, hydrateTokensFromStorage, saveTokens } from '@/app/core/services/token.service';
+import {
+    clearTokens,
+    getStoredUserId,
+    getTokens,
+    hydrateTokensFromStorage,
+    saveTokens,
+} from '@/app/core/services/token.service';
+import { notifyAuthSessionChange } from '@/app/core/services/session-lifecycle.service';
 import { clearPendingVerification, getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
 import { removePresidentShortcut } from '@/app/core/services/president-shortcut.service';
 import { isSessionInvalidError } from '@/app/core/utils/session-errors';
@@ -33,7 +40,9 @@ async function login(email: string, password: string): Promise<void> {
         tokenType: response.token_type ?? 'bearer',
     };
 
+    const prevUserId = user.value?.id ?? getStoredUserId();
     saveTokens(session);
+    const nextUserId = getStoredUserId();
     clearPendingVerification();
     removePresidentShortcut();
     hydrationGeneration += 1;
@@ -43,6 +52,11 @@ async function login(email: string, password: string): Promise<void> {
     user.value = null;
     sessionHydrationError.value = null;
     rememberWebpushrUser(null);
+    notifyAuthSessionChange({
+        type: 'login',
+        prevUserId,
+        nextUserId,
+    });
 }
 
 async function registerStudent(payload: RegisterStudentRequest): Promise<ApiMessageResponse> {
@@ -118,6 +132,7 @@ function retrySessionHydration(): Promise<boolean> {
 }
 
 function logout(): void {
+    const prevUserId = user.value?.id ?? getStoredUserId();
     hydrationGeneration += 1;
     inFlightHydration = null;
     isHydratingSession.value = false;
@@ -128,6 +143,11 @@ function logout(): void {
     user.value = null;
     sessionHydrationError.value = null;
     rememberWebpushrUser(null);
+    notifyAuthSessionChange({
+        type: 'logout',
+        prevUserId,
+        nextUserId: null,
+    });
 }
 
 export function useAuthStore() {

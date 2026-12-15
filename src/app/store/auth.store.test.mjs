@@ -28,11 +28,13 @@ const tokens = {
 };
 const tokenService = {
   currentTokens: null,
+  currentUserId: null,
   clearCalls: 0,
   getTokens() { return tokenService.currentTokens; },
+  getStoredUserId() { return tokenService.currentUserId; },
   hydrateTokensFromStorage: () => null,
   saveTokens(tokens) { tokenService.currentTokens = tokens; },
-  clearTokens() { tokenService.currentTokens = null; tokenService.clearCalls++; },
+  clearTokens() { tokenService.currentTokens = null; tokenService.currentUserId = null; tokenService.clearCalls++; },
 };
 const pendingVerification = {
   getPendingVerificationStatus: () => ({ hasRecord: false }),
@@ -56,6 +58,7 @@ function loadTs(relativePath) {
   return loaded.exports;
 }
 const sessionErrors = loadTs('../core/utils/session-errors.ts');
+const sessionLifecycle = loadTs('../core/services/session-lifecycle.service.ts');
 
 const source = readFileSync(new URL('./auth.store.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -65,6 +68,7 @@ const module = { exports: {} };
 new Function('require', 'module', 'exports', compiled)((specifier) => {
   if (specifier === 'vue') return Vue;
   if (specifier === '@/app/core/services/token.service') return tokenService;
+  if (specifier === '@/app/core/services/session-lifecycle.service') return sessionLifecycle;
   if (specifier === '@/app/core/services/pending-verification.service') return pendingVerification;
   if (specifier === '@/app/data/api/auth.api') return tokens;
   if (specifier === '@/app/core/services/webpushr.service') return webpushr;
