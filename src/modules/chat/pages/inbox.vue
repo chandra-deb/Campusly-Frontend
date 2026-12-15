@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
+import { computed, onUnmounted, ref } from 'vue';
+import { onPullDownRefresh, onShow, onUnload } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import type {
   ChatConversation,
+  ChatUser,
   ChatViewerRole,
   LeaderNotification,
 } from '../models/chat.types';
@@ -12,6 +13,7 @@ import { CHAT_DATA_SOURCE } from '../data/chat.config';
 import { useChatSession } from '../data/chat.session';
 import { formatConversationTime } from '../utils/chat-time';
 import ChatAvatar from '../components/chat-avatar.vue';
+import ChatSheet from '../components/chat-sheet.vue';
 import RoleSwitchSheet from '../components/role-switch-sheet.vue';
 
 const repo = getChatRepository();
@@ -28,6 +30,19 @@ const filter = ref<'all' | 'group' | 'direct'>('all');
 const showRoles = ref(false);
 const switching = ref(false);
 const resetting = ref(false);
+const showNewMessage = ref(false);
+const userQuery = ref('');
+const userResults = ref<ChatUser[]>([]);
+const userSearching = ref(false);
+const userSearchError = ref('');
+const openingUserId = ref('');
+
+let unsubscribe: (() => void) | null = null;
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+let userSearchSeq = 0;
+let listRefreshInFlight = false;
+let listRefreshQueued = false;
 
 const roleLabel = computed(() => session.meta.value?.label ?? 'Student');
 const viewer = computed(() => session.viewer.value);
@@ -70,7 +85,7 @@ async function load(stopRefresh = false) {
   try {
     const [items, alerts] = await Promise.all([
       repo.listConversations(),
-      repo.listLeaderNotifications(),
+      isMock ? repo.listLeaderNotifications() : Promise.resolve<LeaderNotification[]>([]),
     ]);
     conversations.value = items;
     notifications.value = alerts;
@@ -81,6 +96,137 @@ async function load(stopRefresh = false) {
     loading.value = false;
     refreshing.value = false;
     if (stopRefresh) uni.stopPullDownRefresh();
+  }
+}
+
+function scheduleListRefresh() {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    void refreshList();
+  }, 120);
+}
+
+async function refreshList() {
+  if (refreshing.value || listRefreshInFlight) {
+    listRefreshQueued = true;
+    return;
+  }
+  listRefreshInFlight = true;
+  try {
+    const [items, alerts] = await Promise.all([
+      repo.listConversations(),
+      isMock ? repo.listLeaderNotifications() : Promise.resolve<LeaderNotification[]>([]),
+    ]);
+    conversations.value = items;
+    notifications.value = alerts;
+    errorMessage.value = '';
+  } catch {
+    // Background refresh is best-effort; keep the current list visible.
+  } finally {
+    listRefreshInFlight = false;
+    if (listRefreshQueued) {
+      listRefreshQueued = false;
+      scheduleListRefresh();
+    }
+  }
+}
+
+function subscribe() {
+  if (unsubscribe) return;
+  unsubscribe = repo.subscribe((event) => {
+    if (
+      event.type === 'message' ||
+      event.type === 'message-recalled' ||
+      event.type === 'conversation-changed' ||
+      event.type === 'notification'
+    ) {
+      scheduleListRefresh();
+    }
+  });
+}
+
+function clearSearchTimer() {
+  if (searchTimer) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+  }
+}
+
+function openNewMessage() {
+  userQuery.value = '';
+  userResults.value = [];
+  userSearching.value = false;
+  userSearchError.value = '';
+  openingUserId.value = '';
+  clearSearchTimer();
+  showNewMessage.value = true;
+}
+
+function closeNewMessage() {
+  clearSearchTimer();
+  userSearchSeq += 1;
+  userSearching.value = false;
+  showNewMessage.value = false;
+}
+
+function onNewMessageQueryInput(event: unknown) {
+  const detail = (event as { detail?: { value?: string } }).detail;
+  userQuery.value = detail?.value ?? '';
+  scheduleUserSearch();
+}
+
+function scheduleUserSearch() {
+  clearSearchTimer();
+  const query = userQuery.value.trim();
+  if (!query) {
+    userSearchSeq += 1;
+    userResults.value = [];
+    userSearching.value = false;
+    userSearchError.value = '';
+    return;
+  }
+  userSearching.value = true;
+  userSearchError.value = '';
+  userResults.value = [];
+  const seq = ++userSearchSeq;
+  searchTimer = setTimeout(() => {
+    searchTimer = null;
+    void runUserSearch(query, seq);
+  }, 300);
+}
+
+async function runUserSearch(query: string, seq: number) {
+  try {
+    const results = await repo.searchUsers(query);
+    if (seq !== userSearchSeq) return;
+    userResults.value = results;
+    userSearchError.value = '';
+  } catch (error) {
+    if (seq !== userSearchSeq) return;
+    userResults.value = [];
+    userSearchError.value =
+      error instanceof Error ? error.message : 'Could not search people.';
+  } finally {
+    if (seq === userSearchSeq) userSearching.value = false;
+  }
+}
+
+async function startDirectMessage(user: ChatUser) {
+  if (openingUserId.value) return;
+  openingUserId.value = user.id;
+  try {
+    const conversation = await repo.openDirectConversation(user.id);
+    closeNewMessage();
+    openRoom(conversation);
+  } catch (error) {
+    uni.showToast({
+      title:
+        error instanceof Error ? error.message : 'Could not start that conversation',
+      icon: 'none',
+    });
+  } finally {
+    openingUserId.value = '';
   }
 }
 
@@ -194,12 +340,31 @@ function resetDemo() {
   });
 }
 
+function cleanup() {
+  if (refreshTimer) {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+  }
+  clearSearchTimer();
+  unsubscribe?.();
+  unsubscribe = null;
+}
+
 onShow(() => {
+  subscribe();
   void load();
 });
 
 onPullDownRefresh(() => {
   void load(true);
+});
+
+onUnload(() => {
+  cleanup();
+});
+
+onUnmounted(() => {
+  cleanup();
 });
 </script>
 
@@ -218,6 +383,10 @@ onPullDownRefresh(() => {
           <ChatAvatar :name="viewer.name" :seed="viewer.id" :size="46" />
           <text class="role-chip-label">{{ roleLabel }}</text>
           <up-icon name="arrow-down" color="#71717a" size="12" />
+        </view>
+        <view class="new-message-btn" @click="openNewMessage">
+          <up-icon name="chat" color="#3f3f46" size="16" />
+          <text>New message</text>
         </view>
         <view class="new-group-btn" @click="newGroup">
           <up-icon name="plus" color="#ffffff" size="20" />
@@ -254,7 +423,8 @@ onPullDownRefresh(() => {
       >Direct</view>
     </view>
 
-    <view v-if="latestNotification" class="alert-card">
+    <!-- TODO(F8): wire AI assistant & leader alerts when engine consumer ships -->
+    <view v-if="isMock && latestNotification" class="alert-card">
       <view class="alert-top">
         <view class="alert-kicker-row">
           <view class="alert-dot" />
@@ -342,7 +512,7 @@ onPullDownRefresh(() => {
               <view class="conversation-title-row">
                 <text class="conversation-title">{{ conversation.title }}</text>
                 <view
-                  v-if="conversation.assistantMode !== 'off'"
+                  v-if="isMock && conversation.assistantMode !== 'off'"
                   :class="[
                     'assistant-pill',
                     { 'assistant-pill--paused': conversation.assistantPaused },
@@ -361,7 +531,7 @@ onPullDownRefresh(() => {
                   </text>
                 </view>
                 <view
-                  v-if="conversation.openQuestionCount"
+                  v-if="isMock && conversation.openQuestionCount"
                   class="open-question-badge"
                 >
                   <text>? {{ conversation.openQuestionCount }}</text>
@@ -445,6 +615,54 @@ onPullDownRefresh(() => {
       @reset="resetDemo"
       @close="showRoles = false"
     />
+
+    <ChatSheet
+      :show="showNewMessage"
+      title="New message"
+      subtitle="Search people to start a direct message."
+      @close="closeNewMessage"
+    >
+      <view class="dm-search-box">
+        <up-icon name="search" color="#a1a1aa" size="18" />
+        <input
+          :value="userQuery"
+          class="dm-search-input"
+          placeholder="Search people by name"
+          placeholder-class="search-placeholder"
+          confirm-type="search"
+          @input="onNewMessageQueryInput"
+        />
+      </view>
+      <scroll-view scroll-y class="dm-results">
+        <view v-if="userSearching && !userResults.length" class="dm-state">Searching…</view>
+        <view v-else-if="userSearchError" class="dm-state dm-state--error">
+          {{ userSearchError }}
+        </view>
+        <view v-else-if="!userQuery.trim()" class="dm-state">
+          Type a name to find someone.
+        </view>
+        <view v-else-if="!userResults.length" class="dm-state">
+          No people match “{{ userQuery.trim() }}”.
+        </view>
+        <template v-else>
+          <view
+            v-for="user in userResults"
+            :key="user.id"
+            class="dm-result-row"
+            @click="startDirectMessage(user)"
+          >
+            <ChatAvatar :name="user.name" :seed="user.id" :size="68" />
+            <view class="dm-result-copy">
+              <text class="dm-result-name">{{ user.name }}</text>
+              <text v-if="user.headline" class="dm-result-meta">{{ user.headline }}</text>
+            </view>
+            <text class="dm-result-action">
+              {{ openingUserId === user.id ? 'Opening…' : 'Message' }}
+            </text>
+          </view>
+        </template>
+      </scroll-view>
+    </ChatSheet>
   </view>
 </template>
 
@@ -530,6 +748,26 @@ onPullDownRefresh(() => {
   font-size: 20rpx;
   font-weight: 700;
   color: #3f3f46;
+}
+
+.new-message-btn {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  height: 68rpx;
+  padding: 0 18rpx;
+  border-radius: 22rpx;
+  background: #ffffff;
+  border: 1rpx solid #ececef;
+  box-shadow: 0 4rpx 12rpx rgba(24, 24, 27, 0.04);
+  font-size: 20rpx;
+  font-weight: 800;
+  color: #3f3f46;
+  white-space: nowrap;
+}
+
+.new-message-btn:active {
+  background: #fafafa;
 }
 
 .new-group-btn {
@@ -1102,6 +1340,92 @@ onPullDownRefresh(() => {
 .footer-note {
   font-size: 18rpx;
   color: #71717a;
+}
+
+.dm-search-box {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  height: 80rpx;
+  padding: 0 20rpx;
+  border-radius: 20rpx;
+  background: #f7f7f9;
+  border: 1rpx solid #efeff1;
+  box-sizing: border-box;
+}
+
+.dm-search-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 24rpx;
+  color: #18181b;
+}
+
+.dm-results {
+  max-height: 56vh;
+}
+
+.dm-state {
+  padding: 32rpx 12rpx;
+  text-align: center;
+  font-size: 22rpx;
+  line-height: 1.45;
+  color: #71717a;
+}
+
+.dm-state--error {
+  color: #b91c1c;
+}
+
+.dm-result-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 14rpx 4rpx;
+  border-bottom: 1rpx solid #f6f6f7;
+}
+
+.dm-result-row:last-child {
+  border-bottom: none;
+}
+
+.dm-result-row:active {
+  background: #fafafa;
+}
+
+.dm-result-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  min-width: 0;
+}
+
+.dm-result-name {
+  font-size: 25rpx;
+  font-weight: 700;
+  color: #27272a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-result-meta {
+  font-size: 19rpx;
+  color: #71717a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-result-action {
+  flex-shrink: 0;
+  padding: 8rpx 16rpx;
+  border-radius: 999rpx;
+  background: #f5f3ff;
+  color: #5b4bd6;
+  font-size: 19rpx;
+  font-weight: 800;
 }
 
 .inbox-page :deep(button::after) {

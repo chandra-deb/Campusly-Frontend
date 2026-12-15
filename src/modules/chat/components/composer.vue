@@ -16,6 +16,7 @@ const props = withDefaults(
     draftSourceLabel?: string;
     members?: ChatMember[];
     assistantEnabled?: boolean;
+    showAssistant?: boolean;
     isDirect?: boolean;
     allowMentions?: boolean;
   }>(),
@@ -28,6 +29,7 @@ const props = withDefaults(
     draftSourceLabel: '',
     members: () => [],
     assistantEnabled: true,
+    showAssistant: true,
     isDirect: false,
     allowMentions: true,
   },
@@ -183,6 +185,7 @@ onUnmounted(() => {
       :query="mentionQuery ?? ''"
       :members="members"
       :assistant-enabled="assistantEnabled"
+      :show-assistant="showAssistant"
       @select="selectMention"
     />
 
@@ -254,6 +257,7 @@ onUnmounted(() => {
           @input="onInput"
           @confirm="submit"
         />
+        <!-- TODO(F8): replace the mock voice capture/transcript with real audio input when available -->
         <view
           class="mic-btn"
           :class="{ 'mic-btn--recording': recording, 'mic-btn--busy': transcribing }"

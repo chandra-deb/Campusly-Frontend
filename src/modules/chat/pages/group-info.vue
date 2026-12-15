@@ -35,6 +35,7 @@ const showInvite = ref(false);
 const showAddLeader = ref(false);
 const showMemberActions = ref(false);
 const showKnowledgeSheet = ref(false);
+const maxUsesInput = ref('');
 const editingKnowledge = ref<KnowledgeItem | null>(null);
 const knowledgeStatement = ref('');
 const knowledgeStatus = ref<'answer' | 'pending'>('answer');
@@ -114,15 +115,26 @@ const displayedMembersNote = computed(() => {
   return `Showing ${group.value.members.length} of ${group.value.memberCount} members`;
 });
 
+const canViewInvite = computed(() => isMock || isLeader.value);
+const inviteToken = computed(() => group.value?.inviteToken?.trim() ?? '');
 const inviteLink = computed(() => {
-  if (!group.value) return '';
+  if (!inviteToken.value) return '';
   const origin = getPublicWebOrigin().replace(/\/+$/, '');
   return `${origin}/#/modules/chat/pages/join?token=${encodeURIComponent(
-    group.value.inviteToken,
+    inviteToken.value,
   )}`;
+});
+const inviteUsesLabel = computed(() => {
+  if (!inviteToken.value) return '';
+  const maxUses = group.value?.inviteMaxUses ?? null;
+  const uses = group.value?.inviteUseCount ?? 0;
+  return maxUses === null ? `${uses} uses · unlimited` : `${uses} of ${maxUses} uses`;
 });
 const inviteAssistantMeta = computed(() => {
   const members = group.value?.memberCount ?? 0;
+  if (!isMock) {
+    return `${members} ${members === 1 ? 'member' : 'members'}`;
+  }
   if (assistantMode.value === 'off') return `${members} members · Assistant off`;
   if (assistantPaused.value) return `${members} members · Assistant paused`;
   return `${members} members · Assistant ${modeLabel.value.toLowerCase()}`;
@@ -130,6 +142,63 @@ const inviteAssistantMeta = computed(() => {
 
 function toast(title: string, icon: 'none' | 'success' = 'none') {
   uni.showToast({ title, icon });
+}
+
+interface ErrorInfo {
+  message: string;
+  code: string;
+  status: number;
+}
+
+function extractErrorInfo(error: unknown): ErrorInfo {
+  if (!error || typeof error !== 'object') {
+    return {
+      message: typeof error === 'string' ? error : '',
+      code: '',
+      status: 0,
+    };
+  }
+  const record = error as Record<string, unknown>;
+  const data =
+    record.data && typeof record.data === 'object'
+      ? (record.data as Record<string, unknown>)
+      : null;
+  const message = typeof record.message === 'string' ? record.message : '';
+  const dataCode =
+    data && typeof data.code === 'string'
+      ? data.code
+      : data && typeof data.error === 'string'
+        ? data.error
+        : '';
+  const code = typeof record.code === 'string' ? record.code : dataCode;
+  const status =
+    typeof record.statusCode === 'number'
+      ? record.statusCode
+      : typeof record.status === 'number'
+        ? record.status
+        : 0;
+  return { message, code, status };
+}
+
+function isLastManagerError(error: unknown): boolean {
+  const { message, code, status } = extractErrorInfo(error);
+  return code === 'last_manager' || /last_manager/i.test(message) || status === 409;
+}
+
+function roleErrorMessage(error: unknown, fallback: string): string {
+  if (isLastManagerError(error)) {
+    return 'A group needs at least one leader. Make someone else a leader first.';
+  }
+  const { message } = extractErrorInfo(error);
+  return message || fallback;
+}
+
+function leaveErrorMessage(error: unknown, fallback: string): string {
+  if (isLastManagerError(error)) {
+    return 'Make another leader before leaving this group.';
+  }
+  const { message } = extractErrorInfo(error);
+  return message || fallback;
 }
 
 async function load() {
@@ -147,7 +216,11 @@ async function load() {
   }
 }
 
-async function runAction(action: () => Promise<unknown>, success?: string) {
+async function runAction(
+  action: () => Promise<unknown>,
+  success?: string,
+  formatError?: (error: unknown) => string,
+) {
   if (busy.value) return;
   busy.value = true;
   try {
@@ -155,7 +228,13 @@ async function runAction(action: () => Promise<unknown>, success?: string) {
     if (success) toast(success, 'success');
     await load();
   } catch (error) {
-    toast(error instanceof Error ? error.message : 'That action could not be completed.');
+    toast(
+      formatError
+        ? formatError(error)
+        : error instanceof Error
+          ? error.message
+          : 'That action could not be completed.',
+    );
   } finally {
     busy.value = false;
   }
@@ -168,7 +247,11 @@ function switchTab(tab: 'group' | 'assistant') {
 }
 
 function copyInvite() {
-  if (!inviteLink.value) return;
+  if (!canViewInvite.value) return;
+  if (!inviteLink.value) {
+    toast('No active invite link. Generate one first.');
+    return;
+  }
   uni.setClipboardData({
     data: inviteLink.value,
     success: () => {
@@ -180,12 +263,52 @@ function copyInvite() {
 }
 
 function previewInvite() {
-  if (!group.value) return;
+  if (!group.value || !inviteToken.value) return;
   showInvite.value = false;
   uni.navigateTo({
     url: `${toPageUrl(APP_ROUTES.CHAT_JOIN)}?token=${encodeURIComponent(
-      group.value.inviteToken,
+      inviteToken.value,
     )}`,
+  });
+}
+
+function generateInvite() {
+  if (busy.value) return;
+  const raw = maxUsesInput.value.trim();
+  let maxUses: number | null = null;
+  if (raw) {
+    if (!/^\d+$/.test(raw)) {
+      toast('Enter a whole number for max uses');
+      return;
+    }
+    const parsed = Number(raw);
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+      toast('Max uses must be at least 1');
+      return;
+    }
+    maxUses = parsed;
+  }
+  void runAction(async () => {
+    await repo.regenerateInvite(conversationId.value, maxUses);
+    maxUsesInput.value = '';
+  }, 'Invite link generated');
+}
+
+function revokeInvite() {
+  if (busy.value) return;
+  uni.showModal({
+    title: 'Revoke invite link?',
+    content: 'Anyone with the current link will no longer be able to join.',
+    confirmText: 'Revoke',
+    confirmColor: '#B91C1C',
+    success: (result) => {
+      if (result.confirm) {
+        void runAction(
+          () => repo.revokeInvite(conversationId.value),
+          'Invite link revoked',
+        );
+      }
+    },
   });
 }
 
@@ -210,6 +333,7 @@ function selectMemberAction(key: string) {
           void runAction(
             () => repo.removeLeader(conversationId.value, member.id),
             'Leader removed',
+            (error) => roleErrorMessage(error, 'Could not remove that leader.'),
           );
         }
       },
@@ -220,6 +344,7 @@ function selectMemberAction(key: string) {
     void runAction(
       () => repo.addLeader(conversationId.value, member.id),
       `${member.name} is now a leader`,
+      (error) => roleErrorMessage(error, 'Could not make that member a leader.'),
     );
   }
 }
@@ -229,6 +354,7 @@ function addLeader(member: ChatMember) {
   void runAction(
     () => repo.addLeader(conversationId.value, member.id),
     `${member.name} is now a leader`,
+    (error) => roleErrorMessage(error, 'Could not make that member a leader.'),
   );
 }
 
@@ -419,7 +545,7 @@ function leaveGroup() {
             });
           }, 300);
         } catch (error) {
-          toast(error instanceof Error ? error.message : 'Could not leave the group');
+          toast(leaveErrorMessage(error, 'Could not leave the group'));
         }
       })();
     },
@@ -481,9 +607,14 @@ onShow(() => {
         <up-icon name="arrow-left" color="#18181b" size="20" />
       </view>
       <text class="header-title">Group info</text>
-      <view class="header-btn header-btn--ghost" @click="showInvite = true">
+      <view
+        v-if="canViewInvite"
+        class="header-btn header-btn--ghost"
+        @click="showInvite = true"
+      >
         <up-icon name="share" color="#18181b" size="18" />
       </view>
+      <view v-else class="header-spacer" />
     </view>
 
     <view v-if="loading && !detail" class="info-skeleton">
@@ -532,19 +663,21 @@ onShow(() => {
             </view>
           </view>
           <text v-if="group.description" class="hero-description">{{ group.description }}</text>
-          <view class="hero-actions">
+          <view v-if="canViewInvite" class="hero-actions">
             <view class="invite-btn" @click="showInvite = true">
               <up-icon name="plus-people-fill" color="#ffffff" size="18" />
               <text>Invite people</text>
             </view>
-            <view class="share-btn" @click="copyInvite">
+            <view v-if="inviteLink" class="share-btn" @click="copyInvite">
               <up-icon name="share" color="#3f3f46" size="17" />
               <text>Copy link</text>
             </view>
           </view>
         </view>
 
+        <!-- TODO(F8): restore group assistant summary when AI consumer ships -->
         <view
+          v-if="isMock"
           class="assistant-card"
           :class="{ 'assistant-card--paused': assistantPaused || assistantMode === 'off' }"
         >
@@ -601,9 +734,11 @@ onShow(() => {
             <text class="section-empty-title">No activities linked</text>
             <text class="section-empty-text">
               {{
-                isLeader
-                  ? 'Open the Assistant tab to link one so the assistant can answer from its details.'
-                  : 'The organizers can link activities here.'
+                !isMock
+                  ? 'Activity linking is coming soon.'
+                  : isLeader
+                    ? 'Open the Assistant tab to link one so the assistant can answer from its details.'
+                    : 'The organizers can link activities here.'
               }}
             </text>
           </view>
@@ -618,7 +753,8 @@ onShow(() => {
             <text v-if="isLeader" class="section-action" @click="showAddLeader = true">Add leader</text>
           </view>
 
-          <view class="member-row member-row--agent">
+          <!-- TODO(F8): re-enable group assistant participant when AI consumer ships -->
+          <view v-if="isMock" class="member-row member-row--agent">
             <ChatAvatar name="Assistant" :size="76" agent />
             <view class="member-copy">
               <view class="member-name-row">
@@ -665,7 +801,11 @@ onShow(() => {
             </view>
             <up-icon name="arrow-right" color="#71717a" size="15" />
           </view>
-          <view v-if="isAdmin" class="danger-row" @click="deleteGroup">
+          <view
+            v-if="isAdmin || (!isMock && isLeader)"
+            class="danger-row"
+            @click="deleteGroup"
+          >
             <view class="danger-copy">
               <text class="danger-label danger-label--delete">Delete group</text>
               <text class="danger-text">Deletes messages, knowledge and open questions for everyone.</text>
@@ -676,70 +816,123 @@ onShow(() => {
       </template>
 
       <template v-else>
-        <view class="assistant-panel-head">
-          <view class="assistant-panel-mark">L</view>
-          <view class="assistant-panel-copy">
-            <text class="assistant-panel-title">Assistant</text>
-            <text class="assistant-panel-subtitle">Only leaders of this group can see this.</text>
+        <!-- TODO(F8): connect leader assistant panel -->
+        <template v-if="isMock">
+          <view class="assistant-panel-head">
+            <view class="assistant-panel-mark">L</view>
+            <view class="assistant-panel-copy">
+              <text class="assistant-panel-title">Assistant</text>
+              <text class="assistant-panel-subtitle">Only leaders of this group can see this.</text>
+            </view>
           </view>
-        </view>
 
-        <ConflictsPanel
-          :conflicts="conflicts"
-          :busy="busy"
-          @resolve="resolveConflict"
-          @update-activity="updateActivity"
-          @jump="jumpToQuestion"
-        />
-        <OpenQuestionsPanel
-          :questions="openQuestions"
-          @jump="jumpToQuestion"
-          @dismiss="dismissQuestion"
-        />
-        <KnowledgeList
-          :items="detail.knowledge"
-          @remove="removeKnowledge"
-          @edit="openKnowledgeSheet"
-          @add="openKnowledgeSheet()"
-          @jump="jumpToMessage"
-        />
-        <LinkedActivities
-          :covered="coveredActivities"
-          :linkable="linkableActivities"
-          :can-manage="isLeader"
-          @link="linkActivity"
-          @unlink="unlinkActivity"
-        />
-        <AssistantSettings
-          :mode="assistantMode"
-          :paused="assistantPaused"
-          :paused-label="pausedLabel"
-          @mode="setMode"
-          @pause="pauseAssistant"
-        />
+          <ConflictsPanel
+            :conflicts="conflicts"
+            :busy="busy"
+            @resolve="resolveConflict"
+            @update-activity="updateActivity"
+            @jump="jumpToQuestion"
+          />
+          <OpenQuestionsPanel
+            :questions="openQuestions"
+            @jump="jumpToQuestion"
+            @dismiss="dismissQuestion"
+          />
+          <KnowledgeList
+            :items="detail.knowledge"
+            @remove="removeKnowledge"
+            @edit="openKnowledgeSheet"
+            @add="openKnowledgeSheet()"
+            @jump="jumpToMessage"
+          />
+          <LinkedActivities
+            :covered="coveredActivities"
+            :linkable="linkableActivities"
+            :can-manage="isLeader"
+            @link="linkActivity"
+            @unlink="unlinkActivity"
+          />
+          <AssistantSettings
+            :mode="assistantMode"
+            :paused="assistantPaused"
+            :paused-label="pausedLabel"
+            @mode="setMode"
+            @pause="pauseAssistant"
+          />
+        </template>
+        <view v-else class="assistant-placeholder">
+          <view class="assistant-placeholder-mark">✦</view>
+          <text class="assistant-placeholder-title">AI Group Assistant coming soon</text>
+          <text class="assistant-placeholder-text">
+            Leader assistant tools will be available in a future update.
+          </text>
+        </view>
       </template>
 
       <text v-if="isMock" class="demo-note">Previewing with demo data. Role: {{ viewer.name }}.</text>
     </view>
 
     <ChatSheet
-      :show="showInvite"
+      :show="showInvite && canViewInvite"
       :title="`Invite to ${group?.name || 'this group'}`"
       subtitle="Anyone with this link can join the group."
       @close="showInvite = false"
     >
-      <view class="invite-preview">
-        <view class="invite-preview-icon">#</view>
-        <view class="invite-preview-copy">
-          <text class="invite-preview-name">{{ group?.name }}</text>
-          <text class="invite-preview-meta">{{ inviteAssistantMeta }}</text>
+      <template v-if="canViewInvite">
+        <view class="invite-preview">
+          <view class="invite-preview-icon">#</view>
+          <view class="invite-preview-copy">
+            <text class="invite-preview-name">{{ group?.name }}</text>
+            <text class="invite-preview-meta">{{ inviteAssistantMeta }}</text>
+          </view>
         </view>
-      </view>
-      <view class="invite-link-box">
-        <text class="invite-link-text">{{ inviteLink }}</text>
-      </view>
-      <button class="invite-copy-btn" @click="copyInvite">Copy invite link</button>
-      <button class="invite-preview-btn" @click="previewInvite">Preview invite page</button>
+        <view v-if="!isMock && inviteToken" class="invite-code-row">
+          <view class="invite-code-copy">
+            <text class="invite-code-label">Invite code</text>
+            <text class="invite-code-value">{{ inviteToken }}</text>
+          </view>
+          <text class="invite-code-meta">{{ inviteUsesLabel }}</text>
+        </view>
+        <view v-if="inviteLink" class="invite-link-box">
+          <text class="invite-link-text">{{ inviteLink }}</text>
+        </view>
+        <view v-else-if="!isMock" class="invite-empty">
+          <text class="invite-empty-title">No active invite link</text>
+          <text class="invite-empty-text">
+            Generate a new link to invite people to this group.
+          </text>
+        </view>
+        <button v-if="inviteLink" class="invite-copy-btn" @click="copyInvite">
+          Copy invite link
+        </button>
+        <button v-if="inviteLink" class="invite-preview-btn" @click="previewInvite">
+          Preview invite page
+        </button>
+        <view v-if="!isMock" class="invite-manage">
+          <view class="invite-manage-field">
+            <text class="invite-manage-label">Max uses (optional)</text>
+            <input
+              v-model="maxUsesInput"
+              class="invite-manage-input"
+              type="number"
+              placeholder="Leave blank for unlimited"
+              placeholder-class="invite-manage-placeholder"
+              :maxlength="6"
+            />
+          </view>
+          <button class="invite-generate-btn" :disabled="busy" @click="generateInvite">
+            {{ busy ? 'Working…' : 'Generate new link' }}
+          </button>
+          <button
+            v-if="inviteToken"
+            class="invite-revoke-btn"
+            :disabled="busy"
+            @click="revokeInvite"
+          >
+            Revoke link
+          </button>
+        </view>
+      </template>
     </ChatSheet>
 
     <ChatSheet
@@ -859,6 +1052,12 @@ onShow(() => {
   background: #f4f4f5;
   border-color: transparent;
   box-shadow: none;
+}
+
+.header-spacer {
+  width: 68rpx;
+  height: 68rpx;
+  flex-shrink: 0;
 }
 
 .header-title {
@@ -1456,6 +1655,166 @@ onShow(() => {
 .invite-preview-btn {
   background: #f4f4f5;
   color: #52525b;
+}
+
+.invite-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14rpx;
+  padding: 14rpx 16rpx;
+  border-radius: 16rpx;
+  background: #fafafa;
+  border: 1rpx solid #efeff1;
+}
+
+.invite-code-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  min-width: 0;
+}
+
+.invite-code-label {
+  font-size: 17rpx;
+  font-weight: 800;
+  letter-spacing: 0.6rpx;
+  text-transform: uppercase;
+  color: #71717a;
+}
+
+.invite-code-value {
+  font-size: 26rpx;
+  font-weight: 800;
+  letter-spacing: 1rpx;
+  color: #18181b;
+  word-break: break-all;
+}
+
+.invite-code-meta {
+  flex-shrink: 0;
+  font-size: 18rpx;
+  color: #71717a;
+}
+
+.invite-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 3rpx;
+  padding: 16rpx;
+  border-radius: 16rpx;
+  background: #fafafa;
+  border: 1rpx dashed #e4e4e7;
+}
+
+.invite-empty-title {
+  font-size: 23rpx;
+  font-weight: 800;
+  color: #3f3f46;
+}
+
+.invite-empty-text {
+  font-size: 20rpx;
+  line-height: 1.4;
+  color: #71717a;
+}
+
+.invite-manage {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  padding-top: 4rpx;
+}
+
+.invite-manage-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.invite-manage-label {
+  font-size: 20rpx;
+  font-weight: 700;
+  color: #3f3f46;
+}
+
+.invite-manage-input {
+  width: 100%;
+  height: 78rpx;
+  padding: 0 18rpx;
+  border-radius: 16rpx;
+  background: #f7f7f9;
+  border: 1rpx solid #efeff1;
+  font-size: 24rpx;
+  color: #18181b;
+  box-sizing: border-box;
+}
+
+.invite-manage-placeholder {
+  color: #a1a1aa;
+}
+
+.invite-generate-btn,
+.invite-revoke-btn {
+  margin: 0;
+  height: 84rpx;
+  line-height: 84rpx;
+  border: none;
+  border-radius: 20rpx;
+  font-size: 24rpx;
+  font-weight: 800;
+}
+
+.invite-generate-btn {
+  background: #18181b;
+  color: #ffffff;
+}
+
+.invite-revoke-btn {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1rpx solid #fecaca;
+}
+
+.invite-generate-btn[disabled],
+.invite-revoke-btn[disabled] {
+  opacity: 0.55;
+}
+
+.assistant-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10rpx;
+  padding: 60rpx 34rpx;
+  border-radius: 26rpx;
+  background: #ffffff;
+  border: 1rpx solid #efeff1;
+  text-align: center;
+}
+
+.assistant-placeholder-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 24rpx;
+  background: #f5f3ff;
+  color: #6d5bd0;
+  font-size: 30rpx;
+}
+
+.assistant-placeholder-title {
+  font-size: 28rpx;
+  font-weight: 800;
+  color: #18181b;
+}
+
+.assistant-placeholder-text {
+  font-size: 21rpx;
+  line-height: 1.45;
+  color: #71717a;
 }
 
 .knowledge-input {

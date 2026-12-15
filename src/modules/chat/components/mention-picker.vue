@@ -9,9 +9,11 @@ const props = withDefaults(
     query: string;
     members: ChatMember[];
     assistantEnabled?: boolean;
+    showAssistant?: boolean;
   }>(),
   {
     assistantEnabled: true,
+    showAssistant: true,
   },
 );
 
@@ -24,6 +26,7 @@ const filtered = computed(() => {
   const seen = new Set<string>();
   return props.members
     .filter((member) => {
+      if (!props.showAssistant && member.isAgent) return false;
       if (seen.has(member.name)) return false;
       seen.add(member.name);
       return !query || member.name.toLowerCase().includes(query);
@@ -43,8 +46,9 @@ const filtered = computed(() => {
       <text class="mention-hint">Tap to insert</text>
     </view>
     <scroll-view scroll-y class="mention-scroll" :show-scrollbar="false">
+      <!-- TODO(F8): enable @assistant mention when AI consumer ships -->
       <view
-        v-if="assistantEnabled"
+        v-if="showAssistant && assistantEnabled"
         class="mention-row mention-row--agent"
         @click.stop="emit('select', 'assistant')"
       >

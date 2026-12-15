@@ -32,6 +32,11 @@ const emit = defineEmits<{
 }>();
 
 const segments = computed(() => mentionSegments(props.message.text, props.message.mentions));
+
+function onLongPress() {
+  if (props.message.recalled) return;
+  emit('longpress', props.message);
+}
 </script>
 
 <template>
@@ -51,34 +56,39 @@ const segments = computed(() => mentionSegments(props.message.text, props.messag
         :class="[
           'bubble',
           mine ? 'bubble--mine' : 'bubble--other',
-          { 'bubble--highlight': highlight },
+          { 'bubble--highlight': highlight, 'bubble--recalled': message.recalled },
         ]"
-        @longpress.stop="emit('longpress', message)"
+        @longpress.stop="onLongPress"
       >
-        <view
-          v-if="replyTo"
-          class="quoted"
-          @click.stop="emit('jump', replyTo.id)"
-        >
-          <text class="quoted-name">{{ replyTo.senderName }}</text>
-          <text class="quoted-text">{{ replyTo.text }}</text>
+        <view v-if="message.recalled" class="bubble-text">
+          <text class="recalled-text">Message recalled</text>
         </view>
-        <view class="bubble-text">
-          <text
-            v-for="(segment, index) in segments"
-            :key="`${message.id}-seg-${index}`"
-            :class="{
-              'mention-text': segment.mention,
-              'mention-text--agent': segment.assistant,
-            }"
-          >{{ segment.text }}</text>
-        </view>
+        <template v-else>
+          <view
+            v-if="replyTo"
+            class="quoted"
+            @click.stop="emit('jump', replyTo.id)"
+          >
+            <text class="quoted-name">{{ replyTo.senderName }}</text>
+            <text class="quoted-text">{{ replyTo.text }}</text>
+          </view>
+          <view class="bubble-text">
+            <text
+              v-for="(segment, index) in segments"
+              :key="`${message.id}-seg-${index}`"
+              :class="{
+                'mention-text': segment.mention,
+                'mention-text--agent': segment.assistant,
+              }"
+            >{{ segment.text }}</text>
+          </view>
+        </template>
       </view>
       <view :class="['bubble-meta', { 'bubble-meta--mine': mine }]">
         <text class="bubble-time">{{ formatTime(message.createdAt) }}</text>
       </view>
       <view
-        v-if="remembered"
+        v-if="remembered && !message.recalled"
         :class="['remembered', { 'remembered--mine': mine }]"
         @click.stop="emit('undo-knowledge', message)"
       >
@@ -159,6 +169,13 @@ const segments = computed(() => mentionSegments(props.message.text, props.messag
   animation: bubble-flash 2.8s ease;
 }
 
+.bubble--recalled,
+.bubble--mine.bubble--recalled {
+  background: #f4f4f5;
+  border: 1rpx solid #e4e4e7;
+  box-shadow: none;
+}
+
 .bubble-text {
   font-size: 28rpx;
   line-height: 1.48;
@@ -168,6 +185,17 @@ const segments = computed(() => mentionSegments(props.message.text, props.messag
 
 .bubble--mine .bubble-text {
   color: #ffffff;
+}
+
+.bubble--recalled .bubble-text,
+.bubble--mine.bubble--recalled .bubble-text {
+  color: #a1a1aa;
+}
+
+.recalled-text {
+  font-size: 24rpx;
+  font-style: italic;
+  color: #a1a1aa;
 }
 
 .mention-text {

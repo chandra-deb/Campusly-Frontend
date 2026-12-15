@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import type {
@@ -62,6 +62,13 @@ const queueBusy = ref(false);
 const postSendPrompt = ref<ChatMessage | null>(null);
 const showSaveSheet = ref(false);
 const ledGroups = ref<ChatConversation[]>([]);
+const degraded = ref(false);
+const loadingOlder = ref(false);
+const olderExhausted = ref(false);
+const recallingId = ref('');
+const actionOpenedAt = ref(0);
+
+const RECALL_WINDOW_MS = 30_000;
 
 let unsubscribe: (() => void) | null = null;
 let highlightTimer: ReturnType<typeof setTimeout> | null = null;
@@ -73,14 +80,33 @@ let lastScrollTop = 0;
 let highlightQuery = '';
 let pendingReplyId = '';
 let loadGeneration = 0;
+let activeRoomId = '';
+let metaReloadTimer: ReturnType<typeof setTimeout> | null = null;
+let metaReloadInFlight = false;
+let metaReloadQueued = false;
 
 const viewer = computed(() => room.value?.viewer ?? session.viewer.value);
 const conversation = computed(() => room.value?.conversation ?? null);
 const group = computed(() => room.value?.group ?? null);
 const isDirect = computed(() => conversation.value?.kind === 'direct');
 const isLeader = computed(() => conversation.value?.isLeader === true);
-const canDraftReply = computed(() => isDirect.value && isLeader.value);
+const canDraftReply = computed(() => isMock && isDirect.value && isLeader.value);
 const members = computed(() => group.value?.members ?? []);
+const firstSeq = computed(() => {
+  let lowest: number | null = null;
+  for (const message of messages.value) {
+    if (typeof message.seq !== 'number') continue;
+    if (lowest === null || message.seq < lowest) lowest = message.seq;
+  }
+  return lowest;
+});
+const canLoadEarlier = computed(
+  () =>
+    !isMock &&
+    !olderExhausted.value &&
+    firstSeq.value !== null &&
+    firstSeq.value > 1,
+);
 const assistantPaused = computed(() => conversation.value?.assistantPaused === true);
 const assistantMode = computed(() => conversation.value?.assistantMode ?? 'off');
 const assistantActive = computed(
@@ -201,9 +227,15 @@ const noticeText = computed(() => {
   return '';
 });
 
+function canRecallMessage(message: ChatMessage, nowMs = Date.now()): boolean {
+  if (message.recalled || message.senderId !== viewer.value.id) return false;
+  return nowMs - Date.parse(message.createdAt) <= RECALL_WINDOW_MS;
+}
+
 const messageActions = computed(() => {
   const message = actionMessage.value;
-  if (!message) return [];
+  if (!message || message.recalled) return [];
+  const openedAt = actionOpenedAt.value || Date.now();
   const actions: Array<{
     key: string;
     label: string;
@@ -234,6 +266,15 @@ const messageActions = computed(() => {
       label: 'Draft reply',
       description: 'The assistant writes a reply; you edit and send it as yourself.',
       icon: 'edit-pen',
+    });
+  }
+  if (canRecallMessage(message, openedAt)) {
+    actions.push({
+      key: 'recall',
+      label: 'Recall',
+      description: 'Remove this message for everyone.',
+      icon: 'trash',
+      danger: true,
     });
   }
   return actions;
@@ -343,14 +384,140 @@ function dismissHints() {
   }
 }
 
-function upsert(message: ChatMessage) {
-  if (!messages.value.some((item) => item.id === message.id)) {
-    messages.value.push(message);
+function compareMessages(a: ChatMessage, b: ChatMessage): number {
+  if (typeof a.seq === 'number' && typeof b.seq === 'number' && a.seq !== b.seq) {
+    return a.seq - b.seq;
   }
-  messages.value.sort((a, b) => {
-    const delta = Date.parse(a.createdAt) - Date.parse(b.createdAt);
-    return delta !== 0 ? delta : a.id.localeCompare(b.id);
-  });
+  const delta = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  return delta !== 0 ? delta : a.id.localeCompare(b.id);
+}
+
+function messageMatches(a: ChatMessage, b: ChatMessage): boolean {
+  if (a.id === b.id) return true;
+  return typeof a.seq === 'number' && typeof b.seq === 'number' && a.seq === b.seq;
+}
+
+function findMessageIndex(message: ChatMessage): number {
+  return messages.value.findIndex((item) => messageMatches(item, message));
+}
+
+function upsert(message: ChatMessage) {
+  const index = findMessageIndex(message);
+  if (index === -1) {
+    messages.value.push(message);
+  } else {
+    messages.value[index] = message;
+  }
+  messages.value.sort(compareMessages);
+}
+
+function applyRecall(incoming: ChatMessage) {
+  const index = findMessageIndex(incoming);
+  const recalledAt = incoming.redactedAt ?? new Date().toISOString();
+  if (index === -1) {
+    upsert({
+      ...incoming,
+      text: '',
+      mentions: [],
+      recalled: true,
+      redactedAt: recalledAt,
+      replyToId: undefined,
+    });
+  } else {
+    const existing = messages.value[index];
+    if (existing) {
+      messages.value[index] = {
+        ...existing,
+        ...incoming,
+        text: '',
+        mentions: [],
+        recalled: true,
+        redactedAt: incoming.redactedAt ?? existing.redactedAt ?? recalledAt,
+        replyToId: undefined,
+      };
+      messages.value.sort(compareMessages);
+    }
+  }
+  if (actionMessage.value && messageMatches(actionMessage.value, incoming)) {
+    showActions.value = false;
+    actionMessage.value = null;
+  }
+  if (replyTo.value && messageMatches(replyTo.value, incoming)) {
+    replyTo.value = null;
+  }
+}
+
+async function markReadIfVisible() {
+  if (!conversationId.value) return;
+  try {
+    await repo.markRead(conversationId.value);
+  } catch {
+    // Read markers are best-effort and never block the conversation.
+  }
+}
+
+async function loadEarlier() {
+  if (loadingOlder.value) return;
+  const before = firstSeq.value;
+  if (before === null || before <= 1) return;
+  loadingOlder.value = true;
+  try {
+    const older = await repo.loadOlderMessages(conversationId.value, before);
+    if (!older.length) {
+      olderExhausted.value = true;
+      return;
+    }
+    let added = 0;
+    for (const message of older) {
+      if (findMessageIndex(message) === -1) added += 1;
+      upsert(message);
+    }
+    if (!added) olderExhausted.value = true;
+  } catch (error) {
+    uni.showToast({
+      title: error instanceof Error ? error.message : 'Could not load earlier messages',
+      icon: 'none',
+    });
+  } finally {
+    loadingOlder.value = false;
+  }
+}
+
+async function recallMessage(message: ChatMessage) {
+  if (recallingId.value) return;
+  recallingId.value = message.id;
+  try {
+    const updated = await repo.recallMessage(conversationId.value, message.id);
+    applyRecall(updated);
+    uni.showToast({ title: 'Message recalled', icon: 'none' });
+  } catch (error) {
+    const record =
+      error && typeof error === 'object' ? (error as Record<string, unknown>) : null;
+    const data =
+      record?.data && typeof record.data === 'object'
+        ? (record.data as Record<string, unknown>)
+        : null;
+    const code =
+      typeof record?.code === 'string'
+        ? record.code
+        : data && typeof data.code === 'string'
+          ? data.code
+          : '';
+    const raw = error instanceof Error ? error.message : '';
+    if (code === 'recall_window_expired' || /recall_window_expired/i.test(raw)) {
+      uni.showToast({
+        title: 'Messages can only be recalled within 30 seconds.',
+        icon: 'none',
+      });
+    } else {
+      uni.showToast({
+        title: raw || 'Could not recall that message.',
+        icon: 'none',
+      });
+    }
+  } finally {
+    recallingId.value = '';
+  }
 }
 
 function scrollToId(id: string, highlight = false) {
@@ -371,9 +538,11 @@ function scrollToId(id: string, highlight = false) {
 
 function scrollToLatest() {
   const last = messages.value[messages.value.length - 1];
+  const hadUnread = scrolledUp.value || pendingNew.value > 0;
   scrolledUp.value = false;
   pendingNew.value = 0;
   if (last) scrollToId(`msg-${last.id}`);
+  if (hadUnread) void markReadIfVisible();
 }
 
 function jumpToMessage(id: string) {
@@ -397,8 +566,10 @@ function onScroll(event: unknown) {
 }
 
 function onBottom() {
+  const hadPending = pendingNew.value > 0;
   scrolledUp.value = false;
   pendingNew.value = 0;
+  if (hadPending) void markReadIfVisible();
 }
 
 async function refreshNotifications() {
@@ -409,16 +580,89 @@ async function refreshNotifications() {
   }
 }
 
+async function ensureRoomEntered() {
+  const id = conversationId.value;
+  if (!id) return;
+  if (activeRoomId && activeRoomId !== id) {
+    const previous = activeRoomId;
+    activeRoomId = '';
+    void repo.exitRoom(previous);
+  }
+  activeRoomId = id;
+  try {
+    await repo.enterRoom(id);
+  } catch {
+    // History can still render without a live syncer; re-entering retries on next show.
+  }
+  if (activeRoomId !== id) {
+    // The page left or switched rooms while enterRoom was still in flight.
+    void repo.exitRoom(id);
+  }
+}
+
+function exitActiveRoom() {
+  const id = activeRoomId;
+  if (!id) return;
+  activeRoomId = '';
+  void repo.exitRoom(id);
+}
+
+function scheduleRoomMetaReload() {
+  if (metaReloadTimer) clearTimeout(metaReloadTimer);
+  metaReloadTimer = setTimeout(() => {
+    metaReloadTimer = null;
+    void reloadRoomMetadata();
+  }, 180);
+}
+
+async function reloadRoomMetadata() {
+  if (!conversationId.value || !room.value) return;
+  if (metaReloadInFlight) {
+    metaReloadQueued = true;
+    return;
+  }
+  metaReloadInFlight = true;
+  const id = conversationId.value;
+  const generation = loadGeneration;
+  try {
+    const data = await repo.getRoom(id);
+    if (id !== conversationId.value || generation !== loadGeneration) return;
+    const current = room.value;
+    room.value = current
+      ? {
+          ...current,
+          conversation: data.conversation,
+          group: data.group,
+          activities: data.activities,
+          knowledge: data.knowledge,
+          viewerStatuses: data.viewerStatuses,
+          viewer: data.viewer,
+        }
+      : data;
+    for (const message of data.messages) upsert(message);
+  } catch {
+    // Metadata refresh is best-effort; keep the last known room state.
+  } finally {
+    metaReloadInFlight = false;
+    if (metaReloadQueued) {
+      metaReloadQueued = false;
+      scheduleRoomMetaReload();
+    }
+  }
+}
+
 async function load(silent = false) {
   if (!conversationId.value) return;
   const generation = ++loadGeneration;
   if (!silent) loading.value = true;
   errorMessage.value = '';
   try {
+    await ensureRoomEntered();
+    if (generation !== loadGeneration) return;
     const data = await repo.getRoom(conversationId.value);
     if (generation !== loadGeneration) return;
     room.value = data;
-    messages.value = [...data.messages];
+    messages.value = [...data.messages].sort(compareMessages);
     if (pendingReplyId) {
       const target = messages.value.find((message) => message.id === pendingReplyId);
       if (target) {
@@ -427,12 +671,8 @@ async function load(silent = false) {
       }
       pendingReplyId = '';
     }
-    try {
-      await repo.markRead(conversationId.value);
-    } catch {
-      // Read markers are a nicety; never block the conversation.
-    }
-    await refreshNotifications();
+    await markReadIfVisible();
+    if (isMock) await refreshNotifications();
     if (!silent) {
       if (highlightQuery) {
         const target = highlightQuery;
@@ -525,6 +765,8 @@ function onSuggestion(message: string) {
 }
 
 function handleLongPress(message: ChatMessage) {
+  if (message.recalled) return;
+  actionOpenedAt.value = Date.now();
   actionMessage.value = message;
   showActions.value = true;
 }
@@ -611,16 +853,22 @@ function selectAction(key: string) {
   const message = actionMessage.value;
   showActions.value = false;
   if (!message) return;
+  if (message.recalled) return;
   if (key === 'reply') {
     replyTo.value = message;
     draftState.value = 'idle';
     return;
   }
   if (key === 'copy') {
+    if (!message.text) return;
     uni.setClipboardData({
       data: message.text,
       success: () => uni.showToast({ title: 'Copied', icon: 'none' }),
     });
+    return;
+  }
+  if (key === 'recall') {
+    void recallMessage(message);
     return;
   }
   if (key === 'draft') {
@@ -772,11 +1020,14 @@ function goBack() {
 function subscribe() {
   unsubscribe = repo.subscribe((event) => {
     if (event.type === 'notification') {
-      void refreshNotifications();
+      if (isMock) void refreshNotifications();
       return;
     }
     if (event.type === 'conversation-changed') {
-      if (event.conversationId === conversationId.value) void refreshNotifications();
+      if (event.conversationId === conversationId.value) {
+        if (isMock) void refreshNotifications();
+        scheduleRoomMetaReload();
+      }
       return;
     }
     if (event.conversationId !== conversationId.value) return;
@@ -787,11 +1038,40 @@ function subscribe() {
           pendingNew.value += 1;
         } else {
           void nextTick(() => scrollToId(`msg-${event.message.id}`));
+          void markReadIfVisible();
         }
+      } else if (!scrolledUp.value) {
+        void markReadIfVisible();
       }
+      return;
+    }
+    if (event.type === 'message-recalled') {
+      applyRecall(event.message);
+      return;
+    }
+    if (event.type === 'room-degraded') {
+      degraded.value = true;
     }
   });
 }
+
+watch(conversationId, (next, previous) => {
+  if (!previous || previous === next) return;
+  const exiting = activeRoomId || previous;
+  activeRoomId = '';
+  if (exiting) void repo.exitRoom(exiting);
+  room.value = null;
+  messages.value = [];
+  replyTo.value = null;
+  actionMessage.value = null;
+  showActions.value = false;
+  scrolledUp.value = false;
+  pendingNew.value = 0;
+  degraded.value = false;
+  olderExhausted.value = false;
+  loadingOlder.value = false;
+  if (next) void load();
+});
 
 onLoad((query) => {
   conversationId.value = String(query?.conversationId ?? '');
@@ -812,12 +1092,31 @@ onShow(() => {
   }
 });
 
-onUnload(() => {
+function cleanup() {
   loadGeneration += 1;
   unsubscribe?.();
   unsubscribe = null;
-  if (highlightTimer) clearTimeout(highlightTimer);
-  if (pressOpenTimer) clearTimeout(pressOpenTimer);
+  if (highlightTimer) {
+    clearTimeout(highlightTimer);
+    highlightTimer = null;
+  }
+  if (pressOpenTimer) {
+    clearTimeout(pressOpenTimer);
+    pressOpenTimer = null;
+  }
+  if (metaReloadTimer) {
+    clearTimeout(metaReloadTimer);
+    metaReloadTimer = null;
+  }
+  exitActiveRoom();
+}
+
+onUnload(() => {
+  cleanup();
+});
+
+onUnmounted(() => {
+  cleanup();
 });
 </script>
 
@@ -849,8 +1148,14 @@ onUnload(() => {
       <view v-else class="header-spacer" />
     </view>
 
+    <view v-if="degraded" class="degraded-banner">
+      <view class="degraded-dot" />
+      <text class="degraded-text">Live updates degraded — syncing via polling</text>
+    </view>
+
+    <!-- TODO(F8): restore linked activity bar when activity-group linking returns -->
     <view
-      v-if="!isDirect && coveredActivities.length"
+      v-if="isMock && !isDirect && coveredActivities.length"
       class="activity-bar"
       @click="openActivitySheet(coveredActivities[0].id)"
     >
@@ -872,7 +1177,8 @@ onUnload(() => {
       <up-icon name="arrow-right" size="14" color="#71717a" />
     </view>
 
-    <view v-if="noticeKind !== 'none'" :class="['assistant-notice', `assistant-notice--${noticeKind}`]">
+    <!-- TODO(F8): restore assistant status banner when AI consumer ships -->
+    <view v-if="isMock && noticeKind !== 'none'" :class="['assistant-notice', `assistant-notice--${noticeKind}`]">
       <view class="notice-spark">✦</view>
       <text class="notice-text">{{ noticeText }}</text>
       <view v-if="noticeKind === 'paused' && isLeader" class="notice-resume" @click.stop="resumeAssistant">
@@ -881,8 +1187,9 @@ onUnload(() => {
       <text v-else-if="isLeader" class="notice-manage" @click="openLeaderPanel">Manage</text>
     </view>
 
+    <!-- TODO(F8): restore leader escalation alerts when AI consumer ships -->
     <view
-      v-if="isLeader && latestNotification"
+      v-if="isMock && isLeader && latestNotification"
       class="leader-alert"
       @click="openNotification(latestNotification)"
     >
@@ -913,13 +1220,23 @@ onUnload(() => {
       @scrolltolower="onBottom"
     >
       <view class="message-inner">
+        <view v-if="canLoadEarlier" class="load-earlier-row">
+          <view class="load-earlier-btn" @click="loadEarlier">
+            <text>{{ loadingOlder ? 'Loading…' : 'Load earlier messages' }}</text>
+          </view>
+        </view>
+
         <view v-if="!sections.length" class="empty-room">
-          <view class="empty-room-art">
+          <view v-if="isMock" class="empty-room-art">
             <ChatAvatar name="Assistant" :size="86" agent />
           </view>
           <text class="empty-room-title">No messages yet</text>
           <text class="empty-room-text">
-            Say hello, or ask the assistant about this group’s activities.
+            {{
+              isMock
+                ? 'Say hello, or ask the assistant about this group’s activities.'
+                : 'Say hello to get the conversation started.'
+            }}
           </text>
         </view>
 
@@ -961,12 +1278,14 @@ onUnload(() => {
                 :highlight="highlightId === item.message.id"
                 :show-sender="!isDirect"
                 :sender-role="item.senderRole"
-                :remembered="isLeader && knowledgeByMessage.has(item.message.id)"
+                :remembered="isMock && isLeader && knowledgeByMessage.has(item.message.id)"
                 @jump="jumpToMessage"
                 @undo-knowledge="undoKnowledge"
               />
+              <!-- TODO(F8): restore draft-reply prompt when AI consumer ships -->
               <view
                 v-if="
+                  isMock &&
                   canDraftReply &&
                   draftState === 'idle' &&
                   item.message.id === lastIncomingId &&
@@ -1016,7 +1335,8 @@ onUnload(() => {
       <text>{{ pendingNew ? `${pendingNew} new` : 'Latest' }}</text>
     </view>
 
-    <view v-if="postSendPrompt" class="save-prompt">
+    <!-- TODO(F8): restore save-to-knowledge prompt when AI consumer ships -->
+    <view v-if="isMock && postSendPrompt" class="save-prompt">
       <view class="save-prompt-main" @click="openSaveSheet">
         <text class="save-prompt-spark">✦</text>
         <text class="save-prompt-text">Save this answer to a group’s knowledge?</text>
@@ -1026,7 +1346,8 @@ onUnload(() => {
       </view>
     </view>
 
-    <view v-if="room && hintsVisible && demoHints.length" class="try-dock">
+    <!-- TODO(F8): restore mock question hints when AI consumer ships -->
+    <view v-if="isMock && room && hintsVisible && demoHints.length" class="try-dock">
       <view class="try-dock-head">
         <view class="try-dock-title-row">
           <text class="try-dock-spark">✦</text>
@@ -1051,6 +1372,7 @@ onUnload(() => {
       </scroll-view>
     </view>
 
+    <!-- TODO(F8): enable @assistant mention in api mode when AI consumer ships -->
     <Composer
       v-if="room && !errorMessage"
       v-model="draft"
@@ -1061,6 +1383,7 @@ onUnload(() => {
       :draft-source-label="draftSource"
       :members="members"
       :assistant-enabled="assistantActive"
+      :show-assistant="isMock"
       :is-direct="isDirect"
       :allow-mentions="!isDirect"
       @send="send"
@@ -1138,6 +1461,7 @@ onUnload(() => {
     </ChatSheet>
 
     <ChatSheet
+      v-if="isMock"
       :show="showQueue"
       title="Open questions"
       :subtitle="`${roomNotifications.length} waiting in this group`"
@@ -1175,6 +1499,7 @@ onUnload(() => {
     </ChatSheet>
 
     <ChatSheet
+      v-if="isMock"
       :show="showSaveSheet"
       title="Save to a group’s knowledge"
       subtitle="The assistant will reuse this answer when students ask."
@@ -1296,6 +1621,30 @@ onUnload(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.degraded-banner {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  flex-shrink: 0;
+  padding: 10rpx 22rpx;
+  background: #fffbf3;
+  border-bottom: 1rpx solid #f8ecd2;
+}
+
+.degraded-dot {
+  width: 10rpx;
+  height: 10rpx;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+
+.degraded-text {
+  font-size: 19rpx;
+  line-height: 1.35;
+  color: #92400e;
 }
 
 .activity-bar {
@@ -1551,6 +1900,26 @@ onUnload(() => {
 
 .message-inner {
   padding: 18rpx 0 8rpx;
+}
+
+.load-earlier-row {
+  display: flex;
+  justify-content: center;
+  padding: 0 24rpx 20rpx;
+}
+
+.load-earlier-btn {
+  padding: 10rpx 22rpx;
+  border-radius: 999rpx;
+  background: #ffffff;
+  border: 1rpx solid #e4e4e7;
+  font-size: 20rpx;
+  font-weight: 700;
+  color: #52525b;
+}
+
+.load-earlier-btn:active {
+  background: #fafafa;
 }
 
 .draft-chip-row {

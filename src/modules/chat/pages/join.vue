@@ -26,17 +26,18 @@ const joinLabel = computed(() => {
 function extractToken(value: string): string {
   const raw = value.trim();
   if (!raw) return '';
-  const match = /(?:token|invite)=([^&\s]+)/i.exec(raw);
+  const match = /(?:token|invite|code)=([^&#\s]+)/i.exec(raw);
   if (match?.[1]) {
     try {
-      return decodeURIComponent(match[1]);
+      return decodeURIComponent(match[1]).trim();
     } catch {
-      return match[1];
+      return match[1].trim();
     }
   }
-  if (raw.includes('://') || raw.includes('/')) {
+  if (raw.includes('://') || raw.includes('/') || raw.includes('?') || raw.includes('#')) {
     const trimmed = raw.replace(/[?#].*$/, '').replace(/\/+$/, '');
-    return trimmed.slice(trimmed.lastIndexOf('/') + 1);
+    const segment = trimmed.slice(trimmed.lastIndexOf('/') + 1);
+    if (segment) return segment;
   }
   return raw;
 }
@@ -146,11 +147,14 @@ onLoad((query) => {
             <text class="join-stat-value">{{ preview.activityTitles.length }}</text>
             <text class="join-stat-label">{{ preview.activityTitles.length === 1 ? 'activity' : 'activities' }}</text>
           </view>
-          <view class="join-divider" />
-          <view class="join-stat">
-            <text class="join-stat-value">✦</text>
-            <text class="join-stat-label">assistant</text>
-          </view>
+          <!-- TODO(F8): re-enable assistant capacity stat when AI consumer ships -->
+          <template v-if="isMock">
+            <view class="join-divider" />
+            <view class="join-stat">
+              <text class="join-stat-value">✦</text>
+              <text class="join-stat-label">assistant</text>
+            </view>
+          </template>
         </view>
 
         <view v-if="preview.activityTitles.length" class="join-activities">
@@ -165,7 +169,8 @@ onLoad((query) => {
           <text class="join-leaders-value">{{ preview.leaderNames.join(' · ') }}</text>
         </view>
 
-        <view class="join-assistant-note">
+        <!-- TODO(F8): re-enable assistant explainer when AI consumer ships -->
+        <view v-if="isMock" class="join-assistant-note">
           <view class="assistant-mark">✦</view>
           <text class="assistant-note-text">
             The group assistant answers activity questions and passes anything else to its leaders.
@@ -201,6 +206,7 @@ onLoad((query) => {
         <button class="join-ghost" @click="goInbox">Back to messages</button>
       </view>
 
+      <!-- TODO(F8): remove demo invite hints once live engine invites are the default -->
       <view v-if="isMock" class="demo-note">
         <text class="demo-dot" />
         <text>Demo invite links: code-sprint-26 · cess-members · tech-team</text>

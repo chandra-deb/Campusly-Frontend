@@ -3,11 +3,13 @@ import { computed, onMounted, ref } from 'vue';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import type { ChatActivity } from '../models/chat.types';
 import { getChatRepository } from '../data/chat.repository';
+import { CHAT_DATA_SOURCE } from '../data/chat.config';
 import { useChatSession } from '../data/chat.session';
 import ChatAvatar from '../components/chat-avatar.vue';
 
 const repo = getChatRepository();
 const session = useChatSession();
+const isMock = CHAT_DATA_SOURCE === 'mock';
 
 const name = ref('');
 const description = ref('');
@@ -30,6 +32,12 @@ function toggleActivity(id: number) {
 }
 
 async function load() {
+  if (!isMock) {
+    activities.value = [];
+    selectedIds.value = [];
+    loading.value = false;
+    return;
+  }
   loading.value = true;
   try {
     activities.value = await repo.listEditableActivities();
@@ -47,7 +55,7 @@ async function create() {
     const conversation = await repo.createGroup({
       name: name.value.trim(),
       description: description.value.trim(),
-      activityIds: selectedIds.value,
+      activityIds: isMock ? selectedIds.value : [],
     });
     uni.showToast({ title: 'Group created', icon: 'success' });
     setTimeout(() => {
@@ -92,7 +100,7 @@ onMounted(load);
           <ChatAvatar :name="name || 'New group'" :seed="name || 'new-group'" :size="108" group ring />
           <view class="preview-copy">
             <text class="preview-name">{{ name.trim() || 'Your group name' }}</text>
-            <text class="preview-meta">1 member · Assistant on</text>
+            <text class="preview-meta">{{ isMock ? '1 member · Assistant on' : '1 member · Group chat' }}</text>
           </view>
         </view>
 
@@ -122,66 +130,69 @@ onMounted(load);
           <text class="character-count character-count--right">{{ description.length }}/240</text>
         </view>
 
-        <view class="form-card">
-          <view class="card-head">
-            <view>
-              <text class="card-title">Link activities</text>
-              <text class="field-hint">Optional. The assistant can answer from their details.</text>
+        <!-- TODO: activity-group linking decoupled in F7.2b -->
+        <template v-if="isMock">
+          <view class="form-card">
+            <view class="card-head">
+              <view>
+                <text class="card-title">Link activities</text>
+                <text class="field-hint">Optional. The assistant can answer from their details.</text>
+              </view>
+              <text v-if="selectedIds.length" class="selected-count">{{ selectedIds.length }}</text>
             </view>
-            <text v-if="selectedIds.length" class="selected-count">{{ selectedIds.length }}</text>
+
+            <view v-if="loading" class="activity-loading">
+              <view class="skeleton-line" />
+              <view class="skeleton-line skeleton-line--short" />
+            </view>
+            <template v-else-if="activities.length">
+              <view
+                v-for="activity in activities"
+                :key="activity.id"
+                class="activity-option"
+                :class="{ 'activity-option--selected': selectedIds.includes(activity.id) }"
+                @click="toggleActivity(activity.id)"
+              >
+                <view class="activity-icon">◎</view>
+                <view class="activity-copy">
+                  <text class="activity-title">{{ activity.title }}</text>
+                  <text class="activity-meta">{{ activity.dateLabel }} · {{ activity.venue }}</text>
+                </view>
+                <view :class="['activity-check', { 'activity-check--on': selectedIds.includes(activity.id) }]">
+                  <up-icon
+                    v-if="selectedIds.includes(activity.id)"
+                    name="checkmark"
+                    size="13"
+                    color="#ffffff"
+                  />
+                </view>
+              </view>
+            </template>
+            <view v-else class="activity-empty">
+              <text class="activity-empty-title">No activities you can edit</text>
+              <text class="activity-empty-text">
+                You can still create the group. An organizer can link activities later.
+              </text>
+            </view>
           </view>
 
-          <view v-if="loading" class="activity-loading">
-            <view class="skeleton-line" />
-            <view class="skeleton-line skeleton-line--short" />
-          </view>
-          <template v-else-if="activities.length">
-            <view
-              v-for="activity in activities"
-              :key="activity.id"
-              class="activity-option"
-              :class="{ 'activity-option--selected': selectedIds.includes(activity.id) }"
-              @click="toggleActivity(activity.id)"
-            >
-              <view class="activity-icon">◎</view>
-              <view class="activity-copy">
-                <text class="activity-title">{{ activity.title }}</text>
-                <text class="activity-meta">{{ activity.dateLabel }} · {{ activity.venue }}</text>
-              </view>
-              <view :class="['activity-check', { 'activity-check--on': selectedIds.includes(activity.id) }]">
-                <up-icon
-                  v-if="selectedIds.includes(activity.id)"
-                  name="checkmark"
-                  size="13"
-                  color="#ffffff"
-                />
-              </view>
+          <view class="assistant-note">
+            <view class="assistant-note-mark">✦</view>
+            <view class="assistant-note-copy">
+              <text class="assistant-note-title">The assistant joins automatically</text>
+              <text class="assistant-note-text">
+                It answers activity questions from the details you link and from what leaders say in the group.
+              </text>
             </view>
-          </template>
-          <view v-else class="activity-empty">
-            <text class="activity-empty-title">No activities you can edit</text>
-            <text class="activity-empty-text">
-              You can still create the group. An organizer can link activities later.
+          </view>
+
+          <view v-if="selectedActivities.length" class="summary-note">
+            <text class="summary-note-label">Linked to</text>
+            <text class="summary-note-value">
+              {{ selectedActivities.map((activity) => activity.title).join(' · ') }}
             </text>
           </view>
-        </view>
-
-        <view class="assistant-note">
-          <view class="assistant-note-mark">✦</view>
-          <view class="assistant-note-copy">
-            <text class="assistant-note-title">The assistant joins automatically</text>
-            <text class="assistant-note-text">
-              It answers activity questions from the details you link and from what leaders say in the group.
-            </text>
-          </view>
-        </view>
-
-        <view v-if="selectedActivities.length" class="summary-note">
-          <text class="summary-note-label">Linked to</text>
-          <text class="summary-note-value">
-            {{ selectedActivities.map((activity) => activity.title).join(' · ') }}
-          </text>
-        </view>
+        </template>
 
         <text class="creator-note">
           You’ll be the first leader. You can add more leaders from group info.
