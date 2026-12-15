@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue';
-import { onPullDownRefresh, onShow, onUnload } from '@dcloudio/uni-app';
+import { onHide, onPullDownRefresh, onShow, onUnload } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import type {
   ChatConversation,
@@ -37,12 +37,16 @@ const userSearching = ref(false);
 const userSearchError = ref('');
 const openingUserId = ref('');
 
+const INBOX_POLL_INTERVAL_MS = 3000;
+
 let unsubscribe: (() => void) | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+let inboxPollTimer: ReturnType<typeof setInterval> | null = null;
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let userSearchSeq = 0;
 let listRefreshInFlight = false;
 let listRefreshQueued = false;
+let pageVisible = false;
 
 const roleLabel = computed(() => session.meta.value?.label ?? 'Student');
 const viewer = computed(() => (isMock ? session.viewer.value : repo.getViewer()));
@@ -144,6 +148,20 @@ function subscribe() {
       scheduleListRefresh();
     }
   });
+}
+
+function startInboxPolling() {
+  if (isMock || inboxPollTimer) return;
+  inboxPollTimer = setInterval(() => {
+    if (!pageVisible || refreshing.value || listRefreshInFlight) return;
+    void refreshList();
+  }, INBOX_POLL_INTERVAL_MS);
+}
+
+function stopInboxPolling() {
+  if (!inboxPollTimer) return;
+  clearInterval(inboxPollTimer);
+  inboxPollTimer = null;
 }
 
 function clearSearchTimer() {
@@ -346,6 +364,8 @@ function resetDemo() {
 }
 
 function cleanup() {
+  pageVisible = false;
+  stopInboxPolling();
   if (refreshTimer) {
     clearTimeout(refreshTimer);
     refreshTimer = null;
@@ -356,8 +376,15 @@ function cleanup() {
 }
 
 onShow(() => {
+  pageVisible = true;
   subscribe();
+  startInboxPolling();
   void load();
+});
+
+onHide(() => {
+  pageVisible = false;
+  stopInboxPolling();
 });
 
 onPullDownRefresh(() => {
