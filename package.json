@@ -45,6 +45,7 @@
     "type-check": "vue-tsc --noEmit"
   },
   "dependencies": {
+    "@campusly/messaging-sdk": "git+https://github.com/chandra-deb/campusly-messaging-engine.git#3251f9a98704974ab5641ca5c711c3425245246b",
     "@dcloudio/uni-app": "3.0.0-5030420261029002",
     "@dcloudio/uni-app-harmony": "3.0.0-5030420261029002",
     "@dcloudio/uni-app-plus": "3.0.0-5030420261029002",
