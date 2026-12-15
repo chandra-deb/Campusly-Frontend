@@ -181,8 +181,11 @@ function extractErrorInfo(error: unknown): ErrorInfo {
 }
 
 function isLastManagerError(error: unknown): boolean {
-  const { message, code, status } = extractErrorInfo(error);
-  return code === 'last_manager' || /last_manager/i.test(message) || status === 409;
+  const { message, code } = extractErrorInfo(error);
+  return (
+    code === 'last_manager' ||
+    /last[_ ]manager|at least one leader|sole manager/i.test(message)
+  );
 }
 
 function roleErrorMessage(error: unknown, fallback: string): string {
@@ -657,8 +660,10 @@ onShow(() => {
               <text class="hero-name">{{ group.name }}</text>
               <text class="hero-meta">
                 {{ group.memberCount }} {{ group.memberCount === 1 ? 'member' : 'members' }}
-                · {{ coveredActivities.length }}
-                {{ coveredActivities.length === 1 ? 'activity' : 'activities' }}
+                <template v-if="isMock">
+                  · {{ coveredActivities.length }}
+                  {{ coveredActivities.length === 1 ? 'activity' : 'activities' }}
+                </template>
               </text>
             </view>
           </view>
@@ -716,7 +721,8 @@ onShow(() => {
           >Manage</text>
         </view>
 
-        <view class="section-card">
+        <!-- TODO(F8): restore linked activities section when activity-group coupling returns -->
+        <view v-if="isMock" class="section-card">
           <view class="section-head">
             <text class="section-title">Activities</text>
             <text class="section-count">{{ coveredActivities.length }}</text>

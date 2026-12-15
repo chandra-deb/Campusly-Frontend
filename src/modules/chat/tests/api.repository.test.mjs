@@ -694,6 +694,17 @@ test('epoch-fenced tokenProvider blocks cross-account post-logout flush and logo
     await new Promise((r) => setImmediate(r));
     await new Promise((r) => setImmediate(r));
 
+    // Verify the stop-time POST /read actually fired (and was rejected with 401), proving
+    // the epoch fence was exercised rather than skipped!
+    const readFlushCalls = engine.calls.filter(
+        (c) => c.method === 'POST' && c.url.endsWith(`/v1/conversations/${CONV_GROUP}/read`),
+    );
+    assert.equal(
+        readFlushCalls.length,
+        1,
+        'stop-time ReadSeqSyncer flush must actually attempt POST /read',
+    );
+
     // Alice's disposed session MUST NOT have minted a token under Bob's credentials!
     const tokenCallsAfterSwitch = core.calls.filter((c) => c.op === 'fetchMessagingToken');
     assert.equal(
@@ -1081,4 +1092,270 @@ test('auth.store.ts login and logout notify session-lifecycle bus synchronously 
     assert.equal(events[1].nextUserId, null);
 
     unsub();
+});
+
+test('getRoom before enterRoom seeds RoomSyncer with zero full-history replay and preserves enriched sender names and tombstones', async () => {
+    const clock = new FakeClock();
+    const storage = createFakeUniStorage();
+    const engine = makeFakeEngineState();
+    const ws = createFakeWsTransport();
+    engine.messagesByRoom.set(CONV_GROUP, [
+        {
+            id: 'm-1',
+            seq: 1,
+            sender: 'human:user-bob',
+            created_at: '2026-12-15T10:00:01.000000Z',
+            text: 'First message',
+        },
+        {
+            id: 'm-2',
+            seq: 2,
+            sender: 'human:user-bob',
+            created_at: '2026-12-15T10:00:02.000000Z',
+            redacted_at: '2026-12-15T10:00:05.000000Z',
+        },
+    ]);
+
+    const activeUser = { id: 'user-alice', name: 'Alice Chen' };
+    const core = makeFakeCoreApi(() => activeUser.id, clock);
+    const repo = new ApiChatRepository({
+        coreApi: core.api,
+        uniRuntime: storage.facade,
+        httpTransport: engine.http,
+        wsTransport: ws.transport,
+        clock,
+        getViewer: () => activeUser,
+        getAccessToken: () => 'core-token-alice',
+        subscribeAuthSessionChange: onAuthSessionChange,
+        getCurrentAuthEpoch: currentAuthEpoch,
+    });
+
+    const events = [];
+    repo.subscribe((ev) => events.push(ev));
+
+    // Correct call order: getRoom() seeds messages/cursor BEFORE enterRoom()
+    const room = await repo.getRoom(CONV_GROUP);
+    assert.equal(room.messages.length, 2);
+    assert.equal(room.messages[0].senderName, 'Bob Li');
+    assert.equal(room.messages[1].recalled, true);
+
+    await repo.enterRoom(CONV_GROUP);
+    ws.sockets[0].open();
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+
+    const replayedMessages = events.filter((ev) => ev.type === 'message');
+    assert.equal(replayedMessages.length, 0, 'seeded enterRoom must not replay prior history');
+
+    // Re-calling getRoom() while room is active must preserve enriched names and tombstones
+    const roomAgain = await repo.getRoom(CONV_GROUP);
+    assert.equal(roomAgain.messages[0].senderName, 'Bob Li');
+    assert.equal(roomAgain.messages[1].recalled, true);
+
+    // Ref-counted enterRoom/exitRoom: second enter + first exit keeps syncer open; second exit closes it
+    await repo.enterRoom(CONV_GROUP);
+    await repo.exitRoom(CONV_GROUP);
+    assert.equal(ws.sockets[0].closed, false, 'first exit with refCount=2 must keep socket alive');
+    await repo.exitRoom(CONV_GROUP);
+    assert.equal(ws.sockets[0].closed, true, 'final exit at refCount=0 must stop syncer');
+
+    await repo.dispose();
+});
+
+test('fenced Core 401 triggers single refreshAccessToken within same epoch, preserves stable clientKey, and enriches loadOlderMessages', async () => {
+    const clock = new FakeClock();
+    const storage = createFakeUniStorage();
+    const engine = makeFakeEngineState();
+    const ws = createFakeWsTransport();
+
+    const activeUser = { id: 'user-alice', name: 'Alice Chen' };
+    let coreAccess = 'expired-core-token';
+    const core = makeFakeCoreApi(() => activeUser.id, clock);
+    let refreshCount = 0;
+
+    const baseFetch = core.api.fetchMessagingToken.bind(core.api);
+    core.api.fetchMessagingToken = async (opts) => {
+        if (coreAccess === 'expired-core-token') {
+            const err = new Error('Unauthorized');
+            err.statusCode = 401;
+            throw err;
+        }
+        return baseFetch(opts);
+    };
+
+    const repo = new ApiChatRepository({
+        coreApi: core.api,
+        uniRuntime: storage.facade,
+        httpTransport: engine.http,
+        wsTransport: ws.transport,
+        clock,
+        getViewer: () => activeUser,
+        getAccessToken: () => coreAccess,
+        refreshCoreAccessToken: async () => {
+            refreshCount += 1;
+            coreAccess = 'fresh-core-token';
+            return coreAccess;
+        },
+        subscribeAuthSessionChange: onAuthSessionChange,
+        getCurrentAuthEpoch: currentAuthEpoch,
+    });
+
+    // 1. Cold start with expired Core token refreshes once within the same epoch and succeeds
+    const list = await repo.listConversations();
+    assert.equal(refreshCount, 1);
+    assert.ok(list.length >= 1);
+
+    // 2. createGroup forwards caller-supplied stable clientKey across retries
+    let failFirstCreate = true;
+    const attemptedCreateKeys = [];
+    const baseCreateGroup = core.api.createMessagingGroup.bind(core.api);
+    core.api.createMessagingGroup = async (body) => {
+        attemptedCreateKeys.push(body.client_key);
+        if (failFirstCreate) {
+            failFirstCreate = false;
+            const err = new Error('Gateway Timeout');
+            err.statusCode = 504;
+            throw err;
+        }
+        return baseCreateGroup(body);
+    };
+    await assert.rejects(
+        repo.createGroup({
+            name: 'Retryable Group',
+            description: 'Stable key test',
+            activityIds: [],
+            clientKey: 'grp-stable-intent-123',
+        }),
+        /Gateway Timeout/,
+    );
+    const created = await repo.createGroup({
+        name: 'Retryable Group',
+        description: 'Stable key test',
+        activityIds: [],
+        clientKey: 'grp-stable-intent-123',
+    });
+    assert.equal(created.title, 'Retryable Group');
+    assert.deepEqual(
+        attemptedCreateKeys,
+        ['grp-stable-intent-123', 'grp-stable-intent-123'],
+        'retry must send identical client_key to Core',
+    );
+
+    // 3. loadOlderMessages enriches previously uncached older senders
+    engine.messagesByRoom.set(CONV_GROUP, [
+        {
+            id: 'old-1',
+            seq: 1,
+            sender: 'human:user-bob',
+            created_at: '2026-12-15T09:00:00.000000Z',
+            text: 'Older history message',
+        },
+        {
+            id: 'new-2',
+            seq: 2,
+            sender: 'human:user-alice',
+            created_at: '2026-12-15T10:00:00.000000Z',
+            text: 'Latest message',
+        },
+    ]);
+    const older = await repo.loadOlderMessages(CONV_GROUP, 2);
+    assert.equal(older.length, 1);
+    assert.equal(older[0].senderName, 'Bob Li');
+
+    await repo.dispose();
+});
+
+test('failed enterRoom rolls back ref count so retry plus single exitRoom stops the syncer; invalid Core refresh invokes onSessionInvalid', async () => {
+    const clock = new FakeClock();
+    const storage = createFakeUniStorage();
+    const engine = makeFakeEngineState();
+    const ws = createFakeWsTransport();
+
+    const activeUser = { id: 'user-alice', name: 'Alice Chen' };
+    const core = makeFakeCoreApi(() => activeUser.id, clock);
+    let failToken = true;
+    const baseFetch = core.api.fetchMessagingToken.bind(core.api);
+    core.api.fetchMessagingToken = async (opts) => {
+        if (failToken) {
+            const err = new Error('Messaging unavailable');
+            err.statusCode = 503;
+            throw err;
+        }
+        return baseFetch(opts);
+    };
+
+    const repo = new ApiChatRepository({
+        coreApi: core.api,
+        uniRuntime: storage.facade,
+        httpTransport: engine.http,
+        wsTransport: ws.transport,
+        clock,
+        getViewer: () => activeUser,
+        getAccessToken: () => 'core-token-alice',
+        subscribeAuthSessionChange: onAuthSessionChange,
+        getCurrentAuthEpoch: currentAuthEpoch,
+    });
+
+    // Two concurrent failed enterRoom attempts must both roll back their ref counts
+    const [r1, r2] = await Promise.allSettled([
+        repo.enterRoom(CONV_GROUP),
+        repo.enterRoom(CONV_GROUP),
+    ]);
+    assert.equal(r1.status, 'rejected');
+    assert.equal(r2.status, 'rejected');
+    assert.equal(ws.sockets.length, 0);
+
+    // Retry succeeds, repeated getRoom does not add refs, and a single exitRoom closes the WS
+    failToken = false;
+    await repo.getRoom(CONV_GROUP);
+    await repo.enterRoom(CONV_GROUP);
+    assert.equal(ws.sockets.length, 1);
+    ws.sockets[0].open();
+    await new Promise((r) => setImmediate(r));
+    await repo.getRoom(CONV_GROUP);
+    await repo.exitRoom(CONV_GROUP);
+    assert.equal(
+        ws.sockets[0].closed,
+        true,
+        'single exitRoom after failed enterRoom + retry must close WebSocket cleanly',
+    );
+    await repo.dispose();
+
+    // Invalid Core refresh (401) within same epoch triggers onSessionInvalid; transient 503 does not
+    let invalidatedCount = 0;
+    let refreshMode = 'transient';
+    const core2 = makeFakeCoreApi(() => activeUser.id, clock);
+    core2.api.fetchMessagingToken = async () => {
+        const err = new Error('Unauthorized');
+        err.statusCode = 401;
+        throw err;
+    };
+    const repo2 = new ApiChatRepository({
+        coreApi: core2.api,
+        uniRuntime: storage.facade,
+        httpTransport: engine.http,
+        wsTransport: ws.transport,
+        clock,
+        getViewer: () => activeUser,
+        getAccessToken: () => 'expired-core-token',
+        refreshCoreAccessToken: async () => {
+            const err = new Error(refreshMode === 'invalid' ? 'Refresh revoked' : 'Network down');
+            err.statusCode = refreshMode === 'invalid' ? 401 : 0;
+            throw err;
+        },
+        onSessionInvalid: () => {
+            invalidatedCount += 1;
+        },
+        subscribeAuthSessionChange: onAuthSessionChange,
+        getCurrentAuthEpoch: currentAuthEpoch,
+    });
+
+    await assert.rejects(repo2.listConversations(), /Network down/);
+    assert.equal(invalidatedCount, 0, 'transient refresh failure must not invalidate session');
+
+    refreshMode = 'invalid';
+    await assert.rejects(repo2.listConversations(), /Refresh revoked/);
+    assert.equal(invalidatedCount, 1, '401 refresh rejection in same epoch must invalidate session');
+
+    await repo2.dispose();
 });

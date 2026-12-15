@@ -63,6 +63,7 @@ const postSendPrompt = ref<ChatMessage | null>(null);
 const showSaveSheet = ref(false);
 const ledGroups = ref<ChatConversation[]>([]);
 const degraded = ref(false);
+const terminalBanner = ref('');
 const loadingOlder = ref(false);
 const olderExhausted = ref(false);
 const recallingId = ref('');
@@ -81,6 +82,7 @@ let highlightQuery = '';
 let pendingReplyId = '';
 let loadGeneration = 0;
 let activeRoomId = '';
+let enteringRoomId = '';
 let metaReloadTimer: ReturnType<typeof setTimeout> | null = null;
 let metaReloadInFlight = false;
 let metaReloadQueued = false;
@@ -196,10 +198,13 @@ const assistantModeLabel = computed(() => {
 
 const headerSubtitle = computed(() => {
   if (!conversation.value) return '';
-  if (isDirect.value) return isLeader.value ? 'Direct message · Leader tools' : 'Direct message';
+  if (isDirect.value) {
+    return isMock && isLeader.value ? 'Direct message · Leader tools' : 'Direct message';
+  }
   const memberLabel = `${conversation.value.memberCount} ${
     conversation.value.memberCount === 1 ? 'member' : 'members'
   }`;
+  if (!isMock) return memberLabel;
   const suffix = assistantPaused.value && pausedLabel.value ? ` until ${pausedLabel.value}` : '';
   return `${memberLabel} · ${assistantModeLabel.value}${suffix}`;
 });
@@ -583,24 +588,32 @@ async function refreshNotifications() {
 async function ensureRoomEntered() {
   const id = conversationId.value;
   if (!id) return;
-  if (activeRoomId && activeRoomId !== id) {
-    const previous = activeRoomId;
-    activeRoomId = '';
-    void repo.exitRoom(previous);
+  if (activeRoomId === id || enteringRoomId === id) {
+    return;
   }
-  activeRoomId = id;
+  if (activeRoomId && activeRoomId !== id) {
+    exitActiveRoom();
+  }
+  enteringRoomId = id;
   try {
     await repo.enterRoom(id);
   } catch {
-    // History can still render without a live syncer; re-entering retries on next show.
+    // repo.enterRoom rolls back its own ref count on rejection; clear in-flight
+    // marker so a subsequent onShow or "Try again" retries cleanly.
+    if (enteringRoomId === id) enteringRoomId = '';
+    return;
   }
-  if (activeRoomId !== id) {
+  if (enteringRoomId !== id) {
     // The page left or switched rooms while enterRoom was still in flight.
     void repo.exitRoom(id);
+    return;
   }
+  enteringRoomId = '';
+  activeRoomId = id;
 }
 
 function exitActiveRoom() {
+  enteringRoomId = '';
   const id = activeRoomId;
   if (!id) return;
   activeRoomId = '';
@@ -657,12 +670,14 @@ async function load(silent = false) {
   if (!silent) loading.value = true;
   errorMessage.value = '';
   try {
-    await ensureRoomEntered();
-    if (generation !== loadGeneration) return;
+    // Load and enrich room history first so enterRoom() seeds RoomSyncer's
+    // cursor from the latest page instead of replaying from cursor 0.
     const data = await repo.getRoom(conversationId.value);
     if (generation !== loadGeneration) return;
     room.value = data;
     messages.value = [...data.messages].sort(compareMessages);
+    await ensureRoomEntered();
+    if (generation !== loadGeneration) return;
     if (pendingReplyId) {
       const target = messages.value.find((message) => message.id === pendingReplyId);
       if (target) {
@@ -1024,8 +1039,8 @@ function subscribe() {
       return;
     }
     if (event.type === 'conversation-changed') {
-      if (event.conversationId === conversationId.value) {
-        if (isMock) void refreshNotifications();
+      if (event.conversationId === conversationId.value && isMock) {
+        void refreshNotifications();
         scheduleRoomMetaReload();
       }
       return;
@@ -1051,15 +1066,22 @@ function subscribe() {
     }
     if (event.type === 'room-degraded') {
       degraded.value = true;
+      return;
+    }
+    if (event.type === 'room-ready') {
+      degraded.value = false;
+      terminalBanner.value = '';
+      return;
+    }
+    if (event.type === 'room-error' && event.terminal) {
+      terminalBanner.value = event.message;
     }
   });
 }
 
 watch(conversationId, (next, previous) => {
   if (!previous || previous === next) return;
-  const exiting = activeRoomId || previous;
-  activeRoomId = '';
-  if (exiting) void repo.exitRoom(exiting);
+  exitActiveRoom();
   room.value = null;
   messages.value = [];
   replyTo.value = null;
@@ -1068,6 +1090,7 @@ watch(conversationId, (next, previous) => {
   scrolledUp.value = false;
   pendingNew.value = 0;
   degraded.value = false;
+  terminalBanner.value = '';
   olderExhausted.value = false;
   loadingOlder.value = false;
   if (next) void load();
@@ -1148,7 +1171,11 @@ onUnmounted(() => {
       <view v-else class="header-spacer" />
     </view>
 
-    <view v-if="degraded" class="degraded-banner">
+    <view v-if="terminalBanner" class="degraded-banner">
+      <view class="degraded-dot" />
+      <text class="degraded-text">{{ terminalBanner }}</text>
+    </view>
+    <view v-else-if="degraded" class="degraded-banner">
       <view class="degraded-dot" />
       <text class="degraded-text">Live updates degraded — syncing via polling</text>
     </view>

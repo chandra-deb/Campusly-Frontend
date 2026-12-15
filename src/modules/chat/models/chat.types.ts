@@ -285,6 +285,7 @@ export interface CreateGroupInput {
     name: string;
     description: string;
     activityIds: number[];
+    clientKey?: string;
 }
 
 export interface SendMessageInput {
@@ -330,6 +331,8 @@ export type ChatRepositoryEvent =
     | { type: 'message-recalled'; conversationId: string; message: ChatMessage }
     | { type: 'conversation-changed'; conversationId: string }
     | { type: 'room-degraded'; conversationId: string; reason: 'ws_handshake' }
+    | { type: 'room-ready'; conversationId: string }
+    | { type: 'room-error'; conversationId: string; terminal: boolean; message: string }
     | { type: 'notification'; notification: LeaderNotification };
 
 export type ChatRepositoryListener = (event: ChatRepositoryEvent) => void;

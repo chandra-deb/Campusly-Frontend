@@ -214,9 +214,38 @@ test('createUniWebSocketTransport passes complete callback, omits protocols, rou
         onNonText: () => preOpenEvents.push('nontext'),
         onClose: (ev) => preOpenEvents.push(ev),
     });
-    callbacks.onClose({ code: 0 });
+    callbacks.onClose({});
     callbacks.onError({});
     assert.deepEqual(preOpenEvents, [{ code: 1006, reason: '', opened: false }]);
+
+    // connectSocket fail callback synthesizes 1006 with opened=false at most once
+    const failEvents = [];
+    const failWs = createUniWebSocketTransport({
+        connectSocket(opts) {
+            if (typeof opts.fail === 'function') {
+                opts.fail({ errMsg: 'connectSocket:fail' });
+            }
+            return {
+                onOpen() {},
+                onMessage() {},
+                onError(cb) {
+                    cb({ errMsg: 'duplicate error' });
+                },
+                onClose(cb) {
+                    cb({ code: 0 });
+                },
+                send() {},
+                close() {},
+            };
+        },
+    });
+    failWs.connect('ws://127.0.0.1:28096/v1/ws', {
+        onOpen: () => failEvents.push('open'),
+        onText: () => failEvents.push('text'),
+        onNonText: () => failEvents.push('nontext'),
+        onClose: (ev) => failEvents.push(ev),
+    });
+    assert.deepEqual(failEvents, [{ code: 1006, reason: '', opened: false }]);
 
     handle.close(1000, 'bye');
     assert.deepEqual(closeCalls, [{ code: 1000, reason: 'bye' }]);

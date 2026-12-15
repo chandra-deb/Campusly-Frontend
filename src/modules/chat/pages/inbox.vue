@@ -45,7 +45,7 @@ let listRefreshInFlight = false;
 let listRefreshQueued = false;
 
 const roleLabel = computed(() => session.meta.value?.label ?? 'Student');
-const viewer = computed(() => session.viewer.value);
+const viewer = computed(() => (isMock ? session.viewer.value : repo.getViewer()));
 const latestNotification = computed(() => notifications.value[0] ?? null);
 
 const filtered = computed(() => {

@@ -48,15 +48,34 @@ async function load() {
   }
 }
 
+const pendingClientKey = ref('');
+const pendingKeyFingerprint = ref('');
+
+function generateGroupClientKey(): string {
+  const ts = Date.now().toString(36);
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `grp-${ts}-${rand}`;
+}
+
 async function create() {
   if (!canCreate.value) return;
   creating.value = true;
+  const trimmedName = name.value.trim();
+  const trimmedDescription = description.value.trim();
+  const fingerprint = `${trimmedName}\0${trimmedDescription}`;
+  if (!pendingClientKey.value || pendingKeyFingerprint.value !== fingerprint) {
+    pendingClientKey.value = generateGroupClientKey();
+    pendingKeyFingerprint.value = fingerprint;
+  }
   try {
     const conversation = await repo.createGroup({
-      name: name.value.trim(),
-      description: description.value.trim(),
+      name: trimmedName,
+      description: trimmedDescription,
       activityIds: isMock ? selectedIds.value : [],
+      clientKey: pendingClientKey.value,
     });
+    pendingClientKey.value = '';
+    pendingKeyFingerprint.value = '';
     uni.showToast({ title: 'Group created', icon: 'success' });
     setTimeout(() => {
       uni.redirectTo({

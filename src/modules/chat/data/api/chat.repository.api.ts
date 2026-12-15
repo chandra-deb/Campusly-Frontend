@@ -29,6 +29,8 @@ import {
     type AuthSessionChangeEvent,
 } from '@/app/core/services/session-lifecycle.service';
 import { getAccessToken, getStoredUserId } from '@/app/core/services/token.service';
+import { refreshAccessToken } from '@/app/core/services/token-refresh.service';
+import { isSessionInvalidError } from '@/app/core/utils/session-errors';
 import { useAuthStore } from '@/app/store/auth.store';
 import { defaultCoreMessagingApi, type CoreMessagingApi } from '../../api/chat.api';
 import { MESSAGING_HTTP_BASE_URL, MESSAGING_WS_URL } from '../chat.config';
@@ -77,6 +79,8 @@ export interface ApiChatRepositoryOptions {
     clock?: Clock;
     getViewer?: () => { id: string | null; name: string | null };
     getAccessToken?: () => string | null;
+    refreshCoreAccessToken?: () => Promise<string>;
+    onSessionInvalid?: () => void;
     httpBaseUrl?: string;
     wsUrl?: string;
     subscribeAuthSessionChange?: typeof onAuthSessionChange;
@@ -120,6 +124,7 @@ interface ActiveUserChatContext {
     sessionInitPromise: Promise<MessagingSession> | null;
     disposed: boolean;
     rooms: Map<string, RoomRuntimeState>;
+    roomRefCounts: Map<string, number>;
     enteringRooms: Map<string, Promise<void>>;
     roomMessagesByRoom: Map<string, Map<number, ChatMessage>>;
     seedEngineMessagesByRoom: Map<string, Message[]>;
@@ -129,7 +134,48 @@ interface ActiveUserChatContext {
     lastInboxByRoom: Map<string, InboxConversation>;
     membersByRoom: Map<string, Map<string, ChatMember>>;
     groupMetaCache: Map<string, CachedGroupMeta>;
+    knownDirectIds: Set<string>;
     principalCache: Map<string, CachedPrincipal>;
+}
+
+function mergeChatMessage(
+    existing: ChatMessage | undefined,
+    incoming: ChatMessage,
+): ChatMessage {
+    if (!existing) return incoming;
+    // Never overwrite a recalled tombstone with stale unredacted text.
+    if (existing.recalled && !incoming.recalled) {
+        return existing;
+    }
+    // Preserve already-resolved display names over generic 'Member' fallbacks.
+    const senderName =
+        incoming.senderName === 'Member' && existing.senderName !== 'Member'
+            ? existing.senderName
+            : incoming.senderName;
+    let mentions = incoming.mentions;
+    if (
+        existing.mentions &&
+        existing.mentions.length > 0 &&
+        incoming.mentions &&
+        incoming.mentions.length === existing.mentions.length &&
+        incoming.mentions.some(
+            (name, idx) => name === 'Member' && existing.mentions![idx] !== 'Member',
+        )
+    ) {
+        mentions = incoming.mentions.map((name, idx) =>
+            name === 'Member' && existing.mentions![idx] !== 'Member'
+                ? existing.mentions![idx]!
+                : name,
+        );
+    }
+    if (senderName !== incoming.senderName || mentions !== incoming.mentions) {
+        return {
+            ...incoming,
+            senderName,
+            mentions,
+        };
+    }
+    return incoming;
 }
 
 function parsePrincipalString(principal: string): { kind: SenderKind; sub: string } {
@@ -262,6 +308,8 @@ export class ApiChatRepository implements ChatRepository {
     private readonly clock: Clock;
     private readonly viewerResolver: () => { id: string | null; name: string | null };
     private readonly accessTokenResolver: () => string | null;
+    private readonly refreshCoreAccessTokenFn: () => Promise<string>;
+    private readonly onSessionInvalidFn: () => void;
     private readonly configuredHttpBaseUrl: string | undefined;
     private readonly configuredWsUrl: string | undefined;
     private readonly getCurrentAuthEpoch: typeof currentAuthEpoch;
@@ -290,6 +338,8 @@ export class ApiChatRepository implements ChatRepository {
                 };
             });
         this.accessTokenResolver = options.getAccessToken ?? getAccessToken;
+        this.refreshCoreAccessTokenFn = options.refreshCoreAccessToken ?? refreshAccessToken;
+        this.onSessionInvalidFn = options.onSessionInvalid ?? (() => useAuthStore().logout());
         this.configuredHttpBaseUrl = options.httpBaseUrl ?? MESSAGING_HTTP_BASE_URL;
         this.configuredWsUrl = options.wsUrl ?? MESSAGING_WS_URL;
         this.getCurrentAuthEpoch = options.getCurrentAuthEpoch ?? currentAuthEpoch;
@@ -375,6 +425,7 @@ export class ApiChatRepository implements ChatRepository {
         ctx.session = null;
         ctx.sessionInitPromise = null;
         ctx.rooms.clear();
+        ctx.roomRefCounts.clear();
         ctx.enteringRooms.clear();
         ctx.roomMessagesByRoom.clear();
         ctx.seedEngineMessagesByRoom.clear();
@@ -384,6 +435,7 @@ export class ApiChatRepository implements ChatRepository {
         ctx.lastInboxByRoom.clear();
         ctx.membersByRoom.clear();
         ctx.groupMetaCache.clear();
+        ctx.knownDirectIds.clear();
         ctx.principalCache.clear();
 
         if (session) {
@@ -426,6 +478,7 @@ export class ApiChatRepository implements ChatRepository {
             sessionInitPromise: null,
             disposed: false,
             rooms: new Map(),
+            roomRefCounts: new Map(),
             enteringRooms: new Map(),
             roomMessagesByRoom: new Map(),
             seedEngineMessagesByRoom: new Map(),
@@ -435,6 +488,7 @@ export class ApiChatRepository implements ChatRepository {
             lastInboxByRoom: new Map(),
             membersByRoom: new Map(),
             groupMetaCache: new Map(),
+            knownDirectIds: new Set(),
             principalCache: new Map(),
         };
         this.hydrateUserCache(next);
@@ -519,6 +573,80 @@ export class ApiChatRepository implements ChatRepository {
         }
     }
 
+    private assertContextAuthValid(ctx: ActiveUserChatContext, message: string): void {
+        if (
+            ctx.disposed ||
+            this.getCurrentAuthEpoch() !== ctx.authEpoch ||
+            !this.accessTokenResolver()
+        ) {
+            throw new DisposedError(message);
+        }
+        const currentUid = this.viewerResolver().id;
+        if (currentUid && currentUid !== ctx.userId) {
+            throw new DisposedError(message);
+        }
+    }
+
+    /**
+     * Fetch a Messaging JWT under the strict `(userId, authEpoch)` fence.
+     * On Core 401 (e.g. Core's 15-minute access token expired while a user stays
+     * active in chat), performs at most one fenced `refreshAccessToken()`, re-checks
+     * epoch and `userId`, and retries `POST /api/messaging/token` once.
+     */
+    private async fetchMessagingTokenFenced(ctx: ActiveUserChatContext) {
+        this.assertContextAuthValid(ctx, 'Auth session changed; blocking messaging token fetch');
+        try {
+            const resp = await this.coreApi.fetchMessagingToken({ retryOnUnauthorized: false });
+            this.assertContextAuthValid(ctx, 'Auth session changed during messaging token fetch');
+            return resp;
+        } catch (error) {
+            if (!isHttpStatus(error, 401)) {
+                throw error;
+            }
+            this.assertContextAuthValid(
+                ctx,
+                'Auth session changed; skipping Core refresh after 401',
+            );
+            try {
+                await this.refreshCoreAccessTokenFn();
+            } catch (refreshError) {
+                if (
+                    isSessionInvalidError(refreshError) &&
+                    !ctx.disposed &&
+                    this.getCurrentAuthEpoch() === ctx.authEpoch &&
+                    this.viewerResolver().id === ctx.userId
+                ) {
+                    this.onSessionInvalidFn();
+                }
+                throw refreshError;
+            }
+            this.assertContextAuthValid(
+                ctx,
+                'Auth session changed during Core access token refresh',
+            );
+            try {
+                const retryResp = await this.coreApi.fetchMessagingToken({
+                    retryOnUnauthorized: false,
+                });
+                this.assertContextAuthValid(
+                    ctx,
+                    'Auth session changed during messaging token retry',
+                );
+                return retryResp;
+            } catch (retryError) {
+                if (
+                    isHttpStatus(retryError, 401) &&
+                    !ctx.disposed &&
+                    this.getCurrentAuthEpoch() === ctx.authEpoch &&
+                    this.viewerResolver().id === ctx.userId
+                ) {
+                    this.onSessionInvalidFn();
+                }
+                throw retryError;
+            }
+        }
+    }
+
     private async ensureSession(ctx: ActiveUserChatContext): Promise<MessagingSession> {
         if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
             throw new DisposedError('Chat session was reset due to an auth change');
@@ -531,25 +659,7 @@ export class ApiChatRepository implements ChatRepository {
         }
 
         const initPromise = (async (): Promise<MessagingSession> => {
-            if (
-                ctx.disposed ||
-                this.getCurrentAuthEpoch() !== ctx.authEpoch ||
-                !this.accessTokenResolver()
-            ) {
-                throw new DisposedError('Cannot initialize messaging session without active auth');
-            }
-
-            const firstToken = await this.coreApi.fetchMessagingToken({
-                retryOnUnauthorized: false,
-            });
-
-            if (
-                ctx.disposed ||
-                this.getCurrentAuthEpoch() !== ctx.authEpoch ||
-                !this.accessTokenResolver()
-            ) {
-                throw new DisposedError('Auth session changed during messaging initialization');
-            }
+            const firstToken = await this.fetchMessagingTokenFenced(ctx);
 
             const httpBaseUrl = (
                 this.configuredHttpBaseUrl || firstToken.http_base_url
@@ -580,15 +690,10 @@ export class ApiChatRepository implements ChatRepository {
                     jitterRatio: 0.1,
                 },
                 tokenProvider: async (providerCtx) => {
-                    if (
-                        ctx.disposed ||
-                        this.getCurrentAuthEpoch() !== boundEpoch ||
-                        !this.accessTokenResolver()
-                    ) {
-                        throw new DisposedError(
-                            'Auth session changed; blocking messaging token refresh',
-                        );
-                    }
+                    this.assertContextAuthValid(
+                        ctx,
+                        'Auth session changed; blocking messaging token refresh',
+                    );
                     if (
                         bootstrapToken !== null &&
                         providerCtx.reason !== 'rejected' &&
@@ -599,18 +704,7 @@ export class ApiChatRepository implements ChatRepository {
                         return initial;
                     }
                     bootstrapToken = null;
-                    const resp = await this.coreApi.fetchMessagingToken({
-                        retryOnUnauthorized: false,
-                    });
-                    if (
-                        ctx.disposed ||
-                        this.getCurrentAuthEpoch() !== boundEpoch ||
-                        !this.accessTokenResolver()
-                    ) {
-                        throw new DisposedError(
-                            'Auth session changed during messaging token refresh',
-                        );
-                    }
+                    const resp = await this.fetchMessagingTokenFenced(ctx);
                     return {
                         token: resp.token,
                         expiresIn: resp.expires_in,
@@ -717,9 +811,12 @@ export class ApiChatRepository implements ChatRepository {
             try {
                 const res = await this.coreApi.resolveMessagingGroups(batch);
                 if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) return;
+                const returnedIds = new Set<string>();
                 for (let i = 0; i < res.groups.length; i += 1) {
                     const g = res.groups[i];
                     if (!g) continue;
+                    returnedIds.add(g.conversation_id);
+                    ctx.knownDirectIds.delete(g.conversation_id);
                     ctx.groupMetaCache.set(g.conversation_id, {
                         conversationId: g.conversation_id,
                         name: g.name,
@@ -727,6 +824,14 @@ export class ApiChatRepository implements ChatRepository {
                         createdAt: g.created_at,
                     });
                     updated = true;
+                }
+                // Only on a 200 OK response: remember IDs omitted from group metadata
+                // (e.g. DMs opened before inbox load) so we don't re-query Core per event.
+                for (let i = 0; i < batch.length; i += 1) {
+                    const id = batch[i];
+                    if (id && !returnedIds.has(id) && !ctx.groupMetaCache.has(id)) {
+                        ctx.knownDirectIds.add(id);
+                    }
                 }
             } catch {
                 // Core outage / transient failure: soft-fallback to cached or default names.
@@ -1128,7 +1233,8 @@ export class ApiChatRepository implements ChatRepository {
         }
 
         const inbox = ctx.lastInboxByRoom.get(conversationId);
-        const isKnownDirect = inbox?.kind === 'direct';
+        const isKnownDirect =
+            inbox?.kind === 'direct' || ctx.knownDirectIds.has(conversationId);
         const uncachedGroupIds =
             !isKnownDirect && !ctx.groupMetaCache.has(conversationId) ? [conversationId] : [];
 
@@ -1150,13 +1256,15 @@ export class ApiChatRepository implements ChatRepository {
             const m = history.messages[i];
             if (!m) continue;
             const mapped = this.toChatMessage(ctx, conversationId, m);
-            roomMessagesMap.set(m.seq, mapped);
+            roomMessagesMap.set(m.seq, mergeChatMessage(roomMessagesMap.get(m.seq), mapped));
         }
 
         const activeRoom = ctx.rooms.get(conversationId);
         if (activeRoom) {
             activeRoom.messagesBySeq.forEach((msg, seq) => {
-                roomMessagesMap.set(seq, msg);
+                const merged = mergeChatMessage(roomMessagesMap.get(seq), msg);
+                roomMessagesMap.set(seq, merged);
+                activeRoom.messagesBySeq.set(seq, merged);
             });
             if (history.last_seq > activeRoom.lastSeq) {
                 activeRoom.lastSeq = history.last_seq;
@@ -1176,6 +1284,9 @@ export class ApiChatRepository implements ChatRepository {
               : members.length === 2 && leaderIds.length === 0
                 ? 'direct'
                 : 'group';
+        if (kind === 'direct') {
+            ctx.knownDirectIds.add(conversationId);
+        }
 
         const peerId =
             kind === 'direct'
@@ -1254,159 +1365,268 @@ export class ApiChatRepository implements ChatRepository {
         };
     }
 
+    private releaseRoomRef(ctx: ActiveUserChatContext, conversationId: string): number {
+        const next = Math.max(0, (ctx.roomRefCounts.get(conversationId) ?? 0) - 1);
+        if (next <= 0) {
+            ctx.roomRefCounts.delete(conversationId);
+        } else {
+            ctx.roomRefCounts.set(conversationId, next);
+        }
+        return next;
+    }
+
     async enterRoom(conversationId: string): Promise<void> {
         const ctx = this.requireActiveContext();
+        const nextCount = (ctx.roomRefCounts.get(conversationId) ?? 0) + 1;
+        ctx.roomRefCounts.set(conversationId, nextCount);
         if (ctx.rooms.has(conversationId)) {
             return;
         }
-        const inFlight = ctx.enteringRooms.get(conversationId);
-        if (inFlight) {
-            return inFlight;
+        let enterPromise = ctx.enteringRooms.get(conversationId);
+        if (!enterPromise) {
+            const boundEpoch = ctx.authEpoch;
+            let created!: Promise<void>;
+            created = (async (): Promise<void> => {
+                try {
+                    const session = await this.ensureSession(ctx);
+                    if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) {
+                        throw new DisposedError('Chat session was reset');
+                    }
+                    if ((ctx.roomRefCounts.get(conversationId) ?? 0) <= 0) {
+                        return;
+                    }
+                    if (ctx.rooms.has(conversationId)) {
+                        return;
+                    }
+
+                    const roomMessagesMap = this.getRoomMessagesMap(ctx, conversationId);
+                    const seedEngineMessages = ctx.seedEngineMessagesByRoom.get(conversationId);
+
+                    let storedCursor: number | null | 'error' = null;
+                    try {
+                        storedCursor = await this.cursorStore.load(
+                            cursorStorageKey(ctx.userId, conversationId),
+                        );
+                    } catch {
+                        storedCursor = 'error';
+                    }
+                    if (
+                        ctx.disposed ||
+                        this.getCurrentAuthEpoch() !== boundEpoch ||
+                        (ctx.roomRefCounts.get(conversationId) ?? 0) <= 0
+                    ) {
+                        return;
+                    }
+                    if (ctx.rooms.has(conversationId)) {
+                        return;
+                    }
+
+                    const readSeqSyncer = session.createReadSeqSyncer(conversationId, {
+                        onAck: (state) => {
+                            if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
+                            const inboxItem = ctx.lastInboxByRoom.get(conversationId);
+                            if (inboxItem) {
+                                ctx.lastInboxByRoom.set(conversationId, {
+                                    ...inboxItem,
+                                    read_seq: state.read_seq,
+                                    last_seq: Math.max(inboxItem.last_seq, state.last_seq),
+                                    unread_count: state.unread_count,
+                                });
+                            }
+                            this.emit({ type: 'conversation-changed', conversationId });
+                        },
+                        onError: () => {
+                            // Handled internally by ReadSeqSyncer retry/terminal logic.
+                        },
+                    });
+
+                    const knownReadSeq = ctx.lastInboxByRoom.get(conversationId)?.read_seq ?? 0;
+                    if (knownReadSeq > 0) {
+                        readSeqSyncer.noteServerReadSeq(knownReadSeq);
+                    }
+
+                    const roomState: RoomRuntimeState = {
+                        conversationId,
+                        roomSyncer: null as unknown as RoomSyncer,
+                        readSeqSyncer,
+                        messagesBySeq: new Map(roomMessagesMap),
+                        lastSeq: ctx.lastSeqByRoom.get(conversationId) ?? 0,
+                        degraded: false,
+                    };
+
+                    const syncerOptions: Parameters<MessagingSession['createRoomSyncer']>[1] = {
+                        onMessage: (engineMsg) => {
+                            if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
+                            const existing = roomState.messagesBySeq.get(engineMsg.seq);
+                            const mapped = mergeChatMessage(
+                                existing,
+                                this.toChatMessage(ctx, conversationId, engineMsg),
+                            );
+                            roomState.messagesBySeq.set(engineMsg.seq, mapped);
+                            roomMessagesMap.set(engineMsg.seq, mapped);
+                            if (engineMsg.seq > roomState.lastSeq) {
+                                roomState.lastSeq = engineMsg.seq;
+                            }
+                            const unchanged =
+                                existing !== undefined &&
+                                existing.id === mapped.id &&
+                                existing.recalled === mapped.recalled &&
+                                existing.text === mapped.text &&
+                                existing.senderName === mapped.senderName;
+                            if (!unchanged) {
+                                this.emit({
+                                    type: mapped.recalled ? 'message-recalled' : 'message',
+                                    conversationId,
+                                    message: mapped,
+                                });
+                            }
+                            // Best-effort soft-fail enrichment if a live message arrives from a sender
+                            // not yet in principalCache (zero blocking; safe during Core outage).
+                            const parsedSender = parsePrincipalString(engineMsg.sender);
+                            if (
+                                parsedSender.kind === 'human' &&
+                                mapped.senderName === 'Member' &&
+                                !this.isPrincipalCached(ctx, parsedSender.sub)
+                            ) {
+                                void this.enrichPrincipals(ctx, [parsedSender.sub]).then(() => {
+                                    if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
+                                    const resolvedName = this.resolvePrincipalName(
+                                        ctx,
+                                        parsedSender.sub,
+                                        ctx.membersByRoom.get(conversationId),
+                                    );
+                                    if (resolvedName === 'Member') return;
+                                    const latest = roomState.messagesBySeq.get(engineMsg.seq);
+                                    if (!latest || latest.senderName === resolvedName) return;
+                                    const updated: ChatMessage = {
+                                        ...latest,
+                                        senderName: resolvedName,
+                                    };
+                                    roomState.messagesBySeq.set(engineMsg.seq, updated);
+                                    roomMessagesMap.set(engineMsg.seq, updated);
+                                    this.emit({
+                                        type: updated.recalled ? 'message-recalled' : 'message',
+                                        conversationId,
+                                        message: updated,
+                                    });
+                                });
+                            }
+                        },
+                        onRedaction: (tombstoneMsg) => {
+                            if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
+                            const existing = roomState.messagesBySeq.get(tombstoneMsg.seq);
+                            const mapped = mergeChatMessage(
+                                existing,
+                                this.toChatMessage(ctx, conversationId, tombstoneMsg),
+                            );
+                            roomState.messagesBySeq.set(tombstoneMsg.seq, mapped);
+                            roomMessagesMap.set(tombstoneMsg.seq, mapped);
+                            const unchanged =
+                                existing !== undefined &&
+                                existing.recalled === true &&
+                                existing.redactedAt === mapped.redactedAt;
+                            if (!unchanged) {
+                                this.emit({
+                                    type: 'message-recalled',
+                                    conversationId,
+                                    message: mapped,
+                                });
+                            }
+                        },
+                        onReady: () => {
+                            if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
+                            if (roomState.degraded) {
+                                roomState.degraded = false;
+                            }
+                            this.emit({
+                                type: 'room-ready',
+                                conversationId,
+                            });
+                        },
+                        onDegraded: (info) => {
+                            if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
+                            roomState.degraded = true;
+                            this.emit({
+                                type: 'room-degraded',
+                                conversationId,
+                                reason: info.reason,
+                            });
+                        },
+                        onError: (error, info) => {
+                            if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
+                            if (!info.terminal) return;
+                            const message =
+                                error instanceof Error && error.message
+                                    ? error.message
+                                    : 'This conversation is no longer available.';
+                            this.emit({
+                                type: 'room-error',
+                                conversationId,
+                                terminal: true,
+                                message,
+                            });
+                        },
+                    };
+
+                    const seedOpts =
+                        storedCursor === null && seedEngineMessages && seedEngineMessages.length > 0
+                            ? {
+                                  cursor: seedEngineMessages.reduce(
+                                      (max, item) => (item.seq > max ? item.seq : max),
+                                      0,
+                                  ),
+                                  seedMessages: seedEngineMessages,
+                              }
+                            : {};
+
+                    const roomSyncer = session.createRoomSyncer(conversationId, {
+                        ...syncerOptions,
+                        ...seedOpts,
+                    });
+                    roomState.roomSyncer = roomSyncer;
+                    ctx.rooms.set(conversationId, roomState);
+
+                    try {
+                        await roomSyncer.start();
+                    } catch (startError) {
+                        if (ctx.rooms.get(conversationId) === roomState) {
+                            ctx.rooms.delete(conversationId);
+                        }
+                        roomSyncer.stop();
+                        try {
+                            await readSeqSyncer.stop();
+                        } catch {
+                            // Best-effort cleanup on failed start.
+                        }
+                        throw startError;
+                    }
+                    if ((ctx.roomRefCounts.get(conversationId) ?? 0) <= 0) {
+                        await this.forceStopRoom(ctx, conversationId);
+                    }
+                } finally {
+                    if (ctx.enteringRooms.get(conversationId) === created) {
+                        ctx.enteringRooms.delete(conversationId);
+                    }
+                }
+            })();
+
+            enterPromise = created;
+            ctx.enteringRooms.set(conversationId, created);
         }
 
-        const boundEpoch = ctx.authEpoch;
-        const enterPromise = (async (): Promise<void> => {
-            const session = await this.ensureSession(ctx);
-            if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) {
-                throw new DisposedError('Chat session was reset');
-            }
-            if (ctx.rooms.has(conversationId)) {
-                return;
-            }
-
-            const roomMessagesMap = this.getRoomMessagesMap(ctx, conversationId);
-            const seedEngineMessages = ctx.seedEngineMessagesByRoom.get(conversationId);
-
-            let storedCursor: number | null | 'error' = null;
-            try {
-                storedCursor = await this.cursorStore.load(
-                    cursorStorageKey(ctx.userId, conversationId),
-                );
-            } catch {
-                storedCursor = 'error';
-            }
-            if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) {
-                return;
-            }
-            if (ctx.rooms.has(conversationId)) {
-                return;
-            }
-
-            const readSeqSyncer = session.createReadSeqSyncer(conversationId, {
-                onAck: () => {
-                    if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
-                    this.emit({ type: 'conversation-changed', conversationId });
-                },
-                onError: () => {
-                    // Handled internally by ReadSeqSyncer retry/terminal logic.
-                },
-            });
-
-            const knownReadSeq = ctx.lastInboxByRoom.get(conversationId)?.read_seq ?? 0;
-            if (knownReadSeq > 0) {
-                readSeqSyncer.noteServerReadSeq(knownReadSeq);
-            }
-
-            const roomState: RoomRuntimeState = {
-                conversationId,
-                roomSyncer: null as unknown as RoomSyncer,
-                readSeqSyncer,
-                messagesBySeq: new Map(roomMessagesMap),
-                lastSeq: ctx.lastSeqByRoom.get(conversationId) ?? 0,
-                degraded: false,
-            };
-
-            const syncerOptions: Parameters<MessagingSession['createRoomSyncer']>[1] = {
-                onMessage: (engineMsg) => {
-                    if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
-                    const existing = roomState.messagesBySeq.get(engineMsg.seq);
-                    const mapped = this.toChatMessage(ctx, conversationId, engineMsg);
-                    roomState.messagesBySeq.set(engineMsg.seq, mapped);
-                    roomMessagesMap.set(engineMsg.seq, mapped);
-                    if (engineMsg.seq > roomState.lastSeq) {
-                        roomState.lastSeq = engineMsg.seq;
-                    }
-                    const unchanged =
-                        existing !== undefined &&
-                        existing.id === mapped.id &&
-                        existing.recalled === mapped.recalled &&
-                        existing.text === mapped.text;
-                    if (!unchanged) {
-                        this.emit({
-                            type: mapped.recalled ? 'message-recalled' : 'message',
-                            conversationId,
-                            message: mapped,
-                        });
-                        this.emit({ type: 'conversation-changed', conversationId });
-                    }
-                },
-                onRedaction: (tombstoneMsg) => {
-                    if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
-                    const existing = roomState.messagesBySeq.get(tombstoneMsg.seq);
-                    const mapped = this.toChatMessage(ctx, conversationId, tombstoneMsg);
-                    roomState.messagesBySeq.set(tombstoneMsg.seq, mapped);
-                    roomMessagesMap.set(tombstoneMsg.seq, mapped);
-                    const unchanged =
-                        existing !== undefined &&
-                        existing.recalled === true &&
-                        existing.redactedAt === mapped.redactedAt;
-                    if (!unchanged) {
-                        this.emit({
-                            type: 'message-recalled',
-                            conversationId,
-                            message: mapped,
-                        });
-                        this.emit({ type: 'conversation-changed', conversationId });
-                    }
-                },
-                onDegraded: (info) => {
-                    if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) return;
-                    roomState.degraded = true;
-                    this.emit({
-                        type: 'room-degraded',
-                        conversationId,
-                        reason: info.reason,
-                    });
-                },
-                onError: () => {
-                    // Non-fatal sync observer; RoomSyncer handles backoff/recovery internally.
-                },
-            };
-
-            const seedOpts =
-                storedCursor === null && seedEngineMessages && seedEngineMessages.length > 0
-                    ? {
-                          cursor: seedEngineMessages.reduce(
-                              (max, item) => (item.seq > max ? item.seq : max),
-                              0,
-                          ),
-                          seedMessages: seedEngineMessages,
-                      }
-                    : {};
-
-            const roomSyncer = session.createRoomSyncer(conversationId, {
-                ...syncerOptions,
-                ...seedOpts,
-            });
-            roomState.roomSyncer = roomSyncer;
-            ctx.rooms.set(conversationId, roomState);
-
-            await roomSyncer.start();
-        })();
-
-        ctx.enteringRooms.set(conversationId, enterPromise);
         try {
             await enterPromise;
-        } finally {
-            if (ctx.enteringRooms.get(conversationId) === enterPromise) {
-                ctx.enteringRooms.delete(conversationId);
-            }
+        } catch (error) {
+            this.releaseRoomRef(ctx, conversationId);
+            throw error;
         }
     }
 
-    async exitRoom(conversationId: string): Promise<void> {
-        const ctx = this.activeCtx;
-        if (!ctx) return;
+    private async forceStopRoom(
+        ctx: ActiveUserChatContext,
+        conversationId: string,
+    ): Promise<void> {
+        ctx.roomRefCounts.delete(conversationId);
         const roomState = ctx.rooms.get(conversationId);
         if (!roomState) return;
         ctx.rooms.delete(conversationId);
@@ -1416,6 +1636,17 @@ export class ApiChatRepository implements ChatRepository {
         } catch {
             // Best-effort read-state flush on room exit.
         }
+    }
+
+    async exitRoom(conversationId: string): Promise<void> {
+        const ctx = this.activeCtx;
+        if (!ctx) return;
+        const current = ctx.roomRefCounts.get(conversationId) ?? 0;
+        if (current > 1) {
+            ctx.roomRefCounts.set(conversationId, current - 1);
+            return;
+        }
+        await this.forceStopRoom(ctx, conversationId);
     }
 
     async sendMessage(input: SendMessageInput): Promise<ChatMessage> {
@@ -1459,10 +1690,6 @@ export class ApiChatRepository implements ChatRepository {
             conversationId: input.conversationId,
             message: mapped,
         });
-        this.emit({
-            type: 'conversation-changed',
-            conversationId: input.conversationId,
-        });
         return mapped;
     }
 
@@ -1488,10 +1715,6 @@ export class ApiChatRepository implements ChatRepository {
             type: 'message-recalled',
             conversationId,
             message: mapped,
-        });
-        this.emit({
-            type: 'conversation-changed',
-            conversationId,
         });
         return mapped;
     }
@@ -1533,15 +1756,27 @@ export class ApiChatRepository implements ChatRepository {
             limit: DEFAULT_HISTORY_LIMIT,
         });
 
+        const uncachedPrincipalIds: string[] = [];
         for (let i = 0; i < history.messages.length; i += 1) {
             const m = history.messages[i];
-            if (m) this.recordMessageIndex(ctx, conversationId, m);
+            if (!m) continue;
+            this.recordMessageIndex(ctx, conversationId, m);
+            const sender = parsePrincipalString(m.sender);
+            if (sender.kind === 'human' && !this.isPrincipalCached(ctx, sender.sub)) {
+                uncachedPrincipalIds.push(sender.sub);
+            }
+        }
+        if (uncachedPrincipalIds.length > 0) {
+            await this.enrichPrincipals(ctx, uncachedPrincipalIds);
         }
 
         const roomMessagesMap = this.getRoomMessagesMap(ctx, conversationId);
         const roomState = ctx.rooms.get(conversationId);
         const mapped = history.messages.map((m) => {
-            const item = this.toChatMessage(ctx, conversationId, m);
+            const item = mergeChatMessage(
+                roomMessagesMap.get(m.seq),
+                this.toChatMessage(ctx, conversationId, m),
+            );
             roomMessagesMap.set(m.seq, item);
             if (roomState) {
                 roomState.messagesBySeq.set(m.seq, item);
@@ -1553,7 +1788,7 @@ export class ApiChatRepository implements ChatRepository {
     }
 
     async searchUsers(query: string): Promise<ChatUser[]> {
-        const trimmed = query.trim();
+        const trimmed = query.trim().slice(0, 64);
         if (!trimmed) return [];
         const ctx = this.requireActiveContext();
         const res = await this.coreApi.searchMessagingPrincipals(trimmed, 20, true);
@@ -1582,6 +1817,7 @@ export class ApiChatRepository implements ChatRepository {
     async openDirectConversation(userId: string): Promise<ChatConversation> {
         const ctx = this.requireActiveContext();
         const res = await this.coreApi.openDirectMessage(userId);
+        ctx.knownDirectIds.add(res.conversation_id);
         this.cachePrincipalProfile(ctx, res.peer);
         this.persistUserCache(ctx);
 
@@ -1612,7 +1848,10 @@ export class ApiChatRepository implements ChatRepository {
             throw new Error('Give the group a name.');
         }
         const ctx = this.requireActiveContext();
-        const clientKey = newClientKey('grp');
+        const clientKey =
+            input.clientKey && input.clientKey.trim().length > 0
+                ? input.clientKey.trim()
+                : newClientKey('grp');
         const created = await this.coreApi.createMessagingGroup({
             name,
             description: input.description.trim(),
@@ -1848,7 +2087,7 @@ export class ApiChatRepository implements ChatRepository {
         const ctx = this.requireActiveContext();
         const session = await this.ensureSession(ctx);
         await session.client.leaveGroup(conversationId);
-        await this.exitRoom(conversationId);
+        await this.forceStopRoom(ctx, conversationId);
         this.evictRoomState(ctx, conversationId, false);
         this.emit({ type: 'conversation-changed', conversationId });
     }
@@ -1864,7 +2103,7 @@ export class ApiChatRepository implements ChatRepository {
                 throw error;
             }
         }
-        await this.exitRoom(conversationId);
+        await this.forceStopRoom(ctx, conversationId);
         this.evictRoomState(ctx, conversationId, true);
         this.persistUserCache(ctx);
         this.emit({ type: 'conversation-changed', conversationId });
