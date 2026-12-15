@@ -81,6 +81,8 @@ export interface ChatGroup {
     activityIds: number[];
     assistant: AssistantConfig;
     inviteToken: string;
+    inviteMaxUses?: number | null;
+    inviteUseCount?: number;
     createdAt: string;
 }
 
@@ -115,6 +117,9 @@ export interface ChatMessage {
     senderKind: SenderKind;
     text: string;
     createdAt: string;
+    seq?: number;
+    redactedAt?: string;
+    recalled?: boolean;
     replyToId?: string;
     mentions: string[];
     assistant?: AssistantReply;
@@ -314,9 +319,17 @@ export interface DraftReply {
     sourceLabel: string;
 }
 
+export interface ChatInviteSummary {
+    code: string;
+    maxUses: number | null;
+    useCount: number;
+}
+
 export type ChatRepositoryEvent =
     | { type: 'message'; conversationId: string; message: ChatMessage }
+    | { type: 'message-recalled'; conversationId: string; message: ChatMessage }
     | { type: 'conversation-changed'; conversationId: string }
+    | { type: 'room-degraded'; conversationId: string; reason: 'ws_handshake' }
     | { type: 'notification'; notification: LeaderNotification };
 
 export type ChatRepositoryListener = (event: ChatRepositoryEvent) => void;
@@ -328,6 +341,17 @@ export interface ChatRepository {
     getRoom(conversationId: string): Promise<ChatRoom>;
     sendMessage(input: SendMessageInput): Promise<ChatMessage>;
     markRead(conversationId: string): Promise<void>;
+    searchUsers(query: string): Promise<ChatUser[]>;
+    openDirectConversation(userId: string): Promise<ChatConversation>;
+    recallMessage(conversationId: string, messageId: string): Promise<ChatMessage>;
+    loadOlderMessages(conversationId: string, beforeSeq: number): Promise<ChatMessage[]>;
+    regenerateInvite(
+        conversationId: string,
+        maxUses?: number | null,
+    ): Promise<ChatInviteSummary>;
+    revokeInvite(conversationId: string): Promise<void>;
+    enterRoom(conversationId: string): Promise<void>;
+    exitRoom(conversationId: string): Promise<void>;
     getGroupDetail(conversationId: string): Promise<ChatGroupDetail>;
     listEditableActivities(): Promise<ChatActivity[]>;
     /** One activity by id, for source pills and the activity sheet. */

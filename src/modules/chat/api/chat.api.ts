@@ -1,136 +1,192 @@
 import { request } from '@/app/data/api/http.client';
 import { MESSAGING_ENDPOINTS } from '@/app/core/constants/api.constants';
 import type {
-    ChatEngineSession,
-    ChatHistory,
-    ChatLiveToken,
-    ChatRoom,
-    ChatRoomDetail,
-    ChatStatus,
+    CreateMessagingGroupInput,
+    CreateMessagingGroupResponse,
+    MessagingGroupDetailResponse,
+    MessagingInviteInfo,
+    MessagingInvitePreviewResponse,
+    MessagingTokenResponse,
+    OpenDirectResponse,
+    RedeemMessagingInviteResponse,
+    ResolveMessagingGroupsResponse,
+    ResolvePrincipalsResponse,
+    SearchPrincipalsResponse,
 } from '../models/chat.models';
 
-export function getChatStatus(): Promise<ChatStatus> {
-    return request<ChatStatus>({ url: MESSAGING_ENDPOINTS.STATUS });
+export interface CoreMessagingApi {
+    fetchMessagingToken(options?: { retryOnUnauthorized?: boolean }): Promise<MessagingTokenResponse>;
+    openDirectMessage(peerUserId: string): Promise<OpenDirectResponse>;
+    createMessagingGroup(input: CreateMessagingGroupInput): Promise<CreateMessagingGroupResponse>;
+    resolveMessagingGroups(conversationIds: string[]): Promise<ResolveMessagingGroupsResponse>;
+    getMessagingGroupDetail(conversationId: string): Promise<MessagingGroupDetailResponse>;
+    deleteMessagingGroup(conversationId: string): Promise<void>;
+    setMessagingGroupMemberRole(
+        conversationId: string,
+        userId: string,
+        role: 'member' | 'manager',
+    ): Promise<void>;
+    createMessagingGroupInvite(
+        conversationId: string,
+        maxUses?: number | null,
+    ): Promise<MessagingInviteInfo>;
+    revokeMessagingGroupInvite(conversationId: string): Promise<void>;
+    getMessagingInvitePreview(code: string): Promise<MessagingInvitePreviewResponse>;
+    redeemMessagingInvite(code: string): Promise<RedeemMessagingInviteResponse>;
+    resolveMessagingPrincipals(ids: string[]): Promise<ResolvePrincipalsResponse>;
+    searchMessagingPrincipals(
+        query: string,
+        limit?: number,
+        excludeSelf?: boolean,
+    ): Promise<SearchPrincipalsResponse>;
 }
 
-export function listChatRooms(): Promise<{ rooms: ChatRoom[] }> {
-    return request<{ rooms: ChatRoom[] }>({ url: MESSAGING_ENDPOINTS.ROOMS });
-}
-
-export function getChatRoom(conversationId: string): Promise<ChatRoomDetail> {
-    return request<ChatRoomDetail>({ url: MESSAGING_ENDPOINTS.ROOM(conversationId) });
-}
-
-export function openActivityChatRoom(activityId: number | string): Promise<ChatRoom> {
-    return request<ChatRoom>({
-        url: MESSAGING_ENDPOINTS.OPEN_ACTIVITY_ROOM(activityId),
+export function fetchMessagingToken(options?: {
+    retryOnUnauthorized?: boolean;
+}): Promise<MessagingTokenResponse> {
+    return request<MessagingTokenResponse>({
+        url: MESSAGING_ENDPOINTS.TOKEN,
         method: 'POST',
+        retryOnUnauthorized: options?.retryOnUnauthorized ?? false,
+        retryOnNetworkError: false,
     });
 }
 
-export function openDirectChat(peerUserId: string): Promise<ChatRoom> {
-    return request<ChatRoom>({
-        url: MESSAGING_ENDPOINTS.OPEN_DIRECT,
+export function openDirectMessage(peerUserId: string): Promise<OpenDirectResponse> {
+    return request<OpenDirectResponse>({
+        url: MESSAGING_ENDPOINTS.DMS,
         method: 'POST',
         data: { peer_user_id: peerUserId },
     });
 }
 
-export function getChatLiveToken(conversationId: string): Promise<ChatLiveToken> {
-    return request<ChatLiveToken>({ url: MESSAGING_ENDPOINTS.LIVE_TOKEN(conversationId) });
-}
-
-export class ChatEngineError extends Error {
-    statusCode: number;
-    body: unknown;
-
-    constructor(message: string, statusCode: number, body: unknown) {
-        super(message);
-        this.name = 'ChatEngineError';
-        this.statusCode = statusCode;
-        this.body = body;
+export function createMessagingGroup(
+    input: CreateMessagingGroupInput,
+): Promise<CreateMessagingGroupResponse> {
+    const payload: Record<string, unknown> = {
+        name: input.name,
+        description: input.description ?? '',
+    };
+    if (input.client_key !== undefined) {
+        payload.client_key = input.client_key;
     }
-}
-
-function engineError(response: { statusCode: number; data: unknown }): ChatEngineError {
-    const body = response.data;
-    const message =
-        typeof body === 'object' && body !== null && 'error' in body
-            ? String((body as { error?: unknown }).error ?? 'Request failed')
-            : `Messaging engine returned HTTP ${response.statusCode}`;
-    return new ChatEngineError(message, response.statusCode, body);
-}
-
-function engineRequest<T>(
-    session: ChatEngineSession,
-    path: string,
-    method: 'GET' | 'POST',
-    data?: UniApp.RequestOptions['data'],
-): Promise<T> {
-    return new Promise((resolve, reject) => {
-        uni.request({
-            url: `${session.apiBase.replace(/\/+$/, '')}${path}`,
-            method,
-            data,
-            timeout: 15000,
-            header: {
-                Authorization: `Bearer ${session.token}`,
-                ...(data !== undefined ? { 'Content-Type': 'application/json' } : {}),
-            },
-            success: (response) => {
-                if (response.statusCode >= 200 && response.statusCode < 300) {
-                    resolve(response.data as T);
-                    return;
-                }
-                reject(engineError(response));
-            },
-            fail: (error) => {
-                reject(
-                    new ChatEngineError(
-                        error.errMsg ?? 'Network request failed',
-                        0,
-                        error,
-                    ),
-                );
-            },
-        });
+    return request<CreateMessagingGroupResponse>({
+        url: MESSAGING_ENDPOINTS.GROUPS,
+        method: 'POST',
+        data: payload,
     });
 }
 
-export function getEngineMessages(
-    session: ChatEngineSession,
-    conversationId: string,
-    after = 0,
-    limit = 100,
-): Promise<ChatHistory> {
-    return engineRequest<ChatHistory>(
-        session,
-        `/v1/conversations/${conversationId}/messages?after=${after}&limit=${limit}`,
-        'GET',
-    );
+export function resolveMessagingGroups(
+    conversationIds: string[],
+): Promise<ResolveMessagingGroupsResponse> {
+    return request<ResolveMessagingGroupsResponse>({
+        url: MESSAGING_ENDPOINTS.GROUPS_RESOLVE,
+        method: 'POST',
+        data: { conversation_ids: conversationIds },
+        retryOnNetworkError: false,
+    });
 }
 
-export function sendEngineMessage(
-    session: ChatEngineSession,
+export function getMessagingGroupDetail(
     conversationId: string,
-    text: string,
-    clientKey: string,
-): Promise<{ id: string; seq: number; sender: string; text: string }> {
-    return engineRequest(
-        session,
-        `/v1/conversations/${conversationId}/messages`,
-        'POST',
-        { text, client_key: clientKey },
-    );
+): Promise<MessagingGroupDetailResponse> {
+    return request<MessagingGroupDetailResponse>({
+        url: MESSAGING_ENDPOINTS.GROUP(conversationId),
+        method: 'GET',
+    });
 }
 
-export function acceptChatInvitation(inviteId: string): Promise<{
-    conversation_id: string;
-    title: string;
-    activity_id: number | null;
-}> {
-    return request({
-        url: MESSAGING_ENDPOINTS.ACCEPT_INVITATION(inviteId),
+export function deleteMessagingGroup(conversationId: string): Promise<void> {
+    return request<void>({
+        url: MESSAGING_ENDPOINTS.GROUP(conversationId),
+        method: 'DELETE',
+    });
+}
+
+export function setMessagingGroupMemberRole(
+    conversationId: string,
+    userId: string,
+    role: 'member' | 'manager',
+): Promise<void> {
+    return request<void>({
+        url: MESSAGING_ENDPOINTS.GROUP_ROLE(conversationId),
+        method: 'POST',
+        data: { user_id: userId, role },
+    });
+}
+
+export function createMessagingGroupInvite(
+    conversationId: string,
+    maxUses: number | null = null,
+): Promise<MessagingInviteInfo> {
+    return request<MessagingInviteInfo>({
+        url: MESSAGING_ENDPOINTS.GROUP_INVITES(conversationId),
+        method: 'POST',
+        data: { max_uses: maxUses },
+    });
+}
+
+export function revokeMessagingGroupInvite(conversationId: string): Promise<void> {
+    return request<void>({
+        url: MESSAGING_ENDPOINTS.GROUP_INVITES_REVOKE(conversationId),
         method: 'POST',
     });
 }
+
+export function getMessagingInvitePreview(
+    code: string,
+): Promise<MessagingInvitePreviewResponse> {
+    return request<MessagingInvitePreviewResponse>({
+        url: MESSAGING_ENDPOINTS.INVITE_PREVIEW(code),
+        method: 'GET',
+    });
+}
+
+export function redeemMessagingInvite(code: string): Promise<RedeemMessagingInviteResponse> {
+    return request<RedeemMessagingInviteResponse>({
+        url: MESSAGING_ENDPOINTS.INVITE_REDEEM(code),
+        method: 'POST',
+    });
+}
+
+export function resolveMessagingPrincipals(ids: string[]): Promise<ResolvePrincipalsResponse> {
+    return request<ResolvePrincipalsResponse>({
+        url: MESSAGING_ENDPOINTS.PRINCIPALS_RESOLVE,
+        method: 'POST',
+        data: { ids },
+        retryOnNetworkError: false,
+    });
+}
+
+export function searchMessagingPrincipals(
+    query: string,
+    limit = 20,
+    excludeSelf = true,
+): Promise<SearchPrincipalsResponse> {
+    const trimmed = query.trim();
+    const qs =
+        `q=${encodeURIComponent(trimmed)}` +
+        `&limit=${encodeURIComponent(String(limit))}` +
+        `&exclude_self=${excludeSelf ? 'true' : 'false'}`;
+    return request<SearchPrincipalsResponse>({
+        url: `${MESSAGING_ENDPOINTS.PRINCIPALS_SEARCH}?${qs}`,
+        method: 'GET',
+    });
+}
+
+export const defaultCoreMessagingApi: CoreMessagingApi = {
+    fetchMessagingToken,
+    openDirectMessage,
+    createMessagingGroup,
+    resolveMessagingGroups,
+    getMessagingGroupDetail,
+    deleteMessagingGroup,
+    setMessagingGroupMemberRole,
+    createMessagingGroupInvite,
+    revokeMessagingGroupInvite,
+    getMessagingInvitePreview,
+    redeemMessagingInvite,
+    resolveMessagingPrincipals,
+    searchMessagingPrincipals,
+};

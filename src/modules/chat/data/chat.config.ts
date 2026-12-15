@@ -1,13 +1,30 @@
 import type { ChatDataSource } from '../models/chat.types';
 
 /**
- * The single switch for the chat preview.
+ * The single switch for the chat data layer.
  *
- * Keep this `'mock'` until the messaging + AI endpoints are deployed. Setting it
- * to `'api'` swaps every page onto `chat.repository.api.ts` without touching
- * the screens or the demo data.
+ * Defaults to `'mock'` unless `VITE_CHAT_DATA_SOURCE=api` is injected.
+ * Keep exact literal `import.meta.env` references so `social-harness.mjs`
+ * can transpile this module cleanly to CommonJS for `node --test`.
  */
-export const CHAT_DATA_SOURCE: ChatDataSource = 'mock';
+export const CHAT_DATA_SOURCE: ChatDataSource =
+    (import.meta.env.VITE_CHAT_DATA_SOURCE as string | undefined) === 'api'
+        ? 'api'
+        : 'mock';
+
+const configuredHttpUrl = (
+    (import.meta.env.VITE_MESSAGING_HTTP_URL as string | undefined) ?? ''
+)
+    .trim()
+    .replace(/\/+$/, '');
+
+const configuredWsUrl = (
+    (import.meta.env.VITE_MESSAGING_WS_URL as string | undefined) ?? ''
+).trim();
+
+/** Optional static overrides; falls back to URLs returned by `POST /api/messaging/token`. */
+export const MESSAGING_HTTP_BASE_URL: string | undefined = configuredHttpUrl || undefined;
+export const MESSAGING_WS_URL: string | undefined = configuredWsUrl || undefined;
 
 export const CHAT_DATA_STORAGE_KEY = 'cams.chat.demo.v5';
 export const CHAT_ROLE_STORAGE_KEY = 'cams.chat.viewerRole';

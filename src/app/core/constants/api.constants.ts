@@ -75,16 +75,18 @@ export const VOLUNTEER_ENDPOINTS = {
 } as const;
 
 export const MESSAGING_ENDPOINTS = {
-    STATUS: '/messaging/status',
-    ROOMS: '/messaging/rooms',
-    ROOM: (conversationId: string) => `/messaging/rooms/${conversationId}`,
-    OPEN_ACTIVITY_ROOM: (activityId: number | string) =>
-        `/messaging/rooms/activity/${activityId}`,
-    OPEN_DIRECT: '/messaging/rooms/direct',
-    LIVE_TOKEN: (conversationId: string) =>
-        `/messaging/rooms/${conversationId}/token`,
-    ACCEPT_INVITATION: (inviteId: string) =>
-        `/messaging/invitations/${inviteId}/accept`,
+    TOKEN: '/messaging/token',
+    DMS: '/messaging/dms',
+    GROUPS: '/messaging/groups',
+    GROUPS_RESOLVE: '/messaging/groups/resolve',
+    GROUP: (cid: string) => `/messaging/groups/${cid}`,
+    GROUP_ROLE: (cid: string) => `/messaging/groups/${cid}/members/role`,
+    GROUP_INVITES: (cid: string) => `/messaging/groups/${cid}/invites`,
+    GROUP_INVITES_REVOKE: (cid: string) => `/messaging/groups/${cid}/invites/revoke`,
+    INVITE_PREVIEW: (code: string) => `/messaging/invites/${encodeURIComponent(code)}`,
+    INVITE_REDEEM: (code: string) => `/messaging/invites/${encodeURIComponent(code)}/redeem`,
+    PRINCIPALS_RESOLVE: '/messaging/principals/resolve',
+    PRINCIPALS_SEARCH: '/messaging/principals/search',
 } as const;
 
 export const BLOCK_ENDPOINTS = {
