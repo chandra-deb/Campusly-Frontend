@@ -587,9 +587,11 @@ onShow(() => {
 
     <view v-if="showPresidentCard" class="volunteer-card president-card">
       <view class="volunteer-info">
-        <text class="volunteer-kicker">Manage organization · President</text>
+        <text class="volunteer-kicker">{{ presidentRole?.is_acting ? 'Manage organization · Acting President' : 'Manage organization · President' }}</text>
         <text class="volunteer-title">{{ presidentRole?.org_name }}</text>
-        <text class="volunteer-hint">Manage activities, sessions, attendance, and registrations.</text>
+        <text class="volunteer-hint">
+          {{ presidentRole?.is_acting ? 'You have temporary president access for this organization.' : 'Manage activities, sessions, attendance, and registrations.' }}
+        </text>
       </view>
       <button class="volunteer-open-btn" @click="openPresidentArea">Manage</button>
     </view>

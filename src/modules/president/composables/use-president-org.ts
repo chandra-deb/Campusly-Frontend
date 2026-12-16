@@ -4,7 +4,7 @@ import { getActivePresidentRole, type OrgRoleSummary } from '@/app/data/models/p
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { rememberPresidentShortcut, removePresidentShortcut } from '@/app/core/services/president-shortcut.service';
 
-export interface PresidentOrgContext { orgId: number; orgName: string }
+export interface PresidentOrgContext { orgId: number; orgName: string; isActing: boolean }
 export function usePresidentOrg(): { org: Ref<PresidentOrgContext | null>; isLoading: Ref<boolean>; load: () => Promise<PresidentOrgContext | null> } {
     const org = ref<PresidentOrgContext | null>(null);
     const isLoading = ref(false);
@@ -13,7 +13,7 @@ export function usePresidentOrg(): { org: Ref<PresidentOrgContext | null>; isLoa
         try {
             const me = await meRequest();
             const role = getActivePresidentRole(me.organization_roles);
-            org.value = role ? { orgId: role.org_id, orgName: role.org_name } : null;
+            org.value = role ? { orgId: role.org_id, orgName: role.org_name, isActing: role.is_acting } : null;
             if (role) rememberPresidentShortcut();
             return org.value;
         } catch {
