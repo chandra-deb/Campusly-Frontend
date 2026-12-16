@@ -1,9 +1,9 @@
 import { PRESIDENT_ENDPOINTS } from '@/app/core/constants/api.constants';
 import { request, type HttpMethod } from '@/app/data/api/http.client';
 import { mapAttendanceProgressResponse, unwrapApiPayload } from '@/app/data/models/activity.models';
-import { mapActivityDetailWithSessions, mapAttendanceRosterSummary, mapAttendanceWindows, mapRosterStudents, mapSessionAttendanceStats, mapStudentOrganizationActivities, mapWindowAttendanceStats } from '@/app/data/models/president.models';
+import { mapActingPresidentResponse, mapActivityDetailWithSessions, mapAttendanceRosterSummary, mapAttendanceWindows, mapRosterStudents, mapSessionAttendanceStats, mapStudentOrganizationActivities, mapWindowAttendanceStats } from '@/app/data/models/president.models';
 import type { AttendanceProgressResponse } from '@/app/data/models/activity.models';
-import type { ActivityDetailWithSessions, AttendanceRosterSummary, AttendanceWindow, CreateActivityPayload, CreateAttendanceWindowPayload, CreateSessionPayload, PresidentActivitySession, RosterStudent, SessionAttendanceStats, SessionMutationResponse, StudentOrganizationActivities, StudentSearchResult, WindowAttendanceStats } from '@/app/data/models/president.models';
+import type { ActingPresidentResponse, ActivityDetailWithSessions, AttendanceRosterSummary, AttendanceWindow, CreateActivityPayload, CreateAttendanceWindowPayload, CreateSessionPayload, PresidentActivitySession, RosterStudent, SessionAttendanceStats, SessionMutationResponse, StudentOrganizationActivities, StudentSearchResult, WindowAttendanceStats } from '@/app/data/models/president.models';
 
 const payload = async (url: string, method: HttpMethod = 'GET', data?: unknown) => unwrapApiPayload<unknown>(await request<unknown>({ url, method, data: data as any }));
 export async function getActivityDetailForPresident(id: number): Promise<ActivityDetailWithSessions> { return mapActivityDetailWithSessions(await payload(PRESIDENT_ENDPOINTS.DETAIL(id))); }
@@ -39,4 +39,13 @@ export async function searchStudents(query: string, limit = 20): Promise<Student
 }
 export async function getStudentOrganizationActivities(orgId: number, studentId: number): Promise<StudentOrganizationActivities> {
     return mapStudentOrganizationActivities(await payload(PRESIDENT_ENDPOINTS.STUDENT_ACTIVITIES(orgId, studentId)));
+}
+export async function getActingPresident(orgId: number): Promise<ActingPresidentResponse> {
+    return mapActingPresidentResponse(await payload(PRESIDENT_ENDPOINTS.ACTING_PRESIDENT(orgId)));
+}
+export async function assignActingPresident(orgId: number, studentId: number): Promise<ActingPresidentResponse> {
+    return mapActingPresidentResponse(await payload(PRESIDENT_ENDPOINTS.ACTING_PRESIDENT(orgId), 'PUT', { student_id: studentId }));
+}
+export async function revokeActingPresident(orgId: number): Promise<ActingPresidentResponse> {
+    return mapActingPresidentResponse(await payload(PRESIDENT_ENDPOINTS.ACTING_PRESIDENT(orgId), 'DELETE'));
 }

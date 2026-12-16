@@ -7,6 +7,7 @@ import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.m
 import type { ActivityDetailWithSessions, AttendanceWindow, PresidentActivitySession } from '@/app/data/models/president.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
+import { useActingPresident } from '../composables/use-acting-president';
 import PresidentVolunteerManager from '../components/president-volunteer-manager.vue';
 
 type ActivityTab = 'ALL' | 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
@@ -31,6 +32,35 @@ const ACTIVITY_TYPE_META: Record<ActivityType, { icon: string; tint: string; col
 };
 
 const { org, load } = usePresidentOrg();
+const actingOrgId = computed(() => org.value?.orgId ?? null);
+const canManageActingPresident = computed(() => Boolean(org.value) && org.value?.isActing !== true);
+const {
+  showSheet: actingSheetOpen,
+  actingPresident,
+  loading: actingLoading,
+  loadError: actingLoadError,
+  feedback: actingFeedback,
+  assignPanelOpen: actingAssignOpen,
+  query: actingQuery,
+  searchResults: actingSearchResults,
+  searching: actingSearching,
+  searchError: actingSearchError,
+  hasSearched: actingHasSearched,
+  selectedStudent: actingSelectedStudent,
+  assigning: actingAssigning,
+  revoking: actingRevoking,
+  load: loadActingPresident,
+  open: openActingPresidentSheet,
+  close: closeActingPresidentSheet,
+  openAssign: openActingAssignPanel,
+  closeAssign: closeActingAssignPanel,
+  searchNow: searchActingStudentsNow,
+  selectStudent: selectActingStudent,
+  clearSelectedStudent: clearActingSelectedStudent,
+  assign: assignActingPresident,
+  confirmRevoke: confirmRevokeActingPresident,
+  dispose: disposeActingPresidentSearch,
+} = useActingPresident(actingOrgId, canManageActingPresident);
 const activities = ref<ActivitySummary[]>([]);
 const tab = ref<ActivityTab>('ALL');
 const loading = ref(false);
@@ -50,6 +80,9 @@ let countdownTimer: ReturnType<typeof setInterval> | null = null;
 
 const today = computed(() => startOfDay(new Date()));
 const todayLabel = computed(() => new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }));
+const actingInitials = computed(() => actingPresident.value?.name?.trim().slice(0, 1).toUpperCase() || '?');
+const actingAssignedAtLabel = computed(() => formatActingAssignedAt(actingPresident.value?.assigned_at));
+const actingAssignLabel = computed(() => (actingPresident.value ? 'Replace acting president' : 'Assign acting president'));
 const activeTabLabel = computed(() => activityTabs.find((item) => item.value === tab.value)?.label ?? '');
 const priorityActivity = computed(() => choosePriorityActivity(activities.value));
 const prioritySession = computed(() => choosePrioritySession(priorityDetail.value?.sessions ?? []));
@@ -194,6 +227,13 @@ function formatTimeOfDay(value?: string | null): string {
   if (!value) return '';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatActingAssignedAt(value?: string | null): string {
+  if (!value) return 'Assigned time unavailable';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Assigned time unavailable';
+  return `Assigned ${date.toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
 }
 
 function formatWindowRange(windowItem: AttendanceWindow): string {
@@ -411,6 +451,7 @@ onPullDownRefresh(() => fetchActivities(true));
 onReachBottom(() => fetchActivities());
 onUnload(() => {
   if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+  disposeActingPresidentSearch();
 });
 </script>
 
@@ -419,8 +460,21 @@ onUnload(() => {
     <view class="head">
       <view class="head-copy">
         <text class="eyebrow">{{ org?.orgName || 'Organization' }}</text>
-        <text class="title">President dashboard</text>
-        <text class="head-date">{{ todayLabel }}</text>
+        <text class="title">{{ org?.isActing ? 'Acting President dashboard' : 'President dashboard' }}</text>
+        <view class="head-meta">
+          <text class="head-date">{{ todayLabel }}</text>
+          <view
+            v-if="org"
+            class="acting-trigger"
+            hover-class="acting-trigger-hover"
+            role="button"
+            aria-label="Manage acting president"
+            @click="openActingPresidentSheet"
+          >
+            <up-icon name="man-add" size="13" color="#E63946" />
+            <text>Acting president</text>
+          </view>
+        </view>
       </view>
       <view class="head-actions">
         <up-button class="head-action-button" size="small" :plain="true" shape="circle" icon="search" aria-label="Find student" title="Find student" @click="findStudent" />
@@ -635,6 +689,110 @@ onUnload(() => {
       </view>
     </template>
 
+    <up-popup :show="actingSheetOpen" mode="bottom" round="24" @close="closeActingPresidentSheet">
+      <view class="acting-sheet">
+        <view class="acting-sheet-head">
+          <view>
+            <text class="acting-sheet-title">Acting president</text>
+            <text class="acting-sheet-subtitle">Temporarily grant president access to this organization.</text>
+          </view>
+          <up-icon name="close" size="20" color="#666666" @click="closeActingPresidentSheet" />
+        </view>
+
+        <view v-if="actingFeedback" class="acting-feedback" :class="actingFeedback.type">
+          <up-icon :name="actingFeedback.type === 'success' ? 'checkmark-circle' : 'error-circle'" size="16" :color="actingFeedback.type === 'success' ? '#2e7d32' : '#c1121f'" />
+          <text>{{ actingFeedback.message }}</text>
+        </view>
+
+        <view v-if="actingLoading" class="acting-state">
+          <up-loading-icon mode="circle" />
+          <text>Loading acting president…</text>
+        </view>
+        <view v-else-if="actingLoadError" class="acting-state">
+          <text class="acting-state-title">Couldn’t load acting president</text>
+          <text class="acting-state-copy">{{ actingLoadError }}</text>
+          <up-button size="mini" type="primary" @click="loadActingPresident">Retry</up-button>
+        </view>
+        <template v-else>
+          <view v-if="actingPresident" class="acting-person">
+            <view class="acting-avatar">{{ actingInitials }}</view>
+            <view class="acting-copy">
+              <text class="acting-name">{{ actingPresident.name }}</text>
+              <text class="acting-meta">{{ actingPresident.university_id }}</text>
+              <text class="acting-meta">{{ actingAssignedAtLabel }}</text>
+            </view>
+            <text class="acting-badge">Acting</text>
+          </view>
+          <view v-else class="acting-state compact">
+            <text class="acting-state-title">No acting president assigned</text>
+            <text class="acting-state-copy">Assign a student to temporarily manage this organization when the president is unavailable.</text>
+          </view>
+
+          <view v-if="!canManageActingPresident" class="acting-readonly">
+            <text>Only the organization’s real president can change the acting president.</text>
+          </view>
+
+          <view v-else-if="!actingAssignOpen" class="acting-actions">
+            <up-button size="small" type="primary" :disabled="actingRevoking" @click="openActingAssignPanel">{{ actingAssignLabel }}</up-button>
+            <up-button v-if="actingPresident" size="small" type="error" :plain="true" :loading="actingRevoking" :disabled="actingRevoking" @click="confirmRevokeActingPresident">Revoke</up-button>
+          </view>
+
+          <view v-if="canManageActingPresident && actingAssignOpen" class="acting-assign-panel">
+            <view class="acting-assign-head">
+              <text class="acting-assign-title">{{ actingPresident ? 'Replace acting president' : 'Assign acting president' }}</text>
+              <text class="acting-cancel-link" @click="closeActingAssignPanel">Cancel</text>
+            </view>
+            <text v-if="actingPresident" class="acting-replace-note">This will replace {{ actingPresident.name }} as acting president.</text>
+
+            <template v-if="!actingSelectedStudent">
+              <view class="acting-search-box">
+                <up-input v-model="actingQuery" placeholder="Search by name or university student ID" border="surround" clearable @confirm="searchActingStudentsNow" />
+              </view>
+              <view v-if="actingSearching" class="acting-state compact">
+                <up-loading-icon mode="circle" />
+                <text>Searching students…</text>
+              </view>
+              <view v-else-if="actingSearchError" class="acting-state compact">
+                <text class="acting-state-copy">{{ actingSearchError }}</text>
+                <up-button size="mini" type="primary" @click="searchActingStudentsNow">Try again</up-button>
+              </view>
+              <view v-else-if="actingQuery.trim().length < 2" class="acting-state compact">
+                <text class="acting-state-copy">Enter at least 2 characters to search students.</text>
+              </view>
+              <view v-else-if="actingHasSearched && !actingSearchResults.length" class="acting-state compact">
+                <text class="acting-state-copy">No students found. Try another name or student ID.</text>
+              </view>
+              <view v-else-if="actingSearchResults.length" class="acting-results">
+                <text class="acting-results-label">{{ actingSearchResults.length }} matching student{{ actingSearchResults.length === 1 ? '' : 's' }}</text>
+                <view v-for="student in actingSearchResults" :key="student.student_id" class="acting-result" hover-class="acting-result-hover" @click="selectActingStudent(student)">
+                  <view class="acting-avatar small">{{ student.name.slice(0, 1).toUpperCase() || '?' }}</view>
+                  <view class="acting-copy">
+                    <text class="acting-name">{{ student.name }}</text>
+                    <text class="acting-meta">{{ student.university_id }}<template v-if="student.department"> · {{ student.department }}</template><template v-if="student.year"> · Year {{ student.year }}</template></text>
+                  </view>
+                  <up-icon name="arrow-right" color="#c8c9cc" size="16" />
+                </view>
+              </view>
+            </template>
+            <template v-else>
+              <view class="acting-selected-card">
+                <view class="acting-avatar">{{ actingSelectedStudent.name.slice(0, 1).toUpperCase() || '?' }}</view>
+                <view class="acting-copy">
+                  <text class="acting-name">{{ actingSelectedStudent.name }}</text>
+                  <text class="acting-meta">{{ actingSelectedStudent.university_id }}<template v-if="actingSelectedStudent.department"> · {{ actingSelectedStudent.department }}</template><template v-if="actingSelectedStudent.year"> · Year {{ actingSelectedStudent.year }}</template></text>
+                </view>
+              </view>
+              <text v-if="actingPresident && actingPresident.student_id === actingSelectedStudent.student_id" class="acting-replace-note">This student is already the acting president.</text>
+              <view class="acting-actions">
+                <up-button size="small" :plain="true" :disabled="actingAssigning" @click="clearActingSelectedStudent">Back</up-button>
+                <up-button size="small" type="primary" :loading="actingAssigning" :disabled="actingAssigning || (!!actingPresident && actingPresident.student_id === actingSelectedStudent.student_id)" @click="assignActingPresident">Confirm {{ actingPresident ? 'replacement' : 'assignment' }}</up-button>
+              </view>
+            </template>
+          </view>
+        </template>
+      </view>
+    </up-popup>
+
     <up-tabbar
       :value="3"
       :fixed="true"
@@ -664,7 +822,10 @@ onUnload(() => {
 .head-copy { display: flex; flex-direction: column; gap: 6rpx; }
 .eyebrow { color: $text-secondary; font-size: 22rpx; font-weight: 700; letter-spacing: 1rpx; text-transform: uppercase; }
 .title { color: $text-primary; font-size: 40rpx; font-weight: 800; }
+.head-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; }
 .head-date { color: $text-hint; font-size: 22rpx; }
+.acting-trigger { display: inline-flex; align-items: center; gap: 6rpx; padding: 6rpx 14rpx; border-radius: 999rpx; background: #fff; border: 1rpx solid rgba($primary, .22); color: $primary-dark; font-size: 20rpx; font-weight: 700; }
+.acting-trigger-hover { opacity: .7; }
 .muted { color: $text-secondary; font-size: 22rpx; }
 
 /* Skeletons */
@@ -781,5 +942,39 @@ onUnload(() => {
 .empty-emoji { font-size: 56rpx; }
 .empty-title { color: $text-primary; font-size: 28rpx; font-weight: 800; }
 .empty-hint { color: $text-secondary; font-size: 22rpx; line-height: 1.5; }
+
+/* Acting president sheet */
+.acting-sheet { display: flex; flex-direction: column; gap: 16rpx; max-height: 80vh; overflow-y: auto; background: #fff; padding: 28rpx 32rpx calc(34rpx + env(safe-area-inset-bottom)); }
+.acting-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
+.acting-sheet-title { display: block; color: $text-primary; font-size: 34rpx; font-weight: 800; }
+.acting-sheet-subtitle { display: block; margin-top: 6rpx; color: $text-secondary; font-size: 22rpx; line-height: 1.4; }
+.acting-feedback { display: flex; align-items: center; gap: 8rpx; padding: 12rpx 16rpx; border-radius: 14rpx; font-size: 22rpx; line-height: 1.4; }
+.acting-feedback.success { background: #edf7ee; color: #2e7d32; }
+.acting-feedback.error { background: #fdecea; color: #c1121f; }
+.acting-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12rpx; min-height: 220rpx; padding: 20rpx; color: $text-secondary; font-size: 23rpx; text-align: center; }
+.acting-state.compact { min-height: 120rpx; padding: 12rpx; }
+.acting-state-title { color: $text-primary; font-size: 27rpx; font-weight: 800; }
+.acting-state-copy { color: $text-secondary; font-size: 22rpx; line-height: 1.5; }
+.acting-person { display: flex; align-items: center; gap: 16rpx; padding: 20rpx; border-radius: 20rpx; background: $surface-container-low; border: 1rpx solid $divider; }
+.acting-avatar { width: 72rpx; height: 72rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: $primary-gradient; color: #fff; font-size: 30rpx; font-weight: 800; }
+.acting-avatar.small { width: 60rpx; height: 60rpx; font-size: 25rpx; }
+.acting-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
+.acting-name { color: $text-primary; font-size: 27rpx; font-weight: 800; }
+.acting-meta { color: $text-secondary; font-size: 21rpx; line-height: 1.45; }
+.acting-badge { flex-shrink: 0; padding: 6rpx 14rpx; border-radius: 999rpx; background: #fff1db; color: #a45d00; font-size: 19rpx; font-weight: 700; }
+.acting-readonly { padding: 16rpx 18rpx; border-radius: 14rpx; background: $surface-container-low; color: $text-secondary; font-size: 22rpx; line-height: 1.45; }
+.acting-actions { display: flex; gap: 12rpx; }
+.acting-actions > * { flex: 1; }
+.acting-assign-panel { display: flex; flex-direction: column; gap: 14rpx; padding: 20rpx; border-radius: 18rpx; background: #fff9f8; border: 1rpx solid rgba($primary, .18); }
+.acting-assign-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.acting-assign-title { color: $text-primary; font-size: 25rpx; font-weight: 800; }
+.acting-cancel-link { padding: 4rpx 8rpx; color: $primary; font-size: 22rpx; font-weight: 700; }
+.acting-replace-note { color: #a45d00; font-size: 21rpx; line-height: 1.45; }
+.acting-search-box { background: #fff; border-radius: 16rpx; }
+.acting-results { display: flex; flex-direction: column; gap: 6rpx; }
+.acting-results-label { color: $text-secondary; font-size: 21rpx; font-weight: 700; }
+.acting-result { display: flex; align-items: center; gap: 14rpx; padding: 16rpx 4rpx; border-bottom: 1rpx solid $divider; }
+.acting-result-hover { opacity: .65; }
+.acting-selected-card { display: flex; align-items: center; gap: 14rpx; padding: 18rpx; border-radius: 16rpx; background: #fff; border: 1rpx solid $divider; }
 
 </style>

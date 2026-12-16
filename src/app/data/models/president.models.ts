@@ -1,12 +1,41 @@
 import { type AcademicLevel, type ActivityEntryMode, unwrapApiPayload } from '@/app/data/models/activity.models';
 
-export interface OrgRoleSummary { org_id: number; org_name: string; role: string; is_active: boolean }
+export interface OrgRoleSummary { org_id: number; org_name: string; role: string; is_active: boolean; is_acting: boolean }
 export interface StudentSearchResult {
     student_id: number;
     university_id: string;
     name: string;
     department?: string;
     year?: number;
+}
+export interface ActingPresident {
+    student_id: number;
+    university_id: string;
+    name: string;
+    assigned_by_user_id: string;
+    assigned_at: string;
+}
+export interface ActingPresidentResponse {
+    org_id: number;
+    acting_president: ActingPresident | null;
+}
+export function mapActingPresidentResponse(raw: unknown): ActingPresidentResponse {
+    const source = unwrapApiPayload<Record<string, unknown>>(raw) ?? {};
+    const rawActing = source.acting_president !== undefined
+        ? source.acting_president
+        : (source.student_id !== undefined ? source : null);
+    let actingPresident: ActingPresident | null = null;
+    if (rawActing && typeof rawActing === 'object') {
+        const acting = rawActing as Record<string, unknown>;
+        actingPresident = {
+            student_id: Number(acting.student_id ?? 0),
+            university_id: String(acting.university_id ?? ''),
+            name: String(acting.name ?? ''),
+            assigned_by_user_id: acting.assigned_by_user_id == null ? '' : String(acting.assigned_by_user_id),
+            assigned_at: String(acting.assigned_at ?? ''),
+        };
+    }
+    return { org_id: Number(source.org_id ?? 0), acting_president: actingPresident };
 }
 export interface StudentRegisteredActivity {
     activity_id: number;
@@ -49,7 +78,7 @@ export function getActivePresidentRole(rawRoles: unknown): OrgRoleSummary | null
         return r?.role === 'PRESIDENT' && r?.is_active === true;
     }) as Partial<OrgRoleSummary> | undefined;
     return role && Number.isFinite(Number(role.org_id)) ? {
-        org_id: Number(role.org_id), org_name: String(role.org_name ?? ''), role: 'PRESIDENT', is_active: true,
+        org_id: Number(role.org_id), org_name: String(role.org_name ?? ''), role: 'PRESIDENT', is_active: true, is_acting: role.is_acting === true,
     } : null;
 }
 export type ActivityStatusFilter = 'DRAFT' | 'PUBLISHED' | 'COMPLETED';

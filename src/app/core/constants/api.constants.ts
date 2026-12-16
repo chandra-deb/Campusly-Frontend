@@ -105,6 +105,8 @@ export const PRESIDENT_ENDPOINTS = {
         `/students/search?q=${encodeURIComponent(query)}&limit=${limit}`,
     STUDENT_ACTIVITIES: (orgId: number | string, studentId: number | string) =>
         `/organizations/${orgId}/students/${studentId}/activities`,
+    ACTING_PRESIDENT: (orgId: number | string) =>
+        `/organizations/${orgId}/acting-president`,
 } as const;
 
 export const SPECIAL_CHECK_ENDPOINTS = {

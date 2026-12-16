@@ -23,7 +23,7 @@ export async function flush() {
 
 // Execute the actual SFC setup with real Vue refs/watchers and controlled I/O.
 // Timers are local to each evaluated module, never patched on the Node global.
-export function pageHarness(path, overrides = {}) {
+export function pageHarness(path, overrides = {}, initialProps = {}) {
     const hooks = {}, timers = new Map(), cache = new Map();
     let timerId = 0;
     const addTimer = (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; };
@@ -55,7 +55,7 @@ export function pageHarness(path, overrides = {}) {
     const file = resolve(root, path);
     const { descriptor } = parse(readFileSync(file, 'utf8'), { filename: file });
     const component = evaluate(compileScript(descriptor, { id: file }).content, file).default;
-    const state = component.setup({}, { expose() {}, emit() {} });
+    const state = component.setup(Vue.reactive(initialProps), { expose() {}, emit() {} });
     const template = compileTemplate({ source: descriptor.template.content, filename: file, id: file,
         compilerOptions: { isCustomElement: tag => ['view', 'text', 'scroll-view', 'image', 'input', 'button'].includes(tag) } });
     if (template.errors.length) throw template.errors[0];
@@ -69,6 +69,15 @@ export function pageHarness(path, overrides = {}) {
             app.component('up-icon', {
                 props: ['name', 'size', 'color'],
                 setup: props => () => Vue.h('span', { class: 'up-icon', 'data-name': props.name }),
+            });
+            app.component('up-popup', {
+                props: ['show'],
+                setup: (props, { slots }) => () => (props.show ? Vue.h('div', { class: 'stub-popup' }, slots.default?.()) : null),
+            });
+            app.component('up-loading-icon', { setup: () => () => Vue.h('span', { class: 'stub-loading' }) });
+            app.component('up-input', {
+                props: ['modelValue'],
+                setup: props => () => Vue.h('input', { value: props.modelValue ?? '' }),
             });
             app.component('SessionRetryBanner', { setup: () => () => null });
             return renderToString(app);
