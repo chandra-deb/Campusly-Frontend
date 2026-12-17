@@ -12,30 +12,26 @@ export interface ActingPresident {
     student_id: number;
     university_id: string;
     name: string;
-    assigned_by_user_id: string;
-    assigned_at: string;
+    assigned_by_user_id: string | null;
+    assigned_at: string | null;
 }
 export interface ActingPresidentResponse {
     org_id: number;
-    acting_president: ActingPresident | null;
+    acting_presidents: ActingPresident[];
 }
 export function mapActingPresidentResponse(raw: unknown): ActingPresidentResponse {
     const source = unwrapApiPayload<Record<string, unknown>>(raw) ?? {};
-    const rawActing = source.acting_president !== undefined
-        ? source.acting_president
-        : (source.student_id !== undefined ? source : null);
-    let actingPresident: ActingPresident | null = null;
-    if (rawActing && typeof rawActing === 'object') {
-        const acting = rawActing as Record<string, unknown>;
-        actingPresident = {
+    const rawList = Array.isArray(source.acting_presidents) ? source.acting_presidents : [];
+    const actingPresidents = rawList
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map((acting) => ({
             student_id: Number(acting.student_id ?? 0),
             university_id: String(acting.university_id ?? ''),
             name: String(acting.name ?? ''),
-            assigned_by_user_id: acting.assigned_by_user_id == null ? '' : String(acting.assigned_by_user_id),
-            assigned_at: String(acting.assigned_at ?? ''),
-        };
-    }
-    return { org_id: Number(source.org_id ?? 0), acting_president: actingPresident };
+            assigned_by_user_id: acting.assigned_by_user_id == null ? null : String(acting.assigned_by_user_id),
+            assigned_at: acting.assigned_at == null ? null : String(acting.assigned_at),
+        }));
+    return { org_id: Number(source.org_id ?? 0), acting_presidents: actingPresidents };
 }
 export interface StudentRegisteredActivity {
     activity_id: number;

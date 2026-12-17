@@ -1,9 +1,10 @@
-import { ref, watch, type Ref } from 'vue';
+import { computed, ref, watch, type Ref } from 'vue';
 import {
     assignActingPresident,
     getActingPresident,
     revokeActingPresident,
     searchStudents,
+    unassignActingPresident,
 } from '@/app/data/api/president.api';
 import type { ActingPresident, StudentSearchResult } from '@/app/data/models/president.models';
 import { handlePresidentApiError } from './use-president-org';
@@ -20,9 +21,18 @@ function errorMessage(error: unknown, fallback: string): string {
     return message && message !== 'Request failed' ? message : fallback;
 }
 
+function permissionErrorMessage(error: unknown, fallback: string): string {
+    const status = (error as { statusCode?: number })?.statusCode;
+    if (status === 403) {
+        handlePresidentApiError(error);
+        return 'Only the organization’s real president can change acting presidents.';
+    }
+    return errorMessage(error, fallback);
+}
+
 export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boolean>) {
     const showSheet = ref(false);
-    const actingPresident = ref<ActingPresident | null>(null);
+    const actingPresidents = ref<ActingPresident[]>([]);
     const loading = ref(false);
     const loadError = ref('');
     const feedback = ref<ActingPresidentFeedback | null>(null);
@@ -35,7 +45,13 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
     const hasSearched = ref(false);
     const selectedStudent = ref<StudentSearchResult | null>(null);
     const assigning = ref(false);
-    const revoking = ref(false);
+    const revokingStudentId = ref<number | null>(null);
+    const revokingAll = ref(false);
+    const revoking = computed(() => revokingStudentId.value !== null || revokingAll.value);
+    const selectedAlreadyActing = computed(() => Boolean(
+        selectedStudent.value
+        && actingPresidents.value.some((item) => item.student_id === selectedStudent.value?.student_id),
+    ));
 
     let loadSequence = 0;
     let searchSequence = 0;
@@ -71,11 +87,11 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
         try {
             const response = await getActingPresident(id);
             if (sequence !== loadSequence) return;
-            actingPresident.value = response.acting_president;
+            actingPresidents.value = response.acting_presidents;
         } catch (error) {
             if (sequence !== loadSequence) return;
             if (!handlePresidentApiError(error)) {
-                loadError.value = errorMessage(error, 'Could not load acting president. Please try again.');
+                loadError.value = errorMessage(error, 'Could not load acting presidents. Please try again.');
             }
         } finally {
             if (sequence === loadSequence) loading.value = false;
@@ -176,7 +192,7 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
     }
 
     async function assign() {
-        if (!canManage.value || assigning.value) return;
+        if (!canManage.value || assigning.value || revoking.value) return;
         const id = orgId.value;
         const student = selectedStudent.value;
         if (!id || !student) return;
@@ -185,67 +201,108 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
         feedback.value = null;
         try {
             const response = await assignActingPresident(id, student.student_id);
-            actingPresident.value = response.acting_president ?? {
-                student_id: student.student_id,
-                university_id: student.university_id,
-                name: student.name,
-                assigned_by_user_id: '',
-                assigned_at: new Date().toISOString(),
-            };
-            const name = actingPresident.value.name || student.name;
+            if (response.acting_presidents.length) {
+                actingPresidents.value = response.acting_presidents;
+            } else if (!actingPresidents.value.some((item) => item.student_id === student.student_id)) {
+                actingPresidents.value = [
+                    ...actingPresidents.value,
+                    {
+                        student_id: student.student_id,
+                        university_id: student.university_id,
+                        name: student.name,
+                        assigned_by_user_id: null,
+                        assigned_at: new Date().toISOString(),
+                    },
+                ];
+            }
+            const name = actingPresidents.value.find((item) => item.student_id === student.student_id)?.name || student.name;
             feedback.value = { type: 'success', message: `${name} is now acting president.` };
             assignPanelOpen.value = false;
             resetSearch();
         } catch (error) {
-            if (!handlePresidentApiError(error)) {
-                const status = (error as { statusCode?: number })?.statusCode;
-                const message = status === 404
-                    ? 'Student not found. Choose another student.'
-                    : status === 400
-                        ? 'The organization’s real president can’t be assigned as acting president.'
-                        : errorMessage(error, 'Could not assign acting president. Please try again.');
-                feedback.value = { type: 'error', message };
-            }
+            const status = (error as { statusCode?: number })?.statusCode;
+            const message = status === 404
+                ? 'Student not found. Choose another student.'
+                : status === 400
+                    ? 'The organization’s real president can’t be assigned as acting president.'
+                    : permissionErrorMessage(error, 'Could not assign acting president. Please try again.');
+            feedback.value = { type: 'error', message };
         } finally {
             assigning.value = false;
         }
     }
 
-    async function revoke() {
-        if (!canManage.value || revoking.value) return;
+    async function remove(student: ActingPresident) {
+        if (!canManage.value || revoking.value || assigning.value) return;
         const id = orgId.value;
         if (!id) return;
 
-        revoking.value = true;
+        revokingStudentId.value = student.student_id;
         feedback.value = null;
         try {
-            await revokeActingPresident(id);
-            actingPresident.value = null;
-            feedback.value = { type: 'success', message: 'Acting president access revoked.' };
+            const response = await unassignActingPresident(id, student.student_id);
+            actingPresidents.value = response.acting_presidents.length
+                ? response.acting_presidents
+                : actingPresidents.value.filter((item) => item.student_id !== student.student_id);
+            feedback.value = { type: 'success', message: `${student.name} was removed as acting president.` };
             if (assignPanelOpen.value) resetAssignFlow();
         } catch (error) {
-            if (!handlePresidentApiError(error)) {
-                feedback.value = {
-                    type: 'error',
-                    message: errorMessage(error, 'Could not revoke acting president. Please try again.'),
-                };
-            }
+            feedback.value = {
+                type: 'error',
+                message: permissionErrorMessage(error, 'Could not remove acting president. Please try again.'),
+            };
         } finally {
-            revoking.value = false;
+            revokingStudentId.value = null;
         }
     }
 
-    function confirmRevoke() {
-        if (!canManage.value || revoking.value || !actingPresident.value) return;
-        const acting = actingPresident.value;
+    function confirmRemove(student: ActingPresident) {
+        if (!canManage.value || revoking.value || assigning.value || !student) return;
         uni.showModal({
-            title: 'Revoke acting president?',
-            content: `${acting.name} will immediately lose president access to this organization.`,
-            confirmText: 'Revoke',
+            title: 'Remove acting president?',
+            content: `${student.name} will immediately lose president access to this organization.`,
+            confirmText: 'Remove',
             confirmColor: '#C1121F',
             success: (result) => {
                 if (!result.confirm) return;
-                return revoke();
+                return remove(student);
+            },
+        });
+    }
+
+    async function revokeAll() {
+        if (!canManage.value || revoking.value || assigning.value || !actingPresidents.value.length) return;
+        const id = orgId.value;
+        if (!id) return;
+
+        revokingAll.value = true;
+        feedback.value = null;
+        try {
+            await revokeActingPresident(id);
+            actingPresidents.value = [];
+            feedback.value = { type: 'success', message: 'All acting presidents were removed.' };
+            if (assignPanelOpen.value) resetAssignFlow();
+        } catch (error) {
+            feedback.value = {
+                type: 'error',
+                message: permissionErrorMessage(error, 'Could not remove acting presidents. Please try again.'),
+            };
+        } finally {
+            revokingAll.value = false;
+        }
+    }
+
+    function confirmRemoveAll() {
+        if (!canManage.value || revoking.value || assigning.value || !actingPresidents.value.length) return;
+        const count = actingPresidents.value.length;
+        uni.showModal({
+            title: 'Remove all acting presidents?',
+            content: `${count} acting president${count === 1 ? '' : 's'} will immediately lose president access to this organization.`,
+            confirmText: 'Remove all',
+            confirmColor: '#C1121F',
+            success: (result) => {
+                if (!result.confirm) return;
+                return revokeAll();
             },
         });
     }
@@ -258,17 +315,19 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
 
     watch(orgId, () => {
         loadSequence += 1;
-        actingPresident.value = null;
+        actingPresidents.value = [];
         loading.value = false;
         loadError.value = '';
         feedback.value = null;
         showSheet.value = false;
+        revokingStudentId.value = null;
+        revokingAll.value = false;
         resetAssignFlow();
     }, { immediate: true });
 
     return {
         showSheet,
-        actingPresident,
+        actingPresidents,
         loading,
         loadError,
         feedback,
@@ -279,7 +338,10 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
         searchError,
         hasSearched,
         selectedStudent,
+        selectedAlreadyActing,
         assigning,
+        revokingStudentId,
+        revokingAll,
         revoking,
         load,
         open,
@@ -290,8 +352,10 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
         selectStudent,
         clearSelectedStudent,
         assign,
-        revoke,
-        confirmRevoke,
+        remove,
+        confirmRemove,
+        revokeAll,
+        confirmRemoveAll,
         dispose,
     };
 }

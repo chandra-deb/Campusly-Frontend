@@ -36,7 +36,7 @@ const actingOrgId = computed(() => org.value?.orgId ?? null);
 const canManageActingPresident = computed(() => Boolean(org.value) && org.value?.isActing !== true);
 const {
   showSheet: actingSheetOpen,
-  actingPresident,
+  actingPresidents,
   loading: actingLoading,
   loadError: actingLoadError,
   feedback: actingFeedback,
@@ -47,7 +47,10 @@ const {
   searchError: actingSearchError,
   hasSearched: actingHasSearched,
   selectedStudent: actingSelectedStudent,
+  selectedAlreadyActing: actingSelectedAlreadyActing,
   assigning: actingAssigning,
+  revokingStudentId: actingRevokingStudentId,
+  revokingAll: actingRevokingAll,
   revoking: actingRevoking,
   load: loadActingPresident,
   open: openActingPresidentSheet,
@@ -58,7 +61,8 @@ const {
   selectStudent: selectActingStudent,
   clearSelectedStudent: clearActingSelectedStudent,
   assign: assignActingPresident,
-  confirmRevoke: confirmRevokeActingPresident,
+  confirmRemove: confirmRemoveActingPresident,
+  confirmRemoveAll: confirmRemoveAllActingPresidents,
   dispose: disposeActingPresidentSearch,
 } = useActingPresident(actingOrgId, canManageActingPresident);
 const activities = ref<ActivitySummary[]>([]);
@@ -80,9 +84,6 @@ let countdownTimer: ReturnType<typeof setInterval> | null = null;
 
 const today = computed(() => startOfDay(new Date()));
 const todayLabel = computed(() => new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }));
-const actingInitials = computed(() => actingPresident.value?.name?.trim().slice(0, 1).toUpperCase() || '?');
-const actingAssignedAtLabel = computed(() => formatActingAssignedAt(actingPresident.value?.assigned_at));
-const actingAssignLabel = computed(() => (actingPresident.value ? 'Replace acting president' : 'Assign acting president'));
 const activeTabLabel = computed(() => activityTabs.find((item) => item.value === tab.value)?.label ?? '');
 const priorityActivity = computed(() => choosePriorityActivity(activities.value));
 const prioritySession = computed(() => choosePrioritySession(priorityDetail.value?.sessions ?? []));
@@ -706,22 +707,35 @@ onUnload(() => {
 
         <view v-if="actingLoading" class="acting-state">
           <up-loading-icon mode="circle" />
-          <text>Loading acting president…</text>
+          <text>Loading acting presidents…</text>
         </view>
         <view v-else-if="actingLoadError" class="acting-state">
-          <text class="acting-state-title">Couldn’t load acting president</text>
+          <text class="acting-state-title">Couldn’t load acting presidents</text>
           <text class="acting-state-copy">{{ actingLoadError }}</text>
           <up-button size="mini" type="primary" @click="loadActingPresident">Retry</up-button>
         </view>
         <template v-else>
-          <view v-if="actingPresident" class="acting-person">
-            <view class="acting-avatar">{{ actingInitials }}</view>
-            <view class="acting-copy">
-              <text class="acting-name">{{ actingPresident.name }}</text>
-              <text class="acting-meta">{{ actingPresident.university_id }}</text>
-              <text class="acting-meta">{{ actingAssignedAtLabel }}</text>
+          <view v-if="actingPresidents.length" class="acting-list">
+            <view v-for="person in actingPresidents" :key="person.student_id" class="acting-person">
+              <view class="acting-avatar">{{ (person.name || '').trim().slice(0, 1).toUpperCase() || '?' }}</view>
+              <view class="acting-copy">
+                <text class="acting-name">{{ person.name }}</text>
+                <text class="acting-meta">{{ person.university_id }}</text>
+                <text class="acting-meta">{{ formatActingAssignedAt(person.assigned_at) }}</text>
+              </view>
+              <view class="acting-card-side">
+                <text class="acting-badge">Acting</text>
+                <up-button
+                  v-if="canManageActingPresident"
+                  size="mini"
+                  type="error"
+                  :plain="true"
+                  :loading="actingRevokingStudentId === person.student_id"
+                  :disabled="actingRevoking || actingAssigning"
+                  @click="confirmRemoveActingPresident(person)"
+                >Remove</up-button>
+              </view>
             </view>
-            <text class="acting-badge">Acting</text>
           </view>
           <view v-else class="acting-state compact">
             <text class="acting-state-title">No acting president assigned</text>
@@ -733,16 +747,15 @@ onUnload(() => {
           </view>
 
           <view v-else-if="!actingAssignOpen" class="acting-actions">
-            <up-button size="small" type="primary" :disabled="actingRevoking" @click="openActingAssignPanel">{{ actingAssignLabel }}</up-button>
-            <up-button v-if="actingPresident" size="small" type="error" :plain="true" :loading="actingRevoking" :disabled="actingRevoking" @click="confirmRevokeActingPresident">Revoke</up-button>
+            <up-button size="small" type="primary" :disabled="actingRevoking" @click="openActingAssignPanel">Assign acting president</up-button>
+            <up-button v-if="actingPresidents.length" size="small" type="error" :plain="true" :loading="actingRevokingAll" :disabled="actingRevoking || actingAssigning" @click="confirmRemoveAllActingPresidents">Remove all</up-button>
           </view>
 
           <view v-if="canManageActingPresident && actingAssignOpen" class="acting-assign-panel">
             <view class="acting-assign-head">
-              <text class="acting-assign-title">{{ actingPresident ? 'Replace acting president' : 'Assign acting president' }}</text>
+              <text class="acting-assign-title">Assign acting president</text>
               <text class="acting-cancel-link" @click="closeActingAssignPanel">Cancel</text>
             </view>
-            <text v-if="actingPresident" class="acting-replace-note">This will replace {{ actingPresident.name }} as acting president.</text>
 
             <template v-if="!actingSelectedStudent">
               <view class="acting-search-box">
@@ -782,10 +795,10 @@ onUnload(() => {
                   <text class="acting-meta">{{ actingSelectedStudent.university_id }}<template v-if="actingSelectedStudent.department"> · {{ actingSelectedStudent.department }}</template><template v-if="actingSelectedStudent.year"> · Year {{ actingSelectedStudent.year }}</template></text>
                 </view>
               </view>
-              <text v-if="actingPresident && actingPresident.student_id === actingSelectedStudent.student_id" class="acting-replace-note">This student is already the acting president.</text>
+              <text v-if="actingSelectedAlreadyActing" class="acting-replace-note">This student is already an acting president.</text>
               <view class="acting-actions">
                 <up-button size="small" :plain="true" :disabled="actingAssigning" @click="clearActingSelectedStudent">Back</up-button>
-                <up-button size="small" type="primary" :loading="actingAssigning" :disabled="actingAssigning || (!!actingPresident && actingPresident.student_id === actingSelectedStudent.student_id)" @click="assignActingPresident">Confirm {{ actingPresident ? 'replacement' : 'assignment' }}</up-button>
+                <up-button size="small" type="primary" :loading="actingAssigning" :disabled="actingAssigning || actingSelectedAlreadyActing" @click="assignActingPresident">Confirm assignment</up-button>
               </view>
             </template>
           </view>
@@ -955,7 +968,9 @@ onUnload(() => {
 .acting-state.compact { min-height: 120rpx; padding: 12rpx; }
 .acting-state-title { color: $text-primary; font-size: 27rpx; font-weight: 800; }
 .acting-state-copy { color: $text-secondary; font-size: 22rpx; line-height: 1.5; }
+.acting-list { display: flex; flex-direction: column; gap: 10rpx; }
 .acting-person { display: flex; align-items: center; gap: 16rpx; padding: 20rpx; border-radius: 20rpx; background: $surface-container-low; border: 1rpx solid $divider; }
+.acting-card-side { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 8rpx; }
 .acting-avatar { width: 72rpx; height: 72rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: $primary-gradient; color: #fff; font-size: 30rpx; font-weight: 800; }
 .acting-avatar.small { width: 60rpx; height: 60rpx; font-size: 25rpx; }
 .acting-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }

@@ -107,6 +107,8 @@ export const PRESIDENT_ENDPOINTS = {
         `/organizations/${orgId}/students/${studentId}/activities`,
     ACTING_PRESIDENT: (orgId: number | string) =>
         `/organizations/${orgId}/acting-president`,
+    ACTING_PRESIDENT_MEMBER: (orgId: number | string, studentId: number | string) =>
+        `/organizations/${orgId}/acting-president/${studentId}`,
 } as const;
 
 export const SPECIAL_CHECK_ENDPOINTS = {
