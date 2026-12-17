@@ -71,8 +71,8 @@ export function pageHarness(path, overrides = {}, initialProps = {}) {
                 setup: props => () => Vue.h('span', { class: 'up-icon', 'data-name': props.name }),
             });
             app.component('up-popup', {
-                props: ['show'],
-                setup: (props, { slots }) => () => (props.show ? Vue.h('div', { class: 'stub-popup' }, slots.default?.()) : null),
+                props: ['show', 'zIndex'],
+                setup: (props, { slots }) => () => (props.show ? Vue.h('div', { class: 'stub-popup', 'data-z-index': props.zIndex }, slots.default?.()) : null),
             });
             app.component('up-loading-icon', { setup: () => () => Vue.h('span', { class: 'stub-loading' }) });
             app.component('up-input', {

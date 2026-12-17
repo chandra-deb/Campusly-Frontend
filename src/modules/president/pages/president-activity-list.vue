@@ -690,7 +690,7 @@ onUnload(() => {
       </view>
     </template>
 
-    <up-popup :show="actingSheetOpen" mode="bottom" round="24" @close="closeActingPresidentSheet">
+    <up-popup :show="actingSheetOpen" :z-index="900" mode="bottom" round="24" @close="closeActingPresidentSheet">
       <view class="acting-sheet">
         <view class="acting-sheet-head">
           <view>
