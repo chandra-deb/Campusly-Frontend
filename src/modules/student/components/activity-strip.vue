@@ -36,6 +36,7 @@ function places(activity: ActivitySummary): string {
       <view class="strip-row"><button v-for="activity in activities" :key="activity.id" class="preview-card" @click="emit('open', activity.id)">
         <text class="event-date">{{ compactDate(activity.start_date) }}</text>
         <text class="event-title">{{ activity.title }}</text>
+        <text class="event-org">{{ activity.org_name?.trim() || 'Unknown organization' }}</text>
         <text class="event-meta">{{ TYPE_LABELS[activity.type] }} · {{ places(activity) }}</text>
         <text class="event-badge">{{ registrationLabel(activity, now) }}</text>
       </button></view>
@@ -56,6 +57,7 @@ function places(activity: ActivitySummary): string {
 .preview-card text{display:block;overflow-wrap:anywhere}
 .event-date{font-size:$label-bold-size;color:#c1121f;font-weight:700}
 .event-title{font-size:$body-md-size;font-weight:700;color:$text-primary;margin:8rpx 0}
+.event-org{font-size:$label-bold-size;color:#555;font-weight:600;margin-bottom:4rpx}
 .event-meta{font-size:$label-bold-size;color:#777}
 .event-badge{display:inline-block;width:auto;max-width:100%;margin-top:12rpx;padding:4rpx 12rpx;border-radius:8rpx;background:#ffead8;color:#a94a13;font-size:$label-sm-size;line-height:1.5}
 .strip-state{margin-right:28rpx;padding:24rpx;border-radius:12px;background:#fafafa;color:#777;font-size:$body-md-size;line-height:1.6}

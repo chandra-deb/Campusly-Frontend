@@ -52,6 +52,7 @@ export interface RegistrationApplicationResponse {
 export interface ActivitySummary {
     id: number;
     org_id: number;
+    org_name: string | null;
     title: string;
     description?: string | null;
     location?: string | null;
@@ -726,6 +727,7 @@ export function mapActivitySummary(raw: unknown): ActivitySummary {
     return {
         id: readNumber(source.id),
         org_id: readNumber(source.org_id),
+        org_name: readNullableString(source.org_name),
         title: readString(source.title, 'Untitled Activity'),
         description: readNullableString(source.description),
         location: readNullableString(source.location),
@@ -764,6 +766,7 @@ export function mapDiscoveryActivitySummary(raw: unknown): ActivitySummary {
     // Keep this list limited to fields the backend list endpoint always guarantees.
     // `current_participants` is not part of ActivityResponse and must not be required.
     if (!Number.isSafeInteger(s.id) || Number(s.id) <= 0 || !Number.isSafeInteger(s.org_id) || Number(s.org_id) <= 0 ||
+        typeof s.org_name !== 'string' ||
         typeof s.title !== 'string' || !ACTIVITY_STATUSES.includes(s.status as ActivityStatus) || !ACTIVITY_TYPES.includes(s.type as ActivityType) ||
         typeof s.has_waitlist !== 'boolean') {
         throw new Error('Invalid activity discovery response.');
