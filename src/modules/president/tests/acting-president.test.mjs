@@ -151,6 +151,7 @@ test('acting-president management is a compact trigger that loads lazily', async
   html = await h.html();
   assert.match(html, /No acting president assigned/);
   assert.match(html, /Assign acting president/);
+  assert.match(html, /class="stub-popup"[^>]*data-z-index="900"/);
 });
 
 test('sheet shows loading and load errors with retry', async () => {
