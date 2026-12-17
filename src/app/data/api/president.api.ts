@@ -46,6 +46,11 @@ export async function getActingPresident(orgId: number): Promise<ActingPresident
 export async function assignActingPresident(orgId: number, studentId: number): Promise<ActingPresidentResponse> {
     return mapActingPresidentResponse(await payload(PRESIDENT_ENDPOINTS.ACTING_PRESIDENT(orgId), 'PUT', { student_id: studentId }));
 }
+export async function unassignActingPresident(orgId: number, studentId: number): Promise<ActingPresidentResponse> {
+    return mapActingPresidentResponse(await payload(PRESIDENT_ENDPOINTS.ACTING_PRESIDENT_MEMBER(orgId, studentId), 'DELETE'));
+}
+export const removeActingPresident = unassignActingPresident;
 export async function revokeActingPresident(orgId: number): Promise<ActingPresidentResponse> {
     return mapActingPresidentResponse(await payload(PRESIDENT_ENDPOINTS.ACTING_PRESIDENT(orgId), 'DELETE'));
 }
+export const revokeAllActingPresidents = revokeActingPresident;

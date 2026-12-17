@@ -26,30 +26,48 @@ test('getActivePresidentRole preserves the acting-president flag', () => {
   ]), null);
 });
 
-test('mapActingPresidentResponse maps the current acting president and empty state', () => {
+test('mapActingPresidentResponse maps acting presidents list, nullable details, and empty state', () => {
   assert.deepEqual(M.mapActingPresidentResponse({
     org_id: 7,
-    acting_president: {
-      student_id: 42,
-      university_id: 'STU-42',
-      name: 'Alice Zhang',
-      assigned_by_user_id: 'user-9',
-      assigned_at: '2026-12-16T08:30:00Z',
-    },
+    acting_presidents: [
+      {
+        student_id: 42,
+        university_id: 'STU-42',
+        name: 'Alice Zhang',
+        assigned_by_user_id: 'user-9',
+        assigned_at: '2026-12-16T08:30:00Z',
+      },
+      {
+        student_id: 43,
+        university_id: 'STU-43',
+        name: 'Bob Li',
+        assigned_by_user_id: null,
+        assigned_at: null,
+      },
+    ],
   }), {
     org_id: 7,
-    acting_president: {
-      student_id: 42,
-      university_id: 'STU-42',
-      name: 'Alice Zhang',
-      assigned_by_user_id: 'user-9',
-      assigned_at: '2026-12-16T08:30:00Z',
-    },
+    acting_presidents: [
+      {
+        student_id: 42,
+        university_id: 'STU-42',
+        name: 'Alice Zhang',
+        assigned_by_user_id: 'user-9',
+        assigned_at: '2026-12-16T08:30:00Z',
+      },
+      {
+        student_id: 43,
+        university_id: 'STU-43',
+        name: 'Bob Li',
+        assigned_by_user_id: null,
+        assigned_at: null,
+      },
+    ],
   });
 
-  assert.deepEqual(M.mapActingPresidentResponse({ org_id: 7, acting_president: null }), {
+  assert.deepEqual(M.mapActingPresidentResponse({ org_id: 7, acting_presidents: [] }), {
     org_id: 7,
-    acting_president: null,
+    acting_presidents: [],
   });
-  assert.deepEqual(M.mapActingPresidentResponse(null), { org_id: 0, acting_president: null });
+  assert.deepEqual(M.mapActingPresidentResponse(null), { org_id: 0, acting_presidents: [] });
 });
