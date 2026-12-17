@@ -61,10 +61,11 @@ export function pageHarness(path, overrides = {}, initialProps = {}) {
     if (template.errors.length) throw template.errors[0];
     const render = evaluate(template.code, file).render;
     return { state, hooks, timers, uni, load, async fire(name, arg) { for (const fn of hooks[name] ?? []) await fn(arg); await flush(); },
-        async html() {
+        async html(extraComponents = {}) {
             const ctx = Vue.proxyRefs(state);
             const app = Vue.createSSRApp({ render: () => render(ctx, []) });
             app.config.warnHandler = () => {};
+            for (const [name, component] of Object.entries(extraComponents)) app.component(name, component);
             app.component('up-button', { setup: (_, { slots }) => () => Vue.h('button', slots.default?.()) });
             app.component('up-icon', {
                 props: ['name', 'size', 'color'],
