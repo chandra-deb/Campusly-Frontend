@@ -5,6 +5,7 @@ import { harness } from './social-harness.mjs';
 const activity = {
     id: 7,
     org_id: 1,
+    org_name: 'Robotics Club',
     title: 'Design after hours',
     type: 'WORKSHOP',
     status: 'PUBLISHED',
@@ -27,6 +28,7 @@ test('activity strip presents compact date, type, capacity and an honest registr
     assert.match(html, /All activities/);
     assert.match(html, /NOV 18 · WED/);
     assert.match(html, /Design after hours/);
+    assert.match(html, /Robotics Club/);
     assert.match(html, /Workshop · 30 places/);
     assert.match(html, /View registration details/);
 });

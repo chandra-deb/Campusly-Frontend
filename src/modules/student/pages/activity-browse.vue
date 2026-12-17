@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
@@ -23,6 +23,7 @@ type DateFilter = Extract<ActivityBucket, 'upcoming' | 'ongoing' | 'past'>;
 
 const selectedBucket = ref<DateFilter>('upcoming');
 const selectedType = ref<ActivityType | 'ALL'>('ALL');
+const selectedOrgId = ref<number | 'ALL'>('ALL');
 
 const buckets: Array<{ value: DateFilter; label: string }> = [
   { value: 'upcoming', label: 'Upcoming' },
@@ -51,12 +52,36 @@ const typeBadgeStyles: Record<ActivityType, { backgroundColor: string; color: st
 
 const hasError = computed(() => Boolean(errorMessage.value));
 
+function orgLabel(activity: ActivitySummary): string {
+  const name = activity.org_name?.trim();
+  return name || 'Unknown organization';
+}
+
+const organizations = computed(() => {
+  const byId = new Map<number, string>();
+  for (const activity of activities.value) {
+    if (!byId.has(activity.org_id)) {
+      byId.set(activity.org_id, orgLabel(activity));
+    }
+  }
+  return [...byId.entries()]
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+});
+
+watch(organizations, (options) => {
+  if (selectedOrgId.value !== 'ALL' && !options.some((option) => option.id === selectedOrgId.value)) {
+    selectedOrgId.value = 'ALL';
+  }
+});
+
 const filteredActivities = computed(() =>
   sortActivities(
     activities.value.filter(
       (activity) =>
         classifyActivity(activity, now.value) === selectedBucket.value &&
-        (selectedType.value === 'ALL' || activity.type === selectedType.value),
+        (selectedType.value === 'ALL' || activity.type === selectedType.value) &&
+        (selectedOrgId.value === 'ALL' || activity.org_id === selectedOrgId.value),
     ),
     selectedBucket.value,
   ),
@@ -64,6 +89,10 @@ const filteredActivities = computed(() =>
 
 function setType(type: ActivityType | 'ALL') {
   selectedType.value = type;
+}
+
+function setOrganization(orgId: number | 'ALL') {
+  selectedOrgId.value = orgId;
 }
 
 function formatType(type: ActivityType): string {
@@ -134,32 +163,57 @@ function handleTabChange(tabIndex: number | string) {
 <template>
   <view v-social-controls class="activity-list-page">
     <view class="filter-bar">
-      <view class="date-toggle" role="group" aria-label="Activity dates">
-        <button
-          v-for="bucket in buckets"
-          :key="bucket.value"
-          class="date-option"
-          :class="{ active: selectedBucket === bucket.value }"
-          :aria-pressed="selectedBucket === bucket.value"
-          @click="selectedBucket = bucket.value"
-        >
-          <text class="date-text">{{ bucket.label }}</text>
-        </button>
+      <view class="filter-row">
+        <view class="date-toggle" role="group" aria-label="Activity dates">
+          <button
+            v-for="bucket in buckets"
+            :key="bucket.value"
+            class="date-option"
+            :class="{ active: selectedBucket === bucket.value }"
+            :aria-pressed="selectedBucket === bucket.value"
+            @click="selectedBucket = bucket.value"
+          >
+            <text class="date-text">{{ bucket.label }}</text>
+          </button>
+        </view>
+
+        <view class="filter-divider" aria-hidden="true" />
+
+        <scroll-view class="type-scroll" scroll-x>
+          <view class="type-row">
+            <button
+              v-for="type in activityTypes"
+              :key="type"
+              class="type-chip"
+              :class="{ active: selectedType === type }"
+              :aria-pressed="selectedType === type"
+              @click="setType(type)"
+            >
+              <text class="type-text">{{ type === 'ALL' ? 'All' : formatType(type) }}</text>
+            </button>
+          </view>
+        </scroll-view>
       </view>
 
-      <view class="filter-divider" aria-hidden="true" />
-
-      <scroll-view class="type-scroll" scroll-x>
-        <view class="type-row">
+      <scroll-view class="org-scroll" scroll-x>
+        <view class="org-row" role="group" aria-label="Organizations">
           <button
-            v-for="type in activityTypes"
-            :key="type"
-            class="type-chip"
-            :class="{ active: selectedType === type }"
-            :aria-pressed="selectedType === type"
-            @click="setType(type)"
+            class="org-chip"
+            :class="{ active: selectedOrgId === 'ALL' }"
+            :aria-pressed="selectedOrgId === 'ALL'"
+            @click="setOrganization('ALL')"
           >
-            <text class="type-text">{{ type === 'ALL' ? 'All' : formatType(type) }}</text>
+            <text class="org-text">All organizations</text>
+          </button>
+          <button
+            v-for="org in organizations"
+            :key="org.id"
+            class="org-chip"
+            :class="{ active: selectedOrgId === org.id }"
+            :aria-pressed="selectedOrgId === org.id"
+            @click="setOrganization(org.id)"
+          >
+            <text class="org-text">{{ org.name }}</text>
           </button>
         </view>
       </scroll-view>
@@ -195,6 +249,11 @@ function handleTabChange(tabIndex: number | string) {
             <view class="type-badge" :style="getActivityBadgeStyle(activity.type)">
               <text class="badge-text">{{ formatType(activity.type) }}</text>
             </view>
+          </view>
+
+          <view class="meta-row">
+            <up-icon name="home" size="14" color="#666666" />
+            <text class="activity-meta">{{ orgLabel(activity) }}</text>
           </view>
 
           <view class="meta-row">
@@ -258,13 +317,19 @@ function handleTabChange(tabIndex: number | string) {
   top: 0;
   z-index: 20;
   display: flex;
-  align-items: center;
-  gap: $spacing-xs;
+  flex-direction: column;
+  gap: 6px;
   margin: 0 (-$container-margin);
   padding: $spacing-xs $container-margin;
   padding-top: calc(#{$spacing-xs} + env(safe-area-inset-top));
   background: rgba(255, 255, 255, 0.97);
   box-shadow: 0 1px 0 $divider, 0 2px 8px rgba(0, 0, 0, 0.03);
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: $spacing-xs;
 }
 
 .date-toggle {
@@ -353,6 +418,49 @@ function handleTabChange(tabIndex: number | string) {
   color: $text-secondary;
 
   .type-chip.active & {
+    color: #a34418;
+    font-weight: 700;
+  }
+}
+
+.org-scroll {
+  white-space: nowrap;
+}
+
+.org-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.org-chip {
+  margin: 0;
+  padding: 5px 10px;
+  min-height: 0;
+  border: 1px solid $divider;
+  border-radius: $radius-full;
+  background: $surface;
+  line-height: 1.4;
+  transition: background 0.2s ease, border-color 0.2s ease;
+
+  &::after {
+    border: 0;
+  }
+
+  &.active {
+    border-color: #ffd8c2;
+    background: #fff1e9;
+  }
+}
+
+.org-text {
+  font-family: $font-family;
+  font-size: $label-sm-size;
+  font-weight: 500;
+  line-height: $label-sm-line;
+  color: $text-secondary;
+
+  .org-chip.active & {
     color: #a34418;
     font-weight: 700;
   }
