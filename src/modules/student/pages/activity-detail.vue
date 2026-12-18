@@ -23,7 +23,6 @@ import { useAuthStore } from '@/app/store/auth.store';
 import { getStoredUserEmail } from '@/app/core/services/token.service';
 import { ACADEMIC_LEVEL_LABELS, priorityAllocationPhase, registrationResultState } from '@/app/core/utils/priority-registration';
 import ApplicationFormModal from '../components/application-form-modal.vue';
-import ActivityReflectionsSection from '@/modules/writing/components/activity-reflections-section.vue';
 
 const authStore = useAuthStore();
 const ACTIVITY_DETAIL_PATH = '/modules/student/pages/activity-detail';
@@ -125,36 +124,41 @@ const isBeforeRegistrationOpen = computed(() => {
   return clockNow.value < opensAt;
 });
 
+const registrationOpenTime = computed(() => {
+  const openAt = detail.value?.registration_open;
+  if (!openAt) return null;
+  return formatDateTimeMedium(openAt);
+});
+
 const registrationCloseTime = computed(() => {
   const closeAt = detail.value?.registration_close;
   if (!closeAt) return null;
   return formatDateTimeMedium(closeAt);
 });
 
-const isRegistrationCloseTimeVisible = computed(() => {
-  const closeAt = detail.value?.registration_close;
-  if (!closeAt) return false;
-  return !activityHasEnded.value && !isCompleted.value;
-});
-
 const activityHasEnded = computed(() => {
+  const now = Date.now();
   const endAt = detail.value?.end_date;
-  if (!endAt) {
-    return false;
+  if (endAt) {
+    const endTime = Date.parse(endAt);
+    if (!Number.isNaN(endTime) && now > endTime) {
+      return true;
+    }
   }
 
-  const endTime = Date.parse(endAt);
-  if (Number.isNaN(endTime)) {
-    return false;
-  }
-
-  return Date.now() > endTime;
+  const sessions = detail.value?.sessions ?? [];
+  return sessions.length > 0 && sessions.every((session) => {
+    const endTime = Date.parse(session.end_time);
+    return !Number.isNaN(endTime) && now > endTime;
+  });
 });
 
 const isCompleted = computed(() =>
   registrationStatus.value?.user_state === 'REGISTERED' &&
   registrationStatus.value?.activity_state === 'ACTIVITY_ENDED',
 );
+
+const isActivityActive = computed(() => !activityHasEnded.value && !isCompleted.value);
 
 const nextSession = computed(() => {
   const sessions = detail.value?.sessions ?? [];
@@ -628,7 +632,12 @@ const statusCard = computed(() => {
   }
 });
 
-const showStatusCard = computed(() => !blockReason.value && statusCard.value.title !== 'Not Available');
+const showStatusCard = computed(
+  () =>
+    isActivityActive.value &&
+    !blockReason.value &&
+    statusCard.value.title !== 'Not Available',
+);
 
 const statusHelp = computed(() => {
   if (isPriorityApplication.value) {
@@ -1469,7 +1478,6 @@ onLoad((query = {}) => {
 
     <view v-if="!isLoading && detail" class="content-wrap">
       <view class="hero-card">
-        <view class="hero-watermark">EVENT</view>
         <view class="hero-row">
           <view class="hero-badges">
             <view class="hero-badge">{{ formatTypeLabel(detail.type) }}</view>
@@ -1499,49 +1507,58 @@ onLoad((query = {}) => {
         </view>
       </view>
 
-      <view class="section-card">
+      <view v-if="isActivityActive" class="section-card">
         <view class="section-head">
           <text class="section-title">Quick Facts</text>
         </view>
 
         <view class="facts-grid">
           <view class="fact-item">
-            <view class="fact-icon">
-              <up-icon name="calendar" size="20" color="#E63946"></up-icon>
+            <view class="fact-head">
+              <view class="fact-icon">
+                <up-icon name="calendar" size="16" color="#E63946"></up-icon>
+              </view>
+              <text class="fact-label">{{ nextSession ? 'Next Session' : 'Status' }}</text>
             </view>
             <view class="fact-copy">
-              <text class="fact-label">{{ nextSession ? 'Next Session' : 'Date' }}</text>
-              <text class="fact-value">{{ formatDateShort(nextSession?.start_time) }}</text>
+              <text class="fact-value">{{ nextSession ? formatDateShort(nextSession.start_time) : 'Ended' }}</text>
+              <text v-if="nextSession" class="fact-sub">{{ formatTimeOnly(nextSession.start_time) }} - {{ formatTimeOnly(nextSession.end_time) }}</text>
             </view>
           </view>
 
           <view class="fact-item">
-            <view class="fact-icon">
-              <up-icon name="clock" size="20" color="#E63946"></up-icon>
-            </view>
-            <view class="fact-copy">
-              <text class="fact-label">{{ nextSession ? 'Time' : 'Status' }}</text>
-              <text class="fact-value">{{ nextSession ? `${formatTimeOnly(nextSession.start_time)} - ${formatTimeOnly(nextSession.end_time)}` : 'Ended' }}</text>
-            </view>
-          </view>
-
-          <view class="fact-item">
-            <view class="fact-icon">
-              <up-icon name="account" size="20" color="#E63946"></up-icon>
-            </view>
-            <view class="fact-copy">
+            <view class="fact-head">
+              <view class="fact-icon">
+                <up-icon name="account" size="16" color="#E63946"></up-icon>
+              </view>
               <text class="fact-label">Capacity</text>
+            </view>
+            <view class="fact-copy">
               <text class="fact-value">{{ detail.max_participants ? `Max ${detail.max_participants}` : 'Unlimited' }}</text>
               <text class="fact-sub">{{ detail.has_waitlist ? `Waitlist ${detail.waitlist_max ?? 'Open'}` : 'No waitlist' }}</text>
             </view>
           </view>
 
-          <view v-if="registrationCloseTime && isRegistrationCloseTimeVisible" class="fact-item">
-            <view class="fact-icon">
-              <up-icon name="clock" size="20" color="#E63946"></up-icon>
+          <view v-if="registrationOpenTime && isActivityActive" class="fact-item">
+            <view class="fact-head">
+              <view class="fact-icon">
+                <up-icon name="clock" size="16" color="#E63946"></up-icon>
+              </view>
+              <text class="fact-label">Registration Opens</text>
             </view>
             <view class="fact-copy">
+              <text class="fact-value">{{ registrationOpenTime }}</text>
+            </view>
+          </view>
+
+          <view v-if="registrationCloseTime && isActivityActive" class="fact-item">
+            <view class="fact-head">
+              <view class="fact-icon">
+                <up-icon name="clock" size="16" color="#E63946"></up-icon>
+              </view>
               <text class="fact-label">Registration Closes</text>
+            </view>
+            <view class="fact-copy">
               <text class="fact-value">{{ registrationCloseTime }}</text>
             </view>
           </view>
@@ -1638,12 +1655,10 @@ onLoad((query = {}) => {
         <text class="body-text">{{ detail.description }}</text>
       </view>
 
-      <ActivityReflectionsSection v-if="activityId" :activity-id="activityId" />
-
       <!-- <view v-if="!isRegistrationOpen" class="section-card action-card" @click="openParticipants"> -->
       <view class="section-card action-card" @click="openParticipants">
         <view class="action-copy">
-          <text class="action-title">Who’s Joining</text>
+          <text class="action-title">{{ isActivityActive ? 'Who’s Joining' : 'Who Joined' }}</text>
           <text class="action-sub">View participant list</text>
         </view>
         <up-icon name="arrow-right" size="20" color="#94a3b8"></up-icon>
@@ -1676,7 +1691,7 @@ onLoad((query = {}) => {
       <view v-if="sortedSessions.length" class="section-card">
         <view class="section-head section-head-sessions">
           <text class="section-title">Sessions</text>
-          <text class="session-count">{{ sortedSessions.length }} Sessions</text>
+          <text class="session-count">{{ sortedSessions.length }} {{ sortedSessions.length === 1 ? 'Session' : 'Sessions' }}</text>
         </view>
         <view class="timeline-list">
           <view v-for="(session, index) in sortedSessions" :key="session.id" class="timeline-item">
@@ -1819,18 +1834,9 @@ onLoad((query = {}) => {
   text-shadow: 0 3rpx 10rpx rgba(0, 0, 0, 0.32);
 }
 
-.hero-watermark {
-  position: absolute;
-  right: 12rpx;
-  top: 10rpx;
-  font-size: 64rpx;
-  font-weight: 800;
-  color: rgba(255, 255, 255, 0.08);
-  letter-spacing: 2rpx;
-}
-
 .hero-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 12rpx;
@@ -1843,12 +1849,15 @@ onLoad((query = {}) => {
   display: flex;
   align-items: center;
   gap: 10rpx;
+  flex-shrink: 0;
 }
 
 .hero-badges {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10rpx;
+  min-width: 0;
 }
 
 .hero-badge-status {
@@ -1920,57 +1929,78 @@ onLoad((query = {}) => {
 }
 
 .facts-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 14rpx;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16rpx;
 }
 
 .fact-item {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  gap: 12rpx;
+  gap: 4rpx;
+  min-width: 0;
+  padding: 16rpx;
+  border-radius: $radius;
+  background: $surface-container-low;
+}
+
+.fact-item:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.fact-head {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
+  width: 100%;
 }
 
 .fact-icon {
-  width: 48rpx;
-  height: 48rpx;
-  border-radius: $radius-md;
+  width: 36rpx;
+  height: 36rpx;
+  border-radius: $radius-sm;
   background: rgba($primary, 0.1);
   color: $primary;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .fact-copy {
+  width: 100%;
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
 }
 
 .fact-label {
   font-family: $font-family;
   font-size: $label-sm-size;
-  font-weight: $label-sm-weight;
+  font-weight: $h3-weight;
   line-height: $label-sm-line;
   color: $text-secondary;
+  min-width: 0;
 }
 
 .fact-value {
-  margin-top: $spacing-base;
   font-family: $font-family;
-  font-size: $body-lg-size;
-  font-weight: $body-lg-weight;
-  line-height: $body-lg-line;
-  color: $text-primary;
+  font-size: $body-md-size;
+  font-weight: $h3-weight;
+  line-height: $body-md-line;
+  color: #333333;
 }
 
 .fact-sub {
-  margin-top: $spacing-base;
   font-family: $font-family;
   font-size: $label-sm-size;
   font-weight: $label-sm-weight;
   line-height: $label-sm-line;
-  color: $text-hint;
+  color: $text-secondary;
 }
 
 .priority-card {
@@ -2198,6 +2228,9 @@ onLoad((query = {}) => {
 .stamp-copy {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
 }
 
 .stamp-name {
@@ -2269,6 +2302,9 @@ onLoad((query = {}) => {
   flex: 1;
   min-width: 0;
   padding: 0 0 14rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
 }
 
 .session-head {
@@ -2276,7 +2312,6 @@ onLoad((query = {}) => {
   justify-content: space-between;
   align-items: center;
   gap: 10rpx;
-  margin-bottom: 6rpx;
 }
 
 .session-location {
