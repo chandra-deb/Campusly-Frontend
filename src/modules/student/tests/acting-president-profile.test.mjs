@@ -36,7 +36,7 @@ function makeHarness(role) {
       rememberPresidentShortcut() {},
       removePresidentShortcut() {},
     },
-    '@/app/store/auth.store': { useAuthStore: () => ({ user: ref(null), logout() {} }) },
+    '@/app/store/auth.store': { useAuthStore: () => ({ user: ref(null), sessionHydrationError: ref(null), logout() {} }) },
     uni: {
       showToast() {},
       navigateTo() {},
