@@ -2,6 +2,9 @@
 import { onLaunch, onShow, onHide } from "@dcloudio/uni-app";
 import { bootstrapAuthCore } from '@/app/core/bootstrap/auth.bootstrap';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+// #ifdef APP-PLUS
+import { handlePushAppShow, initializePushNotifications } from '@/app/core/services/push-notifications.service';
+// #endif
 
 function hasInternalHashRoute(): boolean {
   if (typeof window === 'undefined') {
@@ -147,12 +150,19 @@ onLaunch(() => {
     skipServerHydration: true,
   });
 
+  // #ifdef APP-PLUS
+  void initializePushNotifications();
+  // #endif
+
   handleH5PublicAttendanceLink();
   handleH5SharedActivityLink();
   handleH5VolunteerShiftLink();
   console.log("App Launch");
 });
 onShow(() => {
+  // #ifdef APP-PLUS
+  void handlePushAppShow();
+  // #endif
   console.log("App Show");
 });
 onHide(() => {

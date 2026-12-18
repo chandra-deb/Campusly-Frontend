@@ -8,6 +8,17 @@ import SessionRetryBanner from '@/modules/shared/components/session-retry-banner
 // #ifdef APP-PLUS
 import { openNativeQrScanner } from '@/uni_modules/cams-qr-scanner';
 import { registerNativeCameraScanner } from '@/app/core/services/native-scanner.service';
+import {
+  initFcm,
+  getFcmToken,
+  deleteFcmToken,
+  onFcmToken,
+  onFcmMessage,
+  onNotificationTap,
+  consumePendingNotificationTap,
+  getNotificationPermissionStatus,
+} from '@/uni_modules/cams-fcm';
+import { registerFcmNativeApi } from '@/app/core/services/fcm.service';
 // #endif
 
 // The Android app-plus V8 engine predates URLSearchParams and ES2021+ helpers
@@ -17,6 +28,16 @@ installGlobalUrlSearchParams();
 
 // #ifdef APP-PLUS
 registerNativeCameraScanner(openNativeQrScanner);
+registerFcmNativeApi({
+  initFcm,
+  getFcmToken,
+  deleteFcmToken,
+  onFcmToken,
+  onFcmMessage,
+  onNotificationTap,
+  consumePendingNotificationTap,
+  getNotificationPermissionStatus,
+});
 // #endif
 
 bootstrapPwa();

@@ -1,0 +1,44 @@
+{
+  "id": "cams-fcm",
+  "displayName": "Campusly Firebase Cloud Messaging",
+  "version": "1.1.0",
+  "description": "Android Firebase Cloud Messaging bridge for Campusly: token retrieval, token refresh, notification display, tap/cold-start delivery, and foreground/background message callbacks.",
+  "keywords": [
+    "fcm",
+    "firebase",
+    "push",
+    "notification"
+  ],
+  "dcloudext": {
+    "type": "uts-api"
+  },
+  "uni_modules": {
+    "dependencies": [],
+    "encrypt": [],
+    "platforms": {
+      "cloud": {
+        "tcb": "n",
+        "aliyun": "n",
+        "alipay": "n"
+      },
+      "client": {
+        "Vue": {
+          "vue2": "n",
+          "vue3": "y"
+        },
+        "App": {
+          "app-vue": "y",
+          "app-nvue": "y",
+          "app-android": "y",
+          "app-ios": "n"
+        },
+        "H5-mobile": {
+          "Safari": "n",
+          "Android Browser": "n",
+          "微信浏览器(Android)": "n",
+          "QQ浏览器(Android)": "n"
+        }
+      }
+    }
+  }
+}

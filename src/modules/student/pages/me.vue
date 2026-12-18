@@ -19,6 +19,11 @@ import {
 } from '@/app/data/models/volunteer-current-assignment.models';
 import { meRequest, updateProfileNameRequest, updateProfileRequest } from '@/app/data/api/auth.api';
 import { getActivePresidentRole, type OrgRoleSummary } from '@/app/data/models/president.models';
+import {
+  isNotificationsOptedIn,
+  isPushNotificationAvailable,
+  setNotificationsEnabled,
+} from '@/app/core/services/push-notifications.service';
 import { usePresidentShortcutTab } from '../composables/use-president-shortcut-tab';
 import { startPendingVerification } from '@/app/core/services/pending-verification.service';
 import type { AuthMeResponse } from '@/app/data/models/auth.models';
@@ -56,6 +61,46 @@ const phoneInput = ref('');
 const phoneError = ref('');
 const isUpdatingPhone = ref(false);
 const showPresidentCard = computed(() => presidentRole.value !== null);
+const pushAvailable = ref(false);
+const pushEnabled = ref(false);
+const isUpdatingPushPreference = ref(false);
+
+function refreshPushPreference() {
+  pushAvailable.value = isPushNotificationAvailable();
+  pushEnabled.value = pushAvailable.value && isNotificationsOptedIn();
+}
+
+async function onNotificationToggle(nextValue: boolean) {
+  if (isUpdatingPushPreference.value) {
+    return;
+  }
+  isUpdatingPushPreference.value = true;
+  const next = Boolean(nextValue);
+  try {
+    const result = await setNotificationsEnabled(next);
+    if (result.ok) {
+      pushEnabled.value = next;
+      uni.showToast({
+        title: next ? 'Notifications enabled' : 'Notifications disabled',
+        icon: 'none',
+      });
+    } else {
+      refreshPushPreference();
+      uni.showToast({
+        title: result.message || 'Could not update notifications',
+        icon: 'none',
+      });
+    }
+  } catch (error) {
+    refreshPushPreference();
+    uni.showToast({
+      title: error instanceof Error ? error.message : 'Could not update notifications',
+      icon: 'none',
+    });
+  } finally {
+    isUpdatingPushPreference.value = false;
+  }
+}
 
 const needsEmailVerification = computed(() => account.value?.email_verified === false);
 const accountName = computed(() => {
@@ -460,6 +505,7 @@ onMounted(() => {
   void loadCurrentAssignment();
   loadAccount();
   refreshPresidentShortcut();
+  refreshPushPreference();
 });
 
 // navigateBack from the shift page does not remount — refresh on show so the
@@ -470,6 +516,7 @@ onShow(() => {
   loadAccount();
   // A bounced president clears the stored shortcut before reLaunching here.
   refreshPresidentShortcut();
+  refreshPushPreference();
 });
 </script>
 
@@ -556,6 +603,24 @@ onShow(() => {
         >
           {{ isSendingVerification ? 'Sending...' : 'Verify email' }}
         </button>
+      </view>
+    </view>
+
+    <view v-if="pushAvailable" class="competition-card notification-card">
+      <view class="competition-header">
+        <view class="competition-title-row">
+          <text class="competition-title">Activity notifications</text>
+          <up-switch
+            :modelValue="pushEnabled"
+            :asyncChange="true"
+            :disabled="isUpdatingPushPreference"
+            activeColor="#E63946"
+            @change="onNotificationToggle"
+          />
+        </view>
+        <text class="competition-subtitle">
+          Waitlist promotions, activity reminders, and newly announced activities.
+        </text>
       </view>
     </view>
 

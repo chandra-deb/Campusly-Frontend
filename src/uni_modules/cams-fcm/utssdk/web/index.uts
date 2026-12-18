@@ -1,0 +1,32 @@
+import type {
+  FcmInitOptions,
+  FcmTokenOptions,
+  FcmDeleteOptions,
+  FcmMessage,
+} from '../interface.uts';
+
+export function initFcm(options: FcmInitOptions): void {
+  options.fail?.({ errCode: 1002, errMsg: 'FCM is only available on Android app-plus.' });
+}
+
+export function getFcmToken(options: FcmTokenOptions): void {
+  options.fail?.({ errCode: 1002, errMsg: 'FCM is only available on Android app-plus.' });
+}
+
+export function deleteFcmToken(options: FcmDeleteOptions): void {
+  options.fail?.({ errCode: 1002, errMsg: 'FCM is only available on Android app-plus.' });
+}
+
+export function onFcmToken(handler: (token: string) => void): void {}
+
+export function onFcmMessage(handler: (message: FcmMessage) => void): void {}
+
+export function onNotificationTap(handler: (data: string) => void): void {}
+
+export function consumePendingNotificationTap(): string | null {
+  return null;
+}
+
+export function getNotificationPermissionStatus(): string {
+  return 'not_required';
+}

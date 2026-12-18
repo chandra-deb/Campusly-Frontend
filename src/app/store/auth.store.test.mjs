@@ -43,6 +43,17 @@ const presidentShortcut = {
   cleared: 0,
   removePresidentShortcut: () => { presidentShortcut.cleared++; },
 };
+const pushNotifications = {
+  syncCalls: 0,
+  cleanupCalls: [],
+  async syncPushForAuthenticatedSession() {
+    pushNotifications.syncCalls++;
+    return { ok: true };
+  },
+  async cleanupPushOnLogout(accessToken) {
+    pushNotifications.cleanupCalls.push(accessToken);
+  },
+};
 
 function loadTs(relativePath) {
   const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8');
@@ -68,6 +79,7 @@ new Function('require', 'module', 'exports', compiled)((specifier) => {
   if (specifier === '@/app/core/services/pending-verification.service') return pendingVerification;
   if (specifier === '@/app/data/api/auth.api') return tokens;
   if (specifier === '@/app/core/services/webpushr.service') return webpushr;
+  if (specifier === '@/app/core/services/push-notifications.service') return pushNotifications;
   if (specifier === '@/app/core/services/president-shortcut.service') return presidentShortcut;
   if (specifier === '@/app/core/utils/session-errors') return sessionErrors;
   throw new Error(`Unexpected dependency: ${specifier}`);
@@ -86,6 +98,8 @@ test.afterEach(() => {
   meRequestCalls = 0;
   meRequestDelay = null;
   tokenService.clearCalls = 0;
+  pushNotifications.syncCalls = 0;
+  pushNotifications.cleanupCalls = [];
   delete globalThis.window;
 });
 
@@ -115,6 +129,16 @@ test('logout and login clear the president Manage shortcut for the departing acc
   store.logout();
   await store.login('student@nuist.edu.cn', 'password');
   assert.equal(presidentShortcut.cleared, 2);
+});
+
+test('login syncs push lifecycle and logout unregisters with the captured access token', async () => {
+  await store.login('student@nuist.edu.cn', 'password');
+  assert.equal(pushNotifications.syncCalls, 1);
+
+  store.logout();
+  assert.deepEqual(pushNotifications.cleanupCalls, ['a']);
+  store.logout();
+  assert.deepEqual(pushNotifications.cleanupCalls, ['a', null]);
 });
 
 test('server hydration keeps the session when the profile request fails with a network error', async () => {

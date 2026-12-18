@@ -84,6 +84,11 @@ export const BLOCK_ENDPOINTS = {
     UNBLOCK_STUDENTS: (orgId: number | string) => `/organizations/${orgId}/blocks/unblock`,
 } as const;
 
+export const NOTIFICATION_ENDPOINTS = {
+    REGISTER_DEVICE: '/notifications/devices',
+    UNREGISTER_DEVICE: '/notifications/devices/unregister',
+} as const;
+
 export const PRESIDENT_ENDPOINTS = {
     CREATE_ACTIVITY: '/activities',
     DETAIL: (activityId: number | string) => `/activities/${activityId}`,

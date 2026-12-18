@@ -32,6 +32,12 @@ test('a trailing slash in the injected base URL is stripped', () => {
   assert.equal(API_CONFIG.BASE_URL, 'https://api.nuistcams.icu/api');
 });
 
+test('notification device endpoints are exposed for FCM lifecycle calls', () => {
+  const { NOTIFICATION_ENDPOINTS } = loadApiConstants({});
+  assert.equal(NOTIFICATION_ENDPOINTS.REGISTER_DEVICE, '/notifications/devices');
+  assert.equal(NOTIFICATION_ENDPOINTS.UNREGISTER_DEVICE, '/notifications/devices/unregister');
+});
+
 test('public web base URL defaults to https://ncams.tech for Android builds and respects env overrides', () => {
   assert.equal(loadApiConstants({}).API_CONFIG.PUBLIC_WEB_BASE_URL, 'https://ncams.tech');
   assert.equal(

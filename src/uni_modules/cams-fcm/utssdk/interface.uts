@@ -1,0 +1,43 @@
+export type FcmError = {
+  errCode: number;
+  errMsg: string;
+};
+
+export type FcmInitOptions = {
+  success?: () => void;
+  fail?: (err: FcmError) => void;
+};
+
+export type FcmTokenResponse = {
+  token: string;
+};
+
+export type FcmTokenOptions = {
+  success?: (res: FcmTokenResponse) => void;
+  fail?: (err: FcmError) => void;
+};
+
+export type FcmDeleteOptions = {
+  success?: () => void;
+  fail?: (err: FcmError) => void;
+};
+
+export type FcmMessage = {
+  title: string;
+  body: string;
+  /** JSON-encoded RemoteMessage.data map, parsed by the JS adapter. */
+  data: string;
+};
+
+export type FcmTokenHandler = (token: string) => void;
+export type FcmMessageHandler = (message: FcmMessage) => void;
+export type FcmNotificationTapHandler = (data: string) => void;
+
+export type InitFcm = (options: FcmInitOptions) => void;
+export type GetFcmToken = (options: FcmTokenOptions) => void;
+export type DeleteFcmToken = (options: FcmDeleteOptions) => void;
+export type OnFcmToken = (handler: FcmTokenHandler) => void;
+export type OnFcmMessage = (handler: FcmMessageHandler) => void;
+export type OnNotificationTap = (handler: FcmNotificationTapHandler) => void;
+export type ConsumePendingNotificationTap = () => string | null;
+export type GetNotificationPermissionStatus = () => string;

@@ -1,0 +1,15 @@
+{
+  "minSdkVersion": 21,
+  "dependencies": [
+    "androidx.core:core-ktx:1.13.1",
+    "com.google.firebase:firebase-messaging:24.1.2"
+  ],
+  "project": {
+    "plugins": [
+      "com.google.gms.google-services"
+    ],
+    "dependencies": [
+      "com.google.gms:google-services:4.4.3"
+    ]
+  }
+}

@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue';
 import { rememberWebpushrUser } from '@/app/core/services/webpushr.service';
+import { cleanupPushOnLogout, syncPushForAuthenticatedSession } from '@/app/core/services/push-notifications.service';
 import { clearTokens, getTokens, hydrateTokensFromStorage, saveTokens } from '@/app/core/services/token.service';
 import { clearPendingVerification, getPendingVerificationStatus } from '@/app/core/services/pending-verification.service';
 import { removePresidentShortcut } from '@/app/core/services/president-shortcut.service';
@@ -43,6 +44,7 @@ async function login(email: string, password: string): Promise<void> {
     user.value = null;
     sessionHydrationError.value = null;
     rememberWebpushrUser(null);
+    void syncPushForAuthenticatedSession();
 }
 
 async function registerStudent(payload: RegisterStudentRequest): Promise<ApiMessageResponse> {
@@ -88,6 +90,7 @@ async function hydrateSessionFromServer(): Promise<boolean> {
             }
             user.value = profile;
             sessionHydrationError.value = null;
+            void syncPushForAuthenticatedSession();
             return true;
         } catch (error) {
             if (generation !== hydrationGeneration) {
@@ -118,6 +121,7 @@ function retrySessionHydration(): Promise<boolean> {
 }
 
 function logout(): void {
+    const accessToken = tokens.value?.accessToken ?? null;
     hydrationGeneration += 1;
     inFlightHydration = null;
     isHydratingSession.value = false;
@@ -128,6 +132,7 @@ function logout(): void {
     user.value = null;
     sessionHydrationError.value = null;
     rememberWebpushrUser(null);
+    void cleanupPushOnLogout(accessToken);
 }
 
 export function useAuthStore() {

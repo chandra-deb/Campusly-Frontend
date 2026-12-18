@@ -1,0 +1,90 @@
+import { Context } from "android.content.Context";
+import {
+  FcmInitOptions,
+  FcmTokenOptions,
+  FcmDeleteOptions,
+  FcmMessage,
+  InitFcm,
+  GetFcmToken,
+  DeleteFcmToken,
+  OnFcmToken,
+  OnFcmMessage,
+  OnNotificationTap,
+  ConsumePendingNotificationTap,
+  GetNotificationPermissionStatus,
+} from '../interface.uts';
+
+export const initFcm: InitFcm = function (options: FcmInitOptions): void {
+  const context = UTSAndroid.getAppContext();
+  if (context == null) {
+    options.fail?.({ errCode: 1001, errMsg: 'Android application context is unavailable.' });
+    return;
+  }
+  CamsFcm.init(
+    context,
+    (): void => {
+      options.success?.();
+    },
+    (code: number, message: string): void => {
+      options.fail?.({ errCode: code, errMsg: message });
+    },
+  );
+};
+
+export const getFcmToken: GetFcmToken = function (options: FcmTokenOptions): void {
+  CamsFcm.getToken(
+    (token: string): void => {
+      options.success?.({ token: token });
+    },
+    (code: number, message: string): void => {
+      options.fail?.({ errCode: code, errMsg: message });
+    },
+  );
+};
+
+export const deleteFcmToken: DeleteFcmToken = function (options: FcmDeleteOptions): void {
+  CamsFcm.deleteToken(
+    (): void => {
+      options.success?.();
+    },
+    (code: number, message: string): void => {
+      options.fail?.({ errCode: code, errMsg: message });
+    },
+  );
+};
+
+export const onFcmToken: OnFcmToken = function (handler: (token: string) => void): void {
+  CamsFcm.setTokenHandler(handler);
+};
+
+export const onFcmMessage: OnFcmMessage = function (handler: (message: FcmMessage) => void): void {
+  CamsFcm.setMessageHandler(
+    (title: string, body: string, data: string): void => {
+      handler({ title: title, body: body, data: data });
+    },
+  );
+};
+
+export const onNotificationTap: OnNotificationTap = function (handler: (data: string) => void): void {
+  CamsFcm.setTapHandler(handler);
+};
+
+export const consumePendingNotificationTap: ConsumePendingNotificationTap = function (): string | null {
+  const context = UTSAndroid.getAppContext();
+  if (context == null) {
+    return null;
+  }
+  const pending = CamsFcm.consumePendingTap(context);
+  if (pending == null) {
+    return null;
+  }
+  return pending;
+};
+
+export const getNotificationPermissionStatus: GetNotificationPermissionStatus = function (): string {
+  const context = UTSAndroid.getAppContext();
+  if (context == null) {
+    return 'denied';
+  }
+  return CamsFcm.getNotificationPermissionStatus(context);
+};
