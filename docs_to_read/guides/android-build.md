@@ -76,7 +76,7 @@ Do not commit keystores, passwords, or generated `dist/` output.
 
 Android app-plus builds include the `cams-fcm` UTS plugin under
 `src/uni_modules/cams-fcm/**` and the Firebase client config at
-`src/nativeResources/android/google-services.json`
+`nativeResources/android/google-services.json`
 (Firebase project `campusly-bc142`, Android package `com.campusly.app`).
 
 - The plugin is wired only inside `#ifdef APP-PLUS` in `src/main.ts`,

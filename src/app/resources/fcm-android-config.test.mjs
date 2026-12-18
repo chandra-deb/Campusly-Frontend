@@ -42,7 +42,7 @@ test('cams-fcm UTS plugin is Android app-plus only with compatible dependencies 
   assert.ok(config.project.dependencies.includes('com.google.gms:google-services:4.4.3'));
 
   const googleServices = JSON.parse(
-    readFileSync(resolve(root, 'src/nativeResources/android/google-services.json'), 'utf8'),
+    readFileSync(resolve(root, 'nativeResources/android/google-services.json'), 'utf8'),
   );
   assert.equal(googleServices.project_info.project_id, 'campusly-bc142');
   assert.equal(googleServices.client[0].client_info.android_client_info.package_name, 'com.campusly.app');
