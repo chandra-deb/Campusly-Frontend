@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onHide, onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { Html5Qrcode } from 'html5-qrcode';
+import { scanQrCode } from '@/app/core/services/native-scanner.service';
 import { ApiError } from '@/app/data/api/http.client';
 import {
     getVolunteerSpecialStatus,
@@ -18,6 +19,9 @@ import {
 } from '@/app/data/models/special-check.models';
 
 type ScanPhase = 'loading' | 'ready' | 'no-permission' | 'error';
+
+/** APP-PLUS uses the native scanner; H5 keeps the html5-qrcode preview. */
+const isAppPlus = typeof plus !== 'undefined';
 
 /** One row of the local "Recently Marked" feed — built from this device's marks. */
 interface MarkedEntry {
@@ -78,6 +82,8 @@ let scannerGeneration = 0;
 let statusSequence = 0;
 let statusRequests = 0;
 let needsRevalidation = false;
+let nativeScanInFlight = false;
+let returningFromNativeScan = false;
 const scanError = ref('');
 const actionable = computed(() => mounted.value && !disposed.value && isVisible.value &&
     phase.value === 'ready' && windowOpen.value && status.value?.isOnShift === true);
@@ -230,8 +236,11 @@ function stopScanner(): Promise<void> {
     return scannerTransition;
 }
 
-async function handleScan(decodedText: string): Promise<void> {
-    if (!scannerEligible.value || actionBusy.value) {
+async function handleScan(decodedText: string, source: 'web' | 'native' = 'web'): Promise<void> {
+    if (disposed.value || actionBusy.value) {
+        return;
+    }
+    if (source === 'web' ? !scannerEligible.value : !canMark.value) {
         return;
     }
     const generation = scannerGeneration;
@@ -241,7 +250,8 @@ async function handleScan(decodedText: string): Promise<void> {
         // Resolve the QR into student detail first — NO mark is created here.
         // The raw decoded text is sent verbatim, with no client-side parsing.
         const preview = await previewSpecialQr(activityId.value ?? 0, decodedText);
-        if (disposed.value || !scannerEligible.value || generation !== scannerGeneration) return;
+        if (disposed.value || generation !== scannerGeneration) return;
+        if (source === 'web' ? !scannerEligible.value : !canMark.value) return;
         // Opening the ask popup flips `scannerEligible` to false synchronously,
         // so the existing watcher stops/releases the camera while it is open.
         scanPayload.value = decodedText;
@@ -251,7 +261,8 @@ async function handleScan(decodedText: string): Promise<void> {
         markError.value = '';
         showMarkConfirm.value = true;
     } catch (error) {
-        if (disposed.value || !scannerEligible.value || generation !== scannerGeneration) return;
+        if (disposed.value || generation !== scannerGeneration) return;
+        if (source === 'web' ? !scannerEligible.value : !canMark.value) return;
         const scanErrorMessage =
             error instanceof ApiError
                 ? extractSpecialCheckMessage(error.data)
@@ -270,6 +281,38 @@ async function handleScan(decodedText: string): Promise<void> {
         scanError.value = scanErrorMessage;
     } finally {
         if (!disposed.value) scanBusy.value = false;
+    }
+}
+
+/** Android path: native camera scan feeding the same preview/confirm flow. */
+async function runNativeScan(): Promise<void> {
+    if (!canMark.value || actionBusy.value || disposed.value) {
+        return;
+    }
+    nativeScanInFlight = true;
+    scanBusy.value = true;
+    scanError.value = '';
+    try {
+        const outcome = await scanQrCode({ hint: "Point at the student's QR code." });
+        if (disposed.value) {
+            return;
+        }
+        if (outcome.status === 'success') {
+            // handleScan has its own busy guard; release ours first or it
+            // would reject the result as "already scanning". Note that opening
+            // the native camera overlay fires `onHide`, so do not drop the
+            // result if `onShow` has not yet restored `isVisible`.
+            scanBusy.value = false;
+            await handleScan(outcome.text, 'native');
+        } else if (outcome.status === 'error') {
+            scanError.value = `${outcome.message} — allow camera access and try again.`;
+        }
+        // A cancel returns to this page; the button stays available.
+    } finally {
+        nativeScanInFlight = false;
+        if (!disposed.value) {
+            scanBusy.value = false;
+        }
     }
 }
 
@@ -395,6 +438,10 @@ async function runManualSearch(query: string): Promise<void> {
 }
 
 watch(scannerEligible, (eligible) => {
+    // The native scanner owns the camera on APP; never open html5-qrcode there.
+    if (isAppPlus) {
+        return;
+    }
     if (eligible) void startScanner();
     else void stopScanner();
 }, { flush: 'sync' });
@@ -545,6 +592,14 @@ onShow(() => {
     // Poll only while the screen is visible and in an actionable state; refresh
     // immediately so a stale open/closed state is never shown for up to 3s.
     if (disposed.value) return;
+    if (nativeScanInFlight || returningFromNativeScan) {
+        returningFromNativeScan = false;
+        isVisible.value = true;
+        if (phase.value === 'ready' && statusPollTimer === null) {
+            startStatusPoll();
+        }
+        return;
+    }
     const shouldReload = needsRevalidation || phase.value !== 'loading';
     needsRevalidation = false;
     if (shouldReload) phase.value = 'loading';
@@ -555,9 +610,15 @@ onShow(() => {
 });
 
 onHide(() => {
-    needsRevalidation = true;
     isVisible.value = false;
     stopStatusPoll();
+    if (nativeScanInFlight) {
+        // The native scanner overlay covers this page temporarily; keep the
+        // loaded window state intact so the returned QR payload is processed.
+        returningFromNativeScan = true;
+        return;
+    }
+    needsRevalidation = true;
     closeManualSearch();
     resetMarkConfirm();
 });
@@ -651,7 +712,14 @@ onUnmounted(() => {
 
                     <!-- SCANNER -->
                     <view v-else class="qr-section">
-                        <view class="qr-card">
+                        <view v-if="isAppPlus" class="native-scan-card">
+                            <text class="native-scan-title">Scan a student QR</text>
+                            <text class="native-camera-note">Allow camera access when Android asks.</text>
+                            <button class="gradient-btn" :disabled="actionBusy" @click="runNativeScan">
+                                {{ scanBusy ? 'Opening camera…' : 'Scan student QR' }}
+                            </button>
+                        </view>
+                        <view v-if="!isAppPlus" class="qr-card">
                             <view v-if="!cameraError" id="special-check-qr-reader" class="scanner-container" />
                             <view v-if="scannerStarting" class="scanner-loading">
                                 <view class="spinner" />
@@ -782,7 +850,7 @@ onUnmounted(() => {
 }
 
 .hero-banner {
-    padding: 10vh $spacing-lg 52px;
+    padding: calc(10vh + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-lg 52px;
     text-align: center;
 }
 
@@ -912,6 +980,8 @@ onUnmounted(() => {
 // Mobile-first wrapper: stacked below 900px, side-by-side on desktop.
 .shift-body {
     display: block;
+    padding-top: var(--app-safe-top, env(safe-area-inset-top, 0px));
+    padding-bottom: var(--app-safe-bottom, env(safe-area-inset-bottom, 0px));
 }
 
 .shift-main {
@@ -924,6 +994,30 @@ onUnmounted(() => {
     flex-direction: column;
     align-items: stretch;
     padding: 0;
+}
+
+// APP-PLUS native scanner entry point (Android camera permission is native).
+.native-scan-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: $spacing-sm;
+    padding: $spacing-lg;
+    box-sizing: border-box;
+    background: #ffffff;
+}
+
+.native-scan-title {
+    font-size: $h3-size;
+    font-weight: 700;
+    color: $text-primary;
+    text-align: center;
+}
+
+.native-camera-note {
+    font-size: $body-md-size;
+    color: $text-secondary;
+    text-align: center;
 }
 
 // Edge-to-edge camera preview pinned to the top of the screen.

@@ -439,7 +439,7 @@ function onKeydown(event: KeyboardEvent) {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 12px calc(10px + env(safe-area-inset-top, 0px));
+    padding: calc(10px + var(--app-safe-top, env(safe-area-inset-top, 0px))) 12px 10px;
     border-bottom: 1px solid #f0f0f0;
     background: #fff;
     flex-shrink: 0;
@@ -726,7 +726,7 @@ function onKeydown(event: KeyboardEvent) {
     .cap-header {
         flex-shrink: 0;
         padding: 10px 16px;
-        padding-top: calc(10px + env(safe-area-inset-top, 0px));
+        padding-top: calc(10px + var(--app-safe-top, env(safe-area-inset-top, 0px)));
         border-bottom: 1px solid #f0f0f0;
     }
     .cap-title { font-size: 16px; }

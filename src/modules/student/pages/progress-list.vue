@@ -148,11 +148,12 @@ function handleTabChange(tabIndex: number | string) {
 <style scoped>
 .progress-list-page {
   min-height: 100vh;
-  padding: 28rpx;
+  padding: calc(28rpx + var(--app-safe-top, env(safe-area-inset-top, 0px))) 28rpx calc(160rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
   display: flex;
   flex-direction: column;
   gap: 20rpx;
   background: #f3f7fb;
+  box-sizing: border-box;
 }
 
 .page-title {

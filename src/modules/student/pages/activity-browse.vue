@@ -321,7 +321,7 @@ function handleTabChange(tabIndex: number | string) {
   gap: 6px;
   margin: 0 (-$container-margin);
   padding: $spacing-xs $container-margin;
-  padding-top: calc(#{$spacing-xs} + env(safe-area-inset-top));
+  padding-top: calc(#{$spacing-xs} + var(--app-safe-top, env(safe-area-inset-top, 0px)));
   background: rgba(255, 255, 255, 0.97);
   box-shadow: 0 1px 0 $divider, 0 2px 8px rgba(0, 0, 0, 0.03);
 }

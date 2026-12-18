@@ -28,3 +28,16 @@ test('token is first 16 lowercase hex chars of HMAC-SHA256 and payload is raw', 
   assert.equal(await sc.specialQrToken('a'.repeat(64), 456, 789, 57726333), '40af9f9fa1d99b1a');
   assert.equal(sc.specialQrPayload(456, 789, '40af9f9fa1d99b1a'), '456:789:40af9f9fa1d99b1a');
 });
+
+test('pure-JS HMAC fallback works when both crypto and TextEncoder are absent (Android V8)', async () => {
+  const originalCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  const originalTextEncoder = Object.getOwnPropertyDescriptor(globalThis, 'TextEncoder');
+  Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true });
+  Object.defineProperty(globalThis, 'TextEncoder', { value: undefined, configurable: true });
+  try {
+    assert.equal(await sc.specialQrToken('a'.repeat(64), 456, 789, 57726333), '40af9f9fa1d99b1a');
+  } finally {
+    if (originalCrypto) Object.defineProperty(globalThis, 'crypto', originalCrypto);
+    if (originalTextEncoder) Object.defineProperty(globalThis, 'TextEncoder', originalTextEncoder);
+  }
+});

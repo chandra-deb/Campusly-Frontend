@@ -23,9 +23,9 @@ import { useAuthStore } from '@/app/store/auth.store';
 import { getStoredUserEmail } from '@/app/core/services/token.service';
 import { ACADEMIC_LEVEL_LABELS, priorityAllocationPhase, registrationResultState } from '@/app/core/utils/priority-registration';
 import ApplicationFormModal from '../components/application-form-modal.vue';
+import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
 
 const authStore = useAuthStore();
-const ACTIVITY_DETAIL_PATH = '/modules/student/pages/activity-detail';
 
 const activityId = ref<number | null>(null);
 const inviteToken = ref('');
@@ -738,20 +738,13 @@ function openRankings() {
 }
 
 function buildShareLink(activityIdToShare: number): string {
-  const inviteQuery = inviteToken.value ? `?invite=${encodeURIComponent(inviteToken.value)}` : '';
-
-  if (typeof window !== 'undefined' && window.location.origin) {
-    const baseQuery = new URLSearchParams({ id: String(activityIdToShare) });
-    if (inviteToken.value) {
-      baseQuery.set('invite', inviteToken.value);
-    }
-
-    return `${window.location.origin}/activity?${baseQuery.toString()}`;
+  const origin = getPublicWebOrigin();
+  const baseQuery = new URLSearchParams({ id: String(activityIdToShare) });
+  if (inviteToken.value) {
+    baseQuery.set('invite', inviteToken.value);
   }
 
-  return `${ACTIVITY_DETAIL_PATH}?id=${activityIdToShare}${
-    inviteToken.value ? `&invite=${encodeURIComponent(inviteToken.value)}` : ''
-  }`;
+  return `${origin.replace(/\/+$/, '')}/activity?${baseQuery.toString()}`;
 }
 
 function goHome() {
@@ -1393,11 +1386,11 @@ function statusType(status: string): 'primary' | 'success' | 'warning' | 'error'
 }
 
 function formatTypeLabel(type: string): string {
-  return type.replaceAll('_', ' ').toUpperCase();
+  return type.replace(/_/g, ' ').toUpperCase();
 }
 
 function formatStatusLabel(status: string): string {
-  return status.replaceAll('_', ' ').toUpperCase();
+  return status.replace(/_/g, ' ').toUpperCase();
 }
 
 function formatDateShort(value?: string | null): string {
@@ -1781,10 +1774,11 @@ onLoad((query = {}) => {
 }
 
 .content-wrap {
-  padding: $spacing-md $spacing-md 220rpx;
+  padding: calc(#{$spacing-md} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-md calc(220rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
   display: flex;
   flex-direction: column;
   gap: $spacing-sm;
+  box-sizing: border-box;
 }
 
 .hero-card {
@@ -2429,6 +2423,7 @@ onLoad((query = {}) => {
   flex-direction: column;
   justify-content: center;
   gap: $spacing-md;
-  padding: $spacing-lg;
+  padding: calc(#{$spacing-lg} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-lg calc(#{$spacing-lg} + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  box-sizing: border-box;
 }
 </style>

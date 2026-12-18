@@ -162,6 +162,20 @@ onHide(() => {
 <style lang="scss">
 @import '@/styles/design-tokens.scss';
 
+:root,
+page {
+  --app-safe-top: env(safe-area-inset-top, 0px);
+  --app-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* #ifdef APP-PLUS */
+:root,
+page {
+  --app-safe-top: var(--status-bar-height, 0px);
+  --app-safe-top: max(var(--status-bar-height, 0px), env(safe-area-inset-top, 0px));
+}
+/* #endif */
+
 body,
 uni-app {
   background: $background;

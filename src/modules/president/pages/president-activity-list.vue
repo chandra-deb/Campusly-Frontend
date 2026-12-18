@@ -9,6 +9,7 @@ import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
 import { useActingPresident } from '../composables/use-acting-president';
 import PresidentVolunteerManager from '../components/president-volunteer-manager.vue';
+import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
 
 type ActivityTab = 'ALL' | 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
 type WindowPhase = 'live' | 'scheduled' | 'stopped' | 'past';
@@ -423,9 +424,8 @@ function copyVolunteerShiftLink() {
   const activityId = priorityActivity.value?.id;
   if (!session || !activityId) return;
 
-  const url = typeof window !== 'undefined' && window.location.origin
-    ? `${window.location.origin}/volunteer?sessionId=${session.id}&activityId=${activityId}`
-    : `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${session.id}&activityId=${activityId}`;
+  const origin = getPublicWebOrigin();
+  const url = `${origin.replace(/\/+$/, '')}/volunteer?sessionId=${session.id}&activityId=${activityId}`;
 
   uni.setClipboardData({
     data: url,
@@ -826,7 +826,7 @@ onUnload(() => {
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 
-.page { min-height: 100vh; background: $background; padding: 24rpx 20rpx calc(48rpx + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 28rpx; }
+.page { min-height: 100vh; background: $background; padding: calc(24rpx + var(--app-safe-top, env(safe-area-inset-top, 0px))) 20rpx calc(120rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px))); display: flex; flex-direction: column; gap: 28rpx; box-sizing: border-box; }
 
 /* Header */
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }

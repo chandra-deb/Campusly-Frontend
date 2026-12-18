@@ -29,11 +29,13 @@ const BRAND_TAGLINE = 'Your campus life, one tap away';
   background: $background;
   display: flex;
   flex-direction: column;
+  padding-bottom: var(--app-safe-bottom, env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
 }
 
 .auth-hero {
   background: $primary-gradient;
-  padding: 64rpx 40rpx 152rpx;
+  padding: calc(64rpx + var(--app-safe-top, env(safe-area-inset-top, 0px))) 40rpx 152rpx;
   display: flex;
   flex-direction: column;
   align-items: center;

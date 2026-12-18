@@ -8,11 +8,15 @@ import { rememberWebpushrUser } from '../core/services/webpushr.service.ts';
 const UUID = '550e8400-e29b-41d4-a716-446655440000';
 
 let meRequestError = null;
+let meRequestCalls = 0;
+let meRequestDelay = null;
 const tokens = {
   async loginRequest() {
     return { access_token: 'a', refresh_token: 'r', token_type: 'bearer' };
   },
   async meRequest() {
+    meRequestCalls++;
+    if (meRequestDelay) await meRequestDelay;
     if (meRequestError) throw meRequestError;
     return { id: UUID, user_type: 'STUDENT' };
   },
@@ -79,6 +83,8 @@ function installWebpushr() {
 test.afterEach(() => {
   store.logout();
   meRequestError = null;
+  meRequestCalls = 0;
+  meRequestDelay = null;
   tokenService.clearCalls = 0;
   delete globalThis.window;
 });
@@ -146,4 +152,21 @@ test('a retry after a transient hydration failure restores the profile and clear
   assert.equal(store.user.value.id, UUID);
   assert.equal(store.sessionHydrationError.value, null);
   assert.equal(store.isAuthenticated.value, true);
+});
+
+test('concurrent server hydration calls coalesce onto one request and both await its outcome', async () => {
+  await store.login('student@nuist.edu.cn', 'password');
+  let release;
+  meRequestDelay = new Promise((resolve) => { release = resolve; });
+
+  const first = store.hydrateSessionFromServer();
+  const second = store.hydrateSessionFromServer();
+
+  release();
+  const [ok1, ok2] = await Promise.all([first, second]);
+
+  assert.equal(meRequestCalls, 1);
+  assert.equal(ok1, true);
+  assert.equal(ok2, true);
+  assert.equal(store.user.value.id, UUID);
 });

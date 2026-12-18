@@ -868,7 +868,7 @@ onUnload(cancelPendingWork);
 <style scoped lang="scss">
 @import '@/styles/design-tokens.scss';
 
-.page { position: relative; z-index: 0; isolation: isolate; box-sizing: border-box; min-height: 100vh; padding: $spacing-md; display: flex; flex-direction: column; gap: $spacing-sm; background: $background; }
+.page { position: relative; z-index: 0; isolation: isolate; box-sizing: border-box; min-height: 100vh; padding: calc(#{$spacing-md} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-md calc(#{$spacing-md} + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px))); display: flex; flex-direction: column; gap: $spacing-sm; background: $background; }
 .page::before { content: ''; position: fixed; inset: 0; z-index: -1; background: $background; pointer-events: none; }
 .page-toolbar { display: flex; align-items: center; justify-content: space-between; gap: $spacing-sm; padding: 4rpx 2rpx; }
 .toolbar-copy { min-width: 0; display: flex; flex-direction: column; gap: 3rpx; }

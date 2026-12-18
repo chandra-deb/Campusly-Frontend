@@ -13,6 +13,8 @@ import {
   confirmStudentAttendanceByVolunteer,
 } from '@/app/data/repositories/student-activities.repository';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { scanQrCode } from '@/app/core/services/native-scanner.service';
+import { parseAttendanceScanQuery } from '@/app/core/utils/attendance-links';
 
 type AttendanceFlowMode = 'standard' | 'volunteer';
 type AttendancePageState = 'loading' | 'ready' | 'submitting' | 'completed' | 'error';
@@ -289,7 +291,38 @@ async function retryFlow() {
   resolveVolunteerReadiness();
 }
 
-function rescan() {
+let nativeRescanInFlight = false;
+
+async function rescan() {
+  // On Android app-plus, launch the native scanner directly from this settled
+  // page so no page-transition WebView can cover __uniappscan.
+  if (typeof plus !== 'undefined') {
+    if (nativeRescanInFlight) return;
+    nativeRescanInFlight = true;
+    try {
+      const outcome = await scanQrCode();
+      if (outcome.status === 'success') {
+        const query = parseAttendanceScanQuery(outcome.text);
+        if (!query) {
+          uni.showToast({
+            title: "That code is not a valid attendance QR. Point at the QR on your volunteer's phone.",
+            icon: 'none',
+            duration: 3000,
+          });
+          return;
+        }
+        uni.redirectTo({
+          url: `${toPageUrl(APP_ROUTES.STUDENT_ATTENDANCE_CONFIRMATION)}?${query}`,
+        });
+      } else if (outcome.status === 'error') {
+        uni.showToast({ title: outcome.message, icon: 'none', duration: 3000 });
+      }
+    } finally {
+      nativeRescanInFlight = false;
+    }
+    return;
+  }
+
   // Re-open the camera directly instead of asking the student to navigate
   // back. The scanner is the single place that turns a fresh QR into a
   // confirmation, so this keeps recovery to one tap for both QR flows.
@@ -532,7 +565,8 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: $spacing-xl;
+  padding: calc(#{$spacing-xl} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-xl calc(#{$spacing-xl} + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  box-sizing: border-box;
 }
 
 .overlay-loader {
@@ -576,7 +610,7 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
 // =============================================================================
 
 .hero-banner {
-  padding: 12vh $spacing-lg 52px;
+  padding: calc(12vh + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-lg 52px;
   text-align: center;
 }
 
