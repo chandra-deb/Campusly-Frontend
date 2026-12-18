@@ -71,3 +71,37 @@ The same project can still be opened in HBuilderX's visual editor for device
 preview and manual **Build > Native App** packaging.
 
 Do not commit keystores, passwords, or generated `dist/` output.
+
+## FCM push plugin (`cams-fcm`)
+
+Android app-plus builds include the `cams-fcm` UTS plugin under
+`src/uni_modules/cams-fcm/**` and the Firebase client config at
+`src/nativeResources/android/google-services.json`
+(Firebase project `campusly-bc142`, Android package `com.campusly.app`).
+
+- The plugin is wired only inside `#ifdef APP-PLUS` in `src/main.ts`,
+  `src/App.vue` and `src/env.d.ts`; H5 keeps using Webpushr unchanged.
+- `utssdk/app-android/config.json` pins `firebase-messaging:24.1.2`,
+  `core-ktx:1.13.1` and the `google-services:4.4.3` Gradle plugin for
+  compatibility with the app's `minSdkVersion 21` and HBuilderX toolchain.
+- First-launch notification consent is shown in-app before login; Android 13+
+  `POST_NOTIFICATIONS` is requested and FCM initialized only after login and
+  opt-in. The Me page toggle changes the choice later.
+- Build/package the Android app with HBuilderX or `npm run build:app-plus` /
+  `npm run package:android:cli` on a machine with the matching UTS native
+  compiler toolchain. If `npm run build:app-plus` reports a missing/incompatible
+  `@dcloudio/uts-*` native compiler package, install the DCloud toolchain for
+  the pinned `@dcloudio/uni-uts-v1` version or use HBuilderX directly; this is a
+  local build-environment requirement, not a web/H5 dependency.
+- Real-device checklist (not verified in this repo's automated tests):
+  1. Install a fresh APK on an Android device with Google Play services.
+  2. First launch shows the notification consent dialog before login (no OS
+     permission prompt yet).
+  3. After login + Allow, Android 13+ shows `POST_NOTIFICATIONS`; backend logs
+     show `POST /api/notifications/devices`.
+  4. Trigger a waitlist promotion/reminder/publish from a synthetic account and
+     confirm one notification displays and tapping opens the activity detail
+     route (including cold start after killing the app).
+  5. Logout unregisters the device and deletes the native FCM token.
+  6. Mainland-China Google-services reachability is a known owner-accepted
+     delivery limitation; no workaround is included.
