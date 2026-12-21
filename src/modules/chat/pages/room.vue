@@ -111,6 +111,7 @@ const canLoadEarlier = computed(
 );
 const assistantPaused = computed(() => conversation.value?.assistantPaused === true);
 const assistantMode = computed(() => conversation.value?.assistantMode ?? 'off');
+const hasAgentMember = computed(() => members.value.some((member) => member.isAgent === true));
 const assistantActive = computed(
   () => assistantMode.value !== 'off' && !assistantPaused.value,
 );
@@ -1399,7 +1400,6 @@ onUnmounted(() => {
       </scroll-view>
     </view>
 
-    <!-- TODO(F8): enable @assistant mention in api mode when AI consumer ships -->
     <Composer
       v-if="room && !errorMessage"
       v-model="draft"
@@ -1409,8 +1409,8 @@ onUnmounted(() => {
       :draft-state="draftState"
       :draft-source-label="draftSource"
       :members="members"
-      :assistant-enabled="assistantActive"
-      :show-assistant="isMock"
+      :assistant-enabled="isMock ? assistantActive : hasAgentMember"
+      :show-assistant="isMock || hasAgentMember"
       :is-direct="isDirect"
       :allow-mentions="!isDirect"
       @send="send"

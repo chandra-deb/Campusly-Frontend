@@ -4,7 +4,7 @@ import { harness } from '../../student/tests/social-harness.mjs';
 
 const { load } = harness();
 const { CHAT_DATA_SOURCE } = load('modules/chat/data/chat.config.ts');
-const { ApiChatRepository, extractInviteCode } = load(
+const { ApiChatRepository, extractInviteCode, parseAssistantMetadata } = load(
     'modules/chat/data/api/chat.repository.api.ts',
 );
 const {
@@ -1358,4 +1358,125 @@ test('failed enterRoom rolls back ref count so retry plus single exitRoom stops 
     assert.equal(invalidatedCount, 1, '401 refresh rejection in same epoch must invalidate session');
 
     await repo2.dispose();
+});
+
+test('parses AI engine message.metadata into AssistantReply and emits @assistant agent mentions when agent is a member', async () => {
+    const parsed = parseAssistantMetadata(
+        {
+            v: 1,
+            outcome: 'answer',
+            headline: 'Answer',
+            body: 'Bring a laptop with Python 3.',
+            sources: [
+                { label: 'From the activity page', activityId: 101 },
+                { label: 'Chandra · 22 Dec', messageId: 'msg-1' },
+                { label: '', activityId: 999 },
+            ],
+            suggestions: [
+                { label: 'Code Sprint 2026', message: 'What is the venue for Code Sprint 2026?' },
+            ],
+            topic: 'laptop',
+            activityId: 101,
+        },
+        'fallback text',
+    );
+    assert.deepEqual(parsed, {
+        outcome: 'answer',
+        headline: 'Answer',
+        body: 'Bring a laptop with Python 3.',
+        sources: [
+            { label: 'From the activity page', activityId: 101 },
+            { label: 'Chandra · 22 Dec', messageId: 'msg-1' },
+        ],
+        suggestions: [
+            { label: 'Code Sprint 2026', message: 'What is the venue for Code Sprint 2026?' },
+        ],
+        topic: 'laptop',
+        activityId: 101,
+    });
+    assert.equal(parseAssistantMetadata({ outcome: 'unknown' }, 'fallback'), undefined);
+    assert.equal(parseAssistantMetadata(null, 'fallback'), undefined);
+
+    const clock = new FakeClock();
+    const storage = createFakeUniStorage();
+    const ws = createFakeWsTransport();
+    const core = makeFakeCoreApi(() => 'user-alice', clock);
+    const engine = makeFakeEngineState();
+
+    engine.membersByRoom.set(CONV_GROUP, [
+        { principal: 'human:user-alice', role: 'manager', joined_at: '2026-12-22T09:00:00.000000Z' },
+        {
+            principal: 'agent:org-cess-assistant',
+            role: 'member',
+            joined_at: '2026-12-22T09:00:00.000000Z',
+        },
+    ]);
+    engine.messagesByRoom.set(CONV_GROUP, [
+        {
+            id: 'msg-q1',
+            seq: 1,
+            sender: 'human:user-alice',
+            created_at: '2026-12-22T09:01:00.000000Z',
+            text: '@assistant do we need a laptop?',
+            mentions: ['agent:org-cess-assistant'],
+        },
+        {
+            id: 'msg-a1',
+            seq: 2,
+            sender: 'agent:org-cess-assistant',
+            created_at: '2026-12-22T09:01:02.000000Z',
+            text: 'Yes — bring a laptop with Python 3.',
+            reply_to_seq: 1,
+            metadata: {
+                v: 1,
+                outcome: 'answer',
+                headline: 'Answer',
+                body: 'Yes — bring a laptop with Python 3.',
+                sources: [{ label: 'From the activity page', activityId: 101 }],
+                suggestions: [],
+                topic: 'laptop',
+                activityId: 101,
+            },
+        },
+    ]);
+
+    const repo = new ApiChatRepository({
+        coreApi: core.api,
+        uniRuntime: storage.facade,
+        httpTransport: engine.http,
+        wsTransport: ws.transport,
+        clock,
+        getViewer: () => ({ id: 'user-alice', name: 'Alice' }),
+        getAccessToken: () => 'core-token-alice',
+        subscribeAuthSessionChange: onAuthSessionChange,
+        getCurrentAuthEpoch: currentAuthEpoch,
+    });
+
+    const room = await repo.getRoom(CONV_GROUP);
+    assert.equal(room.messages.length, 2);
+    assert.equal(room.messages[1].senderKind, 'agent');
+    assert.equal(room.messages[1].replyToId, 'msg-q1');
+    assert.deepEqual(room.messages[1].assistant, {
+        outcome: 'answer',
+        headline: 'Answer',
+        body: 'Yes — bring a laptop with Python 3.',
+        sources: [{ label: 'From the activity page', activityId: 101 }],
+        suggestions: [],
+        topic: 'laptop',
+        activityId: 101,
+    });
+
+    // Sending @assistant in a room with an agent member sends { kind: 'agent', sub }
+    const sent = await repo.sendMessage({
+        conversationId: CONV_GROUP,
+        text: 'Hey @assistant when does registration close?',
+    });
+    assert.deepEqual(sent.mentions, ['Assistant']);
+    const lastSend = engine.calls
+        .filter((r) => r.method === 'POST' && r.url.endsWith(`/v1/conversations/${CONV_GROUP}/messages`))
+        .pop();
+    const lastSendBody = JSON.parse(lastSend.body);
+    assert.deepEqual(lastSendBody.mentions, [{ kind: 'agent', sub: 'org-cess-assistant' }]);
+
+    await repo.dispose();
 });

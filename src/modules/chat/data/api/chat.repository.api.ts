@@ -40,7 +40,11 @@ import type {
 } from '../../models/chat.models';
 import type {
     ActivityGroupPreview,
+    AssistantOutcome,
+    AssistantReply,
     AssistantSettingsInput,
+    AssistantSource,
+    AssistantSuggestion,
     ChatActivity,
     ChatConversation,
     ChatGroup,
@@ -246,6 +250,103 @@ export function extractInviteCode(raw: string): string {
     return trimmed;
 }
 
+const VALID_ASSISTANT_OUTCOMES: Record<string, AssistantOutcome> = {
+    answer: 'answer',
+    undecided: 'undecided',
+    'passed-on': 'passed-on',
+    'already-escalated': 'already-escalated',
+    confirming: 'confirming',
+    'public-only': 'public-only',
+    'choose-activity': 'choose-activity',
+    'personal-status': 'personal-status',
+    decline: 'decline',
+};
+
+/**
+ * Parse validated AI Engine `message.metadata` into `AssistantReply`.
+ * Returns `undefined` when metadata is absent or does not match a known outcome,
+ * letting `assistant-reply.vue` fall back cleanly to plain `message.text`.
+ */
+export function parseAssistantMetadata(
+    metadata: unknown,
+    fallbackText: string,
+): AssistantReply | undefined {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+        return undefined;
+    }
+    const record = metadata as Record<string, unknown>;
+    const rawOutcome = typeof record.outcome === 'string' ? record.outcome : '';
+    const outcome = VALID_ASSISTANT_OUTCOMES[rawOutcome];
+    if (!outcome) {
+        return undefined;
+    }
+
+    const headline =
+        typeof record.headline === 'string' && record.headline.trim().length > 0
+            ? record.headline.trim()
+            : 'Assistant';
+    const body =
+        typeof record.body === 'string' && record.body.trim().length > 0
+            ? record.body.trim()
+            : fallbackText;
+
+    const sources: AssistantSource[] = [];
+    if (Array.isArray(record.sources)) {
+        for (let i = 0; i < record.sources.length; i += 1) {
+            const raw = record.sources[i];
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+            const item = raw as Record<string, unknown>;
+            const label = typeof item.label === 'string' ? item.label.trim() : '';
+            if (!label) continue;
+            const source: AssistantSource = { label };
+            if (typeof item.messageId === 'string' && item.messageId.trim().length > 0) {
+                source.messageId = item.messageId.trim();
+            }
+            if (
+                typeof item.activityId === 'number' &&
+                Number.isSafeInteger(item.activityId) &&
+                item.activityId > 0
+            ) {
+                source.activityId = item.activityId;
+            }
+            sources.push(source);
+        }
+    }
+
+    const suggestions: AssistantSuggestion[] = [];
+    if (Array.isArray(record.suggestions)) {
+        for (let i = 0; i < record.suggestions.length; i += 1) {
+            const raw = record.suggestions[i];
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+            const item = raw as Record<string, unknown>;
+            const label = typeof item.label === 'string' ? item.label.trim() : '';
+            const message = typeof item.message === 'string' ? item.message.trim() : '';
+            if (label && message) {
+                suggestions.push({ label, message });
+            }
+        }
+    }
+
+    const reply: AssistantReply = {
+        outcome,
+        headline,
+        body,
+        sources,
+        suggestions,
+    };
+    if (typeof record.topic === 'string' && record.topic.trim().length > 0) {
+        reply.topic = record.topic.trim();
+    }
+    if (
+        typeof record.activityId === 'number' &&
+        Number.isSafeInteger(record.activityId) &&
+        record.activityId > 0
+    ) {
+        reply.activityId = record.activityId;
+    }
+    return reply;
+}
+
 function extractHumanMentionPrincipals(
     text: string,
     members: Map<string, ChatMember> | undefined,
@@ -253,8 +354,14 @@ function extractHumanMentionPrincipals(
     if (!members || members.size === 0) return [];
     const lower = text.toLowerCase();
     const candidates: Array<{ id: string; name: string }> = [];
+    let agentMember: ChatMember | null = null;
     members.forEach((member) => {
-        if (member.isAgent) return;
+        if (member.isAgent) {
+            if (agentMember === null) {
+                agentMember = member;
+            }
+            return;
+        }
         const name = member.name.trim();
         if (!name || name.toLowerCase() === 'assistant') return;
         candidates.push({ id: member.id, name });
@@ -264,6 +371,23 @@ function extractHumanMentionPrincipals(
 
     const seenSubs = new Set<string>();
     const mentions: Principal[] = [];
+
+    if (agentMember !== null) {
+        const needle = '@assistant';
+        let index = lower.indexOf(needle);
+        while (index !== -1) {
+            const before = index === 0 ? ' ' : lower[index - 1];
+            const afterIdx = index + needle.length;
+            const after = afterIdx >= lower.length ? ' ' : lower[afterIdx];
+            const boundaryBefore = before === undefined || /[\s(,.:;!?]/.test(before);
+            const boundaryAfter = after === undefined || /[\s,.:;!?)]/.test(after);
+            if (boundaryBefore && boundaryAfter) {
+                mentions.push({ kind: 'agent', sub: (agentMember as ChatMember).id });
+                break;
+            }
+            index = lower.indexOf(needle, index + 1);
+        }
+    }
 
     for (let i = 0; i < candidates.length; i += 1) {
         if (mentions.length >= MAX_MENTIONS_PER_MESSAGE) break;
@@ -989,6 +1113,11 @@ export class ApiChatRepository implements ChatRepository {
             }
         }
 
+        const assistant =
+            kind === 'agent'
+                ? parseAssistantMetadata(message.metadata, message.text)
+                : undefined;
+
         return {
             id: message.id,
             conversationId,
@@ -1001,6 +1130,7 @@ export class ApiChatRepository implements ChatRepository {
             recalled: false,
             ...(replyToId !== undefined ? { replyToId } : {}),
             mentions,
+            ...(assistant !== undefined ? { assistant } : {}),
         };
     }
 
