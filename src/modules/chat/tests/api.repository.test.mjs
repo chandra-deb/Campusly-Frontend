@@ -969,7 +969,7 @@ test('epoch-fenced tokenProvider blocks cross-account post-logout flush and logo
     await repo.dispose();
 });
 
-test('Core-outage degraded continuity: Engine messaging succeeds with zero Core calls and errors are never negative-cached', async () => {
+test('Core-outage degraded continuity: Engine messaging succeeds with zero blocking messaging Core calls and errors are never negative-cached', async () => {
     const clock = new FakeClock();
     const storage = createFakeUniStorage();
     const engine = makeFakeEngineState();
@@ -1738,7 +1738,7 @@ test('parses AI engine message.metadata into AssistantReply and emits @assistant
     await repo.dispose();
 });
 
-function createApiRepoFixture() {
+function createApiRepoFixture(options = {}) {
     const clock = new FakeClock();
     const storage = createFakeUniStorage();
     const engine = makeFakeEngineState();
@@ -1755,6 +1755,7 @@ function createApiRepoFixture() {
         getAccessToken: () => 'core-token-alice',
         subscribeAuthSessionChange: onAuthSessionChange,
         getCurrentAuthEpoch: currentAuthEpoch,
+        ...options,
     });
     return { clock, storage, engine, ws, activeUser, core, repo };
 }
@@ -2109,6 +2110,21 @@ test('M2 escalations: separates questions/conflicts, resolves principals, redact
                         author_sub: 'user-bob',
                         stated_at: '2026-12-22T09:30:00Z',
                     },
+                    {
+                        id: 6,
+                        group_id: 'grp-cess-members',
+                        is_local: false,
+                        activity_id: 101,
+                        topic: 'venue',
+                        statement: 'Room C303',
+                        status: 'answer',
+                        is_active: true,
+                        source_kind: 'chat',
+                        source_message_id: null,
+                        source_seq: null,
+                        author_sub: 'user-unknown-foreign',
+                        stated_at: '2026-12-22T09:40:00Z',
+                    },
                 ],
                 conflict_details: {
                     summary: 'Room B201 vs Main Auditorium A101',
@@ -2192,6 +2208,16 @@ test('M2 escalations: separates questions/conflicts, resolves principals, redact
     assert.equal(foreignOption.isActive, true);
     assert.equal(foreignOption.messageId, undefined);
     assert.equal(foreignOption.value, 'Main Auditorium A101');
+    const unknownForeignOption = lvl.conflictDetails.options.find(
+        (item) => item.id === '6',
+    );
+    assert.ok(unknownForeignOption);
+    assert.equal(
+        unknownForeignOption.label,
+        'Organizer',
+        'sibling-group items never inherit the local leader fallback name',
+    );
+    assert.equal(unknownForeignOption.messageId, undefined);
 
     const lvc = detail.conflicts.find((item) => item.id === '13');
     assert.ok(lvc);
@@ -2382,6 +2408,77 @@ test('M2 concurrency 409 error codes propagate cleanly from Core proxy calls', a
     await repo.dispose();
 });
 
+test('M2 room assistant refresh is lightweight and read-ACK events are flagged separately', async () => {
+    const { core, repo } = createApiRepoFixture();
+    await repo.getRoom(CONV_GROUP);
+    const events = [];
+    repo.subscribe((ev) => events.push(ev));
+    await repo.markRead(CONV_GROUP);
+    assert.ok(
+        events.some(
+            (ev) =>
+                ev.type === 'conversation-changed' &&
+                ev.conversationId === CONV_GROUP &&
+                ev.reason === 'read-ack',
+        ),
+        'read receipt ACKs emit conversation-changed with reason=read-ack',
+    );
+
+    core.assistantSettingsByGroup.set(CONV_GROUP, {
+        group_id: 'grp-code-sprint',
+        mode: 'mention_only',
+        paused_until: '2026-12-22T14:00:00Z',
+        is_paused: true,
+    });
+    core.assistantKnowledge.push(
+        makeWireKnowledgeItem({
+            id: 77,
+            topic: 'parking',
+            statement: 'Lot C is free.',
+            source_message_id: 'msg-1',
+            source_seq: 1,
+        }),
+    );
+    const callsBefore = core.calls.length;
+    const state = await repo.refreshRoomAssistant(CONV_GROUP);
+    assert.equal(state.assistantMode, 'mention_only');
+    assert.equal(state.assistantPaused, true);
+    assert.equal(state.pausedUntil, '2026-12-22T14:00:00Z');
+    assert.equal(state.assistantUnavailable, false);
+    assert.equal(state.knowledge.length, 1);
+    assert.equal(state.knowledge[0].topic, 'parking');
+    assert.equal(state.knowledge[0].sourceMessageId, 'msg-1');
+    const refreshOps = core.calls
+        .slice(callsBefore)
+        .map((call) => call.op)
+        .filter((op) => isAssistantCall({ op }));
+    assert.deepEqual(refreshOps, ['getAssistantSettings', 'listAssistantKnowledge']);
+    assert.equal(
+        core.calls.some((call) => call.op === 'getMessagingGroupDetail'),
+        false,
+        'refreshRoomAssistant must not re-fetch room history or group detail',
+    );
+    await repo.dispose();
+});
+
+test('M2 hung Core assistant reads are time-bounded and never block getRoom', async () => {
+    const { core, repo } = createApiRepoFixture({ assistantReadTimeoutMs: 25 });
+    core.api.getAssistantSettings = () => new Promise(() => {});
+    core.api.listAssistantKnowledge = () => new Promise(() => {});
+    const startedAt = Date.now();
+    const room = await repo.getRoom(CONV_GROUP);
+    const elapsedMs = Date.now() - startedAt;
+    assert.equal(room.messages.length > 0, true);
+    assert.equal(room.assistantUnavailable, true);
+    assert.ok(elapsedMs < 500, `getRoom resolved in ${elapsedMs}ms despite hung assistant reads`);
+
+    const refreshStarted = Date.now();
+    const state = await repo.refreshRoomAssistant(CONV_GROUP);
+    assert.equal(state.assistantUnavailable, true);
+    assert.ok(Date.now() - refreshStarted < 500);
+    await repo.dispose();
+});
+
 test('chat.api wraps all assistant routes and omits data on empty-body DELETE/dismiss', async () => {
     const calls = [];
     const apiHarness = harness({
@@ -2442,4 +2539,9 @@ test('chat.api wraps all assistant routes and omits data on empty-body DELETE/di
     assert.equal('data' in calls[7], false, 'dismiss escalation must omit data');
     assert.deepEqual(calls[1].data, { mode: 'mention_only' });
     assert.deepEqual(calls[8].data, { action: 'choose_item', winning_item_id: 4 });
+    for (const index of [0, 5, 6]) {
+        assert.equal(calls[index].retryOnNetworkError, false);
+        assert.equal(typeof calls[index].timeoutMs, 'number');
+        assert.ok(calls[index].timeoutMs > 0 && calls[index].timeoutMs <= 5000);
+    }
 });

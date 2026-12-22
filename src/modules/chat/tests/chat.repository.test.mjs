@@ -421,6 +421,12 @@ test('only leaders see the room’s knowledge for inline Undo', async () => {
   await repo.setViewerRole('leader');
   const leaderRoom = await repo.getRoom('g-code-sprint');
   assert.ok(leaderRoom.knowledge.some((item) => item.sourceMessageId === 'm-cs-15'));
+  const assistant = await repo.refreshRoomAssistant('g-code-sprint');
+  assert.equal(assistant.assistantMode, 'auto');
+  assert.ok(assistant.knowledge.some((item) => item.sourceMessageId === 'm-cs-15'));
+  await repo.updateAssistantSettings('g-code-sprint', { mode: 'mention_only' });
+  const updated = await repo.refreshRoomAssistant('g-code-sprint');
+  assert.equal(updated.assistantMode, 'mention_only');
 });
 
 test('mention-only and auto modes gate replies, and off silences everything', async () => {
