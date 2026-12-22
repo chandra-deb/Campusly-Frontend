@@ -179,9 +179,20 @@ export interface ChatRoom {
     activities: ChatActivity[];
     /** Leader-only clean knowledge for inline `Remembered · Undo`. */
     knowledge: KnowledgeItem[];
+    /** True when the group assistant endpoints are unavailable (404/501/503). */
+    assistantUnavailable?: boolean;
     /** The viewer's own status per covered activity; never posted publicly. */
     viewerStatuses: ViewerActivityStatus[];
     viewer: ChatUser;
+}
+
+/** Lightweight assistant refresh payload for an already-open room. */
+export interface RoomAssistantState {
+    assistantMode: AssistantMode;
+    assistantPaused: boolean;
+    pausedUntil: string | null;
+    knowledge: KnowledgeItem[];
+    assistantUnavailable: boolean;
 }
 
 export interface ChatGroupDetail {
@@ -194,6 +205,8 @@ export interface ChatGroupDetail {
     conflicts: OpenQuestion[];
     linkableActivities: ChatActivity[];
     viewer: ChatUser;
+    /** True when the group assistant endpoints are unavailable (404/501/503). */
+    assistantUnavailable?: boolean;
 }
 
 export interface KnowledgeItem {
@@ -205,6 +218,8 @@ export interface KnowledgeItem {
     authorName: string;
     createdAt: string;
     status: KnowledgeStatus;
+    /** `chat` for messages learned in chat, `manual` for Leader Panel entries. */
+    sourceKind?: 'chat' | 'manual';
     /** Absent for knowledge typed in the leader panel. */
     sourceMessageId?: string;
     activityId?: number;
@@ -220,6 +235,11 @@ export interface ConflictOption {
     authorId?: string;
     authorName?: string;
     messageId?: string;
+    /** False when the option belongs to a sibling group in the same org. */
+    isLocal?: boolean;
+    /** False when the knowledge item was already edited/removed. */
+    isActive?: boolean;
+    sourceKind?: 'chat' | 'manual';
 }
 
 /**
@@ -301,17 +321,21 @@ export interface AssistantSettingsInput {
 }
 
 export interface KnowledgeInput {
-    statement: string;
     topic?: string;
+    statement: string;
     status: KnowledgeStatus;
-    activityId?: number;
+    activityId?: number | null;
 }
 
-export interface ResolveConflictInput {
-    /** The option the leader chose as canonical. */
-    winningOptionId?: string;
-    /** Leader-vs-leader: also post the chosen answer in the group. */
-    postClarification?: boolean;
+export type ResolveConflictInput =
+    | { action: 'choose_item'; winningItemId: string }
+    | { action: 'confirm_core' };
+
+export interface ResolveConflictResult {
+    conflictId: string;
+    clarificationSuggestion: string;
+    unchangedForeignItemIds: string[];
+    closedRelatedConflictIds: string[];
 }
 
 /** A private DM draft plus the source it was grounded in. */
@@ -326,10 +350,16 @@ export interface ChatInviteSummary {
     useCount: number;
 }
 
+export type ConversationChangeReason = 'read-ack' | 'assistant' | 'metadata';
+
 export type ChatRepositoryEvent =
     | { type: 'message'; conversationId: string; message: ChatMessage }
     | { type: 'message-recalled'; conversationId: string; message: ChatMessage }
-    | { type: 'conversation-changed'; conversationId: string }
+    | {
+          type: 'conversation-changed';
+          conversationId: string;
+          reason?: ConversationChangeReason;
+      }
     | { type: 'room-degraded'; conversationId: string; reason: 'ws_handshake' }
     | { type: 'room-ready'; conversationId: string }
     | { type: 'room-error'; conversationId: string; terminal: boolean; message: string }
@@ -342,6 +372,8 @@ export interface ChatRepository {
     getViewer(): ChatUser;
     listConversations(): Promise<ChatConversation[]>;
     getRoom(conversationId: string): Promise<ChatRoom>;
+    /** Lightweight settings + leader knowledge refresh without re-fetching room history. */
+    refreshRoomAssistant(conversationId: string): Promise<RoomAssistantState>;
     sendMessage(input: SendMessageInput): Promise<ChatMessage>;
     markRead(conversationId: string): Promise<void>;
     searchUsers(query: string): Promise<ChatUser[]>;
@@ -384,7 +416,7 @@ export interface ChatRepository {
         conversationId: string,
         questionId: string,
         input: ResolveConflictInput,
-    ): Promise<void>;
+    ): Promise<ResolveConflictResult>;
     dismissOpenQuestion(conversationId: string, questionId: string): Promise<void>;
     listLeaderNotifications(): Promise<LeaderNotification[]>;
     dismissLeaderNotification(notificationId: string): Promise<void>;

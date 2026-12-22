@@ -303,12 +303,18 @@ test('two leaders disagreeing on a leader-owned topic opens a leader-vs-leader c
   assert.equal(reply.reply.assistant.outcome, 'confirming');
 });
 
-test('one-tap leader-vs-leader resolution saves the winning answer', async () => {
+test('one-tap leader-vs-leader resolution saves the winning answer and returns a suggestion', async () => {
   const repo = makeRepo();
   await repo.setViewerRole('leader');
-  await repo.resolveConflict('g-code-sprint', 'q-deadline', {
-    winningOptionId: 'lin',
+  const result = await repo.resolveConflict('g-code-sprint', 'q-deadline', {
+    action: 'choose_item',
+    winningItemId: 'lin',
   });
+  assert.equal(result.conflictId, 'q-deadline');
+  assert.match(result.clarificationSuggestion, /Friday 23:59/);
+  assert.deepEqual(result.unchangedForeignItemIds, []);
+  assert.deepEqual(result.closedRelatedConflictIds, []);
+
   const detail = await repo.getGroupDetail('g-code-sprint');
   assert.equal(detail.conflicts.some((item) => item.id === 'q-deadline'), false);
   const item = detail.knowledge.find((entry) => entry.topic === 'deadline');
@@ -322,34 +328,40 @@ test('one-tap leader-vs-leader resolution saves the winning answer', async () =>
   assert.match(reply.reply.text, /Friday 23:59/);
 });
 
-test('resolving a conflict can post a clarification in chat', async () => {
+test('resolving a conflict returns an editable suggestion and never auto-posts to chat', async () => {
   const repo = makeRepo();
   await repo.setViewerRole('leader');
-  await repo.resolveConflict('g-code-sprint', 'q-deadline', {
-    winningOptionId: 'lin',
-    postClarification: true,
+  const before = await repo.getRoom('g-code-sprint');
+  const optionText = 'The submission deadline is Friday 23:59, per the activity page.';
+  const beforeCount = before.messages.filter((item) => item.text === optionText).length;
+  const result = await repo.resolveConflict('g-code-sprint', 'q-deadline', {
+    action: 'choose_item',
+    winningItemId: 'lin',
   });
-  const room = await repo.getRoom('g-code-sprint');
-  const clarifications = room.messages.filter(
-    (item) =>
-      item.senderId === 'u-chandra' &&
-      item.text === 'The submission deadline is Friday 23:59, per the activity page.',
+  assert.equal(
+    result.clarificationSuggestion,
+    'Quick update on deadline: The submission deadline is Friday 23:59, per the activity page.',
   );
-  assert.equal(clarifications.length, 1, 'the clarification is posted as the leader');
+  const after = await repo.getRoom('g-code-sprint');
+  assert.equal(after.messages.length, before.messages.length, 'resolve must not send a chat message');
+  assert.equal(
+    after.messages.filter((item) => item.text === optionText).length,
+    beforeCount,
+    'resolve must not duplicate the winning option into chat',
+  );
   const detail = await repo.getGroupDetail('g-code-sprint');
   const item = detail.knowledge.find((entry) => entry.topic === 'deadline');
-  assert.equal(
-    item.sourceMessageId,
-    clarifications[clarifications.length - 1].id,
-  );
+  assert.equal(item.sourceMessageId, 'm-cs-10');
 });
 
 test('one-tap leader-vs-Core resolution keeps the activity page authoritative', async () => {
   const repo = makeRepo();
   await repo.setViewerRole('leader');
-  await repo.resolveConflict('g-finals', 'q-fin-venue', {
-    winningOptionId: 'core',
+  const result = await repo.resolveConflict('g-finals', 'q-fin-venue', {
+    action: 'confirm_core',
   });
+  assert.equal(result.conflictId, 'q-fin-venue');
+  assert.match(result.clarificationSuggestion, /Innovation Hall B201/);
   const detail = await repo.getGroupDetail('g-finals');
   assert.equal(detail.conflicts.some((item) => item.id === 'q-fin-venue'), false);
   assert.equal(
@@ -364,26 +376,85 @@ test('one-tap leader-vs-Core resolution keeps the activity page authoritative', 
   assert.match(reply.reply.text, /Innovation Hall B201/);
 });
 
+test('recalling a leader message retracts knowledge and open questions derived from it', async () => {
+  const repo = makeRepo();
+  await repo.setViewerRole('leader');
+  const message = await repo.sendMessage({
+    conversationId: 'g-code-sprint',
+    text: 'Lunch is provided every day.',
+  });
+  await repo.settle();
+  const learned = await repo.getRoom('g-code-sprint');
+  assert.ok(
+    learned.knowledge.some((item) => item.sourceMessageId === message.id),
+    'the leader statement is learned',
+  );
+
+  await repo.recallMessage('g-code-sprint', message.id);
+  const afterRecall = await repo.getRoom('g-code-sprint');
+  assert.equal(
+    afterRecall.knowledge.some((item) => item.sourceMessageId === message.id),
+    false,
+    'recalled knowledge is retracted from the room',
+  );
+  const detail = await repo.getGroupDetail('g-code-sprint');
+  assert.equal(
+    detail.knowledge.some((item) => item.sourceMessageId === message.id),
+    false,
+    'recalled knowledge is retracted from the leader panel',
+  );
+});
+
+test('recalling a message that opened a conflict closes that conflict', async () => {
+  const repo = makeRepo();
+  await repo.setViewerRole('leader');
+  const message = await repo.sendMessage({
+    conversationId: 'g-finals',
+    text: 'The finals schedule starts at 9 AM.',
+  });
+  await repo.settle();
+  let detail = await repo.getGroupDetail('g-finals');
+  assert.ok(detail.conflicts.some((item) => item.questionMessageId === message.id));
+
+  await repo.recallMessage('g-finals', message.id);
+  detail = await repo.getGroupDetail('g-finals');
+  assert.equal(
+    detail.conflicts.some((item) => item.questionMessageId === message.id),
+    false,
+    'the retracted conflict leaves the leader panel',
+  );
+});
+
 test('leaders can add, edit and remove clean knowledge', async () => {
   const repo = makeRepo();
   await repo.setViewerRole('leader');
   await repo.addKnowledge('g-code-sprint', {
+    topic: 'food',
     statement: 'Lunch is provided on all three days.',
     status: 'answer',
+    activityId: 101,
   });
   let detail = await repo.getGroupDetail('g-code-sprint');
   const added = detail.knowledge.find((item) => item.statement.includes('Lunch is provided'));
   assert.ok(added);
+  assert.equal(added.topic, 'food');
   assert.equal(added.status, 'answer');
   assert.equal(added.authorId, 'u-chandra');
+  assert.equal(added.sourceKind, 'manual');
+  assert.equal(added.activityId, 101);
 
   await repo.updateKnowledge('g-code-sprint', added.id, {
+    topic: 'food',
     statement: 'Lunch is provided; bring your own water.',
     status: 'pending',
+    activityId: null,
   });
   detail = await repo.getGroupDetail('g-code-sprint');
   const edited = detail.knowledge.find((item) => item.id === added.id);
   assert.equal(edited.status, 'pending');
+  assert.equal(edited.topic, 'food');
+  assert.equal(edited.activityId, undefined);
+  assert.equal(edited.sourceKind, 'manual');
   assert.match(edited.statement, /bring your own water/);
 
   await repo.removeKnowledge('g-code-sprint', added.id);
@@ -399,6 +470,12 @@ test('only leaders see the room’s knowledge for inline Undo', async () => {
   await repo.setViewerRole('leader');
   const leaderRoom = await repo.getRoom('g-code-sprint');
   assert.ok(leaderRoom.knowledge.some((item) => item.sourceMessageId === 'm-cs-15'));
+  const assistant = await repo.refreshRoomAssistant('g-code-sprint');
+  assert.equal(assistant.assistantMode, 'auto');
+  assert.ok(assistant.knowledge.some((item) => item.sourceMessageId === 'm-cs-15'));
+  await repo.updateAssistantSettings('g-code-sprint', { mode: 'mention_only' });
+  const updated = await repo.refreshRoomAssistant('g-code-sprint');
+  assert.equal(updated.assistantMode, 'mention_only');
 });
 
 test('mention-only and auto modes gate replies, and off silences everything', async () => {
@@ -548,7 +625,10 @@ test('Resetting the demo restores the seeded state and modes', async () => {
     statement: 'A temporary answer that should disappear.',
     status: 'answer',
   });
-  await repo.resolveConflict('g-code-sprint', 'q-deadline', { winningOptionId: 'lin' });
+  await repo.resolveConflict('g-code-sprint', 'q-deadline', {
+    action: 'choose_item',
+    winningItemId: 'lin',
+  });
   await repo.resetDemoData();
   const conversations = await repo.listConversations();
   const codeSprint = conversations.find((item) => item.id === 'g-code-sprint');

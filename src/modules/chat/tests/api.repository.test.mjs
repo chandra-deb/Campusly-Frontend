@@ -429,9 +429,43 @@ function makeFakeEngineState() {
     };
 }
 
+const ASSISTANT_OPS = new Set([
+    'getAssistantSettings',
+    'updateAssistantSettings',
+    'listAssistantKnowledge',
+    'createAssistantKnowledge',
+    'updateAssistantKnowledge',
+    'deleteAssistantKnowledge',
+    'listAssistantEscalations',
+    'dismissAssistantEscalation',
+    'resolveAssistantConflict',
+]);
+
+function isAssistantCall(call) {
+    return ASSISTANT_OPS.has(call.op);
+}
+
+function httpError(statusCode, data) {
+    const err = new Error(
+        data && typeof data === 'object' && typeof data.error === 'string'
+            ? data.error
+            : `HTTP ${statusCode}`,
+    );
+    err.statusCode = statusCode;
+    err.data = data;
+    return err;
+}
+
 function makeFakeCoreApi(getActiveUserId, clock) {
     let down = false;
     const calls = [];
+    const assistantSettingsByGroup = new Map();
+    const assistantKnowledge = [];
+    const assistantEscalationsByGroup = new Map();
+    const assistantErrors = new Map();
+    let nextKnowledgeId = 1000;
+    let nextResolveResponse = null;
+    const assistantCalls = [];
     const groups = new Map([
         [
             CONV_GROUP,
@@ -463,20 +497,61 @@ function makeFakeCoreApi(getActiveUserId, clock) {
     ]);
 
     function guard(op, arg) {
-        calls.push({ op, arg, userId: getActiveUserId(), down });
+        const call = { op, arg, userId: getActiveUserId(), down };
+        calls.push(call);
+        if (isAssistantCall(call)) assistantCalls.push(call);
         if (down) {
             const err = new Error('Core service unavailable');
             err.statusCode = 503;
+            err.data = { error: 'service_unavailable' };
             throw err;
         }
+        if (isAssistantCall(call)) {
+            const forced = assistantErrors.get(op) ?? assistantErrors.get('*');
+            if (forced) {
+                throw httpError(forced.statusCode, forced.data ?? null);
+            }
+        }
+    }
+
+    function assistantSettingsFor(conversationId) {
+        let settings = assistantSettingsByGroup.get(conversationId);
+        if (!settings) {
+            settings = {
+                group_id: conversationId,
+                mode: 'auto',
+                paused_until: null,
+                is_paused: false,
+            };
+            assistantSettingsByGroup.set(conversationId, settings);
+        }
+        return settings;
+    }
+
+    function toWireKnowledgeItem(item) {
+        return JSON.parse(JSON.stringify(item));
     }
 
     return {
         calls,
+        assistantCalls,
         groups,
         principals,
+        assistantKnowledge,
+        assistantSettingsByGroup,
+        assistantEscalationsByGroup,
         setDown(flag) {
             down = flag;
+        },
+        setAssistantError(op, statusCode, data = null) {
+            assistantErrors.set(op, { statusCode, data });
+        },
+        clearAssistantError(op) {
+            if (op) assistantErrors.delete(op);
+            else assistantErrors.clear();
+        },
+        setResolveConflictResponse(response) {
+            nextResolveResponse = response;
         },
         api: {
             async fetchMessagingToken(opts) {
@@ -613,6 +688,184 @@ function makeFakeCoreApi(getActiveUserId, clock) {
                     ),
                 };
             },
+            async getAssistantSettings(conversationId) {
+                guard('getAssistantSettings', conversationId);
+                return JSON.parse(JSON.stringify(assistantSettingsFor(conversationId)));
+            },
+            async updateAssistantSettings(conversationId, input) {
+                guard('updateAssistantSettings', { conversationId, input });
+                const settings = assistantSettingsFor(conversationId);
+                if (input.mode !== undefined) {
+                    settings.mode = input.mode;
+                }
+                if (input.paused_until !== undefined) {
+                    settings.paused_until = input.paused_until;
+                    settings.is_paused =
+                        input.paused_until !== null &&
+                        Date.parse(input.paused_until) > clock.wallNowMs();
+                }
+                return JSON.parse(JSON.stringify(settings));
+            },
+            async listAssistantKnowledge(conversationId, query = {}) {
+                guard('listAssistantKnowledge', { conversationId, query });
+                const limit = query.limit ?? 100;
+                const cursor = query.cursor;
+                const filtered = assistantKnowledge
+                    .filter((item) => item.group_id === conversationId)
+                    .filter((item) =>
+                        query.source_message_id
+                            ? item.source_message_id === query.source_message_id
+                            : true,
+                    )
+                    .filter((item) =>
+                        query.activity_id !== undefined
+                            ? item.activity_id === query.activity_id
+                            : true,
+                    )
+                    .filter((item) =>
+                        query.status !== undefined ? item.status === query.status : true,
+                    )
+                    .sort((a, b) => a.id - b.id)
+                    .filter((item) => (cursor !== undefined ? item.id > cursor : true));
+                const page = filtered.slice(0, limit);
+                const nextCursor =
+                    filtered.length > limit ? page[page.length - 1].id : null;
+                return {
+                    items: page.map(toWireKnowledgeItem),
+                    next_cursor: nextCursor,
+                };
+            },
+            async createAssistantKnowledge(conversationId, input) {
+                guard('createAssistantKnowledge', { conversationId, input });
+                const nowIso = new Date(clock.wallNowMs()).toISOString();
+                const item = {
+                    id: nextKnowledgeId,
+                    org_id: 'org-cess',
+                    group_id: conversationId,
+                    activity_id:
+                        input.activity_id !== undefined ? input.activity_id : null,
+                    topic: input.topic,
+                    statement: input.statement,
+                    status: input.status ?? 'answer',
+                    source_kind: 'manual',
+                    source_message_id: null,
+                    source_seq: null,
+                    author_sub: getActiveUserId(),
+                    stated_at: nowIso,
+                    created_at: nowIso,
+                };
+                nextKnowledgeId += 1;
+                assistantKnowledge.push(item);
+                return toWireKnowledgeItem(item);
+            },
+            async updateAssistantKnowledge(conversationId, itemId, input) {
+                guard('updateAssistantKnowledge', { conversationId, itemId, input });
+                const idx = assistantKnowledge.findIndex(
+                    (item) =>
+                        item.id === Number(itemId) && item.group_id === conversationId,
+                );
+                if (idx === -1) {
+                    throw httpError(404, { error: 'knowledge_not_found' });
+                }
+                const old = assistantKnowledge[idx];
+                const nowIso = new Date(clock.wallNowMs()).toISOString();
+                const replacement = {
+                    ...old,
+                    id: nextKnowledgeId,
+                    topic: input.topic !== undefined ? input.topic : old.topic,
+                    statement:
+                        input.statement !== undefined ? input.statement : old.statement,
+                    status: input.status !== undefined ? input.status : old.status,
+                    activity_id:
+                        input.activity_id !== undefined
+                            ? input.activity_id
+                            : old.activity_id,
+                    source_kind: 'manual',
+                    source_message_id: null,
+                    source_seq: null,
+                    author_sub: getActiveUserId(),
+                    stated_at: nowIso,
+                    created_at: nowIso,
+                };
+                nextKnowledgeId += 1;
+                assistantKnowledge.splice(idx, 1, replacement);
+                return {
+                    item: toWireKnowledgeItem(replacement),
+                    superseded_item_id: Number(itemId),
+                    closed_conflict_ids: [],
+                };
+            },
+            async deleteAssistantKnowledge(conversationId, itemId) {
+                guard('deleteAssistantKnowledge', { conversationId, itemId });
+                const idx = assistantKnowledge.findIndex(
+                    (item) =>
+                        item.id === Number(itemId) && item.group_id === conversationId,
+                );
+                if (idx === -1) {
+                    throw httpError(404, { error: 'knowledge_not_found' });
+                }
+                assistantKnowledge.splice(idx, 1);
+            },
+            async listAssistantEscalations(conversationId, query = {}) {
+                guard('listAssistantEscalations', { conversationId, query });
+                const stored = assistantEscalationsByGroup.get(conversationId);
+                return JSON.parse(
+                    JSON.stringify(
+                        stored ?? {
+                            questions: [],
+                            conflicts: [],
+                        },
+                    ),
+                );
+            },
+            async dismissAssistantEscalation(conversationId, escalationId) {
+                guard('dismissAssistantEscalation', { conversationId, escalationId });
+                return {
+                    id: Number(escalationId),
+                    group_id: conversationId,
+                    kind: 'question',
+                    status: 'closed',
+                    closed_reason: 'dismissed',
+                    closed_at: new Date(clock.wallNowMs()).toISOString(),
+                    closed_by: getActiveUserId(),
+                };
+            },
+            async resolveAssistantConflict(conversationId, conflictId, input) {
+                guard('resolveAssistantConflict', { conversationId, conflictId, input });
+                if (nextResolveResponse) {
+                    const response = nextResolveResponse;
+                    nextResolveResponse = null;
+                    return JSON.parse(JSON.stringify(response));
+                }
+                const nowIso = new Date(clock.wallNowMs()).toISOString();
+                return {
+                    conflict_id: Number(conflictId),
+                    group_id: conversationId,
+                    status: 'closed',
+                    closed_reason: 'resolved',
+                    closed_at: nowIso,
+                    closed_by: getActiveUserId(),
+                    resolution:
+                        input.action === 'choose_item'
+                            ? {
+                                  action: 'choose_item',
+                                  winning_item_id: input.winning_item_id,
+                                  superseded_item_ids: [],
+                                  removed_item_ids: [],
+                                  unchanged_foreign_item_ids: [],
+                              }
+                            : {
+                                  action: 'confirm_core',
+                                  removed_item_ids: [],
+                                  unchanged_foreign_item_ids: [],
+                              },
+                    clarification_suggestion:
+                        input.action === 'choose_item'
+                            ? 'Quick update on venue: Room B201'
+                            : 'Quick update on venue: Innovation Hall B201',
+                    closed_related_conflict_ids: [],
+                };
+            },
         },
     };
 }
@@ -716,7 +969,7 @@ test('epoch-fenced tokenProvider blocks cross-account post-logout flush and logo
     await repo.dispose();
 });
 
-test('Core-outage degraded continuity: Engine messaging succeeds with zero Core calls and errors are never negative-cached', async () => {
+test('Core-outage degraded continuity: Engine messaging succeeds with zero blocking messaging Core calls and errors are never negative-cached', async () => {
     const clock = new FakeClock();
     const storage = createFakeUniStorage();
     const engine = makeFakeEngineState();
@@ -762,23 +1015,27 @@ test('Core-outage degraded continuity: Engine messaging succeeds with zero Core 
 
     // 2. Flip Core into complete outage!
     core.setDown(true);
-    const coreCallCountAtOutageStart = core.calls.length;
+    const nonAssistantCoreCallCount = () =>
+        core.calls.filter((call) => !isAssistantCall(call)).length;
+    const coreCallCountAtOutageStart = nonAssistantCoreCallCount();
 
     const events = [];
     const unsub = repo.subscribe((ev) => events.push(ev));
 
-    // getRoom succeeds with cached names and ZERO Core calls
+    // getRoom succeeds with cached names. Assistant hydration fails soft (503),
+    // but messaging Core endpoints are never called.
     const room = await repo.getRoom(CONV_GROUP);
     assert.equal(room.conversation.title, 'Algorithms Study');
     assert.equal(room.messages.length, 2);
     assert.equal(room.messages[1].senderName, 'Bob Li');
-    assert.equal(core.calls.length, coreCallCountAtOutageStart, 'cached getRoom makes 0 Core calls');
+    assert.equal(room.assistantUnavailable, true);
+    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'cached getRoom makes 0 messaging Core calls');
 
     // enterRoom opens live WS with ZERO Core calls
     await repo.enterRoom(CONV_GROUP);
     ws.sockets[0].open();
     await new Promise((r) => setImmediate(r));
-    assert.equal(core.calls.length, coreCallCountAtOutageStart, 'enterRoom makes 0 Core calls');
+    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'enterRoom makes 0 Core calls');
 
     // sendMessage succeeds with ZERO Core calls
     const sent = await repo.sendMessage({
@@ -786,7 +1043,7 @@ test('Core-outage degraded continuity: Engine messaging succeeds with zero Core 
         text: 'Hello during Core outage',
     });
     assert.equal(sent.seq, 3);
-    assert.equal(core.calls.length, coreCallCountAtOutageStart, 'sendMessage makes 0 Core calls');
+    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'sendMessage makes 0 Core calls');
 
     // Live WS hint for a message from Bob succeeds with ZERO Core calls
     engine.messagesByRoom.get(CONV_GROUP).push({
@@ -814,7 +1071,7 @@ test('Core-outage degraded continuity: Engine messaging succeeds with zero Core 
         events.some((ev) => ev.type === 'message' && ev.message.id === 'msg-4'),
         'live WS hint must deliver new message during Core outage',
     );
-    assert.equal(core.calls.length, coreCallCountAtOutageStart, 'live WS delivery makes 0 Core calls');
+    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'live WS delivery makes 0 Core calls');
 
     // markRead flushes through ReadSeqSyncer with ZERO Core calls
     await repo.markRead(CONV_GROUP);
@@ -823,20 +1080,20 @@ test('Core-outage degraded continuity: Engine messaging succeeds with zero Core 
     assert.ok(
         engine.calls.some((c) => c.method === 'POST' && c.url.endsWith(`/v1/conversations/${CONV_GROUP}/read`)),
     );
-    assert.equal(core.calls.length, coreCallCountAtOutageStart, 'markRead makes 0 Core calls');
+    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'markRead makes 0 Core calls');
 
     // recallMessage succeeds with ZERO Core calls
     const recalled = await repo.recallMessage(CONV_GROUP, sent.id);
     assert.equal(recalled.recalled, true);
     assert.equal(recalled.text, '');
     assert.ok(recalled.redactedAt);
-    assert.equal(core.calls.length, coreCallCountAtOutageStart, 'recallMessage makes 0 Core calls');
+    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'recallMessage makes 0 Core calls');
 
     // loadOlderMessages succeeds with ZERO Core calls
     const older = await repo.loadOlderMessages(CONV_GROUP, 3);
     assert.equal(older.length, 2);
     assert.equal(older[0].seq, 1);
-    assert.equal(core.calls.length, coreCallCountAtOutageStart, 'loadOlderMessages makes 0 Core calls');
+    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'loadOlderMessages makes 0 Core calls');
 
     // New uncached DM during Core outage degrades to 'Member' and NEVER negative-caches
     const CONV_DM_NEW = '55555555-5555-4555-8555-555555555555';
@@ -1479,4 +1736,855 @@ test('parses AI engine message.metadata into AssistantReply and emits @assistant
     assert.deepEqual(lastSendBody.mentions, [{ kind: 'agent', sub: 'org-cess-assistant' }]);
 
     await repo.dispose();
+});
+
+function createApiRepoFixture(options = {}) {
+    const clock = new FakeClock();
+    const storage = createFakeUniStorage();
+    const engine = makeFakeEngineState();
+    const ws = createFakeWsTransport();
+    const activeUser = { id: 'user-alice', name: 'Alice Chen' };
+    const core = makeFakeCoreApi(() => activeUser.id, clock);
+    const repo = new ApiChatRepository({
+        coreApi: core.api,
+        uniRuntime: storage.facade,
+        httpTransport: engine.http,
+        wsTransport: ws.transport,
+        clock,
+        getViewer: () => activeUser,
+        getAccessToken: () => 'core-token-alice',
+        subscribeAuthSessionChange: onAuthSessionChange,
+        getCurrentAuthEpoch: currentAuthEpoch,
+        ...options,
+    });
+    return { clock, storage, engine, ws, activeUser, core, repo };
+}
+
+function makeWireKnowledgeItem(overrides = {}) {
+    return {
+        id: 1,
+        org_id: 'org-cess',
+        group_id: CONV_GROUP,
+        activity_id: 101,
+        topic: 'laptop',
+        statement: 'Bring a laptop with Python 3.12+ installed.',
+        status: 'answer',
+        source_kind: 'chat',
+        source_message_id: null,
+        source_seq: null,
+        author_sub: 'user-alice',
+        stated_at: '2026-12-22T10:00:00Z',
+        created_at: '2026-12-22T10:00:01Z',
+        ...overrides,
+    };
+}
+
+test('M2 settings: reads mode/pause, converts pauseMinutes to UTC ISO, clears pause and degrades on 503', async () => {
+    const { clock, core, repo } = createApiRepoFixture();
+    core.assistantSettingsByGroup.set(CONV_GROUP, {
+        group_id: 'grp-code-sprint',
+        mode: 'mention_only',
+        paused_until: null,
+        is_paused: false,
+    });
+
+    const room = await repo.getRoom(CONV_GROUP);
+    assert.equal(room.conversation.assistantMode, 'mention_only');
+    assert.equal(room.conversation.assistantPaused, false);
+    assert.equal(room.group.assistant.mode, 'mention_only');
+    assert.equal(room.assistantUnavailable, false);
+    assert.ok(core.calls.some((c) => c.op === 'getAssistantSettings' && c.arg === CONV_GROUP));
+
+    const events = [];
+    repo.subscribe((ev) => events.push(ev));
+
+    await repo.updateAssistantSettings(CONV_GROUP, { pauseMinutes: 60 });
+    const pauseCall = core.calls
+        .filter((c) => c.op === 'updateAssistantSettings')
+        .pop();
+    const expectedUntil = new Date(clock.wallNowMs() + 60 * 60_000).toISOString();
+    assert.deepEqual(pauseCall.arg.input, { paused_until: expectedUntil });
+    assert.equal('pauseMinutes' in pauseCall.arg.input, false);
+    const pausedRoom = await repo.getRoom(CONV_GROUP);
+    assert.equal(pausedRoom.conversation.assistantPaused, true);
+    assert.equal(pausedRoom.group.assistant.pausedUntil, expectedUntil);
+    assert.ok(
+        events.some(
+            (ev) => ev.type === 'conversation-changed' && ev.conversationId === CONV_GROUP,
+        ),
+    );
+
+    await repo.updateAssistantSettings(CONV_GROUP, { pausedUntil: null });
+    const resumeCall = core.calls
+        .filter((c) => c.op === 'updateAssistantSettings')
+        .pop();
+    assert.deepEqual(resumeCall.arg.input, { paused_until: null });
+    const resumedRoom = await repo.getRoom(CONV_GROUP);
+    assert.equal(resumedRoom.conversation.assistantPaused, false);
+
+    await repo.updateAssistantSettings(CONV_GROUP, { mode: 'auto' });
+    const modeCall = core.calls
+        .filter((c) => c.op === 'updateAssistantSettings')
+        .pop();
+    assert.deepEqual(modeCall.arg.input, { mode: 'auto' });
+
+    core.setAssistantError('getAssistantSettings', 503, { error: 'service_unavailable' });
+    core.setAssistantError('listAssistantKnowledge', 503, { error: 'service_unavailable' });
+    core.setAssistantError('listAssistantEscalations', 503, { error: 'service_unavailable' });
+    const degradedRoom = await repo.getRoom(CONV_GROUP);
+    assert.equal(degradedRoom.messages.length > 0, true);
+    assert.equal(degradedRoom.assistantUnavailable, true);
+    assert.deepEqual(degradedRoom.knowledge, []);
+    const degradedDetail = await repo.getGroupDetail(CONV_GROUP);
+    assert.equal(degradedDetail.group.name, 'Algorithms Study');
+    assert.equal(degradedDetail.assistantUnavailable, true);
+    assert.deepEqual(degradedDetail.knowledge, []);
+    assert.deepEqual(degradedDetail.openQuestions, []);
+    assert.deepEqual(degradedDetail.conflicts, []);
+    await repo.dispose();
+});
+
+test('M2 knowledge: paginates next_cursor, creates/edits/deletes manual items and only loads room knowledge for leaders', async () => {
+    const { core, engine, repo } = createApiRepoFixture();
+    for (let i = 0; i < 205; i += 1) {
+        core.assistantKnowledge.push(
+            makeWireKnowledgeItem({
+                id: i + 1,
+                topic: `topic-${i + 1}`,
+                statement: `Statement ${i + 1}`,
+                source_kind: i % 2 === 0 ? 'chat' : 'manual',
+                source_message_id: i % 2 === 0 ? `msg-src-${i + 1}` : null,
+                source_seq: i % 2 === 0 ? i + 1 : null,
+            }),
+        );
+    }
+
+    const room = await repo.getRoom(CONV_GROUP);
+    const listCalls = core.calls.filter(
+        (c) => c.op === 'listAssistantKnowledge' && c.arg.conversationId === CONV_GROUP,
+    );
+    assert.equal(listCalls.length, 2, 'leader knowledge list follows next_cursor');
+    assert.equal(listCalls[0].arg.query.limit, 200);
+    assert.equal(listCalls[0].arg.query.cursor, undefined);
+    assert.equal(listCalls[1].arg.query.cursor, 200);
+    assert.equal(room.knowledge.length, 205);
+    assert.equal(room.knowledge[0].authorName, 'Alice Chen');
+    assert.equal(room.knowledge[0].sourceKind, 'chat');
+    assert.equal(room.knowledge[0].sourceMessageId, 'msg-src-1');
+    assert.equal(room.knowledge[1].sourceKind, 'manual');
+
+    const events = [];
+    repo.subscribe((ev) => events.push(ev));
+    await repo.addKnowledge(CONV_GROUP, {
+        topic: 'parking',
+        statement: 'Free parking is available at Lot C.',
+        status: 'answer',
+        activityId: 101,
+    });
+    const createCall = core.calls
+        .filter((c) => c.op === 'createAssistantKnowledge')
+        .pop();
+    assert.deepEqual(createCall.arg.input, {
+        topic: 'parking',
+        statement: 'Free parking is available at Lot C.',
+        status: 'answer',
+        activity_id: 101,
+    });
+    assert.equal('author_sub' in createCall.arg.input, false);
+    assert.ok(events.some((ev) => ev.type === 'conversation-changed'));
+    const created = core.assistantKnowledge.find((item) => item.topic === 'parking');
+    assert.ok(created);
+
+    await repo.updateKnowledge(CONV_GROUP, String(created.id), {
+        topic: 'parking',
+        statement: 'Free parking is available at Lot D.',
+        status: 'pending',
+        activityId: null,
+    });
+    const patchCall = core.calls
+        .filter((c) => c.op === 'updateAssistantKnowledge')
+        .pop();
+    assert.equal(patchCall.arg.itemId, String(created.id));
+    assert.deepEqual(patchCall.arg.input, {
+        topic: 'parking',
+        statement: 'Free parking is available at Lot D.',
+        status: 'pending',
+        activity_id: null,
+    });
+    const replacement = core.assistantKnowledge.find(
+        (item) => item.statement === 'Free parking is available at Lot D.',
+    );
+    assert.ok(replacement);
+    assert.notEqual(replacement.id, created.id, 'edit supersedes with a new item id');
+    assert.equal(
+        core.assistantKnowledge.some((item) => item.id === created.id),
+        false,
+    );
+    const detailAfterEdit = await repo.getGroupDetail(CONV_GROUP);
+    const editedItem = detailAfterEdit.knowledge.find(
+        (item) => item.id === String(replacement.id),
+    );
+    assert.ok(editedItem);
+    assert.equal(editedItem.topic, 'parking');
+    assert.equal(editedItem.status, 'pending');
+    assert.equal(editedItem.sourceKind, 'manual');
+    assert.equal(editedItem.activityId, undefined);
+    assert.equal(
+        detailAfterEdit.knowledge.some((item) => item.id === String(created.id)),
+        false,
+    );
+
+    await repo.removeKnowledge(CONV_GROUP, String(replacement.id));
+    const deleteCall = core.calls
+        .filter((c) => c.op === 'deleteAssistantKnowledge')
+        .pop();
+    assert.equal(deleteCall.arg.itemId, String(replacement.id));
+    assert.equal(
+        core.assistantKnowledge.some((item) => item.id === replacement.id),
+        false,
+    );
+
+    // Non-leader conversation: GET settings is allowed, but no knowledge/escalation calls.
+    const CONV_MEMBER = '77777777-7777-4777-8777-777777777777';
+    engine.membersByRoom.set(CONV_MEMBER, [
+        {
+            principal: 'human:user-alice',
+            role: 'member',
+            joined_at: '2026-12-15T09:00:00.000000Z',
+        },
+        {
+            principal: 'human:user-bob',
+            role: 'member',
+            joined_at: '2026-12-15T09:00:00.000000Z',
+        },
+    ]);
+    engine.messagesByRoom.set(CONV_MEMBER, []);
+    core.groups.set(CONV_MEMBER, {
+        conversation_id: CONV_MEMBER,
+        name: 'Watching Group',
+        description: 'Members only',
+        created_at: '2026-12-15T09:00:00.000000Z',
+        caller_role: 'member',
+        member_count: 2,
+        active_invite: null,
+    });
+
+    const memberRoom = await repo.getRoom(CONV_MEMBER);
+    assert.equal(memberRoom.conversation.isLeader, false);
+    assert.deepEqual(memberRoom.knowledge, []);
+    assert.equal(
+        core.calls.some(
+            (c) =>
+                c.op === 'listAssistantKnowledge' &&
+                c.arg.conversationId === CONV_MEMBER,
+        ),
+        false,
+        'non-leaders must never call assistant knowledge',
+    );
+    const memberDetail = await repo.getGroupDetail(CONV_MEMBER);
+    assert.deepEqual(memberDetail.knowledge, []);
+    assert.deepEqual(memberDetail.openQuestions, []);
+    assert.deepEqual(memberDetail.conflicts, []);
+    assert.equal(
+        core.calls.some(
+            (c) =>
+                (c.op === 'listAssistantKnowledge' ||
+                    c.op === 'listAssistantEscalations') &&
+                c.arg.conversationId === CONV_MEMBER,
+        ),
+        false,
+        'non-leaders must never call knowledge or escalations',
+    );
+    await repo.dispose();
+});
+
+test('M2 escalations: separates questions/conflicts, resolves principals, redacts sibling items and dismisses', async () => {
+    const { core, engine, repo } = createApiRepoFixture();
+    core.principals.set('user-charlie', {
+        id: 'user-charlie',
+        display_name: 'Charlie Wu',
+        avatar_url: null,
+        kind: 'human',
+        org: 'CESS',
+    });
+    const QUESTION_MSG_ID = '550e8400-e29b-41d4-a716-446655440010';
+    engine.messagesByRoom.get(CONV_GROUP).push(
+        {
+            id: QUESTION_MSG_ID,
+            seq: 2,
+            sender: 'human:user-charlie',
+            created_at: '2026-12-22T11:00:00.000000Z',
+            text: 'Will there be food at the sprint?',
+        },
+        {
+            id: 'msg-local-conflict',
+            seq: 3,
+            sender: 'human:user-alice',
+            created_at: '2026-12-22T11:05:00.000000Z',
+            text: 'Room B201',
+        },
+    );
+    core.assistantKnowledge.push(
+        makeWireKnowledgeItem({
+            id: 4,
+            topic: 'venue',
+            statement: 'Room B201',
+            author_sub: 'user-alice',
+            source_message_id: 'msg-local-conflict',
+            source_seq: 3,
+        }),
+    );
+    core.assistantEscalationsByGroup.set(CONV_GROUP, {
+        questions: [
+            {
+                id: 10,
+                group_id: 'grp-code-sprint',
+                kind: 'question',
+                status: 'open',
+                message_id: QUESTION_MSG_ID,
+                message_seq: 2,
+                asker_sub: 'user-charlie',
+                activity_id: 101,
+                topic: 'food',
+                closed_reason: null,
+                closed_by: null,
+                created_at: '2026-12-22T11:00:00Z',
+                closed_at: null,
+            },
+            {
+                id: 11,
+                group_id: 'grp-code-sprint',
+                kind: 'question',
+                status: 'open',
+                message_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                message_seq: 16,
+                asker_sub: 'user-ghost',
+                activity_id: 101,
+                topic: 'java eligibility',
+                closed_reason: null,
+                closed_by: null,
+                created_at: '2026-12-22T11:01:00Z',
+                closed_at: null,
+            },
+        ],
+        conflicts: [
+            {
+                id: 12,
+                group_id: 'grp-code-sprint',
+                kind: 'conflict',
+                conflict_type: 'leader_vs_leader',
+                status: 'open',
+                message_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+                message_seq: 22,
+                activity_id: 101,
+                topic: 'venue',
+                knowledge_item_ids: [4, 5],
+                items: [
+                    {
+                        id: 4,
+                        group_id: 'grp-code-sprint',
+                        is_local: true,
+                        activity_id: 101,
+                        topic: 'venue',
+                        statement: 'Room B201',
+                        status: 'answer',
+                        is_active: true,
+                        source_kind: 'chat',
+                        source_message_id: 'msg-local-conflict',
+                        source_seq: 3,
+                        author_sub: 'user-alice',
+                        stated_at: '2026-12-22T09:00:00Z',
+                    },
+                    {
+                        id: 5,
+                        group_id: 'grp-cess-members',
+                        is_local: false,
+                        activity_id: 101,
+                        topic: 'venue',
+                        statement: 'Main Auditorium A101',
+                        status: 'answer',
+                        is_active: true,
+                        source_kind: 'chat',
+                        source_message_id: null,
+                        source_seq: null,
+                        author_sub: 'user-bob',
+                        stated_at: '2026-12-22T09:30:00Z',
+                    },
+                    {
+                        id: 6,
+                        group_id: 'grp-cess-members',
+                        is_local: false,
+                        activity_id: 101,
+                        topic: 'venue',
+                        statement: 'Room C303',
+                        status: 'answer',
+                        is_active: true,
+                        source_kind: 'chat',
+                        source_message_id: null,
+                        source_seq: null,
+                        author_sub: 'user-unknown-foreign',
+                        stated_at: '2026-12-22T09:40:00Z',
+                    },
+                ],
+                conflict_details: {
+                    summary: 'Room B201 vs Main Auditorium A101',
+                    leader_quote: 'Main Auditorium A101',
+                    leader_message_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+                    leader_name: 'Bob',
+                    core_field: null,
+                    core_value: null,
+                },
+                resolution: null,
+                closed_reason: null,
+                closed_by: null,
+                created_at: '2026-12-22T11:05:00Z',
+                closed_at: null,
+            },
+            {
+                id: 13,
+                group_id: 'grp-code-sprint',
+                kind: 'conflict',
+                conflict_type: 'leader_vs_core',
+                status: 'open',
+                message_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+                message_seq: 23,
+                activity_id: 101,
+                topic: 'venue',
+                knowledge_item_ids: [],
+                items: [],
+                conflict_details: {
+                    summary: 'Core says Innovation Hall B201',
+                    leader_quote: 'Sports Hall',
+                    leader_message_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+                    leader_name: 'Bob',
+                    core_field: 'Venue',
+                    core_value: 'Innovation Hall B201',
+                },
+                resolution: null,
+                closed_reason: null,
+                closed_by: null,
+                created_at: '2026-12-22T11:06:00Z',
+                closed_at: null,
+            },
+        ],
+    });
+
+    await repo.getRoom(CONV_GROUP);
+    const detail = await repo.getGroupDetail(CONV_GROUP);
+    assert.equal(detail.knowledge.length, 1);
+    assert.equal(detail.knowledge[0].authorName, 'Alice Chen');
+
+    assert.equal(detail.openQuestions.length, 2);
+    const foodQuestion = detail.openQuestions.find((item) => item.id === '10');
+    assert.ok(foodQuestion);
+    assert.equal(foodQuestion.kind, 'question');
+    assert.equal(foodQuestion.questionText, 'Will there be food at the sprint?');
+    assert.equal(foodQuestion.questionMessageId, QUESTION_MSG_ID);
+    assert.equal(foodQuestion.askerName, 'Charlie Wu');
+    const fallbackQuestion = detail.openQuestions.find((item) => item.id === '11');
+    assert.ok(fallbackQuestion);
+    assert.equal(fallbackQuestion.questionText, 'java eligibility');
+    assert.equal(fallbackQuestion.askerName, 'Member');
+    assert.doesNotMatch(fallbackQuestion.questionText, /[0-9a-f]{8}-[0-9a-f]{4}/i);
+
+    assert.equal(detail.conflicts.length, 2);
+    const lvl = detail.conflicts.find((item) => item.id === '12');
+    assert.ok(lvl);
+    assert.equal(lvl.kind, 'conflict');
+    assert.equal(lvl.conflictDetails.kind, 'leader-vs-leader');
+    assert.equal(lvl.conflictDetails.topic, 'venue');
+    assert.equal(lvl.conflictDetails.summary, 'Room B201 vs Main Auditorium A101');
+    const localOption = lvl.conflictDetails.options.find((item) => item.id === '4');
+    assert.ok(localOption);
+    assert.equal(localOption.label, 'Alice Chen');
+    assert.equal(localOption.isLocal, true);
+    assert.equal(localOption.isActive, true);
+    assert.equal(localOption.messageId, 'msg-local-conflict');
+    assert.equal(localOption.sourceKind, 'chat');
+    const foreignOption = lvl.conflictDetails.options.find((item) => item.id === '5');
+    assert.ok(foreignOption);
+    assert.equal(foreignOption.label, 'Bob Li');
+    assert.equal(foreignOption.isLocal, false);
+    assert.equal(foreignOption.isActive, true);
+    assert.equal(foreignOption.messageId, undefined);
+    assert.equal(foreignOption.value, 'Main Auditorium A101');
+    const unknownForeignOption = lvl.conflictDetails.options.find(
+        (item) => item.id === '6',
+    );
+    assert.ok(unknownForeignOption);
+    assert.equal(
+        unknownForeignOption.label,
+        'Organizer',
+        'sibling-group items never inherit the local leader fallback name',
+    );
+    assert.equal(unknownForeignOption.messageId, undefined);
+
+    const lvc = detail.conflicts.find((item) => item.id === '13');
+    assert.ok(lvc);
+    assert.equal(lvc.conflictDetails.kind, 'leader-vs-core');
+    assert.equal(lvc.conflictDetails.coreField, 'Venue');
+    assert.equal(lvc.conflictDetails.coreValue, 'Innovation Hall B201');
+    assert.equal(lvc.conflictDetails.summary, 'Core says Innovation Hall B201');
+    assert.equal(lvc.askerName, 'Bob');
+    assert.ok(
+        core.calls.some(
+            (c) =>
+                c.op === 'resolveMessagingPrincipals' &&
+                Array.isArray(c.arg) &&
+                c.arg.includes('user-charlie'),
+        ),
+        'assistant author/asker subs are resolved via the principal batch helper',
+    );
+
+    const events = [];
+    repo.subscribe((ev) => events.push(ev));
+    await repo.dismissOpenQuestion(CONV_GROUP, '10');
+    const dismissCall = core.calls
+        .filter((c) => c.op === 'dismissAssistantEscalation')
+        .pop();
+    assert.deepEqual(dismissCall.arg, { conversationId: CONV_GROUP, escalationId: '10' });
+    assert.ok(events.some((ev) => ev.type === 'conversation-changed'));
+    await repo.dispose();
+});
+
+test('M2 1-tap conflict resolve sends strict action bodies, returns ResolveConflictResult and never auto-posts', async () => {
+    const { core, engine, repo } = createApiRepoFixture();
+    const events = [];
+    repo.subscribe((ev) => events.push(ev));
+    core.setResolveConflictResponse({
+        conflict_id: 11,
+        group_id: 'grp-code-sprint',
+        status: 'closed',
+        closed_reason: 'resolved',
+        closed_at: '2026-12-22T12:00:00Z',
+        closed_by: 'user-alice',
+        resolution: {
+            action: 'choose_item',
+            winning_item_id: 4,
+            superseded_item_ids: [],
+            removed_item_ids: [],
+            unchanged_foreign_item_ids: [5],
+        },
+        clarification_suggestion: 'Quick update on venue: Room B201',
+        closed_related_conflict_ids: [8],
+    });
+
+    const chooseResult = await repo.resolveConflict(CONV_GROUP, '11', {
+        action: 'choose_item',
+        winningItemId: '4',
+    });
+    const chooseCall = core.calls
+        .filter((c) => c.op === 'resolveAssistantConflict')
+        .pop();
+    assert.deepEqual(chooseCall.arg.input, { action: 'choose_item', winning_item_id: 4 });
+    assert.deepEqual(chooseResult, {
+        conflictId: '11',
+        clarificationSuggestion: 'Quick update on venue: Room B201',
+        unchangedForeignItemIds: ['5'],
+        closedRelatedConflictIds: ['8'],
+    });
+
+    core.setResolveConflictResponse({
+        conflict_id: 13,
+        group_id: 'grp-code-sprint',
+        status: 'closed',
+        closed_reason: 'resolved',
+        closed_at: '2026-12-22T12:01:00Z',
+        closed_by: 'user-alice',
+        resolution: {
+            action: 'confirm_core',
+            removed_item_ids: [4],
+            unchanged_foreign_item_ids: [],
+        },
+        clarification_suggestion: 'Quick update on venue: Innovation Hall B201',
+        closed_related_conflict_ids: [],
+    });
+    const coreResult = await repo.resolveConflict(CONV_GROUP, '13', {
+        action: 'confirm_core',
+    });
+    const coreCall = core.calls
+        .filter((c) => c.op === 'resolveAssistantConflict')
+        .pop();
+    assert.deepEqual(coreCall.arg.input, { action: 'confirm_core' });
+    assert.equal('winning_item_id' in coreCall.arg.input, false);
+    assert.equal(coreResult.conflictId, '13');
+    assert.equal(
+        coreResult.clarificationSuggestion,
+        'Quick update on venue: Innovation Hall B201',
+    );
+    assert.deepEqual(coreResult.unchangedForeignItemIds, []);
+
+    assert.ok(events.some((ev) => ev.type === 'conversation-changed'));
+    assert.equal(
+        engine.calls.some(
+            (call) =>
+                call.method === 'POST' &&
+                call.url.endsWith(`/v1/conversations/${CONV_GROUP}/messages`),
+        ),
+        false,
+        'conflict resolution must never auto-send a chat message',
+    );
+    await repo.dispose();
+});
+
+test('M2 concurrency 409 error codes propagate cleanly from Core proxy calls', async () => {
+    const { core, repo } = createApiRepoFixture();
+
+    core.setAssistantError('resolveAssistantConflict', 409, {
+        error: 'conflict_already_closed',
+    });
+    await assert.rejects(
+        () =>
+            repo.resolveConflict(CONV_GROUP, '11', {
+                action: 'choose_item',
+                winningItemId: '4',
+            }),
+        (error) => {
+            assert.equal(error.statusCode, 409);
+            assert.equal(error.data.error, 'conflict_already_closed');
+            return true;
+        },
+    );
+
+    core.clearAssistantError();
+    core.setAssistantError('resolveAssistantConflict', 409, {
+        error: 'winning_item_inactive',
+    });
+    await assert.rejects(
+        () =>
+            repo.resolveConflict(CONV_GROUP, '11', {
+                action: 'confirm_core',
+            }),
+        (error) => {
+            assert.equal(error.statusCode, 409);
+            assert.equal(error.data.error, 'winning_item_inactive');
+            return true;
+        },
+    );
+
+    core.clearAssistantError();
+    core.setAssistantError('updateAssistantKnowledge', 409, {
+        error: 'knowledge_inactive',
+    });
+    await assert.rejects(
+        () =>
+            repo.updateKnowledge(CONV_GROUP, '42', {
+                topic: 'parking',
+                statement: 'Updated',
+                status: 'answer',
+            }),
+        (error) => {
+            assert.equal(error.statusCode, 409);
+            assert.equal(error.data.error, 'knowledge_inactive');
+            return true;
+        },
+    );
+
+    core.clearAssistantError();
+    core.setAssistantError('deleteAssistantKnowledge', 409, {
+        error: 'knowledge_inactive',
+    });
+    await assert.rejects(
+        () => repo.removeKnowledge(CONV_GROUP, '42'),
+        (error) => {
+            assert.equal(error.statusCode, 409);
+            assert.equal(error.data.error, 'knowledge_inactive');
+            return true;
+        },
+    );
+
+    core.clearAssistantError();
+    core.setAssistantError('dismissAssistantEscalation', 409, {
+        error: 'escalation_already_closed',
+    });
+    await assert.rejects(
+        () => repo.dismissOpenQuestion(CONV_GROUP, '10'),
+        (error) => {
+            assert.equal(error.statusCode, 409);
+            assert.equal(error.data.error, 'escalation_already_closed');
+            return true;
+        },
+    );
+    await repo.dispose();
+});
+
+test('M2 room assistant refresh is lightweight and read-ACK events are flagged separately', async () => {
+    const { core, repo } = createApiRepoFixture();
+    await repo.getRoom(CONV_GROUP);
+    const events = [];
+    repo.subscribe((ev) => events.push(ev));
+    await repo.markRead(CONV_GROUP);
+    assert.ok(
+        events.some(
+            (ev) =>
+                ev.type === 'conversation-changed' &&
+                ev.conversationId === CONV_GROUP &&
+                ev.reason === 'read-ack',
+        ),
+        'read receipt ACKs emit conversation-changed with reason=read-ack',
+    );
+
+    core.assistantSettingsByGroup.set(CONV_GROUP, {
+        group_id: 'grp-code-sprint',
+        mode: 'mention_only',
+        paused_until: '2026-12-22T14:00:00Z',
+        is_paused: true,
+    });
+    core.assistantKnowledge.push(
+        makeWireKnowledgeItem({
+            id: 77,
+            topic: 'parking',
+            statement: 'Lot C is free.',
+            source_message_id: 'msg-1',
+            source_seq: 1,
+        }),
+    );
+    const callsBefore = core.calls.length;
+    const state = await repo.refreshRoomAssistant(CONV_GROUP);
+    assert.equal(state.assistantMode, 'mention_only');
+    assert.equal(state.assistantPaused, true);
+    assert.equal(state.pausedUntil, '2026-12-22T14:00:00Z');
+    assert.equal(state.assistantUnavailable, false);
+    assert.equal(state.knowledge.length, 1);
+    assert.equal(state.knowledge[0].topic, 'parking');
+    assert.equal(state.knowledge[0].sourceMessageId, 'msg-1');
+    const refreshOps = core.calls
+        .slice(callsBefore)
+        .map((call) => call.op)
+        .filter((op) => isAssistantCall({ op }));
+    assert.deepEqual(refreshOps, ['getAssistantSettings', 'listAssistantKnowledge']);
+    assert.equal(
+        core.calls.some((call) => call.op === 'getMessagingGroupDetail'),
+        false,
+        'refreshRoomAssistant must not re-fetch room history or group detail',
+    );
+    await repo.dispose();
+});
+
+test('M2 hung Core assistant reads are time-bounded and never block getRoom', async () => {
+    const { core, repo } = createApiRepoFixture({ assistantReadTimeoutMs: 25 });
+    core.api.getAssistantSettings = () => new Promise(() => {});
+    core.api.listAssistantKnowledge = () => new Promise(() => {});
+    const startedAt = Date.now();
+    const room = await repo.getRoom(CONV_GROUP);
+    const elapsedMs = Date.now() - startedAt;
+    assert.equal(room.messages.length > 0, true);
+    assert.equal(room.assistantUnavailable, true);
+    assert.ok(elapsedMs < 500, `getRoom resolved in ${elapsedMs}ms despite hung assistant reads`);
+
+    const refreshStarted = Date.now();
+    const state = await repo.refreshRoomAssistant(CONV_GROUP);
+    assert.equal(state.assistantUnavailable, true);
+    assert.ok(Date.now() - refreshStarted < 500);
+    await repo.dispose();
+});
+
+test('M2 principal lookup timeout falls back to role names without marking the assistant unavailable', async () => {
+    const { core, repo } = createApiRepoFixture({ assistantReadTimeoutMs: 40 });
+    await repo.getRoom(CONV_GROUP);
+    core.assistantKnowledge.push(
+        makeWireKnowledgeItem({
+            id: 91,
+            topic: 'parking',
+            statement: 'Lot C is free.',
+            author_sub: 'user-unknown-author',
+        }),
+    );
+    core.api.resolveMessagingPrincipals = () => new Promise(() => {});
+    const startedAt = Date.now();
+    const room = await repo.getRoom(CONV_GROUP);
+    const elapsedMs = Date.now() - startedAt;
+    assert.ok(elapsedMs < 500, `getRoom resolved in ${elapsedMs}ms despite hung principal lookup`);
+    assert.equal(room.assistantUnavailable, false);
+    assert.equal(room.knowledge.length, 1);
+    assert.equal(room.knowledge[0].authorName, 'Organizer');
+    await repo.dispose();
+});
+
+test('M2 assistant hydration shares one timeout budget across settings and principal lookup', async () => {
+    const { core, repo } = createApiRepoFixture({ assistantReadTimeoutMs: 40 });
+    await repo.getRoom(CONV_GROUP);
+    core.assistantKnowledge.push(
+        makeWireKnowledgeItem({
+            id: 92,
+            topic: 'parking',
+            statement: 'Lot C is free.',
+            author_sub: 'user-unknown-author',
+        }),
+    );
+    core.api.getAssistantSettings = () => new Promise(() => {});
+    core.api.resolveMessagingPrincipals = () => new Promise(() => {});
+    const startedAt = Date.now();
+    const room = await repo.getRoom(CONV_GROUP);
+    const elapsedMs = Date.now() - startedAt;
+    assert.ok(elapsedMs < 500, `getRoom resolved in ${elapsedMs}ms despite hung settings`);
+    assert.equal(room.assistantUnavailable, true);
+    await repo.dispose();
+});
+
+test('chat.api wraps all assistant routes and omits data on empty-body DELETE/dismiss', async () => {
+    const calls = [];
+    const apiHarness = harness({
+        '@/app/data/api/http.client': {
+            request: async (options) => {
+                calls.push(options);
+                if (options.method === 'GET') {
+                    return { items: [], next_cursor: null, questions: [], conflicts: [] };
+                }
+                return {};
+            },
+        },
+    });
+    const api = apiHarness.load('modules/chat/api/chat.api.ts');
+
+    await api.getAssistantSettings('cid-1');
+    await api.updateAssistantSettings('cid-1', { mode: 'mention_only' });
+    await api.createAssistantKnowledge('cid-1', {
+        topic: 'parking',
+        statement: 'Lot C',
+        status: 'answer',
+        activity_id: 101,
+    });
+    await api.updateAssistantKnowledge('cid-1', 42, {
+        topic: 'parking',
+        activity_id: null,
+    });
+    await api.deleteAssistantKnowledge('cid-1', 42);
+    await api.listAssistantKnowledge('cid-1', {
+        source_message_id: 'm-1',
+        activity_id: 101,
+        status: 'answer',
+        limit: 200,
+        cursor: 42,
+    });
+    await api.listAssistantEscalations('cid-1');
+    await api.dismissAssistantEscalation('cid-1', 7);
+    await api.resolveAssistantConflict('cid-1', 11, {
+        action: 'choose_item',
+        winning_item_id: 4,
+    });
+
+    assert.deepEqual(
+        calls.map((c) => `${c.method} ${c.url}`),
+        [
+            'GET /messaging/groups/cid-1/assistant/settings',
+            'PATCH /messaging/groups/cid-1/assistant/settings',
+            'POST /messaging/groups/cid-1/assistant/knowledge',
+            'PATCH /messaging/groups/cid-1/assistant/knowledge/42',
+            'DELETE /messaging/groups/cid-1/assistant/knowledge/42',
+            'GET /messaging/groups/cid-1/assistant/knowledge?source_message_id=m-1&activity_id=101&status=answer&limit=200&cursor=42',
+            'GET /messaging/groups/cid-1/assistant/escalations',
+            'POST /messaging/groups/cid-1/assistant/escalations/7/dismiss',
+            'POST /messaging/groups/cid-1/assistant/conflicts/11/resolve',
+        ],
+    );
+    assert.equal('data' in calls[4], false, 'DELETE knowledge must omit data');
+    assert.equal('data' in calls[7], false, 'dismiss escalation must omit data');
+    assert.deepEqual(calls[1].data, { mode: 'mention_only' });
+    assert.deepEqual(calls[8].data, { action: 'choose_item', winning_item_id: 4 });
+    for (const index of [0, 5, 6]) {
+        assert.equal(calls[index].retryOnNetworkError, false);
+        assert.equal(typeof calls[index].timeoutMs, 'number');
+        assert.ok(calls[index].timeoutMs > 0 && calls[index].timeoutMs <= 5000);
+    }
 });

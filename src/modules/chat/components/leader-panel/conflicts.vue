@@ -1,28 +1,21 @@
 <script setup lang="ts">
-import { reactive } from 'vue';
-import type { ConflictOption, OpenQuestion } from '../../models/chat.types';
+import type {
+  ConflictOption,
+  OpenQuestion,
+  ResolveConflictInput,
+} from '../../models/chat.types';
 import { formatShortDate } from '../../utils/chat-time';
 
-defineProps<{
+const props = defineProps<{
   conflicts: OpenQuestion[];
   busy?: boolean;
 }>();
 
 const emit = defineEmits<{
-  (event: 'resolve', question: OpenQuestion, optionId: string, postClarification: boolean): void;
+  (event: 'resolve', question: OpenQuestion, input: ResolveConflictInput): void;
   (event: 'update-activity', question: OpenQuestion): void;
   (event: 'jump', question: OpenQuestion): void;
 }>();
-
-const clarify = reactive<Record<string, boolean>>({});
-
-function isClarify(questionId: string): boolean {
-  return clarify[questionId] === true;
-}
-
-function toggleClarify(questionId: string) {
-  clarify[questionId] = !clarify[questionId];
-}
 
 function kindLabel(question: OpenQuestion): string {
   return question.conflictDetails?.kind === 'leader-vs-core'
@@ -39,8 +32,28 @@ function optionTitle(option: ConflictOption): string {
   return option.label;
 }
 
+function coreButtonLabel(question: OpenQuestion): string {
+  const value = question.conflictDetails?.coreValue?.trim();
+  return value ? `Keep activity page (${value})` : 'Keep activity page';
+}
+
+function isInactive(option: ConflictOption): boolean {
+  return option.isActive === false;
+}
+
+function resolveCore(question: OpenQuestion) {
+  if (props.busy) return;
+  emit('resolve', question, { action: 'confirm_core' });
+}
+
 function resolve(question: OpenQuestion, option: ConflictOption) {
-  emit('resolve', question, option.id, isClarify(question.id));
+  if (props.busy || isInactive(option)) return;
+  emit('resolve', question, { action: 'choose_item', winningItemId: option.id });
+}
+
+function updateActivity(question: OpenQuestion) {
+  if (props.busy) return;
+  emit('update-activity', question);
 }
 </script>
 
@@ -75,20 +88,19 @@ function resolve(question: OpenQuestion, option: ConflictOption) {
       <template v-if="question.conflictDetails?.kind === 'leader-vs-core'">
         <view class="conflict-actions">
           <view
-            class="conflict-btn conflict-btn--primary"
-            @click="
-              emit(
-                'resolve',
-                question,
-                question.conflictDetails.options.find((item) => item.id === 'core')?.id ??
-                  'core',
-                false,
-              )
-            "
+            :class="[
+              'conflict-btn',
+              'conflict-btn--primary',
+              { 'conflict-btn--disabled': busy },
+            ]"
+            @click="resolveCore(question)"
           >
-            <text>Keep activity page ({{ question.conflictDetails.coreValue }})</text>
+            <text>{{ coreButtonLabel(question) }}</text>
           </view>
-          <view class="conflict-btn conflict-btn--ghost" @click="emit('update-activity', question)">
+          <view
+            :class="['conflict-btn', 'conflict-btn--ghost', { 'conflict-btn--disabled': busy }]"
+            @click="updateActivity(question)"
+          >
             <text>Update activity</text>
           </view>
         </view>
@@ -99,21 +111,29 @@ function resolve(question: OpenQuestion, option: ConflictOption) {
           <view
             v-for="option in question.conflictDetails?.options ?? []"
             :key="option.id"
-            class="conflict-option"
+            :class="[
+              'conflict-option',
+              {
+                'conflict-option--inactive': isInactive(option),
+                'conflict-option--disabled': busy,
+              },
+            ]"
             @click="resolve(question, option)"
           >
             <view class="conflict-option-head">
-              <text class="conflict-option-label">{{ optionTitle(option) }}</text>
-              <text class="conflict-option-pick">Keep this</text>
+              <view class="conflict-option-label-row">
+                <text class="conflict-option-label">{{ optionTitle(option) }}</text>
+                <text v-if="option.isLocal === false" class="conflict-option-foreign">
+                  From another org group
+                </text>
+              </view>
+              <text v-if="isInactive(option)" class="conflict-option-inactive-label">
+                Inactive
+              </text>
+              <text v-else class="conflict-option-pick">Keep this</text>
             </view>
             <text class="conflict-option-value">{{ option.value }}</text>
           </view>
-        </view>
-        <view class="conflict-toggle-row" @click="toggleClarify(question.id)">
-          <view :class="['conflict-check', { 'conflict-check--on': isClarify(question.id) }]">
-            <text v-if="isClarify(question.id)" class="conflict-check-mark">✓</text>
-          </view>
-          <text class="conflict-toggle-label">Post clarification in chat</text>
         </view>
       </template>
 
@@ -275,6 +295,16 @@ function resolve(question: OpenQuestion, option: ConflictOption) {
   background: #fef3c7;
 }
 
+.conflict-option--inactive,
+.conflict-option--disabled {
+  opacity: 0.55;
+}
+
+.conflict-option--inactive:active,
+.conflict-option--disabled:active {
+  background: #ffffff;
+}
+
 .conflict-option-head {
   display: flex;
   align-items: center;
@@ -282,10 +312,33 @@ function resolve(question: OpenQuestion, option: ConflictOption) {
   gap: 10rpx;
 }
 
+.conflict-option-label-row {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
 .conflict-option-label {
   font-size: 20rpx;
   font-weight: 800;
   color: #92400e;
+}
+
+.conflict-option-foreign {
+  padding: 2rpx 8rpx;
+  border-radius: 6rpx;
+  background: #f4f4f5;
+  color: #71717a;
+  font-size: 15rpx;
+  font-weight: 700;
+}
+
+.conflict-option-inactive-label {
+  font-size: 18rpx;
+  font-weight: 800;
+  color: #71717a;
 }
 
 .conflict-option-pick {
@@ -329,39 +382,8 @@ function resolve(question: OpenQuestion, option: ConflictOption) {
   color: #92400e;
 }
 
-.conflict-toggle-row {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
-  padding-top: 2rpx;
-}
-
-.conflict-check {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 30rpx;
-  height: 30rpx;
-  border-radius: 8rpx;
-  border: 2rpx solid #d6c8ae;
-  background: #ffffff;
-  box-sizing: border-box;
-}
-
-.conflict-check--on {
-  background: #5b4bd6;
-  border-color: #5b4bd6;
-}
-
-.conflict-check-mark {
-  font-size: 18rpx;
-  font-weight: 800;
-  color: #ffffff;
-}
-
-.conflict-toggle-label {
-  font-size: 20rpx;
-  color: #52525b;
+.conflict-btn--disabled {
+  opacity: 0.55;
 }
 
 .conflict-link {

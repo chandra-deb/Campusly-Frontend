@@ -26,7 +26,9 @@ const filtered = computed(() => {
   const seen = new Set<string>();
   return props.members
     .filter((member) => {
-      if (!props.showAssistant && member.isAgent) return false;
+      // The dedicated assistant row above owns the agent entry; hide the raw
+      // agent member so paused/off agents cannot be mentioned through it.
+      if (member.isAgent) return false;
       if (seen.has(member.name)) return false;
       seen.add(member.name);
       return !query || member.name.toLowerCase().includes(query);

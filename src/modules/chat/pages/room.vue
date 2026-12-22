@@ -7,6 +7,7 @@ import type {
   ChatConversation,
   ChatMessage,
   ChatRoom,
+  KnowledgeItem,
   LeaderNotification,
 } from '../models/chat.types';
 import { getChatRepository } from '../data/chat.repository';
@@ -70,6 +71,7 @@ const recallingId = ref('');
 const actionOpenedAt = ref(0);
 
 const RECALL_WINDOW_MS = 30_000;
+const KNOWLEDGE_REFRESH_DELAYS_MS = [2500, 6000];
 
 let unsubscribe: (() => void) | null = null;
 let highlightTimer: ReturnType<typeof setTimeout> | null = null;
@@ -84,8 +86,15 @@ let loadGeneration = 0;
 let activeRoomId = '';
 let enteringRoomId = '';
 let metaReloadTimer: ReturnType<typeof setTimeout> | null = null;
+let assistantReloadTimer: ReturnType<typeof setTimeout> | null = null;
+let knowledgeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let knowledgeRefreshAttempt = 0;
+let knowledgeRefreshTargetId = '';
+let knowledgeRefreshExpect: 'present' | 'absent' = 'present';
+let assistantRefreshSeq = 0;
 let metaReloadInFlight = false;
 let metaReloadQueued = false;
+const undoingKnowledgeIds = new Set<string>();
 
 const viewer = computed(() => room.value?.viewer ?? session.viewer.value);
 const conversation = computed(() => room.value?.conversation ?? null);
@@ -205,16 +214,17 @@ const headerSubtitle = computed(() => {
   const memberLabel = `${conversation.value.memberCount} ${
     conversation.value.memberCount === 1 ? 'member' : 'members'
   }`;
-  if (!isMock) return memberLabel;
+  if (room.value?.assistantUnavailable) return memberLabel;
   const suffix = assistantPaused.value && pausedLabel.value ? ` until ${pausedLabel.value}` : '';
   return `${memberLabel} · ${assistantModeLabel.value}${suffix}`;
 });
 
 const noticeKind = computed<'none' | 'paused' | 'off' | 'no-activities'>(() => {
   if (!group.value || isDirect.value) return 'none';
+  if (room.value?.assistantUnavailable) return 'none';
   if (assistantMode.value === 'off') return 'off';
   if (assistantPaused.value) return 'paused';
-  if (!group.value.activityIds.length) return 'no-activities';
+  if (isMock && !group.value.activityIds.length) return 'no-activities';
   return 'none';
 });
 
@@ -301,9 +311,15 @@ const replyMap = computed(() => {
 });
 
 const knowledgeByMessage = computed(() => {
-  const map = new Map<string, string>();
+  const map = new Map<string, KnowledgeItem[]>();
   for (const item of room.value?.knowledge ?? []) {
-    if (item.sourceMessageId) map.set(item.sourceMessageId, item.id);
+    if (!item.sourceMessageId) continue;
+    const existing = map.get(item.sourceMessageId);
+    if (existing) {
+      existing.push(item);
+    } else {
+      map.set(item.sourceMessageId, [item]);
+    }
   }
   return map;
 });
@@ -451,6 +467,17 @@ function applyRecall(incoming: ChatMessage) {
   if (replyTo.value && messageMatches(replyTo.value, incoming)) {
     replyTo.value = null;
   }
+  if (room.value) {
+    const remaining = (room.value.knowledge ?? []).filter(
+      (item) => item.sourceMessageId !== incoming.id,
+    );
+    if (remaining.length !== (room.value.knowledge ?? []).length) {
+      room.value = { ...room.value, knowledge: remaining };
+    }
+  }
+  // Invalidate any assistant refresh already in flight so it cannot restore the
+  // stale pre-redaction item after this tombstone handler ran.
+  assistantRefreshSeq += 1;
 }
 
 async function markReadIfVisible() {
@@ -629,6 +656,130 @@ function scheduleRoomMetaReload() {
   }, 180);
 }
 
+function clearKnowledgeRefreshTimer() {
+  if (knowledgeRefreshTimer) {
+    clearTimeout(knowledgeRefreshTimer);
+    knowledgeRefreshTimer = null;
+  }
+  knowledgeRefreshAttempt = 0;
+  knowledgeRefreshTargetId = '';
+  knowledgeRefreshExpect = 'present';
+}
+
+function clearAssistantReloadTimer() {
+  if (assistantReloadTimer) {
+    clearTimeout(assistantReloadTimer);
+    assistantReloadTimer = null;
+  }
+}
+
+function cancelPendingReloads() {
+  if (metaReloadTimer) {
+    clearTimeout(metaReloadTimer);
+    metaReloadTimer = null;
+  }
+  clearAssistantReloadTimer();
+  clearKnowledgeRefreshTimer();
+}
+
+function scheduleAssistantReload(delayMs = 120) {
+  if (!conversationId.value || !room.value) return;
+  clearAssistantReloadTimer();
+  assistantReloadTimer = setTimeout(() => {
+    assistantReloadTimer = null;
+    void reloadRoomAssistant();
+  }, delayMs);
+}
+
+function scheduleNextKnowledgeRefresh() {
+  const delay = KNOWLEDGE_REFRESH_DELAYS_MS[knowledgeRefreshAttempt];
+  if (delay === undefined) {
+    knowledgeRefreshTimer = null;
+    return;
+  }
+  knowledgeRefreshAttempt += 1;
+  knowledgeRefreshTimer = setTimeout(() => {
+    knowledgeRefreshTimer = null;
+    void runKnowledgeRefreshAttempt();
+  }, delay);
+}
+
+function scheduleKnowledgeRefresh(
+  targetMessageId = '',
+  expect: 'present' | 'absent' = 'present',
+) {
+  if (!isLeader.value || isDirect.value) return;
+  if (knowledgeRefreshTimer) {
+    clearTimeout(knowledgeRefreshTimer);
+    knowledgeRefreshTimer = null;
+  }
+  knowledgeRefreshAttempt = 0;
+  knowledgeRefreshTargetId = targetMessageId;
+  knowledgeRefreshExpect = expect;
+  scheduleNextKnowledgeRefresh();
+}
+
+async function runKnowledgeRefreshAttempt() {
+  const id = conversationId.value;
+  if (!id || !room.value) return;
+  const targetId = knowledgeRefreshTargetId;
+  const expect = knowledgeRefreshExpect;
+  await reloadRoomAssistant();
+  if (id !== conversationId.value || !room.value) return;
+  const targetPresent =
+    Boolean(targetId) &&
+    (room.value.knowledge ?? []).some((item) => item.sourceMessageId === targetId);
+  const satisfied =
+    Boolean(targetId) && (expect === 'absent' ? !targetPresent : targetPresent);
+  if (satisfied) {
+    clearKnowledgeRefreshTimer();
+    return;
+  }
+  if (knowledgeRefreshAttempt < KNOWLEDGE_REFRESH_DELAYS_MS.length) {
+    scheduleNextKnowledgeRefresh();
+  }
+}
+
+async function reloadRoomAssistant() {
+  if (!conversationId.value || !room.value) return;
+  const id = conversationId.value;
+  const generation = loadGeneration;
+  const seq = ++assistantRefreshSeq;
+  try {
+    const state = await repo.refreshRoomAssistant(id);
+    if (
+      seq !== assistantRefreshSeq ||
+      id !== conversationId.value ||
+      generation !== loadGeneration ||
+      !room.value
+    ) {
+      return;
+    }
+    const current = room.value;
+    room.value = {
+      ...current,
+      conversation: {
+        ...current.conversation,
+        assistantMode: state.assistantMode,
+        assistantPaused: state.assistantPaused,
+      },
+      group: current.group
+        ? {
+            ...current.group,
+            assistant: {
+              mode: state.assistantMode,
+              pausedUntil: state.pausedUntil,
+            },
+          }
+        : null,
+      knowledge: state.knowledge,
+      assistantUnavailable: state.assistantUnavailable,
+    };
+  } catch {
+    // Assistant refresh is best-effort; keep the last known room state.
+  }
+}
+
 async function reloadRoomMetadata() {
   if (!conversationId.value || !room.value) return;
   if (metaReloadInFlight) {
@@ -649,6 +800,7 @@ async function reloadRoomMetadata() {
           group: data.group,
           activities: data.activities,
           knowledge: data.knowledge,
+          assistantUnavailable: data.assistantUnavailable,
           viewerStatuses: data.viewerStatuses,
           viewer: data.viewer,
         }
@@ -739,6 +891,7 @@ async function dispatchMessage(text: string, replyToId?: string, options: { manu
     ) {
       postSendPrompt.value = message;
     }
+    if (!isMock) scheduleKnowledgeRefresh(message.id);
     await nextTick();
     scrollToLatest();
   } catch (error) {
@@ -946,18 +1099,111 @@ async function dismissNotification(notification: LeaderNotification) {
   }
 }
 
+function readErrorInfo(error: unknown): { code: string; status: number } {
+  if (!error || typeof error !== 'object') return { code: '', status: 0 };
+  const record = error as Record<string, unknown>;
+  const data =
+    record.data && typeof record.data === 'object'
+      ? (record.data as Record<string, unknown>)
+      : null;
+  const dataCode =
+    data && typeof data.code === 'string'
+      ? data.code
+      : data && typeof data.error === 'string'
+        ? data.error
+        : '';
+  const code = typeof record.code === 'string' ? record.code : dataCode;
+  const status =
+    typeof record.statusCode === 'number'
+      ? record.statusCode
+      : typeof record.status === 'number'
+        ? record.status
+        : 0;
+  return { code, status };
+}
+
+function assistantErrorTitle(error: unknown, fallback: string): string {
+  const { code, status } = readErrorInfo(error);
+  if (status === 503 || code === 'group_not_found') {
+    return 'Assistant is temporarily unavailable';
+  }
+  if (status === 403 || code === 'forbidden') {
+    return 'Only group leaders can change assistant settings';
+  }
+  if (error instanceof Error && error.message && error.message !== 'Request failed') {
+    return error.message;
+  }
+  return fallback;
+}
+
 async function undoKnowledge(message: ChatMessage) {
-  const knowledgeId = knowledgeByMessage.value.get(message.id);
-  if (!knowledgeId) return;
+  if (undoingKnowledgeIds.has(message.id)) return;
+  const items = knowledgeByMessage.value.get(message.id) ?? [];
+  if (!items.length) return;
+  undoingKnowledgeIds.add(message.id);
   try {
-    await repo.removeKnowledge(conversationId.value, knowledgeId);
-    await load(true);
-    uni.showToast({ title: 'Removed from what the assistant knows', icon: 'none' });
-  } catch (error) {
-    uni.showToast({
-      title: error instanceof Error ? error.message : 'Could not remove that knowledge',
-      icon: 'none',
-    });
+    const removedIds = new Set<string>();
+    let removedCount = 0;
+    let inactiveCount = 0;
+    let notFoundCount = 0;
+    let firstError: unknown = null;
+    const results = await Promise.allSettled(
+      items.map((item) => repo.removeKnowledge(conversationId.value, item.id)),
+    );
+    for (let i = 0; i < results.length; i += 1) {
+      const result = results[i];
+      const item = items[i];
+      if (!result || !item) continue;
+      if (result.status === 'fulfilled') {
+        removedIds.add(item.id);
+        removedCount += 1;
+        continue;
+      }
+      const { code } = readErrorInfo(result.reason);
+      if (code === 'knowledge_inactive') {
+        removedIds.add(item.id);
+        inactiveCount += 1;
+      } else if (code === 'knowledge_not_found') {
+        removedIds.add(item.id);
+        notFoundCount += 1;
+      } else if (!firstError) {
+        firstError = result.reason;
+      }
+    }
+    if (removedIds.size > 0 && room.value) {
+      room.value = {
+        ...room.value,
+        knowledge: (room.value.knowledge ?? []).filter(
+          (item) => !removedIds.has(item.id),
+        ),
+      };
+    }
+    if (removedIds.size > 0) {
+      cancelPendingReloads();
+      await reloadRoomAssistant();
+    }
+    if (firstError) {
+      uni.showToast({
+        title: assistantErrorTitle(firstError, 'Could not remove that knowledge'),
+        icon: 'none',
+      });
+    } else if (removedCount > 0 && inactiveCount > 0) {
+      uni.showToast({
+        title: 'Removed; another item was already updated in the Leader Panel',
+        icon: 'none',
+      });
+    } else if (removedCount > 0) {
+      uni.showToast({ title: 'Removed from what the assistant knows', icon: 'none' });
+    } else if (inactiveCount > 0) {
+      uni.showToast({
+        title: 'This item was already updated in the Leader Panel',
+        icon: 'none',
+      });
+    } else if (notFoundCount > 0) {
+      uni.showToast({ title: 'This item is no longer available', icon: 'none' });
+    }
+  } finally {
+    undoingKnowledgeIds.delete(message.id);
   }
 }
 
@@ -989,11 +1235,12 @@ function closeActivitySheet() {
 async function resumeAssistant() {
   try {
     await repo.updateAssistantSettings(conversationId.value, { pausedUntil: null });
-    await load(true);
+    cancelPendingReloads();
+    await reloadRoomAssistant();
     uni.showToast({ title: 'Assistant resumed', icon: 'success' });
   } catch (error) {
     uni.showToast({
-      title: error instanceof Error ? error.message : 'Could not resume the assistant',
+      title: assistantErrorTitle(error, 'Could not resume the assistant'),
       icon: 'none',
     });
   }
@@ -1040,15 +1287,32 @@ function subscribe() {
       return;
     }
     if (event.type === 'conversation-changed') {
-      if (event.conversationId === conversationId.value && isMock) {
+      if (event.conversationId !== conversationId.value) return;
+      if (isMock) {
         void refreshNotifications();
         scheduleRoomMetaReload();
+        return;
+      }
+      if (event.reason === 'read-ack') return;
+      if (event.reason === 'assistant') {
+        scheduleAssistantReload();
       }
       return;
     }
     if (event.conversationId !== conversationId.value) return;
     if (event.type === 'message') {
       upsert(event.message);
+      if (
+        !isMock &&
+        isLeader.value &&
+        event.message.senderKind === 'human' &&
+        members.value.some(
+          (member) =>
+            member.id === event.message.senderId && member.role === 'leader',
+        )
+      ) {
+        scheduleKnowledgeRefresh(event.message.id);
+      }
       if (event.message.senderId !== viewer.value.id) {
         if (scrolledUp.value) {
           pendingNew.value += 1;
@@ -1063,6 +1327,11 @@ function subscribe() {
     }
     if (event.type === 'message-recalled') {
       applyRecall(event.message);
+      if (isMock) {
+        scheduleRoomMetaReload();
+      } else {
+        scheduleKnowledgeRefresh(event.message.id, 'absent');
+      }
       return;
     }
     if (event.type === 'room-degraded') {
@@ -1082,6 +1351,8 @@ function subscribe() {
 
 watch(conversationId, (next, previous) => {
   if (!previous || previous === next) return;
+  cancelPendingReloads();
+  assistantRefreshSeq += 1;
   exitActiveRoom();
   room.value = null;
   messages.value = [];
@@ -1118,6 +1389,7 @@ onShow(() => {
 
 function cleanup() {
   loadGeneration += 1;
+  assistantRefreshSeq += 1;
   unsubscribe?.();
   unsubscribe = null;
   if (highlightTimer) {
@@ -1128,10 +1400,8 @@ function cleanup() {
     clearTimeout(pressOpenTimer);
     pressOpenTimer = null;
   }
-  if (metaReloadTimer) {
-    clearTimeout(metaReloadTimer);
-    metaReloadTimer = null;
-  }
+  cancelPendingReloads();
+  undoingKnowledgeIds.clear();
   exitActiveRoom();
 }
 
@@ -1205,8 +1475,7 @@ onUnmounted(() => {
       <up-icon name="arrow-right" size="14" color="#71717a" />
     </view>
 
-    <!-- TODO(F8): restore assistant status banner when AI consumer ships -->
-    <view v-if="isMock && noticeKind !== 'none'" :class="['assistant-notice', `assistant-notice--${noticeKind}`]">
+    <view v-if="noticeKind !== 'none'" :class="['assistant-notice', `assistant-notice--${noticeKind}`]">
       <view class="notice-spark">✦</view>
       <text class="notice-text">{{ noticeText }}</text>
       <view v-if="noticeKind === 'paused' && isLeader" class="notice-resume" @click.stop="resumeAssistant">
@@ -1306,7 +1575,11 @@ onUnmounted(() => {
                 :highlight="highlightId === item.message.id"
                 :show-sender="!isDirect"
                 :sender-role="item.senderRole"
-                :remembered="isMock && isLeader && knowledgeByMessage.has(item.message.id)"
+                :remembered="
+                  isLeader &&
+                  !room?.assistantUnavailable &&
+                  knowledgeByMessage.has(item.message.id)
+                "
                 @jump="jumpToMessage"
                 @undo-knowledge="undoKnowledge"
               />
@@ -1409,7 +1682,11 @@ onUnmounted(() => {
       :draft-state="draftState"
       :draft-source-label="draftSource"
       :members="members"
-      :assistant-enabled="isMock ? assistantActive : hasAgentMember"
+      :assistant-enabled="
+        isMock
+          ? assistantActive
+          : hasAgentMember && !room?.assistantUnavailable && assistantActive
+      "
       :show-assistant="isMock || hasAgentMember"
       :is-direct="isDirect"
       :allow-mentions="!isDirect"

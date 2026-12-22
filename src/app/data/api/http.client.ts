@@ -14,6 +14,8 @@ export interface RequestOptions {
     skipAuth?: boolean;
     retryOnUnauthorized?: boolean;
     retryOnNetworkError?: boolean;
+    /** Optional per-request timeout override in milliseconds. */
+    timeoutMs?: number;
 }
 
 const IDEMPOTENT_METHODS = new Set<string>(['GET', 'HEAD']);
@@ -73,7 +75,7 @@ function requestOnce<T>(options: RequestOptions, token?: string): Promise<HttpRe
             url: toAbsoluteUrl(options.url),
             method,
             data: options.data,
-            timeout: API_CONFIG.REQUEST_TIMEOUT_MS,
+            timeout: options.timeoutMs ?? API_CONFIG.REQUEST_TIMEOUT_MS,
             // Android dual-stack campus/mobile networks often stall or abort on IPv6 DNS
             // lookups before falling back; preferring IPv4 prevents intermittent statusCode:-1 drops.
             firstIpv4: true,
