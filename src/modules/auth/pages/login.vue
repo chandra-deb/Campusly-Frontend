@@ -24,7 +24,8 @@ function extractStudentIdFromEmail(email: string): string {
 }
 
 function toStudentEmail(id: string): string {
-  return `${id.trim()}@nuist.edu.cn`;
+  const value = id.trim();
+  return value.includes('@') ? value : `${value}@nuist.edu.cn`;
 }
 
 onLoad((query) => {
@@ -75,8 +76,8 @@ async function submitLogin() {
 
   try {
     const id = studentId.value.trim();
-    if (!/^\d+$/.test(id)) {
-      errorMessage.value = 'Please enter a valid student ID';
+    if (!id) {
+      errorMessage.value = 'Please enter your student ID';
       errorField.value = 'studentId';
       return;
     }
@@ -108,7 +109,6 @@ async function submitLogin() {
       v-model="studentId"
       placeholder="Enter your student ID"
       type="text"
-      inputType="number"
       clearable
       border="surround"
     />
