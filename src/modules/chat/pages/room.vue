@@ -71,6 +71,7 @@ const recallingId = ref('');
 const actionOpenedAt = ref(0);
 
 const RECALL_WINDOW_MS = 30_000;
+const KNOWLEDGE_REFRESH_DELAYS_MS = [2500, 6000];
 
 let unsubscribe: (() => void) | null = null;
 let highlightTimer: ReturnType<typeof setTimeout> | null = null;
@@ -85,9 +86,14 @@ let loadGeneration = 0;
 let activeRoomId = '';
 let enteringRoomId = '';
 let metaReloadTimer: ReturnType<typeof setTimeout> | null = null;
+let assistantReloadTimer: ReturnType<typeof setTimeout> | null = null;
 let knowledgeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let knowledgeRefreshAttempt = 0;
+let knowledgeRefreshTargetId = '';
+let assistantRefreshSeq = 0;
 let metaReloadInFlight = false;
 let metaReloadQueued = false;
+const undoingKnowledgeIds = new Set<string>();
 
 const viewer = computed(() => room.value?.viewer ?? session.viewer.value);
 const conversation = computed(() => room.value?.conversation ?? null);
@@ -646,13 +652,120 @@ function scheduleRoomMetaReload() {
   }, 180);
 }
 
-function scheduleKnowledgeRefresh(delayMs = 1400) {
-  if (!isLeader.value || isDirect.value) return;
-  if (knowledgeRefreshTimer) clearTimeout(knowledgeRefreshTimer);
+function clearKnowledgeRefreshTimer() {
+  if (knowledgeRefreshTimer) {
+    clearTimeout(knowledgeRefreshTimer);
+    knowledgeRefreshTimer = null;
+  }
+  knowledgeRefreshAttempt = 0;
+  knowledgeRefreshTargetId = '';
+}
+
+function clearAssistantReloadTimer() {
+  if (assistantReloadTimer) {
+    clearTimeout(assistantReloadTimer);
+    assistantReloadTimer = null;
+  }
+}
+
+function cancelPendingReloads() {
+  if (metaReloadTimer) {
+    clearTimeout(metaReloadTimer);
+    metaReloadTimer = null;
+  }
+  clearAssistantReloadTimer();
+  clearKnowledgeRefreshTimer();
+}
+
+function scheduleAssistantReload(delayMs = 120) {
+  if (!conversationId.value || !room.value) return;
+  clearAssistantReloadTimer();
+  assistantReloadTimer = setTimeout(() => {
+    assistantReloadTimer = null;
+    void reloadRoomAssistant();
+  }, delayMs);
+}
+
+function scheduleNextKnowledgeRefresh() {
+  const delay = KNOWLEDGE_REFRESH_DELAYS_MS[knowledgeRefreshAttempt];
+  if (delay === undefined) {
+    knowledgeRefreshTimer = null;
+    return;
+  }
+  knowledgeRefreshAttempt += 1;
   knowledgeRefreshTimer = setTimeout(() => {
     knowledgeRefreshTimer = null;
-    void reloadRoomMetadata();
-  }, delayMs);
+    void runKnowledgeRefreshAttempt();
+  }, delay);
+}
+
+function scheduleKnowledgeRefresh(targetMessageId = '') {
+  if (!isLeader.value || isDirect.value) return;
+  if (knowledgeRefreshTimer) {
+    clearTimeout(knowledgeRefreshTimer);
+    knowledgeRefreshTimer = null;
+  }
+  knowledgeRefreshAttempt = 0;
+  knowledgeRefreshTargetId = targetMessageId;
+  scheduleNextKnowledgeRefresh();
+}
+
+async function runKnowledgeRefreshAttempt() {
+  const id = conversationId.value;
+  if (!id || !room.value) return;
+  const targetId = knowledgeRefreshTargetId;
+  await reloadRoomAssistant();
+  if (id !== conversationId.value || !room.value) return;
+  if (
+    targetId &&
+    (room.value.knowledge ?? []).some((item) => item.sourceMessageId === targetId)
+  ) {
+    clearKnowledgeRefreshTimer();
+    return;
+  }
+  if (knowledgeRefreshAttempt < KNOWLEDGE_REFRESH_DELAYS_MS.length) {
+    scheduleNextKnowledgeRefresh();
+  }
+}
+
+async function reloadRoomAssistant() {
+  if (!conversationId.value || !room.value) return;
+  const id = conversationId.value;
+  const generation = loadGeneration;
+  const seq = ++assistantRefreshSeq;
+  try {
+    const state = await repo.refreshRoomAssistant(id);
+    if (
+      seq !== assistantRefreshSeq ||
+      id !== conversationId.value ||
+      generation !== loadGeneration ||
+      !room.value
+    ) {
+      return;
+    }
+    const current = room.value;
+    room.value = {
+      ...current,
+      conversation: {
+        ...current.conversation,
+        assistantMode: state.assistantMode,
+        assistantPaused: state.assistantPaused,
+      },
+      group: current.group
+        ? {
+            ...current.group,
+            assistant: {
+              mode: state.assistantMode,
+              pausedUntil: state.pausedUntil,
+            },
+          }
+        : null,
+      knowledge: state.knowledge,
+      assistantUnavailable: state.assistantUnavailable,
+    };
+  } catch {
+    // Assistant refresh is best-effort; keep the last known room state.
+  }
 }
 
 async function reloadRoomMetadata() {
@@ -766,7 +879,7 @@ async function dispatchMessage(text: string, replyToId?: string, options: { manu
     ) {
       postSendPrompt.value = message;
     }
-    if (!isMock) scheduleKnowledgeRefresh();
+    if (!isMock) scheduleKnowledgeRefresh(message.id);
     await nextTick();
     scrollToLatest();
   } catch (error) {
@@ -997,51 +1110,86 @@ function readErrorInfo(error: unknown): { code: string; status: number } {
   return { code, status };
 }
 
+function assistantErrorTitle(error: unknown, fallback: string): string {
+  const { code, status } = readErrorInfo(error);
+  if (status === 503) return 'Assistant is temporarily unavailable';
+  if (status === 403 || code === 'forbidden') {
+    return 'Only group leaders can change assistant settings';
+  }
+  if (error instanceof Error && error.message && error.message !== 'Request failed') {
+    return error.message;
+  }
+  return fallback;
+}
+
 async function undoKnowledge(message: ChatMessage) {
+  if (undoingKnowledgeIds.has(message.id)) return;
   const items = knowledgeByMessage.value.get(message.id) ?? [];
   if (!items.length) return;
-  const removedIds = new Set<string>();
-  let firstError: unknown = null;
-  const results = await Promise.allSettled(
-    items.map((item) => repo.removeKnowledge(conversationId.value, item.id)),
-  );
-  for (let i = 0; i < results.length; i += 1) {
-    const result = results[i];
-    const item = items[i];
-    if (!result || !item) continue;
-    if (result.status === 'fulfilled') {
-      removedIds.add(item.id);
-      continue;
+  undoingKnowledgeIds.add(message.id);
+  try {
+    const removedIds = new Set<string>();
+    let removedCount = 0;
+    let inactiveCount = 0;
+    let notFoundCount = 0;
+    let firstError: unknown = null;
+    const results = await Promise.allSettled(
+      items.map((item) => repo.removeKnowledge(conversationId.value, item.id)),
+    );
+    for (let i = 0; i < results.length; i += 1) {
+      const result = results[i];
+      const item = items[i];
+      if (!result || !item) continue;
+      if (result.status === 'fulfilled') {
+        removedIds.add(item.id);
+        removedCount += 1;
+        continue;
+      }
+      const { code } = readErrorInfo(result.reason);
+      if (code === 'knowledge_inactive') {
+        removedIds.add(item.id);
+        inactiveCount += 1;
+      } else if (code === 'knowledge_not_found') {
+        removedIds.add(item.id);
+        notFoundCount += 1;
+      } else if (!firstError) {
+        firstError = result.reason;
+      }
     }
-    const { code, status } = readErrorInfo(result.reason);
-    if (
-      code === 'knowledge_inactive' ||
-      code === 'knowledge_not_found' ||
-      status === 404 ||
-      status === 409
-    ) {
-      removedIds.add(item.id);
-    } else if (!firstError) {
-      firstError = result.reason;
+    if (removedIds.size > 0 && room.value) {
+      room.value = {
+        ...room.value,
+        knowledge: (room.value.knowledge ?? []).filter(
+          (item) => !removedIds.has(item.id),
+        ),
+      };
     }
-  }
-  if (removedIds.size > 0 && room.value) {
-    room.value = {
-      ...room.value,
-      knowledge: (room.value.knowledge ?? []).filter((item) => !removedIds.has(item.id)),
-    };
-  }
-  await reloadRoomMetadata();
-  if (firstError) {
-    uni.showToast({
-      title:
-        firstError instanceof Error
-          ? firstError.message
-          : 'Could not remove that knowledge',
-      icon: 'none',
-    });
-  } else {
-    uni.showToast({ title: 'Removed from what the assistant knows', icon: 'none' });
+    if (removedIds.size > 0) {
+      cancelPendingReloads();
+      await reloadRoomAssistant();
+    }
+    if (firstError) {
+      uni.showToast({
+        title: assistantErrorTitle(firstError, 'Could not remove that knowledge'),
+        icon: 'none',
+      });
+    } else if (removedCount > 0 && inactiveCount > 0) {
+      uni.showToast({
+        title: 'Removed; another item was already updated in the Leader Panel',
+        icon: 'none',
+      });
+    } else if (removedCount > 0) {
+      uni.showToast({ title: 'Removed from what the assistant knows', icon: 'none' });
+    } else if (inactiveCount > 0) {
+      uni.showToast({
+        title: 'This item was already updated in the Leader Panel',
+        icon: 'none',
+      });
+    } else if (notFoundCount > 0) {
+      uni.showToast({ title: 'This item is no longer available', icon: 'none' });
+    }
+  } finally {
+    undoingKnowledgeIds.delete(message.id);
   }
 }
 
@@ -1073,19 +1221,14 @@ function closeActivitySheet() {
 async function resumeAssistant() {
   try {
     await repo.updateAssistantSettings(conversationId.value, { pausedUntil: null });
-    await load(true);
+    cancelPendingReloads();
+    await reloadRoomAssistant();
     uni.showToast({ title: 'Assistant resumed', icon: 'success' });
   } catch (error) {
-    const { code, status } = readErrorInfo(error);
-    const title =
-      status === 503
-        ? 'Assistant is temporarily unavailable'
-        : status === 403 || code === 'forbidden'
-          ? 'Only group leaders can change assistant settings'
-          : error instanceof Error
-            ? error.message
-            : 'Could not resume the assistant';
-    uni.showToast({ title, icon: 'none' });
+    uni.showToast({
+      title: assistantErrorTitle(error, 'Could not resume the assistant'),
+      icon: 'none',
+    });
   }
 }
 
@@ -1130,15 +1273,32 @@ function subscribe() {
       return;
     }
     if (event.type === 'conversation-changed') {
-      if (event.conversationId === conversationId.value) {
-        if (isMock) void refreshNotifications();
+      if (event.conversationId !== conversationId.value) return;
+      if (isMock) {
+        void refreshNotifications();
         scheduleRoomMetaReload();
+        return;
+      }
+      if (event.reason === 'read-ack') return;
+      if (event.reason === 'assistant') {
+        scheduleAssistantReload();
       }
       return;
     }
     if (event.conversationId !== conversationId.value) return;
     if (event.type === 'message') {
       upsert(event.message);
+      if (
+        !isMock &&
+        isLeader.value &&
+        event.message.senderKind === 'human' &&
+        members.value.some(
+          (member) =>
+            member.id === event.message.senderId && member.role === 'leader',
+        )
+      ) {
+        scheduleKnowledgeRefresh(event.message.id);
+      }
       if (event.message.senderId !== viewer.value.id) {
         if (scrolledUp.value) {
           pendingNew.value += 1;
@@ -1153,7 +1313,11 @@ function subscribe() {
     }
     if (event.type === 'message-recalled') {
       applyRecall(event.message);
-      scheduleRoomMetaReload();
+      if (isMock) {
+        scheduleRoomMetaReload();
+      } else {
+        scheduleKnowledgeRefresh(event.message.id);
+      }
       return;
     }
     if (event.type === 'room-degraded') {
@@ -1173,6 +1337,8 @@ function subscribe() {
 
 watch(conversationId, (next, previous) => {
   if (!previous || previous === next) return;
+  cancelPendingReloads();
+  assistantRefreshSeq += 1;
   exitActiveRoom();
   room.value = null;
   messages.value = [];
@@ -1209,6 +1375,7 @@ onShow(() => {
 
 function cleanup() {
   loadGeneration += 1;
+  assistantRefreshSeq += 1;
   unsubscribe?.();
   unsubscribe = null;
   if (highlightTimer) {
@@ -1219,14 +1386,8 @@ function cleanup() {
     clearTimeout(pressOpenTimer);
     pressOpenTimer = null;
   }
-  if (metaReloadTimer) {
-    clearTimeout(metaReloadTimer);
-    metaReloadTimer = null;
-  }
-  if (knowledgeRefreshTimer) {
-    clearTimeout(knowledgeRefreshTimer);
-    knowledgeRefreshTimer = null;
-  }
+  cancelPendingReloads();
+  undoingKnowledgeIds.clear();
   exitActiveRoom();
 }
 
@@ -1507,7 +1668,11 @@ onUnmounted(() => {
       :draft-state="draftState"
       :draft-source-label="draftSource"
       :members="members"
-      :assistant-enabled="isMock ? assistantActive : hasAgentMember"
+      :assistant-enabled="
+        isMock
+          ? assistantActive
+          : hasAgentMember && !room?.assistantUnavailable && assistantActive
+      "
       :show-assistant="isMock || hasAgentMember"
       :is-direct="isDirect"
       :allow-mentions="!isDirect"
