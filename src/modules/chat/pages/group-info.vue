@@ -251,6 +251,9 @@ function mapAssistantError(error: unknown): AssistantErrorMapping | null {
   if (status === 403 || code === 'forbidden') {
     return { message: 'Only group leaders can change assistant settings', refresh: true };
   }
+  if (code === 'group_not_found') {
+    return { message: 'Assistant is temporarily unavailable', refresh: true };
+  }
   if (status === 503) {
     return { message: 'Assistant is temporarily unavailable', refresh: false };
   }

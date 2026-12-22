@@ -2479,6 +2479,49 @@ test('M2 hung Core assistant reads are time-bounded and never block getRoom', as
     await repo.dispose();
 });
 
+test('M2 principal lookup timeout falls back to role names without marking the assistant unavailable', async () => {
+    const { core, repo } = createApiRepoFixture({ assistantReadTimeoutMs: 40 });
+    await repo.getRoom(CONV_GROUP);
+    core.assistantKnowledge.push(
+        makeWireKnowledgeItem({
+            id: 91,
+            topic: 'parking',
+            statement: 'Lot C is free.',
+            author_sub: 'user-unknown-author',
+        }),
+    );
+    core.api.resolveMessagingPrincipals = () => new Promise(() => {});
+    const startedAt = Date.now();
+    const room = await repo.getRoom(CONV_GROUP);
+    const elapsedMs = Date.now() - startedAt;
+    assert.ok(elapsedMs < 500, `getRoom resolved in ${elapsedMs}ms despite hung principal lookup`);
+    assert.equal(room.assistantUnavailable, false);
+    assert.equal(room.knowledge.length, 1);
+    assert.equal(room.knowledge[0].authorName, 'Organizer');
+    await repo.dispose();
+});
+
+test('M2 assistant hydration shares one timeout budget across settings and principal lookup', async () => {
+    const { core, repo } = createApiRepoFixture({ assistantReadTimeoutMs: 40 });
+    await repo.getRoom(CONV_GROUP);
+    core.assistantKnowledge.push(
+        makeWireKnowledgeItem({
+            id: 92,
+            topic: 'parking',
+            statement: 'Lot C is free.',
+            author_sub: 'user-unknown-author',
+        }),
+    );
+    core.api.getAssistantSettings = () => new Promise(() => {});
+    core.api.resolveMessagingPrincipals = () => new Promise(() => {});
+    const startedAt = Date.now();
+    const room = await repo.getRoom(CONV_GROUP);
+    const elapsedMs = Date.now() - startedAt;
+    assert.ok(elapsedMs < 500, `getRoom resolved in ${elapsedMs}ms despite hung settings`);
+    assert.equal(room.assistantUnavailable, true);
+    await repo.dispose();
+});
+
 test('chat.api wraps all assistant routes and omits data on empty-body DELETE/dismiss', async () => {
     const calls = [];
     const apiHarness = harness({

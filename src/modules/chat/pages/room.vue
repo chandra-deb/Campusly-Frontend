@@ -90,6 +90,7 @@ let assistantReloadTimer: ReturnType<typeof setTimeout> | null = null;
 let knowledgeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let knowledgeRefreshAttempt = 0;
 let knowledgeRefreshTargetId = '';
+let knowledgeRefreshExpect: 'present' | 'absent' = 'present';
 let assistantRefreshSeq = 0;
 let metaReloadInFlight = false;
 let metaReloadQueued = false;
@@ -474,6 +475,9 @@ function applyRecall(incoming: ChatMessage) {
       room.value = { ...room.value, knowledge: remaining };
     }
   }
+  // Invalidate any assistant refresh already in flight so it cannot restore the
+  // stale pre-redaction item after this tombstone handler ran.
+  assistantRefreshSeq += 1;
 }
 
 async function markReadIfVisible() {
@@ -659,6 +663,7 @@ function clearKnowledgeRefreshTimer() {
   }
   knowledgeRefreshAttempt = 0;
   knowledgeRefreshTargetId = '';
+  knowledgeRefreshExpect = 'present';
 }
 
 function clearAssistantReloadTimer() {
@@ -699,7 +704,10 @@ function scheduleNextKnowledgeRefresh() {
   }, delay);
 }
 
-function scheduleKnowledgeRefresh(targetMessageId = '') {
+function scheduleKnowledgeRefresh(
+  targetMessageId = '',
+  expect: 'present' | 'absent' = 'present',
+) {
   if (!isLeader.value || isDirect.value) return;
   if (knowledgeRefreshTimer) {
     clearTimeout(knowledgeRefreshTimer);
@@ -707,6 +715,7 @@ function scheduleKnowledgeRefresh(targetMessageId = '') {
   }
   knowledgeRefreshAttempt = 0;
   knowledgeRefreshTargetId = targetMessageId;
+  knowledgeRefreshExpect = expect;
   scheduleNextKnowledgeRefresh();
 }
 
@@ -714,12 +723,15 @@ async function runKnowledgeRefreshAttempt() {
   const id = conversationId.value;
   if (!id || !room.value) return;
   const targetId = knowledgeRefreshTargetId;
+  const expect = knowledgeRefreshExpect;
   await reloadRoomAssistant();
   if (id !== conversationId.value || !room.value) return;
-  if (
-    targetId &&
-    (room.value.knowledge ?? []).some((item) => item.sourceMessageId === targetId)
-  ) {
+  const targetPresent =
+    Boolean(targetId) &&
+    (room.value.knowledge ?? []).some((item) => item.sourceMessageId === targetId);
+  const satisfied =
+    Boolean(targetId) && (expect === 'absent' ? !targetPresent : targetPresent);
+  if (satisfied) {
     clearKnowledgeRefreshTimer();
     return;
   }
@@ -1112,7 +1124,9 @@ function readErrorInfo(error: unknown): { code: string; status: number } {
 
 function assistantErrorTitle(error: unknown, fallback: string): string {
   const { code, status } = readErrorInfo(error);
-  if (status === 503) return 'Assistant is temporarily unavailable';
+  if (status === 503 || code === 'group_not_found') {
+    return 'Assistant is temporarily unavailable';
+  }
   if (status === 403 || code === 'forbidden') {
     return 'Only group leaders can change assistant settings';
   }
@@ -1316,7 +1330,7 @@ function subscribe() {
       if (isMock) {
         scheduleRoomMetaReload();
       } else {
-        scheduleKnowledgeRefresh(event.message.id);
+        scheduleKnowledgeRefresh(event.message.id, 'absent');
       }
       return;
     }

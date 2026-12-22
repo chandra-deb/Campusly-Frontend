@@ -548,6 +548,20 @@ export class MockChatRepository implements ChatRepository {
         target.text = '';
         target.mentions = [];
         delete target.replyToId;
+        this.state.knowledge = this.state.knowledge.filter(
+            (item) =>
+                item.conversationId !== conversationId ||
+                item.sourceMessageId !== messageId,
+        );
+        this.state.openQuestions = this.state.openQuestions.filter((question) => {
+            if (question.conversationId !== conversationId || question.status !== 'open') {
+                return true;
+            }
+            if (question.questionMessageId === messageId) return false;
+            if (question.kind !== 'conflict') return true;
+            const options = question.conflictDetails?.options ?? [];
+            return !options.some((option) => option.messageId === messageId);
+        });
         this.save();
         const snapshot = clone(target);
         this.emit({ type: 'message-recalled', conversationId, message: snapshot });

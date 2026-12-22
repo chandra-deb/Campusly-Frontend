@@ -376,6 +376,55 @@ test('one-tap leader-vs-Core resolution keeps the activity page authoritative', 
   assert.match(reply.reply.text, /Innovation Hall B201/);
 });
 
+test('recalling a leader message retracts knowledge and open questions derived from it', async () => {
+  const repo = makeRepo();
+  await repo.setViewerRole('leader');
+  const message = await repo.sendMessage({
+    conversationId: 'g-code-sprint',
+    text: 'Lunch is provided every day.',
+  });
+  await repo.settle();
+  const learned = await repo.getRoom('g-code-sprint');
+  assert.ok(
+    learned.knowledge.some((item) => item.sourceMessageId === message.id),
+    'the leader statement is learned',
+  );
+
+  await repo.recallMessage('g-code-sprint', message.id);
+  const afterRecall = await repo.getRoom('g-code-sprint');
+  assert.equal(
+    afterRecall.knowledge.some((item) => item.sourceMessageId === message.id),
+    false,
+    'recalled knowledge is retracted from the room',
+  );
+  const detail = await repo.getGroupDetail('g-code-sprint');
+  assert.equal(
+    detail.knowledge.some((item) => item.sourceMessageId === message.id),
+    false,
+    'recalled knowledge is retracted from the leader panel',
+  );
+});
+
+test('recalling a message that opened a conflict closes that conflict', async () => {
+  const repo = makeRepo();
+  await repo.setViewerRole('leader');
+  const message = await repo.sendMessage({
+    conversationId: 'g-finals',
+    text: 'The finals schedule starts at 9 AM.',
+  });
+  await repo.settle();
+  let detail = await repo.getGroupDetail('g-finals');
+  assert.ok(detail.conflicts.some((item) => item.questionMessageId === message.id));
+
+  await repo.recallMessage('g-finals', message.id);
+  detail = await repo.getGroupDetail('g-finals');
+  assert.equal(
+    detail.conflicts.some((item) => item.questionMessageId === message.id),
+    false,
+    'the retracted conflict leaves the leader panel',
+  );
+});
+
 test('leaders can add, edit and remove clean knowledge', async () => {
   const repo = makeRepo();
   await repo.setViewerRole('leader');

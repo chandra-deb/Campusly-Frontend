@@ -988,14 +988,18 @@ export class ApiChatRepository implements ChatRepository {
         }
     }
 
-    private withAssistantReadTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
+    private withAssistantReadTimeout<T>(
+        promise: Promise<T>,
+        label: string,
+        timeoutMs: number = this.assistantReadTimeoutMs,
+    ): Promise<T> {
         return new Promise<T>((resolve, reject) => {
             let settled = false;
             const timer = setTimeout(() => {
                 if (settled) return;
                 settled = true;
                 reject(new Error(`Assistant read timed out (${label})`));
-            }, this.assistantReadTimeoutMs);
+            }, Math.max(1, timeoutMs));
             promise.then(
                 (value) => {
                     if (settled) return;
@@ -1095,13 +1099,17 @@ export class ApiChatRepository implements ChatRepository {
                     const rawItem = rawItems[i];
                     if (rawItem?.author_sub) authorIds.push(rawItem.author_sub);
                 }
-                try {
-                    await this.withAssistantReadTimeout(
-                        this.enrichAssistantPrincipals(ctx, authorIds),
-                        'principals',
-                    );
-                } catch {
-                    assistantUnavailable = true;
+                const remainingMs = deadlineMs - Date.now();
+                if (remainingMs > 0) {
+                    try {
+                        await this.withAssistantReadTimeout(
+                            this.enrichAssistantPrincipals(ctx, authorIds),
+                            'principals',
+                            remainingMs,
+                        );
+                    } catch {
+                        // Display names are best-effort; keep the loaded assistant data usable.
+                    }
                 }
                 if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
                     throw new DisposedError('Chat session was reset');
@@ -2617,13 +2625,17 @@ export class ApiChatRepository implements ChatRepository {
                 if (item?.author_sub) principalIds.push(item.author_sub);
             }
         }
-        try {
-            await this.withAssistantReadTimeout(
-                this.enrichAssistantPrincipals(ctx, principalIds),
-                'principals',
-            );
-        } catch {
-            assistantUnavailable = true;
+        const remainingMs = deadlineMs - Date.now();
+        if (remainingMs > 0) {
+            try {
+                await this.withAssistantReadTimeout(
+                    this.enrichAssistantPrincipals(ctx, principalIds),
+                    'principals',
+                    remainingMs,
+                );
+            } catch {
+                // Display names are best-effort; keep the loaded assistant data usable.
+            }
         }
         if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
             throw new DisposedError('Chat session was reset');
