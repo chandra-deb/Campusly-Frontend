@@ -42,11 +42,16 @@ import type {
     AssistantQuestionEscalationResponse,
     AssistantSettingsResponse,
     CreateAssistantKnowledgeRequest,
+    CreateMessagingGroupInput,
+    EligibleActivityResponse,
+    EnableAssistantRequest,
+    LinkedActivitySummaryResponse,
     MessagingGroupDetailResponse,
     MessagingPrincipalProfile,
     ResolveConflictRequest,
     UpdateAssistantKnowledgeRequest,
     UpdateAssistantSettingsRequest,
+    ViewerActivityStatusResponse,
 } from '../../models/chat.models';
 import type {
     ActivityGroupPreview,
@@ -73,6 +78,7 @@ import type {
     ConflictOption,
     CreateGroupInput,
     DraftReply,
+    EnableAssistantInput,
     KnowledgeInput,
     KnowledgeItem,
     LeaderNotification,
@@ -83,6 +89,7 @@ import type {
     RoomAssistantState,
     SendMessageInput,
     SenderKind,
+    ViewerActivityStatus,
 } from '../../models/chat.types';
 
 const NEGATIVE_CACHE_TTL_MS = 5 * 60_000;
@@ -99,6 +106,123 @@ function normalizeAssistantTopic(topic: string | undefined, statement: string): 
     const firstLine = statement.trim().split(/\r?\n/)[0] ?? '';
     const collapsed = firstLine.replace(/\s+/g, ' ').trim();
     return (collapsed.slice(0, 60) || 'group note').trim();
+}
+
+const ACTIVITY_DATE_MONTHS = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+];
+
+function parseDateMs(value: string | null | undefined): number | null {
+    if (!value) return null;
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? ms : null;
+}
+
+function formatActivityDay(ms: number): string {
+    const date = new Date(ms);
+    return `${date.getUTCDate()} ${ACTIVITY_DATE_MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+}
+
+function formatActivityDateLabel(
+    startDate?: string | null,
+    endDate?: string | null,
+): string {
+    const start = parseDateMs(startDate);
+    const end = parseDateMs(endDate);
+    if (start === null && end === null) return 'Date to be announced';
+    if (start === null) return formatActivityDay(end as number);
+    if (end === null) return formatActivityDay(start);
+    if (start === end) return formatActivityDay(start);
+    const startDateObj = new Date(start);
+    const endDateObj = new Date(end);
+    if (
+        startDateObj.getUTCFullYear() === endDateObj.getUTCFullYear() &&
+        startDateObj.getUTCMonth() === endDateObj.getUTCMonth() &&
+        startDateObj.getUTCDate() === endDateObj.getUTCDate()
+    ) {
+        return formatActivityDay(start);
+    }
+    if (
+        startDateObj.getUTCFullYear() === endDateObj.getUTCFullYear() &&
+        startDateObj.getUTCMonth() === endDateObj.getUTCMonth()
+    ) {
+        return `${startDateObj.getUTCDate()}–${endDateObj.getUTCDate()} ${
+            ACTIVITY_DATE_MONTHS[startDateObj.getUTCMonth()]
+        } ${startDateObj.getUTCFullYear()}`;
+    }
+    if (startDateObj.getUTCFullYear() === endDateObj.getUTCFullYear()) {
+        return `${startDateObj.getUTCDate()} ${
+            ACTIVITY_DATE_MONTHS[startDateObj.getUTCMonth()]
+        } – ${endDateObj.getUTCDate()} ${
+            ACTIVITY_DATE_MONTHS[endDateObj.getUTCMonth()]
+        } ${startDateObj.getUTCFullYear()}`;
+    }
+    return `${formatActivityDay(start)} – ${formatActivityDay(end)}`;
+}
+
+function formatRegistrationCloseLabel(value?: string | null): string | undefined {
+    const ms = parseDateMs(value);
+    if (ms === null) return undefined;
+    const date = new Date(ms);
+    return `Registration closes ${date.getUTCDate()} ${ACTIVITY_DATE_MONTHS[date.getUTCMonth()]}`;
+}
+
+function mapActivityStatus(status: string | null | undefined): ChatActivity['status'] {
+    if (
+        status === 'DRAFT' ||
+        status === 'PUBLISHED' ||
+        status === 'ACTIVE' ||
+        status === 'COMPLETED'
+    ) {
+        return status;
+    }
+    return 'PUBLISHED';
+}
+
+function mapLinkedActivitySummary(raw: LinkedActivitySummaryResponse): ChatActivity {
+    const dateLabel = formatActivityDateLabel(raw.start_date, raw.end_date);
+    const venue = (raw.venue ?? '').trim() || 'TBD';
+    const registrationCloseLabel = formatRegistrationCloseLabel(raw.registration_close);
+    return {
+        id: raw.id,
+        orgId: `org-${raw.org_id}`,
+        title: raw.title,
+        status: mapActivityStatus(raw.status),
+        description: '',
+        dateLabel,
+        venue,
+        ...(registrationCloseLabel ? { registrationCloseLabel } : {}),
+        publicFacts: [dateLabel, venue],
+        editableBy: [],
+    };
+}
+
+function mapEligibleActivity(raw: EligibleActivityResponse): ChatActivity {
+    const base = mapLinkedActivitySummary(raw);
+    return {
+        ...base,
+        description: (raw.description ?? '').trim(),
+    };
+}
+
+function mapViewerActivityStatus(raw: ViewerActivityStatusResponse): ViewerActivityStatus {
+    return {
+        activityId: raw.activity_id,
+        kind: raw.kind,
+        label: raw.label,
+        detail: raw.detail,
+    };
 }
 
 export interface ApiChatRepositoryOptions {
@@ -166,6 +290,8 @@ interface ActiveUserChatContext {
     lastInboxByRoom: Map<string, InboxConversation>;
     membersByRoom: Map<string, Map<string, ChatMember>>;
     groupMetaCache: Map<string, CachedGroupMeta>;
+    /** Last known `assistant_enabled` per group, hydrated from Core group detail. */
+    groupAssistantEnabled: Map<string, boolean>;
     knownDirectIds: Set<string>;
     principalCache: Map<string, CachedPrincipal>;
 }
@@ -643,6 +769,7 @@ export class ApiChatRepository implements ChatRepository {
             lastInboxByRoom: new Map(),
             membersByRoom: new Map(),
             groupMetaCache: new Map(),
+            groupAssistantEnabled: new Map(),
             knownDirectIds: new Set(),
             principalCache: new Map(),
         };
@@ -1054,6 +1181,24 @@ export class ApiChatRepository implements ChatRepository {
             }
         }
         return items;
+    }
+
+    private async fetchGroupCoreDetail(
+        conversationId: string,
+        options: { bounded?: boolean } = {},
+    ): Promise<{ detail: MessagingGroupDetailResponse | null; unavailable: boolean }> {
+        try {
+            const pending = this.coreApi.getMessagingGroupDetail(conversationId);
+            const detail = options.bounded
+                ? await this.withAssistantReadTimeout(pending, 'group-detail')
+                : await pending;
+            return { detail, unavailable: false };
+        } catch (error) {
+            if (isHttpStatus(error, 404)) {
+                return { detail: null, unavailable: false };
+            }
+            return { detail: null, unavailable: true };
+        }
     }
 
     private async hydrateRoomAssistant(
@@ -1807,6 +1952,22 @@ export class ApiChatRepository implements ChatRepository {
             ctx.knownDirectIds.add(conversationId);
         }
 
+        const coreDetailResult =
+            kind === 'group'
+                ? await this.fetchGroupCoreDetail(conversationId, { bounded: true })
+                : { detail: null as MessagingGroupDetailResponse | null, unavailable: false };
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset');
+        }
+        const coreDetail = coreDetailResult.detail;
+        const coveredActivities = (coreDetail?.linked_activities ?? []).map((activity) =>
+            mapLinkedActivitySummary(activity),
+        );
+        const assistantEnabled = coreDetail?.assistant_enabled === true;
+        if (coreDetail) {
+            ctx.groupAssistantEnabled.set(conversationId, assistantEnabled);
+        }
+
         const peerId =
             kind === 'direct'
                 ? inbox?.peer
@@ -1850,7 +2011,7 @@ export class ApiChatRepository implements ChatRepository {
             isLeader: viewerIsManager,
             isAdmin: viewerIsManager,
             memberCount: kind === 'direct' ? 2 : members.length,
-            activityTitles: [],
+            activityTitles: coveredActivities.map((activity) => activity.title),
             peerId,
             openQuestionCount: 0,
         };
@@ -1859,43 +2020,67 @@ export class ApiChatRepository implements ChatRepository {
             kind === 'group'
                 ? {
                       id: conversationId,
-                      orgId: '',
+                      orgId:
+                          coreDetail?.org_id !== null && coreDetail?.org_id !== undefined
+                              ? `org-${coreDetail.org_id}`
+                              : '',
+                      orgNumericId: coreDetail?.org_id ?? null,
+                      orgName: coreDetail?.org_name ?? null,
                       name: groupMeta?.name ?? 'Group',
                       description: groupMeta?.description ?? '',
                       memberCount: members.length,
                       members,
                       leaderIds,
                       adminIds,
-                      activityIds: [],
+                      activityIds: coveredActivities.map((activity) => activity.id),
                       assistant: { mode: 'off', pausedUntil: null },
+                      assistantEnabled,
                       inviteToken: '',
                       createdAt: groupMeta?.createdAt ?? inbox?.created_at ?? '',
                   }
                 : null;
 
         let knowledge: KnowledgeItem[] = [];
-        let assistantUnavailable = false;
+        let assistantUnavailable = coreDetailResult.unavailable;
+        let viewerStatuses: ViewerActivityStatus[] = [];
         if (kind === 'group') {
-            const hydration = await this.hydrateRoomAssistant(
-                ctx,
-                conversationId,
-                viewerIsManager,
-            );
-            if (hydration.settings) {
-                this.applyAssistantSettings(hydration.settings, conversation, group);
+            const viewerStatusesPromise =
+                coveredActivities.length > 0
+                    ? this.withAssistantReadTimeout(
+                          this.coreApi.getGroupViewerStatuses(conversationId),
+                          'viewer-statuses',
+                      )
+                          .then((res) =>
+                              (res.statuses ?? []).map(mapViewerActivityStatus),
+                          )
+                          .catch((): ViewerActivityStatus[] => [])
+                    : Promise.resolve<ViewerActivityStatus[]>([]);
+            if (assistantEnabled) {
+                const hydration = await this.hydrateRoomAssistant(
+                    ctx,
+                    conversationId,
+                    viewerIsManager,
+                );
+                if (hydration.settings) {
+                    this.applyAssistantSettings(hydration.settings, conversation, group);
+                }
+                knowledge = hydration.knowledge;
+                assistantUnavailable = assistantUnavailable || hydration.unavailable;
             }
-            knowledge = hydration.knowledge;
-            assistantUnavailable = hydration.unavailable;
+            viewerStatuses = await viewerStatusesPromise;
+            if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+                throw new DisposedError('Chat session was reset');
+            }
         }
 
         return {
             conversation,
             group,
             messages,
-            activities: [],
+            activities: coveredActivities,
             knowledge,
             assistantUnavailable,
-            viewerStatuses: [],
+            viewerStatuses,
             viewer: this.getViewer(),
         };
     }
@@ -1919,6 +2104,34 @@ export class ApiChatRepository implements ChatRepository {
         const viewerMember = roomMembers?.get(ctx.userId);
         const isLeader =
             inbox?.role === 'manager' || viewerMember?.role === 'leader';
+        let assistantEnabled = ctx.groupAssistantEnabled.get(conversationId);
+        if (assistantEnabled === undefined) {
+            const result = await this.fetchGroupCoreDetail(conversationId, { bounded: true });
+            if (result.detail) {
+                assistantEnabled = result.detail.assistant_enabled === true;
+                ctx.groupAssistantEnabled.set(conversationId, assistantEnabled);
+            } else if (result.unavailable) {
+                return {
+                    assistantMode: 'off',
+                    assistantPaused: false,
+                    pausedUntil: null,
+                    knowledge: [],
+                    assistantUnavailable: true,
+                };
+            } else {
+                assistantEnabled = false;
+                ctx.groupAssistantEnabled.set(conversationId, false);
+            }
+        }
+        if (!assistantEnabled) {
+            return {
+                assistantMode: 'off',
+                assistantPaused: false,
+                pausedUntil: null,
+                knowledge: [],
+                assistantUnavailable: false,
+            };
+        }
         const hydration = await this.hydrateRoomAssistant(ctx, conversationId, isLeader);
         if (!hydration.settings) {
             return {
@@ -2429,11 +2642,36 @@ export class ApiChatRepository implements ChatRepository {
             input.clientKey && input.clientKey.trim().length > 0
                 ? input.clientKey.trim()
                 : newClientKey('grp');
-        const created = await this.coreApi.createMessagingGroup({
+        const activityIds: number[] = [];
+        if (Array.isArray(input.activityIds)) {
+            for (let i = 0; i < input.activityIds.length; i += 1) {
+                const aid = input.activityIds[i];
+                if (aid !== undefined && Number.isSafeInteger(aid) && aid > 0 && !activityIds.includes(aid)) {
+                    activityIds.push(aid);
+                }
+            }
+        }
+        const wantsAssistant = input.enableAssistant === true;
+        const payload: CreateMessagingGroupInput = {
             name,
             description: input.description.trim(),
             client_key: clientKey,
-        });
+        };
+        if (input.orgId !== undefined) {
+            payload.org_id = input.orgId;
+        }
+        if (activityIds.length > 0) {
+            payload.activity_ids = activityIds;
+        }
+        if (wantsAssistant) {
+            payload.enable_assistant = true;
+            if (input.assistantMode !== undefined) {
+                payload.assistant_mode = input.assistantMode;
+            }
+        } else if (activityIds.length > 0) {
+            payload.enable_assistant = false;
+        }
+        const created = await this.coreApi.createMessagingGroup(payload);
 
         ctx.groupMetaCache.set(created.conversation_id, {
             conversationId: created.conversation_id,
@@ -2441,6 +2679,8 @@ export class ApiChatRepository implements ChatRepository {
             description: created.description ?? '',
             createdAt: created.created_at,
         });
+        const assistantEnabled = created.assistant_enabled === true;
+        ctx.groupAssistantEnabled.set(created.conversation_id, assistantEnabled);
         this.persistUserCache(ctx);
         this.emit({ type: 'conversation-changed', conversationId: created.conversation_id });
 
@@ -2453,7 +2693,7 @@ export class ApiChatRepository implements ChatRepository {
             lastMessageAt: created.created_at,
             lastMessageSenderId: null,
             unreadCount: 0,
-            assistantMode: 'off',
+            assistantMode: assistantEnabled ? (input.assistantMode ?? 'auto') : 'off',
             assistantPaused: false,
             isLeader: true,
             isAdmin: true,
@@ -2468,18 +2708,22 @@ export class ApiChatRepository implements ChatRepository {
         const ctx = this.requireActiveContext();
         const session = await this.ensureSession(ctx);
 
-        const [engineMembers, coreDetail] = await Promise.all([
+        const [engineMembers, coreDetailResult] = await Promise.all([
             this.listAllEngineMembers(session, conversationId),
-            this.coreApi
-                .getMessagingGroupDetail(conversationId)
-                .catch((): MessagingGroupDetailResponse | null => null),
+            this.fetchGroupCoreDetail(conversationId),
         ]);
 
         if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
             throw new DisposedError('Chat session was reset');
         }
 
+        const coreDetail = coreDetailResult.detail;
+        const coveredActivities = (coreDetail?.linked_activities ?? []).map((activity) =>
+            mapLinkedActivitySummary(activity),
+        );
+        const assistantEnabled = coreDetail?.assistant_enabled === true;
         if (coreDetail) {
+            ctx.groupAssistantEnabled.set(conversationId, assistantEnabled);
             ctx.groupMetaCache.set(conversationId, {
                 conversationId,
                 name: coreDetail.name,
@@ -2517,15 +2761,21 @@ export class ApiChatRepository implements ChatRepository {
 
         const group: ChatGroup = {
             id: conversationId,
-            orgId: '',
+            orgId:
+                coreDetail?.org_id !== null && coreDetail?.org_id !== undefined
+                    ? `org-${coreDetail.org_id}`
+                    : '',
+            orgNumericId: coreDetail?.org_id ?? null,
+            orgName: coreDetail?.org_name ?? null,
             name,
             description,
             memberCount,
             members,
             leaderIds,
             adminIds,
-            activityIds: [],
+            activityIds: coveredActivities.map((activity) => activity.id),
             assistant: { mode: 'off', pausedUntil: null },
+            assistantEnabled,
             inviteToken: coreDetail?.active_invite?.code ?? '',
             inviteMaxUses: coreDetail?.active_invite?.max_uses ?? null,
             inviteUseCount: coreDetail?.active_invite?.use_count ?? 0,
@@ -2552,45 +2802,59 @@ export class ApiChatRepository implements ChatRepository {
             isLeader: isManager,
             isAdmin: isManager,
             memberCount,
-            activityTitles: [],
+            activityTitles: coveredActivities.map((activity) => activity.title),
             peerId: null,
             openQuestionCount: 0,
         };
 
-        let assistantUnavailable = false;
+        let assistantUnavailable = coreDetailResult.unavailable;
         let knowledgeRaw: AssistantKnowledgeItemResponse[] = [];
         let escalationsRaw: AssistantEscalationsResponse | null = null;
+        let linkableActivities: ChatActivity[] = [];
         const deadlineMs = Date.now() + this.assistantReadTimeoutMs;
-        const settingsPromise = this.withAssistantReadTimeout(
-            this.coreApi.getAssistantSettings(conversationId),
-            'settings',
-        );
-        const knowledgePromise = isManager
+        const settingsPromise: Promise<AssistantSettingsResponse | null> = assistantEnabled
             ? this.withAssistantReadTimeout(
-                  this.fetchAllAssistantKnowledge(ctx, conversationId, deadlineMs),
-                  'knowledge',
+                  this.coreApi.getAssistantSettings(conversationId),
+                  'settings',
               )
-            : Promise.resolve<AssistantKnowledgeItemResponse[] | null>(null);
-        const escalationsPromise = isManager
+            : Promise.resolve(null);
+        const knowledgePromise: Promise<AssistantKnowledgeItemResponse[] | null> =
+            assistantEnabled && isManager
+                ? this.withAssistantReadTimeout(
+                      this.fetchAllAssistantKnowledge(ctx, conversationId, deadlineMs),
+                      'knowledge',
+                  )
+                : Promise.resolve(null);
+        const escalationsPromise: Promise<AssistantEscalationsResponse | null> =
+            assistantEnabled && isManager
+                ? this.withAssistantReadTimeout(
+                      this.coreApi.listAssistantEscalations(conversationId, { status: 'open' }),
+                      'escalations',
+                  )
+                : Promise.resolve(null);
+        const linkablePromise: Promise<ChatActivity[]> = isManager
             ? this.withAssistantReadTimeout(
-                  this.coreApi.listAssistantEscalations(conversationId, { status: 'open' }),
-                  'escalations',
-              )
-            : Promise.resolve<AssistantEscalationsResponse | null>(null);
-        const [settingsResult, knowledgeResult, escalationsResult] = await Promise.allSettled([
-            settingsPromise,
-            knowledgePromise,
-            escalationsPromise,
-        ]);
+                  this.listEditableActivities(),
+                  'eligible-activities',
+                  Math.max(1, deadlineMs - Date.now()),
+              ).catch((): ChatActivity[] => [])
+            : Promise.resolve([]);
+        const [settingsResult, knowledgeResult, escalationsResult, linkableResult] =
+            await Promise.allSettled([
+                settingsPromise,
+                knowledgePromise,
+                escalationsPromise,
+                linkablePromise,
+            ]);
         if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
             throw new DisposedError('Chat session was reset');
         }
-        if (settingsResult.status === 'fulfilled') {
+        if (settingsResult.status === 'fulfilled' && settingsResult.value !== null) {
             this.applyAssistantSettings(settingsResult.value, conversation, group);
-        } else {
+        } else if (settingsResult.status === 'rejected') {
             assistantUnavailable = true;
         }
-        if (isManager) {
+        if (isManager && assistantEnabled) {
             if (knowledgeResult.status === 'fulfilled' && knowledgeResult.value !== null) {
                 knowledgeRaw = knowledgeResult.value;
             } else if (knowledgeResult.status === 'rejected') {
@@ -2604,6 +2868,15 @@ export class ApiChatRepository implements ChatRepository {
             } else if (escalationsResult.status === 'rejected') {
                 assistantUnavailable = true;
             }
+        }
+        if (linkableResult.status === 'fulfilled') {
+            const orgKey =
+                group.orgNumericId !== null && group.orgNumericId !== undefined
+                    ? `org-${group.orgNumericId}`
+                    : null;
+            linkableActivities = linkableResult.value.filter(
+                (activity) => orgKey === null || activity.orgId === orgKey,
+            );
         }
 
         const principalIds: string[] = [];
@@ -2662,12 +2935,12 @@ export class ApiChatRepository implements ChatRepository {
         return {
             conversation,
             group,
-            assistantActivityTitles: [],
-            coveredActivities: [],
+            assistantActivityTitles: coveredActivities.map((activity) => activity.title),
+            coveredActivities,
             knowledge,
             openQuestions,
             conflicts,
-            linkableActivities: [],
+            linkableActivities,
             viewer: this.getViewer(),
             assistantUnavailable,
         };
@@ -2801,16 +3074,28 @@ export class ApiChatRepository implements ChatRepository {
         ctx.seqByIdByRoom.delete(conversationId);
         ctx.idBySeqByRoom.delete(conversationId);
         ctx.lastSeqByRoom.delete(conversationId);
+        ctx.groupAssistantEnabled.delete(conversationId);
         if (evictGroupMeta) {
             ctx.groupMetaCache.delete(conversationId);
         }
     }
 
-    // --- Non-engine AI / leader-panel / activity methods (graceful no-ops for F7.2b) ---
+    // --- Non-engine AI / leader-panel / activity methods ---
 
     async listEditableActivities(): Promise<ChatActivity[]> {
-        // TODO(F8): Wire activity-linked group assistant APIs when durable AI consumer lands.
-        return [];
+        try {
+            const res = await this.coreApi.listAssistantEligibleActivities();
+            return (res.activities ?? []).map(mapEligibleActivity);
+        } catch (error) {
+            if (
+                isHttpStatus(error, 404) ||
+                isHttpStatus(error, 501) ||
+                isHttpStatus(error, 503)
+            ) {
+                return [];
+            }
+            throw error;
+        }
     }
 
     async getActivity(_activityId: number): Promise<ChatActivity | null> {
@@ -2848,12 +3133,36 @@ export class ApiChatRepository implements ChatRepository {
         this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
     }
 
-    async linkActivity(_conversationId: string, _activityId: number): Promise<void> {
-        // TODO(F8): Activity linking is decoupled from F7.2b generic messaging groups.
+    async enableAssistant(
+        conversationId: string,
+        input: EnableAssistantInput,
+    ): Promise<void> {
+        const payload: EnableAssistantRequest = {};
+        if (input.orgId !== undefined) {
+            payload.org_id = input.orgId;
+        }
+        if (input.activityIds !== undefined && input.activityIds.length > 0) {
+            payload.activity_ids = input.activityIds;
+        }
+        if (input.mode !== undefined) {
+            payload.mode = input.mode;
+        }
+        const res = await this.coreApi.enableGroupAssistant(conversationId, payload);
+        const ctx = this.activeCtx;
+        if (ctx) {
+            ctx.groupAssistantEnabled.set(conversationId, res.assistant_enabled !== false);
+        }
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
     }
 
-    async unlinkActivity(_conversationId: string, _activityId: number): Promise<void> {
-        // TODO(F8): Activity linking is decoupled from F7.2b generic messaging groups.
+    async linkActivity(conversationId: string, activityId: number): Promise<void> {
+        await this.coreApi.linkGroupActivity(conversationId, { activity_id: activityId });
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
+    }
+
+    async unlinkActivity(conversationId: string, activityId: number): Promise<void> {
+        await this.coreApi.unlinkGroupActivity(conversationId, activityId);
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
     }
 
     async addKnowledge(conversationId: string, input: KnowledgeInput): Promise<void> {
@@ -2971,14 +3280,58 @@ export class ApiChatRepository implements ChatRepository {
         return { text: '', sourceLabel: '' };
     }
 
-    async openActivityGroup(_activityId: number): Promise<ChatConversation | null> {
-        // TODO(F8): Activity-bound groups are decoupled in F7.2b.
-        return null;
+    private async fetchActivityGroups(activityId: number) {
+        try {
+            return await this.coreApi.getActivityGroups(activityId);
+        } catch (error) {
+            if (
+                isHttpStatus(error, 404) ||
+                isHttpStatus(error, 501) ||
+                isHttpStatus(error, 503)
+            ) {
+                return null;
+            }
+            throw error;
+        }
     }
 
-    async getActivityGroupPreview(_activityId: number): Promise<ActivityGroupPreview | null> {
-        // TODO(F8): Activity-bound groups are decoupled in F7.2b.
-        return null;
+    async openActivityGroup(activityId: number): Promise<ChatConversation | null> {
+        const res = await this.fetchActivityGroups(activityId);
+        const first = res?.groups?.[0];
+        if (!res || !first) return null;
+        return {
+            id: first.conversation_id,
+            kind: 'group',
+            title: first.name,
+            subtitle:
+                first.description ||
+                `${first.member_count} member${first.member_count === 1 ? '' : 's'}`,
+            lastMessage: 'No messages yet',
+            lastMessageAt: null,
+            lastMessageSenderId: null,
+            unreadCount: 0,
+            assistantMode: first.assistant_enabled ? 'auto' : 'off',
+            assistantPaused: false,
+            isLeader: false,
+            isAdmin: false,
+            memberCount: first.member_count,
+            activityTitles: res.activity_title ? [res.activity_title] : [],
+            peerId: null,
+            openQuestionCount: 0,
+        };
+    }
+
+    async getActivityGroupPreview(activityId: number): Promise<ActivityGroupPreview | null> {
+        const res = await this.fetchActivityGroups(activityId);
+        const first = res?.groups?.[0];
+        if (!res || !first) return null;
+        return {
+            conversationId: first.conversation_id,
+            title: first.name,
+            memberCount: first.member_count,
+            activityTitle: res.activity_title,
+            assistantMode: first.assistant_enabled ? 'auto' : 'off',
+        };
     }
 
     async createGroupForActivity(

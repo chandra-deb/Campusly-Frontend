@@ -583,6 +583,37 @@ test('only a leader with edit rights can link an activity', async () => {
   );
 });
 
+test('mock repository enables the assistant on an existing group with mode and org guard', async () => {
+  const repo = makeRepo();
+  await repo.setViewerRole('leader');
+  await repo.enableAssistant('g-tech', { activityIds: [101], mode: 'mention_only' });
+  let detail = await repo.getGroupDetail('g-tech');
+  assert.equal(detail.group.assistantEnabled, true);
+  assert.deepEqual(detail.group.activityIds, [101]);
+  assert.equal(detail.group.assistant.mode, 'mention_only');
+
+  await repo.setViewerRole('president');
+  await assert.rejects(
+    () => repo.enableAssistant('g-code-sprint', { activityIds: [101, 103] }),
+    /same organization/,
+  );
+  const unchanged = await repo.getGroupDetail('g-code-sprint');
+  assert.equal(unchanged.group.activityIds.includes(103), false);
+
+  await repo.setViewerRole('leader');
+  const created = await repo.createGroup({
+    name: 'Casual Chat',
+    description: '',
+    activityIds: [],
+  });
+  const before = await repo.getGroupDetail(created.id);
+  assert.equal(before.group.assistantEnabled, false);
+  await repo.enableAssistant(created.id, { activityIds: [101] });
+  const after = await repo.getGroupDetail(created.id);
+  assert.equal(after.group.assistantEnabled, true);
+  assert.deepEqual(after.group.activityIds, [101]);
+});
+
 test('creating a group makes the creator a leader and the invite link joins it', async () => {
   const repo = makeRepo();
   const created = await repo.createGroup({

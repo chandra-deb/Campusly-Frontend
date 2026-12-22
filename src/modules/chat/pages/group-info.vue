@@ -4,13 +4,14 @@ import { onLoad, onShow } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
 import type {
-  AssistantMode,
-  ChatActivity,
-  ChatGroupDetail,
-  ChatMember,
-  KnowledgeItem,
-  OpenQuestion,
-  ResolveConflictInput,
+    AssistantMode,
+    ChatActivity,
+    ChatGroupDetail,
+    ChatMember,
+    EnableAssistantInput,
+    KnowledgeItem,
+    OpenQuestion,
+    ResolveConflictInput,
 } from '../models/chat.types';
 import { getChatRepository } from '../data/chat.repository';
 import { CHAT_DATA_SOURCE } from '../data/chat.config';
@@ -47,6 +48,7 @@ const knowledgeStatement = ref('');
 const knowledgeStatus = ref<'answer' | 'pending'>('answer');
 const knowledgeActivityId = ref<number | null>(null);
 const selectedMember = ref<ChatMember | null>(null);
+const enableSelectedIds = ref<number[]>([]);
 const activeTab = ref<'group' | 'assistant'>('group');
 let loadedOnce = false;
 
@@ -55,6 +57,7 @@ const conversation = computed(() => detail.value?.conversation ?? null);
 const viewer = computed(() => detail.value?.viewer ?? { id: '', name: 'You' });
 const isLeader = computed(() => conversation.value?.isLeader === true);
 const isAdmin = computed(() => conversation.value?.isAdmin === true);
+const assistantEnabled = computed(() => group.value?.assistantEnabled !== false);
 const assistantMode = computed<AssistantMode>(
   () => conversation.value?.assistantMode ?? 'off',
 );
@@ -64,6 +67,35 @@ const coveredActivities = computed<ChatActivity[]>(
   () => detail.value?.coveredActivities ?? [],
 );
 const linkableActivities = computed(() => detail.value?.linkableActivities ?? []);
+const enableCandidates = computed(() =>
+  linkableActivities.value.filter(
+    (activity) => !coveredActivities.value.some((covered) => covered.id === activity.id),
+  ),
+);
+const enableSelectedOrgKey = computed(() => {
+  for (let i = 0; i < enableCandidates.value.length; i += 1) {
+    const activity = enableCandidates.value[i];
+    if (activity && enableSelectedIds.value.includes(activity.id)) {
+      return activity.orgId;
+    }
+  }
+  return '';
+});
+const enableNeedsActivitySelection = computed(
+  () => group.value?.orgNumericId === null || group.value?.orgNumericId === undefined,
+);
+const enableSelectionReady = computed(
+  () => !enableNeedsActivitySelection.value || enableSelectedIds.value.length > 0,
+);
+const canEnableAssistant = computed(
+  () =>
+    isLeader.value &&
+    !assistantEnabled.value &&
+    (linkableActivities.value.length > 0 || group.value?.orgNumericId != null),
+);
+const assistantEnableMuted = computed(
+  () => isLeader.value && !assistantEnabled.value && !canEnableAssistant.value,
+);
 const conflicts = computed(() => detail.value?.conflicts ?? []);
 const openQuestions = computed(() => detail.value?.openQuestions ?? []);
 const assistantUnavailable = computed(() => detail.value?.assistantUnavailable === true);
@@ -217,7 +249,7 @@ interface AssistantErrorMapping {
 }
 
 function mapAssistantError(error: unknown): AssistantErrorMapping | null {
-  const { code, status } = extractErrorInfo(error);
+  const { code, status, message } = extractErrorInfo(error);
   if (code === 'conflict_already_closed') {
     return { message: 'This conflict was already resolved', refresh: true };
   }
@@ -248,8 +280,26 @@ function mapAssistantError(error: unknown): AssistantErrorMapping | null {
   ) {
     return { message: 'Keep the activity page for this conflict', refresh: true };
   }
-  if (status === 403 || code === 'forbidden') {
+  if (status === 409 || code === 'Conflict Error') {
+    if (/organization|org_id|org\b/i.test(message)) {
+      return {
+        message: 'Activities must belong to the same organization',
+        refresh: true,
+      };
+    }
+    return { message: 'That change conflicts with the group’s current setup', refresh: true };
+  }
+  if (status === 403 || code === 'Authorization Error' || code === 'forbidden') {
+    if (/president|creator|edit rights/i.test(message)) {
+      return {
+        message: 'Only an organization president or activity creator can change linked activities',
+        refresh: true,
+      };
+    }
     return { message: 'Only group leaders can change assistant settings', refresh: true };
+  }
+  if (status === 404 || code === 'Not Found') {
+    return { message: 'That group or activity is no longer available', refresh: true };
   }
   if (code === 'group_not_found') {
     return { message: 'Assistant is temporarily unavailable', refresh: true };
@@ -267,6 +317,9 @@ async function load() {
   try {
     detail.value = await repo.getGroupDetail(conversationId.value);
     loadedOnce = true;
+    if (detail.value.group.assistantEnabled !== false) {
+      enableSelectedIds.value = [];
+    }
   } catch (error) {
     errorMessage.value =
       error instanceof Error ? error.message : 'Could not load group info.';
@@ -614,7 +667,7 @@ async function saveKnowledge() {
 }
 
 function linkActivity(activity: ChatActivity) {
-  void runAction(
+  void runAssistantAction(
     () => repo.linkActivity(conversationId.value, activity.id),
     `${activity.title} linked`,
   );
@@ -628,13 +681,52 @@ function unlinkActivity(activity: ChatActivity) {
     confirmColor: '#B91C1C',
     success: (result) => {
       if (result.confirm) {
-        void runAction(
+        void runAssistantAction(
           () => repo.unlinkActivity(conversationId.value, activity.id),
           'Activity unlinked',
         );
       }
     },
   });
+}
+
+function isEnableCandidateDisabled(activity: ChatActivity): boolean {
+  if (enableSelectedIds.value.includes(activity.id)) return false;
+  return (
+    Boolean(enableSelectedOrgKey.value) && activity.orgId !== enableSelectedOrgKey.value
+  );
+}
+
+function toggleEnableActivity(activity: ChatActivity) {
+  if (isEnableCandidateDisabled(activity)) {
+    toast('Same organization only');
+    return;
+  }
+  if (enableSelectedIds.value.includes(activity.id)) {
+    enableSelectedIds.value = enableSelectedIds.value.filter((id) => id !== activity.id);
+  } else {
+    enableSelectedIds.value = [...enableSelectedIds.value, activity.id];
+  }
+}
+
+function enableAssistantForGroup() {
+  if (busy.value || !group.value) return;
+  if (!enableSelectionReady.value) {
+    toast('Pick an activity to enable the assistant');
+    return;
+  }
+  const groupOrgId = group.value.orgNumericId ?? undefined;
+  const activityIds = enableSelectedIds.value.slice();
+  const input: EnableAssistantInput = { mode: 'auto' };
+  if (groupOrgId !== undefined) input.orgId = groupOrgId;
+  if (activityIds.length > 0) input.activityIds = activityIds;
+  void runAssistantAction(
+    async () => {
+      await repo.enableAssistant(conversationId.value, input);
+      enableSelectedIds.value = [];
+    },
+    'Group assistant enabled',
+  );
 }
 
 function setMode(mode: AssistantMode) {
@@ -866,8 +958,7 @@ onShow(() => {
           >Manage</text>
         </view>
 
-        <!-- TODO(F8): restore linked activities section when activity-group coupling returns -->
-        <view v-if="isMock" class="section-card">
+        <view v-if="isMock || coveredActivities.length" class="section-card">
           <view class="section-head">
             <text class="section-title">Activities</text>
             <text class="section-count">{{ coveredActivities.length }}</text>
@@ -885,11 +976,9 @@ onShow(() => {
             <text class="section-empty-title">No activities linked</text>
             <text class="section-empty-text">
               {{
-                !isMock
-                  ? 'Activity linking is coming soon.'
-                  : isLeader
-                    ? 'Open the Assistant tab to link one so the assistant can answer from its details.'
-                    : 'The organizers can link activities here.'
+                isLeader
+                  ? 'Open the Assistant tab to link one so the assistant can answer from its details.'
+                  : 'The organizers can link activities here.'
               }}
             </text>
           </view>
@@ -990,27 +1079,104 @@ onShow(() => {
         </view>
 
         <template v-else>
-          <ConflictsPanel
-            :conflicts="conflicts"
-            :busy="busy"
-            @resolve="resolveConflict"
-            @update-activity="updateActivity"
-            @jump="jumpToQuestion"
-          />
-          <OpenQuestionsPanel
-            :questions="openQuestions"
-            @jump="jumpToQuestion"
-            @dismiss="dismissQuestion"
-          />
-          <KnowledgeList
-            :items="detail.knowledge"
-            @remove="removeKnowledge"
-            @edit="openKnowledgeSheet"
-            @add="openKnowledgeSheet()"
-            @jump="jumpToMessage"
-          />
+          <template v-if="assistantEnabled">
+            <ConflictsPanel
+              :conflicts="conflicts"
+              :busy="busy"
+              @resolve="resolveConflict"
+              @update-activity="updateActivity"
+              @jump="jumpToQuestion"
+            />
+            <OpenQuestionsPanel
+              :questions="openQuestions"
+              @jump="jumpToQuestion"
+              @dismiss="dismissQuestion"
+            />
+            <KnowledgeList
+              :items="detail.knowledge"
+              @remove="removeKnowledge"
+              @edit="openKnowledgeSheet"
+              @add="openKnowledgeSheet()"
+              @jump="jumpToMessage"
+            />
+          </template>
+
+          <view v-else-if="canEnableAssistant" class="enable-assistant-card">
+            <view class="enable-assistant-head">
+              <view class="enable-assistant-mark">✦</view>
+              <view class="enable-assistant-copy">
+                <text class="enable-assistant-title">Enable Group Assistant</text>
+                <text class="enable-assistant-text">
+                  {{
+                    enableNeedsActivitySelection
+                      ? 'Pick the activities this group should cover, then turn on the assistant.'
+                      : `Turn on the assistant for ${group.orgName || 'this organization'} and its linked activities.`
+                  }}
+                </text>
+              </view>
+            </view>
+
+            <view
+              v-if="enableNeedsActivitySelection && enableCandidates.length"
+              class="enable-activity-list"
+            >
+              <view
+                v-for="activity in enableCandidates"
+                :key="activity.id"
+                :class="[
+                  'enable-activity-row',
+                  {
+                    'enable-activity-row--selected': enableSelectedIds.includes(activity.id),
+                    'enable-activity-row--disabled': isEnableCandidateDisabled(activity),
+                  },
+                ]"
+                @click="toggleEnableActivity(activity)"
+              >
+                <view class="enable-activity-icon">◎</view>
+                <view class="enable-activity-copy">
+                  <text class="enable-activity-title">{{ activity.title }}</text>
+                  <text class="enable-activity-meta">{{ activity.dateLabel }} · {{ activity.venue }}</text>
+                </view>
+                <view
+                  :class="[
+                    'enable-activity-check',
+                    { 'enable-activity-check--on': enableSelectedIds.includes(activity.id) },
+                  ]"
+                >
+                  <up-icon
+                    v-if="enableSelectedIds.includes(activity.id)"
+                    name="checkmark"
+                    size="12"
+                    color="#ffffff"
+                  />
+                </view>
+              </view>
+              <text
+                v-if="
+                  enableSelectedIds.length &&
+                  enableCandidates.some((activity) => activity.orgId !== enableSelectedOrgKey)
+                "
+                class="enable-org-hint"
+              >Same organization only</text>
+            </view>
+
+            <button
+              class="enable-assistant-btn"
+              :disabled="busy || !enableSelectionReady"
+              @click="enableAssistantForGroup"
+            >
+              {{ busy ? 'Working…' : 'Enable assistant' }}
+            </button>
+          </view>
+
+          <view v-else-if="assistantEnableMuted" class="enable-assistant-muted">
+            <text class="enable-assistant-muted-text">
+              Only an organization president or activity creator can enable the assistant for a group.
+            </text>
+          </view>
+
           <LinkedActivities
-            v-if="isMock"
+            v-if="isLeader && (coveredActivities.length || linkableActivities.length)"
             :covered="coveredActivities"
             :linkable="linkableActivities"
             :can-manage="isLeader"
@@ -1018,6 +1184,7 @@ onShow(() => {
             @unlink="unlinkActivity"
           />
           <AssistantSettings
+            v-if="assistantEnabled"
             :mode="assistantMode"
             :paused="assistantPaused"
             :paused-label="pausedLabel"
@@ -1496,6 +1663,172 @@ onShow(() => {
   font-size: 20rpx;
   font-weight: 800;
   color: #6d5bd0;
+}
+
+.enable-assistant-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding: 24rpx;
+  border-radius: 24rpx;
+  background: #fbfaff;
+  border: 1rpx solid #ece7ff;
+}
+
+.enable-assistant-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+}
+
+.enable-assistant-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48rpx;
+  height: 48rpx;
+  flex-shrink: 0;
+  border-radius: 16rpx;
+  background: #ede9fe;
+  color: #6d5bd0;
+  font-size: 22rpx;
+}
+
+.enable-assistant-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  min-width: 0;
+}
+
+.enable-assistant-title {
+  font-size: 26rpx;
+  font-weight: 800;
+  color: #3b2f86;
+}
+
+.enable-assistant-text {
+  font-size: 20rpx;
+  line-height: 1.45;
+  color: #5b4bd6;
+}
+
+.enable-activity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.enable-activity-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 14rpx;
+  border-radius: 16rpx;
+  background: #ffffff;
+  border: 1rpx solid #eceef2;
+}
+
+.enable-activity-row--selected {
+  border-color: #d6cdfa;
+  background: #f7f4ff;
+}
+
+.enable-activity-row--disabled {
+  opacity: 0.45;
+}
+
+.enable-activity-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42rpx;
+  height: 42rpx;
+  flex-shrink: 0;
+  border-radius: 12rpx;
+  background: #f4f4f5;
+  color: #52525b;
+  font-size: 20rpx;
+}
+
+.enable-activity-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  min-width: 0;
+}
+
+.enable-activity-title {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #27272a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.enable-activity-meta {
+  font-size: 18rpx;
+  color: #71717a;
+}
+
+.enable-activity-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34rpx;
+  height: 34rpx;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2rpx solid #d4d4d8;
+  background: #ffffff;
+  box-sizing: border-box;
+}
+
+.enable-activity-check--on {
+  border-color: #6d5bd0;
+  background: #6d5bd0;
+}
+
+.enable-org-hint {
+  font-size: 18rpx;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.enable-assistant-btn {
+  margin: 0;
+  height: 76rpx;
+  line-height: 76rpx;
+  border: none;
+  border-radius: 18rpx;
+  background: linear-gradient(135deg, #6d5bd0 0%, #8b7cf6 100%);
+  color: #ffffff;
+  font-size: 24rpx;
+  font-weight: 800;
+}
+
+.enable-assistant-btn:disabled {
+  opacity: 0.55;
+}
+
+.enable-assistant-btn::after {
+  border: none;
+}
+
+.enable-assistant-muted {
+  padding: 20rpx 24rpx;
+  border-radius: 20rpx;
+  background: #f7f7f9;
+  border: 1rpx solid #efeff1;
+}
+
+.enable-assistant-muted-text {
+  font-size: 20rpx;
+  line-height: 1.45;
+  color: #71717a;
 }
 
 .section-card {

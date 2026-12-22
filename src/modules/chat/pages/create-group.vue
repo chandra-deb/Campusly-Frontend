@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
-import type { ChatActivity } from '../models/chat.types';
+import type { AssistantMode, ChatActivity } from '../models/chat.types';
 import { getChatRepository } from '../data/chat.repository';
 import { CHAT_DATA_SOURCE } from '../data/chat.config';
 import { useChatSession } from '../data/chat.session';
@@ -15,6 +15,8 @@ const name = ref('');
 const description = ref('');
 const activities = ref<ChatActivity[]>([]);
 const selectedIds = ref<number[]>([]);
+const enableAssistant = ref(false);
+const assistantMode = ref<AssistantMode>('auto');
 const loading = ref(true);
 const creating = ref(false);
 
@@ -22,22 +24,53 @@ const canCreate = computed(() => name.value.trim().length >= 2 && !creating.valu
 const selectedActivities = computed(() =>
   activities.value.filter((activity) => selectedIds.value.includes(activity.id)),
 );
+const hasSelectedActivities = computed(() => selectedActivities.value.length > 0);
+const selectedOrgKey = computed(() => selectedActivities.value[0]?.orgId ?? '');
+const hasOtherOrgActivities = computed(
+  () =>
+    Boolean(selectedOrgKey.value) &&
+    activities.value.some((activity) => activity.orgId !== selectedOrgKey.value),
+);
+const previewMeta = computed(() => {
+  if (enableAssistant.value && hasSelectedActivities.value) {
+    return '1 member · Assistant on';
+  }
+  return '1 member · Group chat';
+});
+
+function isOtherOrg(activity: ChatActivity): boolean {
+  return Boolean(selectedOrgKey.value) && activity.orgId !== selectedOrgKey.value;
+}
 
 function toggleActivity(id: number) {
   if (selectedIds.value.includes(id)) {
     selectedIds.value = selectedIds.value.filter((item) => item !== id);
-  } else {
-    selectedIds.value = [...selectedIds.value, id];
+    if (selectedIds.value.length === 0) {
+      enableAssistant.value = false;
+      assistantMode.value = 'auto';
+    }
+    return;
+  }
+  const activity = activities.value.find((item) => item.id === id);
+  if (activity && isOtherOrg(activity)) {
+    uni.showToast({ title: 'Same organization only', icon: 'none' });
+    return;
+  }
+  selectedIds.value = [...selectedIds.value, id];
+  if (selectedIds.value.length === 1) {
+    enableAssistant.value = true;
   }
 }
 
-async function load() {
-  if (!isMock) {
-    activities.value = [];
-    selectedIds.value = [];
-    loading.value = false;
+function toggleAssistantEnabled() {
+  if (!hasSelectedActivities.value) {
+    uni.showToast({ title: 'Pick an activity first', icon: 'none' });
     return;
   }
+  enableAssistant.value = !enableAssistant.value;
+}
+
+async function load() {
   loading.value = true;
   try {
     activities.value = await repo.listEditableActivities();
@@ -62,7 +95,11 @@ async function create() {
   creating.value = true;
   const trimmedName = name.value.trim();
   const trimmedDescription = description.value.trim();
-  const fingerprint = `${trimmedName}\0${trimmedDescription}`;
+  const activityIds = selectedIds.value.slice();
+  const wantsAssistant = activityIds.length > 0 && enableAssistant.value;
+  const fingerprint = `${trimmedName}\0${trimmedDescription}\0${activityIds.join(
+    ',',
+  )}\0${wantsAssistant ? '1' : '0'}\0${assistantMode.value}`;
   if (!pendingClientKey.value || pendingKeyFingerprint.value !== fingerprint) {
     pendingClientKey.value = generateGroupClientKey();
     pendingKeyFingerprint.value = fingerprint;
@@ -71,7 +108,9 @@ async function create() {
     const conversation = await repo.createGroup({
       name: trimmedName,
       description: trimmedDescription,
-      activityIds: isMock ? selectedIds.value : [],
+      activityIds,
+      enableAssistant: wantsAssistant,
+      assistantMode: assistantMode.value,
       clientKey: pendingClientKey.value,
     });
     pendingClientKey.value = '';
@@ -119,7 +158,7 @@ onMounted(load);
           <ChatAvatar :name="name || 'New group'" :seed="name || 'new-group'" :size="108" group ring />
           <view class="preview-copy">
             <text class="preview-name">{{ name.trim() || 'Your group name' }}</text>
-            <text class="preview-meta">{{ isMock ? '1 member · Assistant on' : '1 member · Group chat' }}</text>
+            <text class="preview-meta">{{ previewMeta }}</text>
           </view>
         </view>
 
@@ -149,69 +188,109 @@ onMounted(load);
           <text class="character-count character-count--right">{{ description.length }}/240</text>
         </view>
 
-        <!-- TODO: activity-group linking decoupled in F7.2b -->
-        <template v-if="isMock">
-          <view class="form-card">
-            <view class="card-head">
-              <view>
-                <text class="card-title">Link activities</text>
-                <text class="field-hint">Optional. The assistant can answer from their details.</text>
+        <view v-if="isMock || loading || activities.length > 0" class="form-card">
+          <view class="card-head">
+            <view class="card-head-copy">
+              <text class="card-title">Link activities</text>
+              <text class="field-hint">Optional. The assistant can answer from their details.</text>
+            </view>
+            <text v-if="selectedIds.length" class="selected-count">{{ selectedIds.length }}</text>
+          </view>
+          <text v-if="hasOtherOrgActivities" class="org-guard-hint">Same organization only</text>
+
+          <view v-if="loading" class="activity-loading">
+            <view class="skeleton-line" />
+            <view class="skeleton-line skeleton-line--short" />
+          </view>
+          <template v-else-if="activities.length">
+            <view
+              v-for="activity in activities"
+              :key="activity.id"
+              class="activity-option"
+              :class="{
+                'activity-option--selected': selectedIds.includes(activity.id),
+                'activity-option--disabled': isOtherOrg(activity),
+              }"
+              @click="toggleActivity(activity.id)"
+            >
+              <view class="activity-icon">◎</view>
+              <view class="activity-copy">
+                <text class="activity-title">{{ activity.title }}</text>
+                <text class="activity-meta">{{ activity.dateLabel }} · {{ activity.venue }}</text>
               </view>
-              <text v-if="selectedIds.length" class="selected-count">{{ selectedIds.length }}</text>
+              <view :class="['activity-check', { 'activity-check--on': selectedIds.includes(activity.id) }]">
+                <up-icon
+                  v-if="selectedIds.includes(activity.id)"
+                  name="checkmark"
+                  size="13"
+                  color="#ffffff"
+                />
+              </view>
             </view>
 
-            <view v-if="loading" class="activity-loading">
-              <view class="skeleton-line" />
-              <view class="skeleton-line skeleton-line--short" />
-            </view>
-            <template v-else-if="activities.length">
+            <view
+              class="assistant-toggle-row"
+              :class="{ 'assistant-toggle-row--disabled': !hasSelectedActivities }"
+              @click="toggleAssistantEnabled"
+            >
+              <view class="assistant-toggle-copy">
+                <text class="assistant-toggle-title">Enable Group Assistant</text>
+                <text class="assistant-toggle-hint">
+                  {{
+                    hasSelectedActivities
+                      ? 'Answers from the linked activity details and what leaders say.'
+                      : 'Pick at least one activity to enable the assistant.'
+                  }}
+                </text>
+              </view>
               <view
-                v-for="activity in activities"
-                :key="activity.id"
-                class="activity-option"
-                :class="{ 'activity-option--selected': selectedIds.includes(activity.id) }"
-                @click="toggleActivity(activity.id)"
+                :class="[
+                  'toggle-pill',
+                  { 'toggle-pill--on': enableAssistant && hasSelectedActivities },
+                ]"
               >
-                <view class="activity-icon">◎</view>
-                <view class="activity-copy">
-                  <text class="activity-title">{{ activity.title }}</text>
-                  <text class="activity-meta">{{ activity.dateLabel }} · {{ activity.venue }}</text>
-                </view>
-                <view :class="['activity-check', { 'activity-check--on': selectedIds.includes(activity.id) }]">
-                  <up-icon
-                    v-if="selectedIds.includes(activity.id)"
-                    name="checkmark"
-                    size="13"
-                    color="#ffffff"
-                  />
-                </view>
+                <view class="toggle-knob" />
               </view>
-            </template>
-            <view v-else class="activity-empty">
-              <text class="activity-empty-title">No activities you can edit</text>
-              <text class="activity-empty-text">
-                You can still create the group. An organizer can link activities later.
-              </text>
             </view>
-          </view>
 
-          <view class="assistant-note">
-            <view class="assistant-note-mark">✦</view>
-            <view class="assistant-note-copy">
-              <text class="assistant-note-title">The assistant joins automatically</text>
-              <text class="assistant-note-text">
-                It answers activity questions from the details you link and from what leaders say in the group.
-              </text>
+            <view v-if="enableAssistant && hasSelectedActivities" class="assistant-mode-row">
+              <text class="assistant-mode-label">Mode</text>
+              <view class="mode-chips">
+                <view
+                  :class="['mode-chip', { 'mode-chip--active': assistantMode === 'auto' }]"
+                  @click.stop="assistantMode = 'auto'"
+                >Auto-answer</view>
+                <view
+                  :class="['mode-chip', { 'mode-chip--active': assistantMode === 'mention_only' }]"
+                  @click.stop="assistantMode = 'mention_only'"
+                >Mention only</view>
+              </view>
             </view>
-          </view>
-
-          <view v-if="selectedActivities.length" class="summary-note">
-            <text class="summary-note-label">Linked to</text>
-            <text class="summary-note-value">
-              {{ selectedActivities.map((activity) => activity.title).join(' · ') }}
+          </template>
+          <view v-else class="activity-empty">
+            <text class="activity-empty-title">No activities you can edit</text>
+            <text class="activity-empty-text">
+              You can still create the group. An organizer can link activities later.
             </text>
           </view>
-        </template>
+        </view>
+
+        <view v-if="enableAssistant && hasSelectedActivities" class="assistant-note">
+          <view class="assistant-note-mark">✦</view>
+          <view class="assistant-note-copy">
+            <text class="assistant-note-title">The assistant joins automatically</text>
+            <text class="assistant-note-text">
+              It answers activity questions from the details you link and from what leaders say in the group.
+            </text>
+          </view>
+        </view>
+
+        <view v-if="selectedActivities.length" class="summary-note">
+          <text class="summary-note-label">Linked to</text>
+          <text class="summary-note-value">
+            {{ selectedActivities.map((activity) => activity.title).join(' · ') }}
+          </text>
+        </view>
 
         <text class="creator-note">
           You’ll be the first leader. You can add more leaders from group info.
@@ -444,6 +523,117 @@ onMounted(load);
   font-size: 18rpx;
   font-weight: 800;
   box-sizing: border-box;
+}
+
+.card-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  min-width: 0;
+}
+
+.org-guard-hint {
+  font-size: 19rpx;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.activity-option--disabled {
+  opacity: 0.42;
+}
+
+.assistant-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 6rpx;
+  padding: 18rpx;
+  border-radius: 18rpx;
+  background: #fbfaff;
+  border: 1rpx solid #ece7ff;
+}
+
+.assistant-toggle-row--disabled {
+  opacity: 0.6;
+}
+
+.assistant-toggle-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3rpx;
+  min-width: 0;
+}
+
+.assistant-toggle-title {
+  font-size: 23rpx;
+  font-weight: 800;
+  color: #3b2f86;
+}
+
+.assistant-toggle-hint {
+  font-size: 19rpx;
+  line-height: 1.4;
+  color: #71717a;
+}
+
+.toggle-pill {
+  width: 76rpx;
+  height: 44rpx;
+  padding: 4rpx;
+  border-radius: 999rpx;
+  background: #d4d4d8;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.toggle-pill--on {
+  background: #6d5bd0;
+}
+
+.toggle-knob {
+  width: 36rpx;
+  height: 36rpx;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2rpx 6rpx rgba(24, 24, 27, 0.18);
+}
+
+.toggle-pill--on .toggle-knob {
+  transform: translateX(32rpx);
+}
+
+.assistant-mode-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding-top: 4rpx;
+}
+
+.assistant-mode-label {
+  font-size: 19rpx;
+  font-weight: 700;
+  color: #71717a;
+}
+
+.mode-chips {
+  display: flex;
+  gap: 8rpx;
+  flex-wrap: wrap;
+}
+
+.mode-chip {
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: #f4f4f5;
+  color: #52525b;
+  font-size: 19rpx;
+  font-weight: 700;
+}
+
+.mode-chip--active {
+  background: #ede9fe;
+  color: #5b4bd6;
 }
 
 .activity-option {
