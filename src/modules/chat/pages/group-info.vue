@@ -10,6 +10,7 @@ import type {
   ChatMember,
   KnowledgeItem,
   OpenQuestion,
+  ResolveConflictInput,
 } from '../models/chat.types';
 import { getChatRepository } from '../data/chat.repository';
 import { CHAT_DATA_SOURCE } from '../data/chat.config';
@@ -35,8 +36,13 @@ const showInvite = ref(false);
 const showAddLeader = ref(false);
 const showMemberActions = ref(false);
 const showKnowledgeSheet = ref(false);
+const showClarificationSheet = ref(false);
+const clarificationText = ref('');
+const clarificationForeignNote = ref('');
+const clarificationSending = ref(false);
 const maxUsesInput = ref('');
 const editingKnowledge = ref<KnowledgeItem | null>(null);
+const knowledgeTopic = ref('');
 const knowledgeStatement = ref('');
 const knowledgeStatus = ref<'answer' | 'pending'>('answer');
 const knowledgeActivityId = ref<number | null>(null);
@@ -60,6 +66,7 @@ const coveredActivities = computed<ChatActivity[]>(
 const linkableActivities = computed(() => detail.value?.linkableActivities ?? []);
 const conflicts = computed(() => detail.value?.conflicts ?? []);
 const openQuestions = computed(() => detail.value?.openQuestions ?? []);
+const assistantUnavailable = computed(() => detail.value?.assistantUnavailable === true);
 const assistantAttention = computed(() => conflicts.value.length + openQuestions.value.length);
 const modeLabel = computed(() => {
   if (assistantMode.value === 'off') return 'Off';
@@ -204,6 +211,34 @@ function leaveErrorMessage(error: unknown, fallback: string): string {
   return message || fallback;
 }
 
+interface AssistantErrorMapping {
+  message: string;
+  refresh: boolean;
+}
+
+function mapAssistantError(error: unknown): AssistantErrorMapping | null {
+  const { code, status } = extractErrorInfo(error);
+  if (code === 'conflict_already_closed') {
+    return { message: 'This conflict was already resolved', refresh: true };
+  }
+  if (code === 'escalation_already_closed') {
+    return { message: 'Already handled', refresh: true };
+  }
+  if (code === 'knowledge_inactive') {
+    return { message: 'This item was already updated or removed', refresh: true };
+  }
+  if (code === 'winning_item_inactive') {
+    return { message: 'That option is no longer active', refresh: true };
+  }
+  if (status === 403 || code === 'forbidden') {
+    return { message: 'Only group leaders can change assistant settings', refresh: true };
+  }
+  if (status === 503) {
+    return { message: 'Assistant is temporarily unavailable', refresh: false };
+  }
+  return null;
+}
+
 async function load() {
   if (!conversationId.value) return;
   if (!loadedOnce) loading.value = true;
@@ -231,13 +266,19 @@ async function runAction(
     if (success) toast(success, 'success');
     await load();
   } catch (error) {
-    toast(
-      formatError
-        ? formatError(error)
-        : error instanceof Error
-          ? error.message
-          : 'That action could not be completed.',
-    );
+    const mapped = mapAssistantError(error);
+    if (mapped) {
+      toast(mapped.message);
+      if (mapped.refresh) await load();
+    } else {
+      toast(
+        formatError
+          ? formatError(error)
+          : error instanceof Error
+            ? error.message
+            : 'That action could not be completed.',
+      );
+    }
   } finally {
     busy.value = false;
   }
@@ -387,19 +428,61 @@ function dismissQuestion(question: OpenQuestion) {
   );
 }
 
-function resolveConflict(
-  question: OpenQuestion,
-  optionId: string,
-  postClarification: boolean,
-) {
-  void runAction(
-    () =>
-      repo.resolveConflict(conversationId.value, question.id, {
-        winningOptionId: optionId,
-        postClarification,
-      }),
-    'Conflict resolved',
-  );
+function resolveConflict(question: OpenQuestion, input: ResolveConflictInput) {
+  if (busy.value) return;
+  void (async () => {
+    busy.value = true;
+    try {
+      const result = await repo.resolveConflict(conversationId.value, question.id, input);
+      clarificationText.value = result.clarificationSuggestion;
+      clarificationForeignNote.value =
+        result.unchangedForeignItemIds.length > 0
+          ? 'Resolved in this group. Sibling group knowledge was left unchanged.'
+          : '';
+      showClarificationSheet.value = true;
+      await load();
+    } catch (error) {
+      const mapped = mapAssistantError(error);
+      if (mapped) {
+        toast(mapped.message);
+        if (mapped.refresh) await load();
+      } else {
+        toast(error instanceof Error ? error.message : 'Could not resolve that conflict.');
+      }
+    } finally {
+      busy.value = false;
+    }
+  })();
+}
+
+function closeClarificationSheet() {
+  showClarificationSheet.value = false;
+  clarificationText.value = '';
+  clarificationForeignNote.value = '';
+}
+
+async function sendClarification() {
+  const text = clarificationText.value.trim();
+  if (!text) {
+    toast('Write a clarification first');
+    return;
+  }
+  if (clarificationSending.value) return;
+  clarificationSending.value = true;
+  try {
+    await repo.sendMessage({ conversationId: conversationId.value, text });
+    closeClarificationSheet();
+    toast('Clarification sent', 'success');
+    await load();
+  } catch (error) {
+    const mapped = mapAssistantError(error);
+    toast(
+      mapped?.message ??
+        (error instanceof Error ? error.message : 'Could not send the clarification'),
+    );
+  } finally {
+    clarificationSending.value = false;
+  }
 }
 
 function updateActivity(question: OpenQuestion) {
@@ -430,29 +513,39 @@ function removeKnowledge(item: KnowledgeItem) {
 
 function openKnowledgeSheet(item?: KnowledgeItem) {
   editingKnowledge.value = item ?? null;
+  knowledgeTopic.value = item?.topic ?? '';
   knowledgeStatement.value = item?.statement ?? '';
   knowledgeStatus.value = item?.status ?? 'answer';
-  knowledgeActivityId.value =
-    item?.activityId ?? coveredActivities.value[0]?.id ?? null;
+  knowledgeActivityId.value = item
+    ? (item.activityId ?? null)
+    : (coveredActivities.value[0]?.id ?? null);
   showKnowledgeSheet.value = true;
 }
 
 function closeKnowledgeSheet() {
   showKnowledgeSheet.value = false;
   editingKnowledge.value = null;
+  knowledgeTopic.value = '';
   knowledgeStatement.value = '';
+  knowledgeActivityId.value = null;
 }
 
 function saveKnowledge() {
+  const topic = knowledgeTopic.value.trim();
+  if (!topic) {
+    toast('Add a short topic');
+    return;
+  }
   const statement = knowledgeStatement.value.trim();
   if (!statement) {
     toast('Write what the assistant should remember');
     return;
   }
   const input = {
+    topic,
     statement,
     status: knowledgeStatus.value,
-    activityId: knowledgeActivityId.value ?? undefined,
+    activityId: knowledgeActivityId.value,
   };
   const editing = editingKnowledge.value;
   showKnowledgeSheet.value = false;
@@ -464,6 +557,7 @@ function saveKnowledge() {
     editing ? 'Knowledge updated' : 'Knowledge added',
   );
   editingKnowledge.value = null;
+  knowledgeTopic.value = '';
   knowledgeStatement.value = '';
 }
 
@@ -680,9 +774,8 @@ onShow(() => {
           </view>
         </view>
 
-        <!-- TODO(F8): restore group assistant summary when AI consumer ships -->
         <view
-          v-if="isMock"
+          v-if="(isMock || isLeader) && !assistantUnavailable"
           class="assistant-card"
           :class="{ 'assistant-card--paused': assistantPaused || assistantMode === 'off' }"
         >
@@ -822,16 +915,29 @@ onShow(() => {
       </template>
 
       <template v-else>
-        <!-- TODO(F8): connect leader assistant panel -->
-        <template v-if="isMock">
-          <view class="assistant-panel-head">
-            <view class="assistant-panel-mark">L</view>
-            <view class="assistant-panel-copy">
-              <text class="assistant-panel-title">Assistant</text>
-              <text class="assistant-panel-subtitle">Only leaders of this group can see this.</text>
-            </view>
+        <view class="assistant-panel-head">
+          <view class="assistant-panel-mark">L</view>
+          <view class="assistant-panel-copy">
+            <text class="assistant-panel-title">Assistant</text>
+            <text class="assistant-panel-subtitle">Only leaders of this group can see this.</text>
           </view>
+        </view>
 
+        <view v-if="assistantUnavailable" class="assistant-unavailable-card">
+          <text class="assistant-unavailable-title">Assistant unavailable right now</text>
+          <text class="assistant-unavailable-text">
+            Assistant is temporarily unavailable. Group chat continues normally.
+          </text>
+          <button
+            class="assistant-unavailable-retry"
+            :disabled="busy"
+            @click="load()"
+          >
+            {{ busy ? 'Retrying…' : 'Retry' }}
+          </button>
+        </view>
+
+        <template v-else>
           <ConflictsPanel
             :conflicts="conflicts"
             :busy="busy"
@@ -852,6 +958,7 @@ onShow(() => {
             @jump="jumpToMessage"
           />
           <LinkedActivities
+            v-if="isMock"
             :covered="coveredActivities"
             :linkable="linkableActivities"
             :can-manage="isLeader"
@@ -866,13 +973,6 @@ onShow(() => {
             @pause="pauseAssistant"
           />
         </template>
-        <view v-else class="assistant-placeholder">
-          <view class="assistant-placeholder-mark">✦</view>
-          <text class="assistant-placeholder-title">AI Group Assistant coming soon</text>
-          <text class="assistant-placeholder-text">
-            Leader assistant tools will be available in a future update.
-          </text>
-        </view>
       </template>
 
       <text v-if="isMock" class="demo-note">Previewing with demo data. Role: {{ viewer.name }}.</text>
@@ -942,19 +1042,65 @@ onShow(() => {
     </ChatSheet>
 
     <ChatSheet
+      :show="showClarificationSheet"
+      title="Post a clarification? (optional)"
+      subtitle="Students will see this as a message from you."
+      @close="closeClarificationSheet"
+    >
+      <text v-if="clarificationForeignNote" class="clarification-note">
+        {{ clarificationForeignNote }}
+      </text>
+      <textarea
+        v-model="clarificationText"
+        class="knowledge-input"
+        :maxlength="1000"
+        :show-confirm-bar="false"
+        placeholder="Add a quick update for students…"
+        placeholder-class="knowledge-placeholder"
+      />
+      <button
+        class="knowledge-save"
+        :disabled="clarificationSending"
+        @click="sendClarification"
+      >
+        {{ clarificationSending ? 'Sending…' : 'Send to group' }}
+      </button>
+      <button
+        class="clarification-skip"
+        :disabled="clarificationSending"
+        @click="closeClarificationSheet"
+      >
+        Done without posting
+      </button>
+    </ChatSheet>
+
+    <ChatSheet
       :show="showKnowledgeSheet"
       :title="editingKnowledge ? 'Edit knowledge' : 'Add knowledge'"
       subtitle="The assistant reuses this when students ask. You can remove it any time."
       @close="closeKnowledgeSheet"
     >
-      <textarea
-        v-model="knowledgeStatement"
+      <view class="knowledge-form-row">
+        <text class="knowledge-form-label">Topic</text>
+        <input
+          v-model="knowledgeTopic"
+          class="knowledge-topic-input"
+          :maxlength="120"
+          placeholder="e.g. Laptop, Parking, Certificates"
+          placeholder-class="knowledge-placeholder"
+        />
+      </view>
+      <view class="knowledge-form-row">
+        <text class="knowledge-form-label">Statement</text>
+        <textarea
+          v-model="knowledgeStatement"
         class="knowledge-input"
-        :maxlength="280"
-        :show-confirm-bar="false"
-        placeholder="e.g. Java is fine for the submission."
-        placeholder-class="knowledge-placeholder"
-      />
+          :maxlength="1000"
+          :show-confirm-bar="false"
+          placeholder="e.g. Java is fine for the submission."
+          placeholder-class="knowledge-placeholder"
+        />
+      </view>
       <view class="knowledge-form-row">
         <text class="knowledge-form-label">Status</text>
         <view class="knowledge-chips">
@@ -971,6 +1117,10 @@ onShow(() => {
       <view v-if="coveredActivities.length" class="knowledge-form-row">
         <text class="knowledge-form-label">About</text>
         <view class="knowledge-chips">
+          <view
+            :class="['knowledge-chip', { 'knowledge-chip--active': knowledgeActivityId === null }]"
+            @click="knowledgeActivityId = null"
+          >General (this group)</view>
           <view
             v-for="activity in coveredActivities"
             :key="activity.id"
@@ -1823,6 +1973,59 @@ onShow(() => {
   color: #71717a;
 }
 
+.assistant-unavailable-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10rpx;
+  padding: 48rpx 30rpx;
+  border-radius: 24rpx;
+  background: #fafafa;
+  border: 1rpx dashed #e4e4e7;
+  text-align: center;
+}
+
+.assistant-unavailable-title {
+  font-size: 26rpx;
+  font-weight: 800;
+  color: #3f3f46;
+}
+
+.assistant-unavailable-text {
+  font-size: 21rpx;
+  line-height: 1.45;
+  color: #71717a;
+}
+
+.assistant-unavailable-retry {
+  margin: 10rpx 0 0;
+  height: 74rpx;
+  line-height: 74rpx;
+  padding: 0 44rpx;
+  border: none;
+  border-radius: 999rpx;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 23rpx;
+  font-weight: 800;
+}
+
+.assistant-unavailable-retry[disabled] {
+  opacity: 0.55;
+}
+
+.knowledge-topic-input {
+  width: 100%;
+  height: 82rpx;
+  padding: 0 18rpx;
+  border-radius: 18rpx;
+  background: #f7f7f9;
+  border: 1rpx solid #efeff1;
+  font-size: 24rpx;
+  color: #18181b;
+  box-sizing: border-box;
+}
+
 .knowledge-input {
   width: 100%;
   min-height: 150rpx;
@@ -1887,6 +2090,35 @@ onShow(() => {
   color: #ffffff;
   font-size: 25rpx;
   font-weight: 800;
+}
+
+.knowledge-save[disabled] {
+  opacity: 0.55;
+}
+
+.clarification-note {
+  padding: 14rpx 16rpx;
+  border-radius: 14rpx;
+  background: #f5f3ff;
+  color: #5b4bd6;
+  font-size: 20rpx;
+  line-height: 1.4;
+}
+
+.clarification-skip {
+  margin: 0;
+  height: 80rpx;
+  line-height: 80rpx;
+  border: none;
+  border-radius: 20rpx;
+  background: #f4f4f5;
+  color: #52525b;
+  font-size: 24rpx;
+  font-weight: 700;
+}
+
+.clarification-skip[disabled] {
+  opacity: 0.55;
 }
 
 .leader-picker {
