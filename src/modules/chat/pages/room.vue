@@ -120,6 +120,7 @@ const canLoadEarlier = computed(
 );
 const assistantPaused = computed(() => conversation.value?.assistantPaused === true);
 const assistantMode = computed(() => conversation.value?.assistantMode ?? 'off');
+const assistantEnabled = computed(() => group.value?.assistantEnabled !== false);
 const hasAgentMember = computed(() => members.value.some((member) => member.isAgent === true));
 const assistantActive = computed(
   () => assistantMode.value !== 'off' && !assistantPaused.value,
@@ -214,6 +215,7 @@ const headerSubtitle = computed(() => {
   const memberLabel = `${conversation.value.memberCount} ${
     conversation.value.memberCount === 1 ? 'member' : 'members'
   }`;
+  if (!assistantEnabled.value) return memberLabel;
   if (room.value?.assistantUnavailable) return memberLabel;
   const suffix = assistantPaused.value && pausedLabel.value ? ` until ${pausedLabel.value}` : '';
   return `${memberLabel} · ${assistantModeLabel.value}${suffix}`;
@@ -221,10 +223,11 @@ const headerSubtitle = computed(() => {
 
 const noticeKind = computed<'none' | 'paused' | 'off' | 'no-activities'>(() => {
   if (!group.value || isDirect.value) return 'none';
+  if (!assistantEnabled.value) return 'none';
   if (room.value?.assistantUnavailable) return 'none';
   if (assistantMode.value === 'off') return 'off';
   if (assistantPaused.value) return 'paused';
-  if (isMock && !group.value.activityIds.length) return 'no-activities';
+  if (!group.value.activityIds.length) return 'no-activities';
   return 'none';
 });
 
@@ -1451,9 +1454,8 @@ onUnmounted(() => {
       <text class="degraded-text">Live updates degraded — syncing via polling</text>
     </view>
 
-    <!-- TODO(F8): restore linked activity bar when activity-group linking returns -->
     <view
-      v-if="isMock && !isDirect && coveredActivities.length"
+      v-if="!isDirect && coveredActivities.length"
       class="activity-bar"
       @click="openActivitySheet(coveredActivities[0].id)"
     >
