@@ -221,14 +221,32 @@ function mapAssistantError(error: unknown): AssistantErrorMapping | null {
   if (code === 'conflict_already_closed') {
     return { message: 'This conflict was already resolved', refresh: true };
   }
+  if (code === 'conflict_not_found') {
+    return { message: 'This conflict is no longer available', refresh: true };
+  }
   if (code === 'escalation_already_closed') {
     return { message: 'Already handled', refresh: true };
+  }
+  if (code === 'escalation_not_found') {
+    return { message: 'That question is no longer available', refresh: true };
   }
   if (code === 'knowledge_inactive') {
     return { message: 'This item was already updated or removed', refresh: true };
   }
+  if (code === 'knowledge_not_found') {
+    return { message: 'This item is no longer available', refresh: true };
+  }
   if (code === 'winning_item_inactive') {
     return { message: 'That option is no longer active', refresh: true };
+  }
+  if (code === 'invalid_winning_item') {
+    return { message: 'That option is no longer available', refresh: true };
+  }
+  if (
+    code === 'core_conflict_requires_confirm_core' ||
+    code === 'not_a_core_conflict'
+  ) {
+    return { message: 'Keep the activity page for this conflict', refresh: true };
   }
   if (status === 403 || code === 'forbidden') {
     return { message: 'Only group leaders can change assistant settings', refresh: true };
@@ -258,6 +276,7 @@ async function runAction(
   action: () => Promise<unknown>,
   success?: string,
   formatError?: (error: unknown) => string,
+  options: { assistant?: boolean } = {},
 ) {
   if (busy.value) return;
   busy.value = true;
@@ -266,7 +285,7 @@ async function runAction(
     if (success) toast(success, 'success');
     await load();
   } catch (error) {
-    const mapped = mapAssistantError(error);
+    const mapped = options.assistant ? mapAssistantError(error) : null;
     if (mapped) {
       toast(mapped.message);
       if (mapped.refresh) await load();
@@ -279,6 +298,24 @@ async function runAction(
             : 'That action could not be completed.',
       );
     }
+  } finally {
+    busy.value = false;
+  }
+}
+
+function runAssistantAction(
+  action: () => Promise<unknown>,
+  success?: string,
+  formatError?: (error: unknown) => string,
+) {
+  return runAction(action, success, formatError, { assistant: true });
+}
+
+async function retryAssistant() {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    await load();
   } finally {
     busy.value = false;
   }
@@ -422,7 +459,7 @@ function jumpToMessage(messageId: string) {
 }
 
 function dismissQuestion(question: OpenQuestion) {
-  void runAction(
+  void runAssistantAction(
     () => repo.dismissOpenQuestion(conversationId.value, question.id),
     'Question dismissed',
   );
@@ -455,7 +492,8 @@ function resolveConflict(question: OpenQuestion, input: ResolveConflictInput) {
   })();
 }
 
-function closeClarificationSheet() {
+function closeClarificationSheet(force = false) {
+  if (clarificationSending.value && !force) return;
   showClarificationSheet.value = false;
   clarificationText.value = '';
   clarificationForeignNote.value = '';
@@ -471,14 +509,12 @@ async function sendClarification() {
   clarificationSending.value = true;
   try {
     await repo.sendMessage({ conversationId: conversationId.value, text });
-    closeClarificationSheet();
+    closeClarificationSheet(true);
     toast('Clarification sent', 'success');
     await load();
   } catch (error) {
-    const mapped = mapAssistantError(error);
     toast(
-      mapped?.message ??
-        (error instanceof Error ? error.message : 'Could not send the clarification'),
+      error instanceof Error ? error.message : 'Could not send the clarification',
     );
   } finally {
     clarificationSending.value = false;
@@ -502,7 +538,7 @@ function removeKnowledge(item: KnowledgeItem) {
     confirmColor: '#B91C1C',
     success: (result) => {
       if (result.confirm) {
-        void runAction(
+        void runAssistantAction(
           () => repo.removeKnowledge(conversationId.value, item.id),
           'Knowledge removed',
         );
@@ -530,7 +566,8 @@ function closeKnowledgeSheet() {
   knowledgeActivityId.value = null;
 }
 
-function saveKnowledge() {
+async function saveKnowledge() {
+  if (busy.value) return;
   const topic = knowledgeTopic.value.trim();
   if (!topic) {
     toast('Add a short topic');
@@ -548,17 +585,29 @@ function saveKnowledge() {
     activityId: knowledgeActivityId.value,
   };
   const editing = editingKnowledge.value;
-  showKnowledgeSheet.value = false;
-  void runAction(
-    () =>
-      editing
-        ? repo.updateKnowledge(conversationId.value, editing.id, input)
-        : repo.addKnowledge(conversationId.value, input),
-    editing ? 'Knowledge updated' : 'Knowledge added',
-  );
-  editingKnowledge.value = null;
-  knowledgeTopic.value = '';
-  knowledgeStatement.value = '';
+  busy.value = true;
+  try {
+    if (editing) {
+      await repo.updateKnowledge(conversationId.value, editing.id, input);
+    } else {
+      await repo.addKnowledge(conversationId.value, input);
+    }
+    toast(editing ? 'Knowledge updated' : 'Knowledge added', 'success');
+    closeKnowledgeSheet();
+    await load();
+  } catch (error) {
+    const mapped = mapAssistantError(error);
+    if (mapped) {
+      toast(mapped.message);
+      if (mapped.refresh) await load();
+    } else {
+      toast(
+        error instanceof Error ? error.message : 'That action could not be completed.',
+      );
+    }
+  } finally {
+    busy.value = false;
+  }
 }
 
 function linkActivity(activity: ChatActivity) {
@@ -587,7 +636,7 @@ function unlinkActivity(activity: ChatActivity) {
 
 function setMode(mode: AssistantMode) {
   if (mode === assistantMode.value) return;
-  void runAction(
+  void runAssistantAction(
     () => repo.updateAssistantSettings(conversationId.value, { mode }),
     mode === 'off'
       ? 'Assistant turned off'
@@ -599,7 +648,7 @@ function setMode(mode: AssistantMode) {
 
 function pauseAssistant(minutes: number | null) {
   if (minutes === null) {
-    void runAction(
+    void runAssistantAction(
       () => repo.updateAssistantSettings(conversationId.value, { pausedUntil: null }),
       'Assistant resumed',
     );
@@ -609,7 +658,7 @@ function pauseAssistant(minutes: number | null) {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     tomorrow.setHours(9, 0, 0, 0);
-    void runAction(
+    void runAssistantAction(
       () =>
         repo.updateAssistantSettings(conversationId.value, {
           pausedUntil: tomorrow.toISOString(),
@@ -618,7 +667,7 @@ function pauseAssistant(minutes: number | null) {
     );
     return;
   }
-  void runAction(
+  void runAssistantAction(
     () => repo.updateAssistantSettings(conversationId.value, { pauseMinutes: minutes }),
     `Assistant paused for ${minutes / 60} hour${minutes === 60 ? '' : 's'}`,
   );
@@ -931,7 +980,7 @@ onShow(() => {
           <button
             class="assistant-unavailable-retry"
             :disabled="busy"
-            @click="load()"
+            @click="retryAssistant"
           >
             {{ busy ? 'Retrying…' : 'Retry' }}
           </button>
@@ -1094,7 +1143,7 @@ onShow(() => {
         <text class="knowledge-form-label">Statement</text>
         <textarea
           v-model="knowledgeStatement"
-        class="knowledge-input"
+          class="knowledge-input"
           :maxlength="1000"
           :show-confirm-bar="false"
           placeholder="e.g. Java is fine for the submission."
@@ -1129,8 +1178,14 @@ onShow(() => {
           >{{ activity.title }}</view>
         </view>
       </view>
-      <button class="knowledge-save" @click="saveKnowledge">
-        {{ editingKnowledge ? 'Save changes' : 'Add knowledge' }}
+      <button class="knowledge-save" :disabled="busy" @click="saveKnowledge">
+        {{
+          busy
+            ? 'Saving…'
+            : editingKnowledge
+              ? 'Save changes'
+              : 'Add knowledge'
+        }}
       </button>
     </ChatSheet>
 

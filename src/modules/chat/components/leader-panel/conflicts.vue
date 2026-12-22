@@ -32,6 +32,11 @@ function optionTitle(option: ConflictOption): string {
   return option.label;
 }
 
+function coreButtonLabel(question: OpenQuestion): string {
+  const value = question.conflictDetails?.coreValue?.trim();
+  return value ? `Keep activity page (${value})` : 'Keep activity page';
+}
+
 function isInactive(option: ConflictOption): boolean {
   return option.isActive === false;
 }
@@ -90,7 +95,7 @@ function updateActivity(question: OpenQuestion) {
             ]"
             @click="resolveCore(question)"
           >
-            <text>Keep activity page ({{ question.conflictDetails.coreValue }})</text>
+            <text>{{ coreButtonLabel(question) }}</text>
           </view>
           <view
             :class="['conflict-btn', 'conflict-btn--ghost', { 'conflict-btn--disabled': busy }]"
