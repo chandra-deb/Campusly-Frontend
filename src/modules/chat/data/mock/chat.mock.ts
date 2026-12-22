@@ -1,5 +1,6 @@
 import type {
     ActivityGroupPreview,
+    AssistantMode,
     AssistantReply,
     AssistantSettingsInput,
     ChatActivity,
@@ -17,6 +18,7 @@ import type {
     ChatViewerRole,
     CreateGroupInput,
     DraftReply,
+    EnableAssistantInput,
     KnowledgeInput,
     KnowledgeItem,
     LeaderNotification,
@@ -1004,8 +1006,10 @@ export class MockChatRepository implements ChatRepository {
         const group = this.requireMembership(conversationId);
         if (!group) throw new Error('Group info is only available for groups.');
         const viewer = this.getViewer();
-        const linkable = DEMO_ACTIVITIES.filter((activity) =>
-            activity.editableBy.includes(viewer.id),
+        const linkable = DEMO_ACTIVITIES.filter(
+            (activity) =>
+                activity.editableBy.includes(viewer.id) &&
+                (!group.orgId || activity.orgId === group.orgId),
         );
         const isLeader = group.leaderIds.includes(viewer.id);
         const open = isLeader
@@ -1066,11 +1070,21 @@ export class MockChatRepository implements ChatRepository {
         });
         const id = `g-${this.now().getTime()}`;
         const nowIso = this.now().toISOString();
+        const orgId = allowedActivities.length
+            ? (activityById(allowedActivities[0])?.orgId ?? 'org-cess')
+            : 'org-cess';
+        const wantsAssistant = input.enableAssistant === true;
+        const assistantMode: AssistantMode = wantsAssistant
+            ? (input.assistantMode ?? 'auto')
+            : allowedActivities.length
+              ? 'auto'
+              : 'mention_only';
+        const orgMatch = /^org-(\d+)$/.exec(orgId);
         const group: ChatGroup = {
             id,
-            orgId: allowedActivities
-                ? (activityById(allowedActivities[0])?.orgId ?? 'org-cess')
-                : 'org-cess',
+            orgId,
+            orgNumericId: orgMatch ? Number(orgMatch[1]) : null,
+            orgName: null,
             name,
             description: input.description.trim(),
             memberCount: 1,
@@ -1085,9 +1099,10 @@ export class MockChatRepository implements ChatRepository {
             adminIds: [viewer.id],
             activityIds: allowedActivities,
             assistant: {
-                mode: allowedActivities.length ? 'auto' : 'mention_only',
+                mode: assistantMode,
                 pausedUntil: null,
             },
+            assistantEnabled: wantsAssistant,
             inviteToken: `invite-${this.now().getTime().toString(36)}`,
             createdAt: nowIso,
         };
@@ -1236,6 +1251,59 @@ export class MockChatRepository implements ChatRepository {
                   ).toISOString()
                 : null;
         }
+        this.save();
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
+    }
+
+    async enableAssistant(
+        conversationId: string,
+        input: EnableAssistantInput,
+    ): Promise<void> {
+        const group = this.requireLeader(conversationId);
+        const viewer = this.getViewer();
+        const selectedIds = input.activityIds ?? [];
+        let selectedOrgId: string | null = null;
+        const chosen: ChatActivity[] = [];
+        for (let i = 0; i < selectedIds.length; i += 1) {
+            const activityId = selectedIds[i];
+            if (activityId === undefined) continue;
+            const activity = activityById(activityId);
+            if (!activity) throw new Error('Activity not found.');
+            if (!activity.editableBy.includes(viewer.id)) {
+                throw new Error('You need edit rights on that activity to link it.');
+            }
+            if (selectedOrgId === null) {
+                selectedOrgId = activity.orgId;
+            } else if (selectedOrgId !== activity.orgId) {
+                throw new Error('All linked activities must belong to the same organization.');
+            }
+            chosen.push(activity);
+        }
+        let nextOrgId = group.orgId;
+        if (input.orgId !== undefined) {
+            const requestedOrgId = `org-${input.orgId}`;
+            if (group.orgId && group.orgId !== requestedOrgId) {
+                throw new Error('Group is already bound to a different organization.');
+            }
+            nextOrgId = requestedOrgId;
+        }
+        if (selectedOrgId !== null) {
+            if (group.orgId && group.orgId !== selectedOrgId) {
+                throw new Error('Group is already bound to a different organization.');
+            }
+            nextOrgId = selectedOrgId;
+        }
+        for (let i = 0; i < chosen.length; i += 1) {
+            const activity = chosen[i];
+            if (activity && !group.activityIds.includes(activity.id)) {
+                group.activityIds.push(activity.id);
+            }
+        }
+        group.orgId = nextOrgId || group.orgId;
+        const orgMatch = /^org-(\d+)$/.exec(group.orgId);
+        group.orgNumericId = orgMatch ? Number(orgMatch[1]) : (group.orgNumericId ?? null);
+        group.assistantEnabled = true;
+        group.assistant.mode = input.mode ?? 'auto';
         this.save();
         this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
     }

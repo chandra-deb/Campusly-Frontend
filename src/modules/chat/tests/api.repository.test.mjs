@@ -439,6 +439,12 @@ const ASSISTANT_OPS = new Set([
     'listAssistantEscalations',
     'dismissAssistantEscalation',
     'resolveAssistantConflict',
+    'listAssistantEligibleActivities',
+    'enableGroupAssistant',
+    'linkGroupActivity',
+    'unlinkGroupActivity',
+    'getGroupViewerStatuses',
+    'getActivityGroups',
 ]);
 
 function isAssistantCall(call) {
@@ -482,9 +488,88 @@ function makeFakeCoreApi(getActiveUserId, clock) {
                     use_count: 2,
                     created_at: '2026-12-15T09:00:00.000000Z',
                 },
+                org_id: 12,
+                org_name: 'CESS',
+                assistant_enabled: true,
+                agent_sub: 'org-12-assistant',
+                linked_activities: [],
             },
         ],
     ]);
+    const eligibleActivities = [
+        {
+            id: 101,
+            org_id: 12,
+            org_name: 'CESS',
+            title: 'Code Sprint 2026',
+            description: 'Bring a laptop with Python 3.12+.',
+            status: 'PUBLISHED',
+            start_date: '2026-12-26T09:00:00Z',
+            end_date: '2026-12-26T17:00:00Z',
+            registration_close: '2026-12-24T23:59:00Z',
+            venue: 'Engineering Hall B201',
+            registration_mode: 'individual',
+        },
+        {
+            id: 103,
+            org_id: 13,
+            org_name: 'Campus Debate Society',
+            title: 'Debate Cup',
+            description: 'Campus debate tournament.',
+            status: 'PUBLISHED',
+            start_date: '2026-12-29T09:00:00Z',
+            end_date: '2026-12-29T17:00:00Z',
+            registration_close: '2026-12-27T23:59:00Z',
+            venue: 'Sports Hall',
+            registration_mode: 'team',
+        },
+    ];
+    const viewerStatusesByGroup = new Map([
+        [
+            CONV_GROUP,
+            [
+                {
+                    activity_id: 101,
+                    title: 'Code Sprint 2026',
+                    kind: 'registered',
+                    label: 'Registered',
+                    detail: 'You are registered for this activity',
+                },
+            ],
+        ],
+    ]);
+    const activityGroupsByActivity = new Map([
+        [
+            101,
+            {
+                activity_id: 101,
+                activity_title: 'Code Sprint 2026',
+                groups: [
+                    {
+                        conversation_id: CONV_GROUP,
+                        name: 'Algorithms Study',
+                        description: 'Weekly problem sets',
+                        member_count: 2,
+                        assistant_enabled: true,
+                    },
+                ],
+            },
+        ],
+    ]);
+
+    function linkedSummaryFromEligible(activity) {
+        return {
+            id: activity.id,
+            org_id: activity.org_id,
+            title: activity.title,
+            status: activity.status,
+            start_date: activity.start_date,
+            end_date: activity.end_date,
+            registration_close: activity.registration_close,
+            venue: activity.venue,
+            registration_mode: activity.registration_mode,
+        };
+    }
     const principals = new Map([
         [
             'user-alice',
@@ -540,6 +625,9 @@ function makeFakeCoreApi(getActiveUserId, clock) {
         assistantKnowledge,
         assistantSettingsByGroup,
         assistantEscalationsByGroup,
+        eligibleActivities,
+        viewerStatusesByGroup,
+        activityGroupsByActivity,
         setDown(flag) {
             down = flag;
         },
@@ -581,17 +669,28 @@ function makeFakeCoreApi(getActiveUserId, clock) {
             async createMessagingGroup(input) {
                 guard('createMessagingGroup', input);
                 const cid = '44444444-4444-4444-8444-444444444444';
+                const selectedActivities = (input.activity_ids ?? [])
+                    .map((aid) => eligibleActivities.find((a) => a.id === aid))
+                    .filter(Boolean);
+                const orgId =
+                    input.org_id ?? (selectedActivities[0]?.org_id ?? null);
+                const assistantEnabled = input.enable_assistant === true;
                 const created = {
                     conversation_id: cid,
                     name: input.name,
                     description: input.description || '',
                     created_at: '2026-12-15T10:10:00.000000Z',
+                    active_invite: null,
+                    org_id: orgId,
+                    assistant_enabled: assistantEnabled,
+                    agent_sub: assistantEnabled && orgId ? `org-${orgId}-assistant` : null,
+                    assistant_synced: assistantEnabled,
                 };
                 groups.set(cid, {
                     ...created,
                     caller_role: 'manager',
                     member_count: 1,
-                    active_invite: null,
+                    linked_activities: selectedActivities.map(linkedSummaryFromEligible),
                 });
                 return created;
             },
@@ -866,6 +965,104 @@ function makeFakeCoreApi(getActiveUserId, clock) {
                     closed_related_conflict_ids: [],
                 };
             },
+            async listAssistantEligibleActivities() {
+                guard('listAssistantEligibleActivities');
+                return {
+                    activities: JSON.parse(JSON.stringify(eligibleActivities)),
+                };
+            },
+            async enableGroupAssistant(conversationId, input) {
+                guard('enableGroupAssistant', { conversationId, input });
+                const g = groups.get(conversationId);
+                if (!g) throw httpError(404, { error: 'group_not_found' });
+                const selectedIds = input.activity_ids ?? [];
+                const selectedActivities = selectedIds
+                    .map((aid) => eligibleActivities.find((a) => a.id === aid))
+                    .filter(Boolean);
+                const orgId =
+                    input.org_id ??
+                    g.org_id ??
+                    selectedActivities[0]?.org_id ??
+                    12;
+                const linked = Array.isArray(g.linked_activities)
+                    ? [...g.linked_activities]
+                    : [];
+                for (const activity of selectedActivities) {
+                    if (!linked.some((item) => item.id === activity.id)) {
+                        linked.push(linkedSummaryFromEligible(activity));
+                    }
+                }
+                g.org_id = orgId;
+                g.org_name = g.org_name ?? 'CESS';
+                g.assistant_enabled = true;
+                g.agent_sub = `org-${orgId}-assistant`;
+                g.linked_activities = linked;
+                return {
+                    conversation_id: conversationId,
+                    group_id: `grp-${conversationId}`,
+                    org_id: orgId,
+                    assistant_enabled: true,
+                    agent_sub: g.agent_sub,
+                    assistant_synced: true,
+                    linked_activities: JSON.parse(JSON.stringify(linked)),
+                };
+            },
+            async linkGroupActivity(conversationId, input) {
+                guard('linkGroupActivity', { conversationId, input });
+                const g = groups.get(conversationId);
+                if (!g) throw httpError(404, { error: 'group_not_found' });
+                const activity = eligibleActivities.find(
+                    (item) => item.id === input.activity_id,
+                );
+                if (!activity) throw httpError(404, { error: 'activity_not_found' });
+                if (
+                    g.org_id !== undefined &&
+                    g.org_id !== null &&
+                    g.org_id !== activity.org_id
+                ) {
+                    throw httpError(409, {
+                        error: 'Conflict Error',
+                        message: 'Cannot link an activity from a different organization',
+                    });
+                }
+                g.org_id = g.org_id ?? activity.org_id;
+                g.org_name = g.org_name ?? activity.org_name;
+                const linked = Array.isArray(g.linked_activities)
+                    ? [...g.linked_activities]
+                    : [];
+                if (!linked.some((item) => item.id === activity.id)) {
+                    linked.push(linkedSummaryFromEligible(activity));
+                }
+                g.linked_activities = linked;
+                return {
+                    conversation_id: conversationId,
+                    org_id: g.org_id,
+                    linked_activities: JSON.parse(JSON.stringify(linked)),
+                };
+            },
+            async unlinkGroupActivity(conversationId, activityId) {
+                guard('unlinkGroupActivity', { conversationId, activityId });
+                const g = groups.get(conversationId);
+                if (!g) throw httpError(404, { error: 'group_not_found' });
+                g.linked_activities = (g.linked_activities ?? []).filter(
+                    (item) => item.id !== activityId,
+                );
+            },
+            async getGroupViewerStatuses(conversationId) {
+                guard('getGroupViewerStatuses', conversationId);
+                return {
+                    conversation_id: conversationId,
+                    statuses: JSON.parse(
+                        JSON.stringify(viewerStatusesByGroup.get(conversationId) ?? []),
+                    ),
+                };
+            },
+            async getActivityGroups(activityId) {
+                guard('getActivityGroups', activityId);
+                const entry = activityGroupsByActivity.get(activityId);
+                if (!entry) throw httpError(404, { error: 'not_found' });
+                return JSON.parse(JSON.stringify(entry));
+            },
         },
     };
 }
@@ -1022,20 +1219,25 @@ test('Core-outage degraded continuity: Engine messaging succeeds with zero block
     const events = [];
     const unsub = repo.subscribe((ev) => events.push(ev));
 
-    // getRoom succeeds with cached names. Assistant hydration fails soft (503),
-    // but messaging Core endpoints are never called.
+    // getRoom succeeds with cached names. Assistant hydration fails soft (503):
+    // only one bounded, best-effort Core group-detail probe is made; messaging endpoints are not called.
     const room = await repo.getRoom(CONV_GROUP);
     assert.equal(room.conversation.title, 'Algorithms Study');
     assert.equal(room.messages.length, 2);
     assert.equal(room.messages[1].senderName, 'Bob Li');
     assert.equal(room.assistantUnavailable, true);
-    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'cached getRoom makes 0 messaging Core calls');
+    assert.equal(
+        nonAssistantCoreCallCount(),
+        coreCallCountAtOutageStart + 1,
+        'cached getRoom makes only one best-effort group-detail probe while Core is down',
+    );
+    const coreCallCountAfterGetRoom = nonAssistantCoreCallCount();
 
-    // enterRoom opens live WS with ZERO Core calls
+    // enterRoom opens live WS with ZERO additional Core calls
     await repo.enterRoom(CONV_GROUP);
     ws.sockets[0].open();
     await new Promise((r) => setImmediate(r));
-    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'enterRoom makes 0 Core calls');
+    assert.equal(nonAssistantCoreCallCount(), coreCallCountAfterGetRoom, 'enterRoom makes 0 Core calls');
 
     // sendMessage succeeds with ZERO Core calls
     const sent = await repo.sendMessage({
@@ -1043,7 +1245,7 @@ test('Core-outage degraded continuity: Engine messaging succeeds with zero block
         text: 'Hello during Core outage',
     });
     assert.equal(sent.seq, 3);
-    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'sendMessage makes 0 Core calls');
+    assert.equal(nonAssistantCoreCallCount(), coreCallCountAfterGetRoom, 'sendMessage makes 0 Core calls');
 
     // Live WS hint for a message from Bob succeeds with ZERO Core calls
     engine.messagesByRoom.get(CONV_GROUP).push({
@@ -1071,7 +1273,7 @@ test('Core-outage degraded continuity: Engine messaging succeeds with zero block
         events.some((ev) => ev.type === 'message' && ev.message.id === 'msg-4'),
         'live WS hint must deliver new message during Core outage',
     );
-    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'live WS delivery makes 0 Core calls');
+    assert.equal(nonAssistantCoreCallCount(), coreCallCountAfterGetRoom, 'live WS delivery makes 0 Core calls');
 
     // markRead flushes through ReadSeqSyncer with ZERO Core calls
     await repo.markRead(CONV_GROUP);
@@ -1080,20 +1282,20 @@ test('Core-outage degraded continuity: Engine messaging succeeds with zero block
     assert.ok(
         engine.calls.some((c) => c.method === 'POST' && c.url.endsWith(`/v1/conversations/${CONV_GROUP}/read`)),
     );
-    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'markRead makes 0 Core calls');
+    assert.equal(nonAssistantCoreCallCount(), coreCallCountAfterGetRoom, 'markRead makes 0 Core calls');
 
     // recallMessage succeeds with ZERO Core calls
     const recalled = await repo.recallMessage(CONV_GROUP, sent.id);
     assert.equal(recalled.recalled, true);
     assert.equal(recalled.text, '');
     assert.ok(recalled.redactedAt);
-    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'recallMessage makes 0 Core calls');
+    assert.equal(nonAssistantCoreCallCount(), coreCallCountAfterGetRoom, 'recallMessage makes 0 Core calls');
 
     // loadOlderMessages succeeds with ZERO Core calls
     const older = await repo.loadOlderMessages(CONV_GROUP, 3);
     assert.equal(older.length, 2);
     assert.equal(older[0].seq, 1);
-    assert.equal(nonAssistantCoreCallCount(), coreCallCountAtOutageStart, 'loadOlderMessages makes 0 Core calls');
+    assert.equal(nonAssistantCoreCallCount(), coreCallCountAfterGetRoom, 'loadOlderMessages makes 0 Core calls');
 
     // New uncached DM during Core outage degrades to 'Member' and NEVER negative-caches
     const CONV_DM_NEW = '55555555-5555-4555-8555-555555555555';
@@ -2454,7 +2656,7 @@ test('M2 room assistant refresh is lightweight and read-ACK events are flagged s
         .filter((op) => isAssistantCall({ op }));
     assert.deepEqual(refreshOps, ['getAssistantSettings', 'listAssistantKnowledge']);
     assert.equal(
-        core.calls.some((call) => call.op === 'getMessagingGroupDetail'),
+        core.calls.slice(callsBefore).some((call) => call.op === 'getMessagingGroupDetail'),
         false,
         'refreshRoomAssistant must not re-fetch room history or group detail',
     );
@@ -2563,6 +2765,16 @@ test('chat.api wraps all assistant routes and omits data on empty-body DELETE/di
         action: 'choose_item',
         winning_item_id: 4,
     });
+    await api.listAssistantEligibleActivities();
+    await api.enableGroupAssistant('cid-1', {
+        org_id: 12,
+        activity_ids: [101],
+        mode: 'auto',
+    });
+    await api.linkGroupActivity('cid-1', { activity_id: 101 });
+    await api.unlinkGroupActivity('cid-1', 101);
+    await api.getGroupViewerStatuses('cid-1');
+    await api.getActivityGroups(101);
 
     assert.deepEqual(
         calls.map((c) => `${c.method} ${c.url}`),
@@ -2576,15 +2788,396 @@ test('chat.api wraps all assistant routes and omits data on empty-body DELETE/di
             'GET /messaging/groups/cid-1/assistant/escalations',
             'POST /messaging/groups/cid-1/assistant/escalations/7/dismiss',
             'POST /messaging/groups/cid-1/assistant/conflicts/11/resolve',
+            'GET /messaging/assistant/eligible-activities',
+            'POST /messaging/groups/cid-1/assistant/enable',
+            'POST /messaging/groups/cid-1/activities',
+            'DELETE /messaging/groups/cid-1/activities/101',
+            'GET /messaging/groups/cid-1/viewer-statuses',
+            'GET /messaging/activities/101/groups',
         ],
     );
     assert.equal('data' in calls[4], false, 'DELETE knowledge must omit data');
     assert.equal('data' in calls[7], false, 'dismiss escalation must omit data');
+    assert.equal('data' in calls[12], false, 'DELETE activity link must omit data');
     assert.deepEqual(calls[1].data, { mode: 'mention_only' });
     assert.deepEqual(calls[8].data, { action: 'choose_item', winning_item_id: 4 });
-    for (const index of [0, 5, 6]) {
+    assert.deepEqual(calls[10].data, {
+        org_id: 12,
+        activity_ids: [101],
+        mode: 'auto',
+    });
+    assert.deepEqual(calls[11].data, { activity_id: 101 });
+    for (const index of [0, 5, 6, 9, 13]) {
         assert.equal(calls[index].retryOnNetworkError, false);
         assert.equal(typeof calls[index].timeoutMs, 'number');
         assert.ok(calls[index].timeoutMs > 0 && calls[index].timeoutMs <= 5000);
     }
+});
+
+function makeWireLinkedActivity(overrides = {}) {
+    return {
+        id: 101,
+        org_id: 12,
+        title: 'Code Sprint 2026',
+        status: 'PUBLISHED',
+        start_date: '2026-12-26T09:00:00Z',
+        end_date: '2026-12-26T17:00:00Z',
+        registration_close: '2026-12-24T23:59:00Z',
+        venue: 'Engineering Hall B201',
+        registration_mode: 'individual',
+        ...overrides,
+    };
+}
+
+test('M3 eligible activities: maps Core eligibility and degrades to [] on 503', async () => {
+    const { core, repo } = createApiRepoFixture();
+    const activities = await repo.listEditableActivities();
+    assert.equal(activities.length, 2);
+    assert.deepEqual(activities[0], {
+        id: 101,
+        orgId: 'org-12',
+        title: 'Code Sprint 2026',
+        status: 'PUBLISHED',
+        description: 'Bring a laptop with Python 3.12+.',
+        dateLabel: '26 Dec 2026',
+        venue: 'Engineering Hall B201',
+        registrationCloseLabel: 'Registration closes 24 Dec',
+        publicFacts: ['26 Dec 2026', 'Engineering Hall B201'],
+        editableBy: [],
+    });
+    assert.equal(activities[1].orgId, 'org-13');
+    assert.equal(activities[1].dateLabel, '29 Dec 2026');
+    assert.equal(activities[1].description, 'Campus debate tournament.');
+
+    core.setAssistantError('listAssistantEligibleActivities', 503, {
+        error: 'service_unavailable',
+    });
+    assert.deepEqual(await repo.listEditableActivities(), []);
+    core.clearAssistantError();
+    await repo.dispose();
+});
+
+test('M3 createGroup forwards activity/assistant fields and omits them for casual groups', async () => {
+    const { core, repo } = createApiRepoFixture();
+    await repo.createGroup({
+        name: 'Casual Study',
+        description: 'No assistant',
+        activityIds: [],
+        enableAssistant: false,
+        assistantMode: 'auto',
+        clientKey: 'grp-casual-1',
+    });
+    let createCall = core.calls.filter((c) => c.op === 'createMessagingGroup').pop();
+    assert.deepEqual(createCall.arg, {
+        name: 'Casual Study',
+        description: 'No assistant',
+        client_key: 'grp-casual-1',
+    });
+
+    const assistantConversation = await repo.createGroup({
+        name: 'Code Sprint Chat',
+        description: 'Official Q&A',
+        activityIds: [101],
+        orgId: 12,
+        enableAssistant: true,
+        assistantMode: 'mention_only',
+        clientKey: 'grp-assistant-1',
+    });
+    createCall = core.calls.filter((c) => c.op === 'createMessagingGroup').pop();
+    assert.deepEqual(createCall.arg, {
+        name: 'Code Sprint Chat',
+        description: 'Official Q&A',
+        client_key: 'grp-assistant-1',
+        org_id: 12,
+        activity_ids: [101],
+        enable_assistant: true,
+        assistant_mode: 'mention_only',
+    });
+    assert.equal(assistantConversation.assistantMode, 'mention_only');
+    await repo.dispose();
+});
+
+test('M3 enableAssistant, linkActivity and unlinkActivity call Core and emit conversation-changed', async () => {
+    const { core, repo } = createApiRepoFixture();
+    const events = [];
+    repo.subscribe((ev) => events.push(ev));
+
+    await repo.enableAssistant(CONV_GROUP, {
+        orgId: 12,
+        activityIds: [101],
+        mode: 'auto',
+    });
+    const enableCall = core.calls.filter((c) => c.op === 'enableGroupAssistant').pop();
+    assert.deepEqual(enableCall.arg, {
+        conversationId: CONV_GROUP,
+        input: { org_id: 12, activity_ids: [101], mode: 'auto' },
+    });
+    let detail = await repo.getGroupDetail(CONV_GROUP);
+    assert.equal(detail.group.assistantEnabled, true);
+    assert.deepEqual(detail.group.activityIds, [101]);
+    assert.equal(detail.coveredActivities.length, 1);
+    assert.equal(detail.coveredActivities[0].title, 'Code Sprint 2026');
+
+    await repo.linkActivity(CONV_GROUP, 101);
+    const linkCall = core.calls.filter((c) => c.op === 'linkGroupActivity').pop();
+    assert.deepEqual(linkCall.arg, {
+        conversationId: CONV_GROUP,
+        input: { activity_id: 101 },
+    });
+
+    await repo.unlinkActivity(CONV_GROUP, 101);
+    const unlinkCall = core.calls.filter((c) => c.op === 'unlinkGroupActivity').pop();
+    assert.deepEqual(unlinkCall.arg, { conversationId: CONV_GROUP, activityId: 101 });
+    detail = await repo.getGroupDetail(CONV_GROUP);
+    assert.deepEqual(detail.group.activityIds, []);
+
+    const assistantEvents = events.filter(
+        (ev) =>
+            ev.type === 'conversation-changed' &&
+            ev.conversationId === CONV_GROUP &&
+            ev.reason === 'assistant',
+    );
+    assert.ok(assistantEvents.length >= 3);
+    await repo.dispose();
+});
+
+test('M3 group detail hydrates linked activities, filters linkables to the bound org, and skips assistant calls when disabled', async () => {
+    const { core, engine, repo } = createApiRepoFixture();
+    core.groups.get(CONV_GROUP).linked_activities = [makeWireLinkedActivity()];
+
+    const detail = await repo.getGroupDetail(CONV_GROUP);
+    assert.equal(detail.group.orgNumericId, 12);
+    assert.equal(detail.group.orgName, 'CESS');
+    assert.equal(detail.group.assistantEnabled, true);
+    assert.deepEqual(detail.group.activityIds, [101]);
+    assert.equal(detail.coveredActivities.length, 1);
+    assert.equal(detail.coveredActivities[0].dateLabel, '26 Dec 2026');
+    assert.equal(detail.coveredActivities[0].venue, 'Engineering Hall B201');
+    assert.equal(detail.coveredActivities[0].description, '');
+    assert.deepEqual(detail.assistantActivityTitles, ['Code Sprint 2026']);
+    assert.deepEqual(detail.linkableActivities.map((a) => a.id), [101]);
+
+    const CONV_CASUAL = '88888888-8888-4888-8888-888888888888';
+    engine.membersByRoom.set(CONV_CASUAL, [
+        {
+            principal: 'human:user-alice',
+            role: 'manager',
+            joined_at: '2026-12-15T09:00:00.000000Z',
+        },
+        {
+            principal: 'human:user-bob',
+            role: 'member',
+            joined_at: '2026-12-15T09:05:00.000000Z',
+        },
+    ]);
+    engine.messagesByRoom.set(CONV_CASUAL, []);
+    core.groups.set(CONV_CASUAL, {
+        conversation_id: CONV_CASUAL,
+        name: 'Casual Group',
+        description: 'Chat only',
+        created_at: '2026-12-15T09:00:00.000000Z',
+        caller_role: 'manager',
+        member_count: 2,
+        active_invite: null,
+        org_id: null,
+        org_name: null,
+        assistant_enabled: false,
+        linked_activities: [],
+    });
+    const assistantCallsBefore = core.assistantCalls.length;
+    const casual = await repo.getGroupDetail(CONV_CASUAL);
+    assert.equal(casual.group.assistantEnabled, false);
+    assert.equal(casual.assistantUnavailable, false);
+    assert.deepEqual(casual.knowledge, []);
+    assert.deepEqual(casual.openQuestions, []);
+    assert.deepEqual(casual.conflicts, []);
+    assert.deepEqual(casual.coveredActivities, []);
+    assert.deepEqual(casual.linkableActivities.map((a) => a.id), [101, 103]);
+    const casualAssistantCalls = core.assistantCalls
+        .slice(assistantCallsBefore)
+        .filter((call) => call.arg?.conversationId === CONV_CASUAL);
+    assert.equal(
+        casualAssistantCalls.some((call) =>
+            ['getAssistantSettings', 'listAssistantKnowledge', 'listAssistantEscalations'].includes(
+                call.op,
+            ),
+        ),
+        false,
+        'assistant-disabled groups must not call /assistant/* proxy routes',
+    );
+    await repo.dispose();
+});
+
+test('M3 getRoom hydrates linked activities and private viewer statuses, skips casual assistant calls, and degrades on viewer-statuses 503', async () => {
+    const { core, engine, repo } = createApiRepoFixture();
+    core.groups.get(CONV_GROUP).linked_activities = [makeWireLinkedActivity()];
+    core.viewerStatusesByGroup.set(CONV_GROUP, [
+        {
+            activity_id: 101,
+            title: 'Code Sprint 2026',
+            kind: 'checked-in',
+            label: 'Checked in',
+            detail: 'You checked in.',
+        },
+        {
+            activity_id: 102,
+            title: 'Finals',
+            kind: 'check-in-open',
+            label: 'Check-in open',
+            detail: 'Check in now.',
+        },
+        {
+            activity_id: 103,
+            title: 'Debate Cup',
+            kind: 'registered',
+            label: 'Registered',
+            detail: 'You are registered.',
+        },
+        {
+            activity_id: 104,
+            title: 'Photo Walk',
+            kind: 'waitlist',
+            label: 'Waitlist #3',
+            detail: 'Third on the waitlist.',
+        },
+        {
+            activity_id: 105,
+            title: 'Open Day',
+            kind: 'not-registered',
+            label: 'Not registered',
+            detail: 'Not registered.',
+        },
+    ]);
+
+    const room = await repo.getRoom(CONV_GROUP);
+    assert.equal(room.activities.length, 1);
+    assert.equal(room.activities[0].title, 'Code Sprint 2026');
+    assert.equal(room.activities[0].orgId, 'org-12');
+    assert.equal(room.activities[0].description, '');
+    assert.deepEqual(room.group.activityIds, [101]);
+    assert.equal(room.group.assistantEnabled, true);
+    assert.equal(room.group.orgNumericId, 12);
+    assert.equal(room.group.orgName, 'CESS');
+    assert.deepEqual(
+        room.viewerStatuses.map((status) => status.kind),
+        ['checked-in', 'check-in-open', 'registered', 'waitlist', 'not-registered'],
+    );
+    assert.deepEqual(
+        room.viewerStatuses.map((status) => status.activityId),
+        [101, 102, 103, 104, 105],
+    );
+    assert.equal(room.viewerStatuses[3].label, 'Waitlist #3');
+    assert.ok(
+        core.calls.some((call) => call.op === 'getGroupViewerStatuses' && call.arg === CONV_GROUP),
+    );
+
+    const CONV_CASUAL = '99999999-9999-4999-8999-999999999999';
+    engine.membersByRoom.set(CONV_CASUAL, [
+        {
+            principal: 'human:user-alice',
+            role: 'manager',
+            joined_at: '2026-12-15T09:00:00.000000Z',
+        },
+        {
+            principal: 'human:user-bob',
+            role: 'member',
+            joined_at: '2026-12-15T09:05:00.000000Z',
+        },
+    ]);
+    engine.messagesByRoom.set(CONV_CASUAL, []);
+    core.groups.set(CONV_CASUAL, {
+        conversation_id: CONV_CASUAL,
+        name: 'Casual Room',
+        description: 'Chat only',
+        created_at: '2026-12-15T09:00:00.000000Z',
+        caller_role: 'manager',
+        member_count: 2,
+        active_invite: null,
+        org_id: null,
+        org_name: null,
+        assistant_enabled: false,
+        linked_activities: [],
+    });
+    const callsBeforeCasual = core.calls.length;
+    const casualRoom = await repo.getRoom(CONV_CASUAL);
+    assert.equal(casualRoom.group.assistantEnabled, false);
+    assert.equal(casualRoom.conversation.assistantMode, 'off');
+    assert.equal(casualRoom.assistantUnavailable, false);
+    assert.deepEqual(casualRoom.knowledge, []);
+    assert.deepEqual(casualRoom.activities, []);
+    const casualAssistantCalls = core.calls
+        .slice(callsBeforeCasual)
+        .filter((call) => isAssistantCall(call));
+    assert.equal(
+        casualAssistantCalls.some((call) =>
+            ['getAssistantSettings', 'listAssistantKnowledge', 'listAssistantEscalations'].includes(
+                call.op,
+            ),
+        ),
+        false,
+        'assistant-disabled rooms must not call /assistant/* proxy routes',
+    );
+
+    core.setAssistantError('getGroupViewerStatuses', 503, {
+        error: 'service_unavailable',
+    });
+    const degradedRoom = await repo.getRoom(CONV_GROUP);
+    assert.equal(degradedRoom.messages.length > 0, true);
+    assert.equal(degradedRoom.activities.length, 1);
+    assert.deepEqual(degradedRoom.viewerStatuses, []);
+    assert.equal(degradedRoom.assistantUnavailable, false);
+    core.clearAssistantError();
+    await repo.dispose();
+});
+
+test('M3 activity group card preview/open maps Core discovery and returns null on empty list or 404', async () => {
+    const { core, repo } = createApiRepoFixture();
+    const preview = await repo.getActivityGroupPreview(101);
+    assert.deepEqual(preview, {
+        conversationId: CONV_GROUP,
+        title: 'Algorithms Study',
+        memberCount: 2,
+        activityTitle: 'Code Sprint 2026',
+        assistantMode: 'auto',
+    });
+
+    const opened = await repo.openActivityGroup(101);
+    assert.equal(opened.id, CONV_GROUP);
+    assert.equal(opened.kind, 'group');
+    assert.equal(opened.title, 'Algorithms Study');
+    assert.equal(opened.subtitle, 'Weekly problem sets');
+    assert.equal(opened.memberCount, 2);
+    assert.equal(opened.assistantMode, 'auto');
+    assert.deepEqual(opened.activityTitles, ['Code Sprint 2026']);
+
+    core.activityGroupsByActivity.set(102, {
+        activity_id: 102,
+        activity_title: 'Empty Activity',
+        groups: [],
+    });
+    assert.equal(await repo.getActivityGroupPreview(102), null);
+    assert.equal(await repo.openActivityGroup(102), null);
+    assert.equal(await repo.getActivityGroupPreview(999), null);
+    assert.equal(await repo.openActivityGroup(999), null);
+
+    core.activityGroupsByActivity.set(103, {
+        activity_id: 103,
+        activity_title: 'Debate Cup',
+        groups: [
+            {
+                conversation_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                name: 'Debate Chat',
+                description: '',
+                member_count: 3,
+                assistant_enabled: false,
+            },
+        ],
+    });
+    const casualPreview = await repo.getActivityGroupPreview(103);
+    assert.equal(casualPreview.title, 'Debate Chat');
+    assert.equal(casualPreview.assistantMode, 'off');
+    const casualOpened = await repo.openActivityGroup(103);
+    assert.equal(casualOpened.assistantMode, 'off');
+    assert.equal(casualOpened.subtitle, '3 members');
+    await repo.dispose();
 });

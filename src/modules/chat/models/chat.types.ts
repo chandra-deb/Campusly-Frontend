@@ -80,6 +80,10 @@ export interface ChatGroup {
     adminIds: string[];
     activityIds: number[];
     assistant: AssistantConfig;
+    /** Optional so older mock fixtures remain valid; live groups always populate it. */
+    assistantEnabled?: boolean;
+    orgNumericId?: number | null;
+    orgName?: string | null;
     inviteToken: string;
     inviteMaxUses?: number | null;
     inviteUseCount?: number;
@@ -305,7 +309,16 @@ export interface CreateGroupInput {
     name: string;
     description: string;
     activityIds: number[];
+    orgId?: number;
+    enableAssistant?: boolean;
+    assistantMode?: AssistantMode;
     clientKey?: string;
+}
+
+export interface EnableAssistantInput {
+    orgId?: number;
+    activityIds?: number[];
+    mode?: AssistantMode;
 }
 
 export interface SendMessageInput {
@@ -403,6 +416,7 @@ export interface ChatRepository {
         conversationId: string,
         input: AssistantSettingsInput,
     ): Promise<void>;
+    enableAssistant(conversationId: string, input: EnableAssistantInput): Promise<void>;
     linkActivity(conversationId: string, activityId: number): Promise<void>;
     unlinkActivity(conversationId: string, activityId: number): Promise<void>;
     addKnowledge(conversationId: string, input: KnowledgeInput): Promise<void>;
