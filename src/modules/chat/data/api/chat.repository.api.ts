@@ -35,8 +35,18 @@ import { useAuthStore } from '@/app/store/auth.store';
 import { defaultCoreMessagingApi, type CoreMessagingApi } from '../../api/chat.api';
 import { MESSAGING_HTTP_BASE_URL, MESSAGING_WS_URL } from '../chat.config';
 import type {
+    AssistantConflictEscalationResponse,
+    AssistantConflictItemResponse,
+    AssistantEscalationsResponse,
+    AssistantKnowledgeItemResponse,
+    AssistantQuestionEscalationResponse,
+    AssistantSettingsResponse,
+    CreateAssistantKnowledgeRequest,
     MessagingGroupDetailResponse,
     MessagingPrincipalProfile,
+    ResolveConflictRequest,
+    UpdateAssistantKnowledgeRequest,
+    UpdateAssistantSettingsRequest,
 } from '../../models/chat.models';
 import type {
     ActivityGroupPreview,
@@ -59,12 +69,17 @@ import type {
     ChatRoom,
     ChatUser,
     ChatViewerRole,
+    ConflictDetails,
+    ConflictOption,
     CreateGroupInput,
     DraftReply,
     KnowledgeInput,
+    KnowledgeItem,
     LeaderNotification,
     MemberRole,
+    OpenQuestion,
     ResolveConflictInput,
+    ResolveConflictResult,
     SendMessageInput,
     SenderKind,
 } from '../../models/chat.types';
@@ -73,6 +88,16 @@ const NEGATIVE_CACHE_TTL_MS = 5 * 60_000;
 const RESOLVE_BATCH_LIMIT = 100;
 const MAX_MENTIONS_PER_MESSAGE = 20;
 const DEFAULT_HISTORY_LIMIT = 50;
+const ASSISTANT_KNOWLEDGE_PAGE_LIMIT = 200;
+const MAX_ASSISTANT_KNOWLEDGE_PAGES = 5;
+
+function normalizeAssistantTopic(topic: string | undefined, statement: string): string {
+    const trimmedTopic = (topic ?? '').trim();
+    if (trimmedTopic) return trimmedTopic.slice(0, 120);
+    const firstLine = statement.trim().split(/\r?\n/)[0] ?? '';
+    const collapsed = firstLine.replace(/\s+/g, ' ').trim();
+    return (collapsed.slice(0, 60) || 'group note').trim();
+}
 
 export interface ApiChatRepositoryOptions {
     coreApi?: CoreMessagingApi;
@@ -914,6 +939,255 @@ export class ApiChatRepository implements ChatRepository {
         });
     }
 
+    /**
+     * Resolve an assistant author/asker sub to a friendly name, falling back to a
+     * role label instead of showing raw UUIDs or "Former member" in the Leader Panel.
+     */
+    private resolveAssistantName(
+        ctx: ActiveUserChatContext,
+        sub: string | null | undefined,
+        fallback: string,
+        roomMembers?: Map<string, ChatMember>,
+        preferredFallback?: string | null,
+    ): string {
+        const fallbackName = (preferredFallback ?? '').trim() || fallback;
+        const id = (sub ?? '').trim();
+        if (!id) return fallbackName;
+        const cached = ctx.principalCache.get(id);
+        if (cached) {
+            if (!cached.negative && cached.displayName) return cached.displayName;
+            return fallbackName;
+        }
+        const memberName = roomMembers?.get(id)?.name;
+        if (memberName && memberName !== 'Member') return memberName;
+        if (id === ctx.userId) {
+            const viewerName = this.viewerResolver().name;
+            if (viewerName) return viewerName;
+        }
+        return fallbackName;
+    }
+
+    private applyAssistantSettings(
+        settings: AssistantSettingsResponse,
+        conversation: ChatConversation,
+        group: ChatGroup | null,
+    ): void {
+        conversation.assistantMode = settings.mode;
+        conversation.assistantPaused = settings.is_paused === true;
+        if (group) {
+            group.assistant = {
+                mode: settings.mode,
+                pausedUntil: settings.paused_until ?? null,
+            };
+        }
+    }
+
+    private async fetchAllAssistantKnowledge(
+        conversationId: string,
+    ): Promise<AssistantKnowledgeItemResponse[]> {
+        const items: AssistantKnowledgeItemResponse[] = [];
+        let cursor: number | undefined;
+        for (let page = 0; page < MAX_ASSISTANT_KNOWLEDGE_PAGES; page += 1) {
+            const res = await this.coreApi.listAssistantKnowledge(conversationId, {
+                limit: ASSISTANT_KNOWLEDGE_PAGE_LIMIT,
+                ...(cursor !== undefined ? { cursor } : {}),
+            });
+            const pageItems = res.items ?? [];
+            for (let i = 0; i < pageItems.length; i += 1) {
+                const item = pageItems[i];
+                if (item) items.push(item);
+            }
+            const next = res.next_cursor;
+            if (next === null || next === undefined) break;
+            if (next === cursor) break;
+            cursor = next;
+            if (items.length >= ASSISTANT_KNOWLEDGE_PAGE_LIMIT * MAX_ASSISTANT_KNOWLEDGE_PAGES) {
+                break;
+            }
+        }
+        return items;
+    }
+
+    private async enrichAssistantPrincipals(
+        ctx: ActiveUserChatContext,
+        ids: Iterable<string | null | undefined>,
+    ): Promise<void> {
+        const unique = new Set<string>();
+        for (const raw of ids) {
+            const id = (raw ?? '').trim();
+            if (id) unique.add(id);
+        }
+        if (unique.size === 0) return;
+        await this.enrichPrincipals(ctx, [...unique]);
+    }
+
+    private mapKnowledgeItem(
+        ctx: ActiveUserChatContext,
+        conversationId: string,
+        raw: AssistantKnowledgeItemResponse,
+    ): KnowledgeItem {
+        const item: KnowledgeItem = {
+            id: String(raw.id),
+            conversationId,
+            topic: raw.topic,
+            statement: raw.statement,
+            authorId: raw.author_sub,
+            authorName: this.resolveAssistantName(ctx, raw.author_sub, 'Organizer'),
+            createdAt: raw.created_at || raw.stated_at,
+            status: raw.status,
+            sourceKind: raw.source_kind === 'manual' ? 'manual' : 'chat',
+        };
+        if (raw.source_message_id) {
+            item.sourceMessageId = raw.source_message_id;
+        }
+        if (raw.activity_id !== null && raw.activity_id !== undefined) {
+            item.activityId = raw.activity_id;
+        }
+        return item;
+    }
+
+    private buildRoomMessageById(
+        ctx: ActiveUserChatContext,
+        conversationId: string,
+    ): Map<string, ChatMessage> {
+        const map = new Map<string, ChatMessage>();
+        const bySeq = ctx.roomMessagesByRoom.get(conversationId);
+        if (!bySeq) return map;
+        bySeq.forEach((message) => {
+            if (message && message.id) map.set(message.id, message);
+        });
+        return map;
+    }
+
+    private escalationStatus(
+        status: 'open' | 'closed',
+        closedReason: string | null,
+    ): OpenQuestion['status'] {
+        if (status === 'open') return 'open';
+        if (closedReason === 'dismissed') return 'dismissed';
+        return 'answered';
+    }
+
+    private mapQuestionEscalation(
+        ctx: ActiveUserChatContext,
+        conversationId: string,
+        raw: AssistantQuestionEscalationResponse,
+        roomById: Map<string, ChatMessage>,
+    ): OpenQuestion {
+        const roomMsg = roomById.get(raw.message_id);
+        const messageText = roomMsg && !roomMsg.recalled ? roomMsg.text.trim() : '';
+        const topic = (raw.topic ?? '').trim();
+        const askerFallback =
+            roomMsg?.senderName && roomMsg.senderName !== 'Member'
+                ? roomMsg.senderName
+                : 'Member';
+        return {
+            id: String(raw.id),
+            conversationId,
+            questionMessageId: raw.message_id,
+            questionText: messageText || topic || 'Question waiting for a leader',
+            askerName: this.resolveAssistantName(ctx, raw.asker_sub, askerFallback),
+            kind: 'question',
+            status: this.escalationStatus(raw.status, raw.closed_reason),
+            createdAt: raw.created_at,
+        };
+    }
+
+    private mapConflictEscalation(
+        ctx: ActiveUserChatContext,
+        conversationId: string,
+        raw: AssistantConflictEscalationResponse,
+        roomById: Map<string, ChatMessage>,
+        roomMembers?: Map<string, ChatMember>,
+    ): OpenQuestion {
+        const details = raw.conflict_details;
+        const isCore = raw.conflict_type === 'leader_vs_core';
+        const leaderName = (details?.leader_name ?? '').trim();
+        const roomMsg = roomById.get(raw.message_id);
+        const messageText = roomMsg && !roomMsg.recalled ? roomMsg.text.trim() : '';
+        const rawItems: AssistantConflictItemResponse[] = Array.isArray(raw.items)
+            ? raw.items
+            : [];
+        const options: ConflictOption[] = rawItems.map((item) => {
+            const authorName = this.resolveAssistantName(
+                ctx,
+                item.author_sub,
+                'Organizer',
+                roomMembers,
+                !item.is_local ? leaderName || undefined : undefined,
+            );
+            const option: ConflictOption = {
+                id: String(item.id),
+                label: authorName,
+                value: item.statement,
+                authorId: item.author_sub,
+                authorName,
+                isLocal: item.is_local,
+                isActive: item.is_active,
+                sourceKind: item.source_kind === 'manual' ? 'manual' : 'chat',
+            };
+            if (item.is_local && item.source_message_id) {
+                option.messageId = item.source_message_id;
+            }
+            return option;
+        });
+        const coreField = (details?.core_field ?? '').trim();
+        const coreValue = (details?.core_value ?? '').trim();
+        if (isCore && coreValue) {
+            options.push({
+                id: 'core',
+                label: 'Activity page',
+                value: coreValue,
+                isLocal: true,
+                isActive: true,
+            });
+        }
+        const topic = (raw.topic ?? '').trim();
+        const summary =
+            (details?.summary ?? '').trim() ||
+            messageText ||
+            (coreValue ? `Activity page says ${coreValue}` : '') ||
+            topic ||
+            'Conflict needs resolution';
+        const firstItem = rawItems[0];
+        const askerFallback =
+            leaderName ||
+            (roomMsg?.senderName && roomMsg.senderName !== 'Member'
+                ? roomMsg.senderName
+                : '') ||
+            'Organizer';
+        const askerName = firstItem
+            ? this.resolveAssistantName(
+                  ctx,
+                  firstItem.author_sub,
+                  askerFallback,
+                  roomMembers,
+              )
+            : askerFallback;
+        const conflictDetails: ConflictDetails = {
+            kind: isCore ? 'leader-vs-core' : 'leader-vs-leader',
+            topic: topic || 'topic',
+            summary,
+            options,
+        };
+        if (raw.activity_id !== null && raw.activity_id !== undefined) {
+            conflictDetails.activityId = raw.activity_id;
+        }
+        if (coreField) conflictDetails.coreField = coreField;
+        if (coreValue) conflictDetails.coreValue = coreValue;
+        return {
+            id: String(raw.id),
+            conversationId,
+            questionMessageId: raw.message_id,
+            questionText: messageText || summary,
+            askerName,
+            kind: 'conflict',
+            status: this.escalationStatus(raw.status, raw.closed_reason),
+            createdAt: raw.created_at,
+            conflictDetails,
+        };
+    }
+
     private async enrichGroups(
         ctx: ActiveUserChatContext,
         conversationIds: string[],
@@ -1484,12 +1758,53 @@ export class ApiChatRepository implements ChatRepository {
                   }
                 : null;
 
+        let knowledge: KnowledgeItem[] = [];
+        let assistantUnavailable = false;
+        if (kind === 'group') {
+            const settingsPromise = this.coreApi.getAssistantSettings(conversationId);
+            const knowledgePromise = viewerIsManager
+                ? this.fetchAllAssistantKnowledge(conversationId)
+                : Promise.resolve<AssistantKnowledgeItemResponse[] | null>(null);
+            const [settingsResult, knowledgeResult] = await Promise.allSettled([
+                settingsPromise,
+                knowledgePromise,
+            ]);
+            if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+                throw new DisposedError('Chat session was reset');
+            }
+            if (settingsResult.status === 'fulfilled') {
+                this.applyAssistantSettings(settingsResult.value, conversation, group);
+            } else {
+                assistantUnavailable = true;
+            }
+            if (viewerIsManager) {
+                if (knowledgeResult.status === 'fulfilled' && knowledgeResult.value !== null) {
+                    const rawItems = knowledgeResult.value;
+                    const authorIds: string[] = [];
+                    for (let i = 0; i < rawItems.length; i += 1) {
+                        const rawItem = rawItems[i];
+                        if (rawItem?.author_sub) authorIds.push(rawItem.author_sub);
+                    }
+                    await this.enrichAssistantPrincipals(ctx, authorIds);
+                    if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+                        throw new DisposedError('Chat session was reset');
+                    }
+                    knowledge = rawItems.map((rawItem) =>
+                        this.mapKnowledgeItem(ctx, conversationId, rawItem),
+                    );
+                } else if (knowledgeResult.status === 'rejected') {
+                    assistantUnavailable = true;
+                }
+            }
+        }
+
         return {
             conversation,
             group,
             messages,
             activities: [],
-            knowledge: [],
+            knowledge,
+            assistantUnavailable,
             viewerStatuses: [],
             viewer: this.getViewer(),
         };
@@ -2110,16 +2425,98 @@ export class ApiChatRepository implements ChatRepository {
             openQuestionCount: 0,
         };
 
+        let assistantUnavailable = false;
+        let knowledgeRaw: AssistantKnowledgeItemResponse[] = [];
+        let escalationsRaw: AssistantEscalationsResponse | null = null;
+        const settingsPromise = this.coreApi.getAssistantSettings(conversationId);
+        const knowledgePromise = isManager
+            ? this.fetchAllAssistantKnowledge(conversationId)
+            : Promise.resolve<AssistantKnowledgeItemResponse[] | null>(null);
+        const escalationsPromise = isManager
+            ? this.coreApi.listAssistantEscalations(conversationId, { status: 'open' })
+            : Promise.resolve<AssistantEscalationsResponse | null>(null);
+        const [settingsResult, knowledgeResult, escalationsResult] = await Promise.allSettled([
+            settingsPromise,
+            knowledgePromise,
+            escalationsPromise,
+        ]);
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset');
+        }
+        if (settingsResult.status === 'fulfilled') {
+            this.applyAssistantSettings(settingsResult.value, conversation, group);
+        } else {
+            assistantUnavailable = true;
+        }
+        if (isManager) {
+            if (knowledgeResult.status === 'fulfilled' && knowledgeResult.value !== null) {
+                knowledgeRaw = knowledgeResult.value;
+            } else if (knowledgeResult.status === 'rejected') {
+                assistantUnavailable = true;
+            }
+            if (
+                escalationsResult.status === 'fulfilled' &&
+                escalationsResult.value !== null
+            ) {
+                escalationsRaw = escalationsResult.value;
+            } else if (escalationsResult.status === 'rejected') {
+                assistantUnavailable = true;
+            }
+        }
+
+        const principalIds: string[] = [];
+        for (let i = 0; i < knowledgeRaw.length; i += 1) {
+            const item = knowledgeRaw[i];
+            if (item?.author_sub) principalIds.push(item.author_sub);
+        }
+        const questionsRaw = escalationsRaw?.questions ?? [];
+        for (let i = 0; i < questionsRaw.length; i += 1) {
+            const question = questionsRaw[i];
+            if (question?.asker_sub) principalIds.push(question.asker_sub);
+        }
+        const conflictsRaw = escalationsRaw?.conflicts ?? [];
+        for (let i = 0; i < conflictsRaw.length; i += 1) {
+            const conflict = conflictsRaw[i];
+            const items = conflict?.items ?? [];
+            for (let j = 0; j < items.length; j += 1) {
+                const item = items[j];
+                if (item?.author_sub) principalIds.push(item.author_sub);
+            }
+        }
+        await this.enrichAssistantPrincipals(ctx, principalIds);
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset');
+        }
+
+        const roomById = this.buildRoomMessageById(ctx, conversationId);
+        const roomMembers = ctx.membersByRoom.get(conversationId);
+        const knowledge = knowledgeRaw.map((rawItem) =>
+            this.mapKnowledgeItem(ctx, conversationId, rawItem),
+        );
+        const openQuestions = questionsRaw.map((rawQuestion) =>
+            this.mapQuestionEscalation(ctx, conversationId, rawQuestion, roomById),
+        );
+        const conflicts = conflictsRaw.map((rawConflict) =>
+            this.mapConflictEscalation(
+                ctx,
+                conversationId,
+                rawConflict,
+                roomById,
+                roomMembers,
+            ),
+        );
+
         return {
             conversation,
             group,
             assistantActivityTitles: [],
             coveredActivities: [],
-            knowledge: [],
-            openQuestions: [],
-            conflicts: [],
+            knowledge,
+            openQuestions,
+            conflicts,
             linkableActivities: [],
             viewer: this.getViewer(),
+            assistantUnavailable,
         };
     }
 
@@ -2274,10 +2671,28 @@ export class ApiChatRepository implements ChatRepository {
     }
 
     async updateAssistantSettings(
-        _conversationId: string,
-        _input: AssistantSettingsInput,
+        conversationId: string,
+        input: AssistantSettingsInput,
     ): Promise<void> {
-        // TODO(F8): Assistant settings remain mock-only until F8 AI consumer integration.
+        const payload: UpdateAssistantSettingsRequest = {};
+        if (input.mode !== undefined) {
+            payload.mode = input.mode;
+        }
+        if (input.pausedUntil !== undefined) {
+            payload.paused_until = input.pausedUntil;
+        } else if (input.pauseMinutes !== undefined) {
+            payload.paused_until =
+                input.pauseMinutes === null
+                    ? null
+                    : new Date(
+                          this.clock.wallNowMs() + input.pauseMinutes * 60_000,
+                      ).toISOString();
+        }
+        if (payload.mode === undefined && payload.paused_until === undefined) {
+            throw new Error('Choose an assistant setting to update.');
+        }
+        await this.coreApi.updateAssistantSettings(conversationId, payload);
+        this.emit({ type: 'conversation-changed', conversationId });
     }
 
     async linkActivity(_conversationId: string, _activityId: number): Promise<void> {
@@ -2288,32 +2703,105 @@ export class ApiChatRepository implements ChatRepository {
         // TODO(F8): Activity linking is decoupled from F7.2b generic messaging groups.
     }
 
-    async addKnowledge(_conversationId: string, _input: KnowledgeInput): Promise<void> {
-        // TODO(F8): Knowledge management remains mock-only until F8.
+    async addKnowledge(conversationId: string, input: KnowledgeInput): Promise<void> {
+        const statement = input.statement.trim();
+        if (!statement) {
+            throw new Error('Write what the assistant should remember.');
+        }
+        const payload: CreateAssistantKnowledgeRequest = {
+            topic: normalizeAssistantTopic(input.topic, statement),
+            statement,
+            status: input.status,
+        };
+        if (input.activityId !== undefined) {
+            payload.activity_id = input.activityId;
+        }
+        await this.coreApi.createAssistantKnowledge(conversationId, payload);
+        this.emit({ type: 'conversation-changed', conversationId });
     }
 
     async updateKnowledge(
-        _conversationId: string,
-        _knowledgeId: string,
-        _input: KnowledgeInput,
+        conversationId: string,
+        knowledgeId: string,
+        input: KnowledgeInput,
     ): Promise<void> {
-        // TODO(F8): Knowledge management remains mock-only until F8.
+        const payload: UpdateAssistantKnowledgeRequest = {};
+        if (input.topic !== undefined) {
+            const topic = input.topic.trim();
+            if (!topic) {
+                throw new Error('Add a short topic.');
+            }
+            payload.topic = topic;
+        }
+        if (input.statement !== undefined) {
+            const statement = input.statement.trim();
+            if (!statement) {
+                throw new Error('Write what the assistant should remember.');
+            }
+            payload.statement = statement;
+        }
+        if (input.status !== undefined) {
+            payload.status = input.status;
+        }
+        if (input.activityId !== undefined) {
+            payload.activity_id = input.activityId;
+        }
+        if (
+            payload.topic === undefined &&
+            payload.statement === undefined &&
+            payload.status === undefined &&
+            payload.activity_id === undefined
+        ) {
+            throw new Error('Change at least one field before saving.');
+        }
+        await this.coreApi.updateAssistantKnowledge(conversationId, knowledgeId, payload);
+        this.emit({ type: 'conversation-changed', conversationId });
     }
 
-    async removeKnowledge(_conversationId: string, _knowledgeId: string): Promise<void> {
-        // TODO(F8): Knowledge management remains mock-only until F8.
+    async removeKnowledge(conversationId: string, knowledgeId: string): Promise<void> {
+        await this.coreApi.deleteAssistantKnowledge(conversationId, knowledgeId);
+        this.emit({ type: 'conversation-changed', conversationId });
     }
 
     async resolveConflict(
-        _conversationId: string,
-        _questionId: string,
-        _input: ResolveConflictInput,
-    ): Promise<void> {
-        // TODO(F8): Conflict resolution remains mock-only until F8.
+        conversationId: string,
+        questionId: string,
+        input: ResolveConflictInput,
+    ): Promise<ResolveConflictResult> {
+        let request: ResolveConflictRequest;
+        if (input.action === 'confirm_core') {
+            request = { action: 'confirm_core' };
+        } else {
+            const winningItemId = Number(input.winningItemId);
+            if (!Number.isSafeInteger(winningItemId) || winningItemId < 1) {
+                throw new Error('That conflict option is no longer valid.');
+            }
+            request = { action: 'choose_item', winning_item_id: winningItemId };
+        }
+        const res = await this.coreApi.resolveAssistantConflict(
+            conversationId,
+            questionId,
+            request,
+        );
+        this.emit({ type: 'conversation-changed', conversationId });
+        const resolution = res.resolution;
+        const unchanged = Array.isArray(resolution?.unchanged_foreign_item_ids)
+            ? resolution.unchanged_foreign_item_ids
+            : [];
+        const related = Array.isArray(res.closed_related_conflict_ids)
+            ? res.closed_related_conflict_ids
+            : [];
+        return {
+            conflictId: String(res.conflict_id),
+            clarificationSuggestion: res.clarification_suggestion ?? '',
+            unchangedForeignItemIds: unchanged.map((id) => String(id)),
+            closedRelatedConflictIds: related.map((id) => String(id)),
+        };
     }
 
-    async dismissOpenQuestion(_conversationId: string, _questionId: string): Promise<void> {
-        // TODO(F8): Open questions remain mock-only until F8.
+    async dismissOpenQuestion(conversationId: string, questionId: string): Promise<void> {
+        await this.coreApi.dismissAssistantEscalation(conversationId, questionId);
+        this.emit({ type: 'conversation-changed', conversationId });
     }
 
     async listLeaderNotifications(): Promise<LeaderNotification[]> {
