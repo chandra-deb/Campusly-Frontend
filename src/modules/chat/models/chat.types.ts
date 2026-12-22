@@ -179,6 +179,8 @@ export interface ChatRoom {
     activities: ChatActivity[];
     /** Leader-only clean knowledge for inline `Remembered · Undo`. */
     knowledge: KnowledgeItem[];
+    /** True when the group assistant endpoints are unavailable (404/501/503). */
+    assistantUnavailable?: boolean;
     /** The viewer's own status per covered activity; never posted publicly. */
     viewerStatuses: ViewerActivityStatus[];
     viewer: ChatUser;
@@ -194,6 +196,8 @@ export interface ChatGroupDetail {
     conflicts: OpenQuestion[];
     linkableActivities: ChatActivity[];
     viewer: ChatUser;
+    /** True when the group assistant endpoints are unavailable (404/501/503). */
+    assistantUnavailable?: boolean;
 }
 
 export interface KnowledgeItem {
@@ -205,6 +209,8 @@ export interface KnowledgeItem {
     authorName: string;
     createdAt: string;
     status: KnowledgeStatus;
+    /** `chat` for messages learned in chat, `manual` for Leader Panel entries. */
+    sourceKind?: 'chat' | 'manual';
     /** Absent for knowledge typed in the leader panel. */
     sourceMessageId?: string;
     activityId?: number;
@@ -220,6 +226,11 @@ export interface ConflictOption {
     authorId?: string;
     authorName?: string;
     messageId?: string;
+    /** False when the option belongs to a sibling group in the same org. */
+    isLocal?: boolean;
+    /** False when the knowledge item was already edited/removed. */
+    isActive?: boolean;
+    sourceKind?: 'chat' | 'manual';
 }
 
 /**
@@ -301,17 +312,21 @@ export interface AssistantSettingsInput {
 }
 
 export interface KnowledgeInput {
-    statement: string;
     topic?: string;
+    statement: string;
     status: KnowledgeStatus;
-    activityId?: number;
+    activityId?: number | null;
 }
 
-export interface ResolveConflictInput {
-    /** The option the leader chose as canonical. */
-    winningOptionId?: string;
-    /** Leader-vs-leader: also post the chosen answer in the group. */
-    postClarification?: boolean;
+export type ResolveConflictInput =
+    | { action: 'choose_item'; winningItemId: string }
+    | { action: 'confirm_core' };
+
+export interface ResolveConflictResult {
+    conflictId: string;
+    clarificationSuggestion: string;
+    unchangedForeignItemIds: string[];
+    closedRelatedConflictIds: string[];
 }
 
 /** A private DM draft plus the source it was grounded in. */
@@ -384,7 +399,7 @@ export interface ChatRepository {
         conversationId: string,
         questionId: string,
         input: ResolveConflictInput,
-    ): Promise<void>;
+    ): Promise<ResolveConflictResult>;
     dismissOpenQuestion(conversationId: string, questionId: string): Promise<void>;
     listLeaderNotifications(): Promise<LeaderNotification[]>;
     dismissLeaderNotification(notificationId: string): Promise<void>;

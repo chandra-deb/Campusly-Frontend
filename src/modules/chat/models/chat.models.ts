@@ -86,4 +86,170 @@ export interface SearchPrincipalsResponse {
     principals: MessagingPrincipalProfile[];
 }
 
+export type AssistantSettingsMode = 'auto' | 'mention_only' | 'off';
+export type AssistantKnowledgeStatus = 'answer' | 'pending';
+export type AssistantKnowledgeSourceKind = 'chat' | 'manual';
+
+export interface AssistantSettingsResponse {
+    group_id: string;
+    mode: AssistantSettingsMode;
+    paused_until: string | null;
+    is_paused: boolean;
+}
+
+export interface UpdateAssistantSettingsRequest {
+    mode?: AssistantSettingsMode;
+    paused_until?: string | null;
+}
+
+export interface AssistantKnowledgeItemResponse {
+    id: number;
+    org_id: string;
+    group_id: string;
+    activity_id: number | null;
+    topic: string;
+    statement: string;
+    status: AssistantKnowledgeStatus;
+    source_kind: AssistantKnowledgeSourceKind;
+    source_message_id: string | null;
+    source_seq: number | null;
+    author_sub: string;
+    stated_at: string;
+    created_at: string;
+}
+
+export interface AssistantKnowledgeListResponse {
+    items: AssistantKnowledgeItemResponse[];
+    next_cursor: number | null;
+}
+
+export interface CreateAssistantKnowledgeRequest {
+    topic: string;
+    statement: string;
+    status?: AssistantKnowledgeStatus;
+    activity_id?: number | null;
+}
+
+export interface UpdateAssistantKnowledgeRequest {
+    topic?: string;
+    statement?: string;
+    status?: AssistantKnowledgeStatus;
+    activity_id?: number | null;
+}
+
+export interface UpdateAssistantKnowledgeResponse {
+    item: AssistantKnowledgeItemResponse;
+    superseded_item_id: number;
+    closed_conflict_ids: number[];
+}
+
+export interface AssistantQuestionEscalationResponse {
+    id: number;
+    group_id: string;
+    kind: 'question';
+    status: 'open' | 'closed';
+    message_id: string;
+    message_seq: number;
+    asker_sub: string | null;
+    activity_id: number | null;
+    topic: string;
+    closed_reason: string | null;
+    closed_by: string | null;
+    created_at: string;
+    closed_at: string | null;
+}
+
+export interface AssistantConflictItemResponse {
+    id: number;
+    group_id: string;
+    is_local: boolean;
+    activity_id: number | null;
+    topic: string;
+    statement: string;
+    status: AssistantKnowledgeStatus;
+    is_active: boolean;
+    source_kind: AssistantKnowledgeSourceKind;
+    source_message_id: string | null;
+    source_seq: number | null;
+    author_sub: string;
+    stated_at: string;
+}
+
+export interface AssistantConflictDetailsResponse {
+    summary?: string | null;
+    leader_quote?: string | null;
+    leader_message_id?: string | null;
+    leader_name?: string | null;
+    core_field?: string | null;
+    core_value?: string | null;
+}
+
+export interface AssistantConflictEscalationResponse {
+    id: number;
+    group_id: string;
+    kind: 'conflict';
+    conflict_type: 'leader_vs_leader' | 'leader_vs_core';
+    status: 'open' | 'closed';
+    message_id: string;
+    message_seq: number;
+    activity_id: number | null;
+    topic: string;
+    knowledge_item_ids: number[];
+    items: AssistantConflictItemResponse[];
+    conflict_details: AssistantConflictDetailsResponse | null;
+    resolution: Record<string, unknown> | null;
+    closed_reason: string | null;
+    closed_by: string | null;
+    created_at: string;
+    closed_at: string | null;
+}
+
+export interface AssistantEscalationsResponse {
+    questions: AssistantQuestionEscalationResponse[];
+    conflicts: AssistantConflictEscalationResponse[];
+}
+
+export interface DismissEscalationResponse {
+    id: number;
+    group_id: string;
+    kind: 'question' | 'conflict';
+    status: 'closed';
+    closed_reason: 'dismissed';
+    closed_at: string;
+    closed_by: string | null;
+}
+
+export interface ResolveConflictChooseItemRequest {
+    action: 'choose_item';
+    winning_item_id: number;
+}
+
+export interface ResolveConflictConfirmCoreRequest {
+    action: 'confirm_core';
+}
+
+export type ResolveConflictRequest =
+    | ResolveConflictChooseItemRequest
+    | ResolveConflictConfirmCoreRequest;
+
+export interface ResolveConflictResolutionResponse {
+    action: 'choose_item' | 'confirm_core';
+    winning_item_id?: number | null;
+    superseded_item_ids?: number[];
+    removed_item_ids?: number[];
+    unchanged_foreign_item_ids?: number[];
+}
+
+export interface ResolveConflictResponse {
+    conflict_id: number;
+    group_id: string;
+    status: 'closed';
+    closed_reason: 'resolved';
+    closed_at: string;
+    closed_by: string | null;
+    resolution: ResolveConflictResolutionResponse;
+    clarification_suggestion: string;
+    closed_related_conflict_ids: number[];
+}
+
 export type ChatSocketState = 'connecting' | 'live' | 'offline' | 'denied';

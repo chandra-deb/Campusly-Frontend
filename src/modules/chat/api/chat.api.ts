@@ -1,18 +1,55 @@
 import { request } from '@/app/data/api/http.client';
 import { MESSAGING_ENDPOINTS } from '@/app/core/constants/api.constants';
 import type {
+    AssistantEscalationsResponse,
+    AssistantKnowledgeItemResponse,
+    AssistantKnowledgeListResponse,
+    AssistantSettingsResponse,
+    CreateAssistantKnowledgeRequest,
     CreateMessagingGroupInput,
     CreateMessagingGroupResponse,
+    DismissEscalationResponse,
     MessagingGroupDetailResponse,
     MessagingInviteInfo,
     MessagingInvitePreviewResponse,
     MessagingTokenResponse,
     OpenDirectResponse,
     RedeemMessagingInviteResponse,
+    ResolveConflictRequest,
+    ResolveConflictResponse,
     ResolveMessagingGroupsResponse,
     ResolvePrincipalsResponse,
     SearchPrincipalsResponse,
+    UpdateAssistantKnowledgeRequest,
+    UpdateAssistantKnowledgeResponse,
+    UpdateAssistantSettingsRequest,
 } from '../models/chat.models';
+
+export interface AssistantKnowledgeListQuery {
+    source_message_id?: string;
+    activity_id?: number;
+    status?: 'answer' | 'pending';
+    limit?: number;
+    cursor?: number;
+}
+
+export interface AssistantEscalationsQuery {
+    status?: 'open' | 'closed' | 'all';
+    limit?: number;
+}
+
+function buildQueryString(params: Record<string, string | number | undefined>): string {
+    const parts: string[] = [];
+    const keys = Object.keys(params);
+    for (let i = 0; i < keys.length; i += 1) {
+        const key = keys[i];
+        if (!key) continue;
+        const value = params[key];
+        if (value === undefined) continue;
+        parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
+    }
+    return parts.length > 0 ? `?${parts.join('&')}` : '';
+}
 
 export interface CoreMessagingApi {
     fetchMessagingToken(options?: { retryOnUnauthorized?: boolean }): Promise<MessagingTokenResponse>;
@@ -39,6 +76,38 @@ export interface CoreMessagingApi {
         limit?: number,
         excludeSelf?: boolean,
     ): Promise<SearchPrincipalsResponse>;
+    getAssistantSettings(conversationId: string): Promise<AssistantSettingsResponse>;
+    updateAssistantSettings(
+        conversationId: string,
+        input: UpdateAssistantSettingsRequest,
+    ): Promise<AssistantSettingsResponse>;
+    listAssistantKnowledge(
+        conversationId: string,
+        query?: AssistantKnowledgeListQuery,
+    ): Promise<AssistantKnowledgeListResponse>;
+    createAssistantKnowledge(
+        conversationId: string,
+        input: CreateAssistantKnowledgeRequest,
+    ): Promise<AssistantKnowledgeItemResponse>;
+    updateAssistantKnowledge(
+        conversationId: string,
+        itemId: number | string,
+        input: UpdateAssistantKnowledgeRequest,
+    ): Promise<UpdateAssistantKnowledgeResponse>;
+    deleteAssistantKnowledge(conversationId: string, itemId: number | string): Promise<void>;
+    listAssistantEscalations(
+        conversationId: string,
+        query?: AssistantEscalationsQuery,
+    ): Promise<AssistantEscalationsResponse>;
+    dismissAssistantEscalation(
+        conversationId: string,
+        escalationId: number | string,
+    ): Promise<DismissEscalationResponse>;
+    resolveAssistantConflict(
+        conversationId: string,
+        conflictId: number | string,
+        input: ResolveConflictRequest,
+    ): Promise<ResolveConflictResponse>;
 }
 
 export function fetchMessagingToken(options?: {
@@ -134,6 +203,115 @@ export function revokeMessagingGroupInvite(conversationId: string): Promise<void
     });
 }
 
+export function getAssistantSettings(
+    conversationId: string,
+): Promise<AssistantSettingsResponse> {
+    return request<AssistantSettingsResponse>({
+        url: MESSAGING_ENDPOINTS.GROUP_ASSISTANT_SETTINGS(conversationId),
+        method: 'GET',
+    });
+}
+
+export function updateAssistantSettings(
+    conversationId: string,
+    input: UpdateAssistantSettingsRequest,
+): Promise<AssistantSettingsResponse> {
+    return request<AssistantSettingsResponse>({
+        url: MESSAGING_ENDPOINTS.GROUP_ASSISTANT_SETTINGS(conversationId),
+        method: 'PATCH',
+        data: input,
+    });
+}
+
+export function listAssistantKnowledge(
+    conversationId: string,
+    query: AssistantKnowledgeListQuery = {},
+): Promise<AssistantKnowledgeListResponse> {
+    const qs = buildQueryString({
+        source_message_id: query.source_message_id,
+        activity_id: query.activity_id,
+        status: query.status,
+        limit: query.limit,
+        cursor: query.cursor,
+    });
+    return request<AssistantKnowledgeListResponse>({
+        url: `${MESSAGING_ENDPOINTS.GROUP_ASSISTANT_KNOWLEDGE(conversationId)}${qs}`,
+        method: 'GET',
+    });
+}
+
+export function createAssistantKnowledge(
+    conversationId: string,
+    input: CreateAssistantKnowledgeRequest,
+): Promise<AssistantKnowledgeItemResponse> {
+    return request<AssistantKnowledgeItemResponse>({
+        url: MESSAGING_ENDPOINTS.GROUP_ASSISTANT_KNOWLEDGE(conversationId),
+        method: 'POST',
+        data: input,
+    });
+}
+
+export function updateAssistantKnowledge(
+    conversationId: string,
+    itemId: number | string,
+    input: UpdateAssistantKnowledgeRequest,
+): Promise<UpdateAssistantKnowledgeResponse> {
+    return request<UpdateAssistantKnowledgeResponse>({
+        url: MESSAGING_ENDPOINTS.GROUP_ASSISTANT_KNOWLEDGE_ITEM(conversationId, itemId),
+        method: 'PATCH',
+        data: input,
+    });
+}
+
+export function deleteAssistantKnowledge(
+    conversationId: string,
+    itemId: number | string,
+): Promise<void> {
+    return request<void>({
+        url: MESSAGING_ENDPOINTS.GROUP_ASSISTANT_KNOWLEDGE_ITEM(conversationId, itemId),
+        method: 'DELETE',
+    });
+}
+
+export function listAssistantEscalations(
+    conversationId: string,
+    query: AssistantEscalationsQuery = {},
+): Promise<AssistantEscalationsResponse> {
+    const qs = buildQueryString({
+        status: query.status,
+        limit: query.limit,
+    });
+    return request<AssistantEscalationsResponse>({
+        url: `${MESSAGING_ENDPOINTS.GROUP_ASSISTANT_ESCALATIONS(conversationId)}${qs}`,
+        method: 'GET',
+    });
+}
+
+export function dismissAssistantEscalation(
+    conversationId: string,
+    escalationId: number | string,
+): Promise<DismissEscalationResponse> {
+    return request<DismissEscalationResponse>({
+        url: MESSAGING_ENDPOINTS.GROUP_ASSISTANT_ESCALATION_DISMISS(
+            conversationId,
+            escalationId,
+        ),
+        method: 'POST',
+    });
+}
+
+export function resolveAssistantConflict(
+    conversationId: string,
+    conflictId: number | string,
+    input: ResolveConflictRequest,
+): Promise<ResolveConflictResponse> {
+    return request<ResolveConflictResponse>({
+        url: MESSAGING_ENDPOINTS.GROUP_ASSISTANT_CONFLICT_RESOLVE(conversationId, conflictId),
+        method: 'POST',
+        data: input,
+    });
+}
+
 export function getMessagingInvitePreview(
     code: string,
 ): Promise<MessagingInvitePreviewResponse> {
@@ -189,4 +367,13 @@ export const defaultCoreMessagingApi: CoreMessagingApi = {
     redeemMessagingInvite,
     resolveMessagingPrincipals,
     searchMessagingPrincipals,
+    getAssistantSettings,
+    updateAssistantSettings,
+    listAssistantKnowledge,
+    createAssistantKnowledge,
+    updateAssistantKnowledge,
+    deleteAssistantKnowledge,
+    listAssistantEscalations,
+    dismissAssistantEscalation,
+    resolveAssistantConflict,
 };

@@ -83,6 +83,18 @@ export const MESSAGING_ENDPOINTS = {
     GROUP_ROLE: (cid: string) => `/messaging/groups/${cid}/members/role`,
     GROUP_INVITES: (cid: string) => `/messaging/groups/${cid}/invites`,
     GROUP_INVITES_REVOKE: (cid: string) => `/messaging/groups/${cid}/invites/revoke`,
+    GROUP_ASSISTANT_SETTINGS: (cid: string) =>
+        `/messaging/groups/${cid}/assistant/settings`,
+    GROUP_ASSISTANT_KNOWLEDGE: (cid: string) =>
+        `/messaging/groups/${cid}/assistant/knowledge`,
+    GROUP_ASSISTANT_KNOWLEDGE_ITEM: (cid: string, itemId: number | string) =>
+        `/messaging/groups/${cid}/assistant/knowledge/${itemId}`,
+    GROUP_ASSISTANT_ESCALATIONS: (cid: string) =>
+        `/messaging/groups/${cid}/assistant/escalations`,
+    GROUP_ASSISTANT_ESCALATION_DISMISS: (cid: string, escalationId: number | string) =>
+        `/messaging/groups/${cid}/assistant/escalations/${escalationId}/dismiss`,
+    GROUP_ASSISTANT_CONFLICT_RESOLVE: (cid: string, conflictId: number | string) =>
+        `/messaging/groups/${cid}/assistant/conflicts/${conflictId}/resolve`,
     INVITE_PREVIEW: (code: string) => `/messaging/invites/${encodeURIComponent(code)}`,
     INVITE_REDEEM: (code: string) => `/messaging/invites/${encodeURIComponent(code)}/redeem`,
     PRINCIPALS_RESOLVE: '/messaging/principals/resolve',
