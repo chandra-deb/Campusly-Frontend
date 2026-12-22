@@ -371,6 +371,7 @@ export class MockChatRepository implements ChatRepository {
                 isAdmin: group.adminIds.includes(viewer.id),
                 memberCount: group.memberCount,
                 activityTitles,
+                activityIds: [...group.activityIds],
                 peerId: null,
                 openQuestionCount: this.openQuestionCount(group, viewer.id),
             };

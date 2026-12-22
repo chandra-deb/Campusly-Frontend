@@ -96,6 +96,8 @@ export const MESSAGING_ENDPOINTS = {
     GROUP_ASSISTANT_CONFLICT_RESOLVE: (cid: string, conflictId: number | string) =>
         `/messaging/groups/${cid}/assistant/conflicts/${conflictId}/resolve`,
     ASSISTANT_ELIGIBLE_ACTIVITIES: '/messaging/assistant/eligible-activities',
+    ASSISTANT_LED_GROUPS: '/messaging/assistant/led-groups',
+    ASSISTANT_DRAFT_REPLY: '/messaging/assistant/draft-reply',
     GROUP_ASSISTANT_ENABLE: (cid: string) =>
         `/messaging/groups/${encodeURIComponent(cid)}/assistant/enable`,
     GROUP_ACTIVITIES: (cid: string) =>

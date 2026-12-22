@@ -445,6 +445,8 @@ const ASSISTANT_OPS = new Set([
     'unlinkGroupActivity',
     'getGroupViewerStatuses',
     'getActivityGroups',
+    'listAssistantLedGroups',
+    'draftAssistantReply',
 ]);
 
 function isAssistantCall(call) {
@@ -471,6 +473,17 @@ function makeFakeCoreApi(getActiveUserId, clock) {
     const assistantErrors = new Map();
     let nextKnowledgeId = 1000;
     let nextResolveResponse = null;
+    let nextDraftResponse = null;
+    const ledGroups = [
+        {
+            group_id: 'grp-algorithms',
+            conversation_id: CONV_GROUP,
+            name: 'Algorithms Study',
+            org_id: 12,
+            org_name: 'CESS',
+            activity_ids: [101],
+        },
+    ];
     const assistantCalls = [];
     const groups = new Map([
         [
@@ -628,8 +641,12 @@ function makeFakeCoreApi(getActiveUserId, clock) {
         eligibleActivities,
         viewerStatusesByGroup,
         activityGroupsByActivity,
+        ledGroups,
         setDown(flag) {
             down = flag;
+        },
+        setDraftReplyResponse(response) {
+            nextDraftResponse = response;
         },
         setAssistantError(op, statusCode, data = null) {
             assistantErrors.set(op, { statusCode, data });
@@ -1062,6 +1079,36 @@ function makeFakeCoreApi(getActiveUserId, clock) {
                 const entry = activityGroupsByActivity.get(activityId);
                 if (!entry) throw httpError(404, { error: 'not_found' });
                 return JSON.parse(JSON.stringify(entry));
+            },
+            async listAssistantLedGroups() {
+                guard('listAssistantLedGroups');
+                return { groups: JSON.parse(JSON.stringify(ledGroups)) };
+            },
+            async draftAssistantReply(input) {
+                guard('draftAssistantReply', input);
+                if (nextDraftResponse) {
+                    const response = nextDraftResponse;
+                    nextDraftResponse = null;
+                    return JSON.parse(JSON.stringify(response));
+                }
+                return {
+                    outcome: 'answer',
+                    draft_text: 'Yes — Java submissions are fine for Code Sprint 2026.',
+                    note: null,
+                    source_label: 'Chandra · 13 Dec · Code Sprint 2026',
+                    sources: [
+                        {
+                            kind: 'knowledge',
+                            label: 'Chandra · 13 Dec · Code Sprint 2026',
+                            activity_id: 101,
+                            group_id: 'grp-algorithms',
+                        },
+                    ],
+                    topic: 'submission language',
+                    activity_id: 101,
+                    can_save_to_knowledge: false,
+                    save_targets: JSON.parse(JSON.stringify(ledGroups)),
+                };
             },
         },
     };
@@ -2775,6 +2822,12 @@ test('chat.api wraps all assistant routes and omits data on empty-body DELETE/di
     await api.unlinkGroupActivity('cid-1', 101);
     await api.getGroupViewerStatuses('cid-1');
     await api.getActivityGroups(101);
+    await api.listAssistantLedGroups();
+    await api.draftAssistantReply({
+        message_text: 'Can we submit in Java?',
+        recent_messages: [{ sender_role: 'student', text: 'Hi' }],
+        activity_id: 101,
+    });
 
     assert.deepEqual(
         calls.map((c) => `${c.method} ${c.url}`),
@@ -2794,6 +2847,8 @@ test('chat.api wraps all assistant routes and omits data on empty-body DELETE/di
             'DELETE /messaging/groups/cid-1/activities/101',
             'GET /messaging/groups/cid-1/viewer-statuses',
             'GET /messaging/activities/101/groups',
+            'GET /messaging/assistant/led-groups',
+            'POST /messaging/assistant/draft-reply',
         ],
     );
     assert.equal('data' in calls[4], false, 'DELETE knowledge must omit data');
@@ -2807,11 +2862,18 @@ test('chat.api wraps all assistant routes and omits data on empty-body DELETE/di
         mode: 'auto',
     });
     assert.deepEqual(calls[11].data, { activity_id: 101 });
-    for (const index of [0, 5, 6, 9, 13]) {
+    for (const index of [0, 5, 6, 9, 13, 15]) {
         assert.equal(calls[index].retryOnNetworkError, false);
         assert.equal(typeof calls[index].timeoutMs, 'number');
         assert.ok(calls[index].timeoutMs > 0 && calls[index].timeoutMs <= 5000);
     }
+    assert.equal(calls[16].retryOnNetworkError, false);
+    assert.equal(calls[16].timeoutMs, 30_000);
+    assert.deepEqual(calls[16].data, {
+        message_text: 'Can we submit in Java?',
+        recent_messages: [{ sender_role: 'student', text: 'Hi' }],
+        activity_id: 101,
+    });
 });
 
 function makeWireLinkedActivity(overrides = {}) {
@@ -3179,5 +3241,297 @@ test('M3 activity group card preview/open maps Core discovery and returns null o
     const casualOpened = await repo.openActivityGroup(103);
     assert.equal(casualOpened.assistantMode, 'off');
     assert.equal(casualOpened.subtitle, '3 members');
+    await repo.dispose();
+});
+
+test('M4 led-groups: maps discovery entries and degrades to [] on 503', async () => {
+    const { core, repo } = createApiRepoFixture();
+    core.ledGroups.splice(0, core.ledGroups.length, {
+        group_id: 'grp-alpha',
+        conversation_id: CONV_GROUP,
+        name: 'Algorithms Study',
+        org_id: 12,
+        org_name: 'CESS',
+        activity_ids: [101, 102],
+    });
+
+    const groups = await repo.listLedGroups();
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0].id, CONV_GROUP);
+    assert.equal(groups[0].kind, 'group');
+    assert.equal(groups[0].title, 'Algorithms Study');
+    assert.equal(groups[0].subtitle, 'CESS');
+    assert.equal(groups[0].isLeader, true);
+    assert.deepEqual(groups[0].activityIds, [101, 102]);
+    assert.ok(
+        core.calls.some(
+            (call) => call.op === 'listAssistantLedGroups' && call.userId === 'user-alice',
+        ),
+    );
+
+    core.setAssistantError('listAssistantLedGroups', 503, {
+        error: 'service_unavailable',
+    });
+    assert.deepEqual(await repo.listLedGroups(), []);
+    core.clearAssistantError();
+    await repo.dispose();
+});
+
+test('M4 DM draft reply: shapes cached history, filters recalled turns, caps at 10, maps outcomes and propagates errors', async () => {
+    const { core, engine, repo } = createApiRepoFixture();
+    const at = (second) => `2026-12-22T10:00:${String(second).padStart(2, '0')}.000000Z`;
+    engine.messagesByRoom.set(CONV_DM, [
+        {
+            id: 'dm-1',
+            seq: 1,
+            sender: 'human:user-bob',
+            created_at: at(1),
+            text: 'dropped due to cap',
+        },
+        {
+            id: 'dm-2',
+            seq: 2,
+            sender: 'human:user-alice',
+            created_at: at(2),
+            text: 'leader message 1',
+        },
+        {
+            id: 'dm-3',
+            seq: 3,
+            sender: 'human:user-bob',
+            created_at: at(3),
+            redacted_at: at(4),
+        },
+        {
+            id: 'dm-4',
+            seq: 4,
+            sender: 'human:user-alice',
+            created_at: at(5),
+            text: 'leader message 2',
+        },
+        {
+            id: 'dm-5',
+            seq: 5,
+            sender: 'human:user-bob',
+            created_at: at(6),
+            text: 'student message 1',
+        },
+        {
+            id: 'dm-6',
+            seq: 6,
+            sender: 'human:user-alice',
+            created_at: at(7),
+            text: 'leader message 3',
+        },
+        {
+            id: 'dm-7',
+            seq: 7,
+            sender: 'human:user-bob',
+            created_at: at(8),
+            text: 'student message 2',
+        },
+        {
+            id: 'dm-8',
+            seq: 8,
+            sender: 'human:user-alice',
+            created_at: at(9),
+            text: 'leader message 4',
+        },
+        {
+            id: 'dm-9',
+            seq: 9,
+            sender: 'human:user-bob',
+            created_at: at(10),
+            text: 'student message 3',
+        },
+        {
+            id: 'dm-10',
+            seq: 10,
+            sender: 'human:user-alice',
+            created_at: at(11),
+            text: 'leader message 5',
+        },
+        {
+            id: 'dm-11',
+            seq: 11,
+            sender: 'human:user-bob',
+            created_at: at(12),
+            text: 'student message 4',
+        },
+        {
+            id: 'dm-12',
+            seq: 12,
+            sender: 'human:user-alice',
+            created_at: at(13),
+            text: 'leader message 6',
+        },
+        {
+            id: 'dm-13',
+            seq: 13,
+            sender: 'human:user-bob',
+            created_at: at(14),
+            text: 'student message 5',
+        },
+        {
+            id: 'target-msg',
+            seq: 14,
+            sender: 'human:user-bob',
+            created_at: at(15),
+            text: 'Can we submit in Java for Code Sprint?',
+        },
+    ]);
+
+    await repo.listConversations();
+    const room = await repo.getRoom(CONV_DM);
+    assert.equal(room.conversation.kind, 'direct');
+
+    const answer = await repo.draftReply(CONV_DM, 'target-msg');
+    const draftCall = core.calls.filter((call) => call.op === 'draftAssistantReply').pop();
+    assert.deepEqual(draftCall.arg, {
+        message_text: 'Can we submit in Java for Code Sprint?',
+        recent_messages: [
+            { sender_role: 'leader', text: 'leader message 2' },
+            { sender_role: 'student', text: 'student message 1' },
+            { sender_role: 'leader', text: 'leader message 3' },
+            { sender_role: 'student', text: 'student message 2' },
+            { sender_role: 'leader', text: 'leader message 4' },
+            { sender_role: 'student', text: 'student message 3' },
+            { sender_role: 'leader', text: 'leader message 5' },
+            { sender_role: 'student', text: 'student message 4' },
+            { sender_role: 'leader', text: 'leader message 6' },
+            { sender_role: 'student', text: 'student message 5' },
+        ],
+    });
+    assert.equal('org_id' in draftCall.arg, false);
+    assert.equal('group_id' in draftCall.arg, false);
+    assert.equal('activity_id' in draftCall.arg, false);
+    assert.doesNotMatch(JSON.stringify(draftCall.arg), /org_id|group_id/);
+
+    assert.deepEqual(answer, {
+        outcome: 'answer',
+        text: 'Yes — Java submissions are fine for Code Sprint 2026.',
+        note: null,
+        sourceLabel: 'Chandra · 13 Dec · Code Sprint 2026',
+        topic: 'submission language',
+        activityId: 101,
+        canSaveToKnowledge: false,
+        saveTargets: [
+            {
+                groupId: 'grp-algorithms',
+                conversationId: CONV_GROUP,
+                name: 'Algorithms Study',
+                orgId: 12,
+                orgName: 'CESS',
+                activityIds: [101],
+            },
+        ],
+    });
+
+    core.setDraftReplyResponse({
+        outcome: 'confirming',
+        draft_text: null,
+        note: 'Sources conflict on this topic — check the Leader Panel before replying.',
+        source_label: '',
+        sources: [],
+        topic: 'venue',
+        activity_id: 101,
+        can_save_to_knowledge: false,
+        save_targets: core.ledGroups,
+    });
+    const confirming = await repo.draftReply(CONV_DM, 'target-msg');
+    assert.equal(confirming.outcome, 'confirming');
+    assert.equal(confirming.text, '');
+    assert.match(confirming.note, /Sources conflict/);
+    assert.equal(confirming.canSaveToKnowledge, false);
+    assert.equal(confirming.saveTargets.length, 1);
+
+    core.setDraftReplyResponse({
+        outcome: 'unanswered',
+        draft_text: null,
+        note: 'No matching activity details or group knowledge found.',
+        source_label: '',
+        sources: [],
+        topic: 'food',
+        activity_id: null,
+        can_save_to_knowledge: true,
+        save_targets: core.ledGroups,
+    });
+    const unanswered = await repo.draftReply(CONV_DM, 'target-msg');
+    assert.equal(unanswered.outcome, 'unanswered');
+    assert.equal(unanswered.text, '');
+    assert.equal(unanswered.canSaveToKnowledge, true);
+    assert.equal(unanswered.activityId, null);
+    assert.equal(unanswered.saveTargets.length, 1);
+    assert.equal(unanswered.saveTargets[0].conversationId, CONV_GROUP);
+
+    core.setDraftReplyResponse({
+        outcome: 'decline',
+        draft_text: null,
+        note: 'Cannot share another student’s private status or non-public data.',
+        source_label: '',
+        sources: [],
+        topic: 'personal-status',
+        activity_id: null,
+        can_save_to_knowledge: false,
+        save_targets: [],
+    });
+    const decline = await repo.draftReply(CONV_DM, 'target-msg');
+    assert.equal(decline.outcome, 'decline');
+    assert.equal(decline.text, '');
+    assert.equal(decline.canSaveToKnowledge, false);
+    assert.deepEqual(decline.saveTargets, []);
+
+    await assert.rejects(
+        () => repo.draftReply(CONV_DM, 'dm-3'),
+        /no longer available/i,
+    );
+    await assert.rejects(() => repo.draftReply(CONV_DM, 'missing-msg'), /Message not found/);
+
+    for (const [status, code] of [
+        [403, 'not_a_group_leader'],
+        [429, 'rate_limited'],
+        [503, 'draft_unavailable'],
+    ]) {
+        core.setAssistantError('draftAssistantReply', status, { error: code });
+        await assert.rejects(
+            () => repo.draftReply(CONV_DM, 'target-msg'),
+            (error) => {
+                assert.equal(error.statusCode, status);
+                assert.equal(error.data.error, code);
+                return true;
+            },
+        );
+        core.clearAssistantError();
+    }
+    await repo.dispose();
+});
+
+test('M4 post-send save uses manual knowledge endpoint with edited answer, topic and activity_id', async () => {
+    const { core, repo } = createApiRepoFixture();
+    await repo.addKnowledge(CONV_GROUP, {
+        topic: 'submission language',
+        statement: 'Edited leader answer',
+        status: 'answer',
+        activityId: 101,
+    });
+    const call = core.calls.filter((c) => c.op === 'createAssistantKnowledge').pop();
+    assert.deepEqual(call.arg, {
+        conversationId: CONV_GROUP,
+        input: {
+            topic: 'submission language',
+            statement: 'Edited leader answer',
+            status: 'answer',
+            activity_id: 101,
+        },
+    });
+    assert.equal('source_kind' in call.arg.input, false);
+
+    await repo.addKnowledge(CONV_GROUP, {
+        statement: 'Bring your own laptop.\nSecond line',
+        status: 'answer',
+    });
+    const second = core.calls.filter((c) => c.op === 'createAssistantKnowledge').pop();
+    assert.equal(second.arg.input.topic, 'Bring your own laptop.');
+    assert.equal('activity_id' in second.arg.input, false);
     await repo.dispose();
 });

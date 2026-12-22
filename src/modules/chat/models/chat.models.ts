@@ -339,4 +339,56 @@ export interface ResolveConflictResponse {
     closed_related_conflict_ids: number[];
 }
 
+export interface LedGroupItemResponse {
+    group_id: string;
+    conversation_id: string;
+    name: string;
+    org_id: number;
+    org_name: string;
+    activity_ids: number[];
+}
+
+export interface LedGroupsResponse {
+    groups: LedGroupItemResponse[];
+}
+
+export interface DraftRecentMessageRequest {
+    sender_role: 'student' | 'leader';
+    text: string;
+}
+
+export interface DraftReplyRequest {
+    message_text: string;
+    recent_messages?: DraftRecentMessageRequest[];
+    activity_id?: number | null;
+}
+
+export type DraftReplyOutcome =
+    | 'answer'
+    | 'undecided'
+    | 'confirming'
+    | 'public-only'
+    | 'ambiguous'
+    | 'unanswered'
+    | 'decline';
+
+export interface DraftReplySourceResponse {
+    kind: 'activity' | 'knowledge';
+    label: string;
+    activity_id?: number | null;
+    group_id?: string | null;
+}
+
+export interface DraftReplyResponse {
+    outcome: DraftReplyOutcome;
+    draft_text?: string | null;
+    note?: string | null;
+    source_label: string;
+    sources: DraftReplySourceResponse[];
+    topic: string;
+    activity_id?: number | null;
+    can_save_to_knowledge: boolean;
+    save_targets: LedGroupItemResponse[];
+}
+
 export type ChatSocketState = 'connecting' | 'live' | 'offline' | 'denied';

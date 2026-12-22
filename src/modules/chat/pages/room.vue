@@ -7,6 +7,8 @@ import type {
   ChatConversation,
   ChatMessage,
   ChatRoom,
+  DraftReplyOutcome,
+  DraftReplySaveTarget,
   KnowledgeItem,
   LeaderNotification,
 } from '../models/chat.types';
@@ -34,6 +36,13 @@ interface DaySection {
   items: RoomItem[];
 }
 
+interface PendingSavePrompt {
+  text: string;
+  topic: string;
+  activityId: number | null;
+  targets: DraftReplySaveTarget[];
+}
+
 const repo = getChatRepository();
 const session = useChatSession();
 const isMock = CHAT_DATA_SOURCE === 'mock';
@@ -50,6 +59,13 @@ const actionMessage = ref<ChatMessage | null>(null);
 const showActions = ref(false);
 const draftState = ref<'idle' | 'drafting' | 'ready'>('idle');
 const draftSource = ref('');
+const draftOutcome = ref<DraftReplyOutcome | null>(null);
+const draftNote = ref('');
+const draftCanSave = ref(false);
+const draftSaveTargets = ref<DraftReplySaveTarget[]>([]);
+const draftTopic = ref('');
+const draftActivityId = ref<number | null>(null);
+const draftPrefill = ref('');
 const scrollTarget = ref('');
 const highlightId = ref('');
 const scrolledUp = ref(false);
@@ -60,8 +76,13 @@ const activitySheetId = ref<number | null>(null);
 const activityLookup = ref<ChatActivity | null>(null);
 const showQueue = ref(false);
 const queueBusy = ref(false);
-const postSendPrompt = ref<ChatMessage | null>(null);
+const postSendPrompt = ref<PendingSavePrompt | null>(null);
 const showSaveSheet = ref(false);
+const saveTargets = ref<DraftReplySaveTarget[]>([]);
+const selectedSaveTargetId = ref('');
+const saveTopic = ref('');
+const saveActivityId = ref<number | null>(null);
+const saveBusy = ref(false);
 const ledGroups = ref<ChatConversation[]>([]);
 const degraded = ref(false);
 const terminalBanner = ref('');
@@ -85,6 +106,7 @@ let pendingReplyId = '';
 let loadGeneration = 0;
 let activeRoomId = '';
 let enteringRoomId = '';
+let ledGroupsLoadedFor = '';
 let metaReloadTimer: ReturnType<typeof setTimeout> | null = null;
 let assistantReloadTimer: ReturnType<typeof setTimeout> | null = null;
 let knowledgeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -101,7 +123,16 @@ const conversation = computed(() => room.value?.conversation ?? null);
 const group = computed(() => room.value?.group ?? null);
 const isDirect = computed(() => conversation.value?.kind === 'direct');
 const isLeader = computed(() => conversation.value?.isLeader === true);
-const canDraftReply = computed(() => isMock && isDirect.value && isLeader.value);
+const canDraftReply = computed(
+  () => isDirect.value && (isMock ? isLeader.value : ledGroups.value.length > 0),
+);
+const draftLoading = computed(() => draftState.value === 'drafting');
+const selectedSaveTarget = computed(
+  () =>
+    saveTargets.value.find(
+      (target) => target.conversationId === selectedSaveTargetId.value,
+    ) ?? null,
+);
 const members = computed(() => group.value?.members ?? []);
 const firstSeq = computed(() => {
   let lowest: number | null = null;
@@ -210,7 +241,7 @@ const assistantModeLabel = computed(() => {
 const headerSubtitle = computed(() => {
   if (!conversation.value) return '';
   if (isDirect.value) {
-    return isMock && isLeader.value ? 'Direct message · Leader tools' : 'Direct message';
+    return canDraftReply.value ? 'Direct message · Leader tools' : 'Direct message';
   }
   const memberLabel = `${conversation.value.memberCount} ${
     conversation.value.memberCount === 1 ? 'member' : 'members'
@@ -820,6 +851,23 @@ async function reloadRoomMetadata() {
   }
 }
 
+async function refreshLedGroups() {
+  if (!isDirect.value || isMock) return;
+  const id = conversationId.value;
+  if (!id || ledGroupsLoadedFor === id) return;
+  ledGroupsLoadedFor = id;
+  try {
+    const groups = await repo.listLedGroups();
+    if (id === conversationId.value) {
+      ledGroups.value = groups;
+    }
+  } catch {
+    if (id === conversationId.value) {
+      ledGroups.value = [];
+    }
+  }
+}
+
 async function load(silent = false) {
   if (!conversationId.value) return;
   const generation = ++loadGeneration;
@@ -832,6 +880,7 @@ async function load(silent = false) {
     if (generation !== loadGeneration) return;
     room.value = data;
     messages.value = [...data.messages].sort(compareMessages);
+    if (isDirect.value) void refreshLedGroups();
     await ensureRoomEntered();
     if (generation !== loadGeneration) return;
     if (pendingReplyId) {
@@ -874,6 +923,29 @@ async function dispatchMessage(text: string, replyToId?: string, options: { manu
   sending.value = true;
   errorMessage.value = '';
   const usedDraft = draftState.value === 'ready';
+  const usedDraftUnchanged = usedDraft && trimmed === draftPrefill.value.trim();
+  const pendingSave: PendingSavePrompt | null =
+    options.manual && isDirect.value
+      ? (() => {
+          if (isMock) {
+            if (usedDraft || !isLeader.value || trimmed.length < 12) return null;
+            return { text: trimmed, topic: '', activityId: null, targets: [] };
+          }
+          if (
+            !draftCanSave.value ||
+            draftSaveTargets.value.length === 0 ||
+            usedDraftUnchanged
+          ) {
+            return null;
+          }
+          return {
+            text: trimmed,
+            topic: draftTopic.value,
+            activityId: draftActivityId.value,
+            targets: [...draftSaveTargets.value],
+          };
+        })()
+      : null;
   try {
     const message = await repo.sendMessage({
       conversationId: conversationId.value,
@@ -885,14 +957,15 @@ async function dispatchMessage(text: string, replyToId?: string, options: { manu
     replyTo.value = null;
     draftState.value = 'idle';
     draftSource.value = '';
-    if (
-      options.manual &&
-      !usedDraft &&
-      isDirect.value &&
-      isLeader.value &&
-      trimmed.length >= 12
-    ) {
-      postSendPrompt.value = message;
+    draftOutcome.value = null;
+    draftNote.value = '';
+    draftPrefill.value = '';
+    draftCanSave.value = false;
+    draftSaveTargets.value = [];
+    draftTopic.value = '';
+    draftActivityId.value = null;
+    if (pendingSave) {
+      postSendPrompt.value = pendingSave;
     }
     if (!isMock) scheduleKnowledgeRefresh(message.id);
     await nextTick();
@@ -913,11 +986,27 @@ function send() {
   });
 }
 
+function resetDraftMeta() {
+  draftOutcome.value = null;
+  draftNote.value = '';
+  draftCanSave.value = false;
+  draftSaveTargets.value = [];
+  draftTopic.value = '';
+  draftActivityId.value = null;
+  draftPrefill.value = '';
+}
+
+function clearDraftNote() {
+  draftNote.value = '';
+  draftOutcome.value = null;
+}
+
 function useHint(question: string) {
   draft.value = question;
   replyTo.value = null;
   draftState.value = 'idle';
   draftSource.value = '';
+  resetDraftMeta();
   postSendPrompt.value = null;
   void nextTick(() => scrollToLatest());
 }
@@ -926,6 +1015,7 @@ function onVoiceTranscript(value: string) {
   draft.value = draft.value.trim() ? `${draft.value.trim()} ${value}` : value;
   draftState.value = 'idle';
   draftSource.value = '';
+  resetDraftMeta();
 }
 
 function onCancelRecording() {
@@ -997,25 +1087,102 @@ function discardDraft() {
   draftSource.value = '';
   draftState.value = 'idle';
   replyTo.value = null;
+  resetDraftMeta();
+}
+
+function defaultDraftNote(outcome: DraftReplyOutcome): string {
+  if (outcome === 'confirming') {
+    return 'Sources conflict on this topic — check the Leader Panel before replying.';
+  }
+  if (outcome === 'ambiguous') {
+    return 'More than one activity matched — narrow the question or reply manually.';
+  }
+  if (outcome === 'unanswered') {
+    return 'No matching activity details or group knowledge found.';
+  }
+  if (outcome === 'decline') {
+    return 'Cannot share another student’s private status or non-public data.';
+  }
+  return '';
+}
+
+function draftErrorMessage(error: unknown): string {
+  const { code, status } = readErrorInfo(error);
+  if (status === 403 || code === 'not_a_group_leader') {
+    return 'Only group leaders can draft replies';
+  }
+  if (status === 429 || code === 'rate_limited') {
+    return 'Too many draft requests — please wait a moment';
+  }
+  if (
+    status === 503 ||
+    code === 'assistant_unavailable' ||
+    code === 'draft_unavailable' ||
+    code === 'assistant_busy'
+  ) {
+    return 'Draft reply is temporarily unavailable';
+  }
+  if (status === 422) {
+    return 'Check the message and try again';
+  }
+  if (error instanceof Error && error.message && error.message !== 'Request failed') {
+    return error.message;
+  }
+  return 'Could not draft a reply';
 }
 
 async function createDraftReply(message: ChatMessage) {
+  if (!canDraftReply.value || draftLoading.value) return;
+  if (message.recalled || message.senderKind !== 'human' || message.senderId === viewer.value.id) {
+    return;
+  }
   draftState.value = 'drafting';
   draftSource.value = '';
+  resetDraftMeta();
   replyTo.value = message;
   postSendPrompt.value = null;
+  showSaveSheet.value = false;
   try {
     const result = await repo.draftReply(conversationId.value, message.id);
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    draft.value = result.text;
-    draftSource.value = result.sourceLabel;
-    draftState.value = 'ready';
+    if (isMock) await new Promise((resolve) => setTimeout(resolve, 700));
+    const outcome = result.outcome ?? 'answer';
+    draftOutcome.value = outcome;
+    const canSave = outcome !== 'decline' && result.canSaveToKnowledge === true;
+    draftCanSave.value = canSave;
+    draftSaveTargets.value = canSave ? result.saveTargets ?? [] : [];
+    draftTopic.value = result.topic ?? '';
+    draftActivityId.value = result.activityId ?? null;
+    if (outcome === 'answer' || outcome === 'undecided' || outcome === 'public-only') {
+      const text = result.text ?? '';
+      draft.value = text;
+      draftSource.value = result.sourceLabel;
+      draftPrefill.value = text;
+      draftState.value = text.trim() ? 'ready' : 'idle';
+      if (!text.trim()) {
+        draftNote.value = result.note?.trim() || defaultDraftNote('unanswered');
+        draftOutcome.value = 'unanswered';
+      }
+    } else {
+      draftState.value = 'idle';
+      draftSource.value = '';
+      draftPrefill.value = '';
+      draftNote.value = result.note?.trim() || defaultDraftNote(outcome);
+      if (outcome === 'decline') {
+        draftCanSave.value = false;
+        draftSaveTargets.value = [];
+      }
+    }
     void nextTick(() => scrollToLatest());
   } catch (error) {
     draftState.value = 'idle';
     replyTo.value = null;
+    resetDraftMeta();
+    const info = readErrorInfo(error);
+    if (info.status === 403 || info.code === 'not_a_group_leader') {
+      ledGroups.value = [];
+    }
     uni.showToast({
-      title: error instanceof Error ? error.message : 'Could not draft a reply',
+      title: draftErrorMessage(error),
       icon: 'none',
     });
   }
@@ -1249,31 +1416,88 @@ async function resumeAssistant() {
   }
 }
 
-async function openSaveSheet() {
-  showSaveSheet.value = true;
-  try {
-    ledGroups.value = await repo.listLedGroups();
-  } catch {
-    ledGroups.value = [];
+function conversationToSaveTarget(conversation: ChatConversation): DraftReplySaveTarget {
+  return {
+    groupId: conversation.id,
+    conversationId: conversation.id,
+    name: conversation.title,
+    orgId: 0,
+    orgName:
+      conversation.activityTitles[0] ||
+      (conversation.subtitle && conversation.subtitle !== 'Group chat'
+        ? conversation.subtitle
+        : ''),
+    activityIds: conversation.activityIds ?? [],
+  };
+}
+
+function chooseSaveTarget(target: DraftReplySaveTarget) {
+  selectedSaveTargetId.value = target.conversationId;
+  if (
+    saveActivityId.value !== null &&
+    !target.activityIds.includes(saveActivityId.value)
+  ) {
+    saveActivityId.value = null;
   }
 }
 
-async function saveToGroup(target: ChatConversation) {
+async function openSaveSheet() {
   const prompt = postSendPrompt.value;
   if (!prompt) return;
+  showSaveSheet.value = true;
+  saveBusy.value = false;
+  let targets = prompt.targets.length > 0 ? [...prompt.targets] : [];
+  if (targets.length === 0) {
+    try {
+      const groups = await repo.listLedGroups();
+      ledGroups.value = groups;
+      targets = groups.map(conversationToSaveTarget);
+    } catch {
+      targets = [];
+    }
+  }
+  saveTargets.value = targets;
+  selectedSaveTargetId.value =
+    targets.length === 1 ? targets[0]?.conversationId ?? '' : '';
+  saveTopic.value = prompt.topic || '';
+  saveActivityId.value = prompt.activityId ?? null;
+  const onlyTarget = targets.length === 1 ? targets[0] : undefined;
+  if (
+    onlyTarget &&
+    saveActivityId.value !== null &&
+    !onlyTarget.activityIds.includes(saveActivityId.value)
+  ) {
+    saveActivityId.value = null;
+  }
+}
+
+async function saveToGroup() {
+  const prompt = postSendPrompt.value;
+  const target = selectedSaveTarget.value;
+  if (!prompt || !target || saveBusy.value) return;
+  saveBusy.value = true;
   try {
-    await repo.addKnowledge(target.id, {
+    const topic = saveTopic.value.trim();
+    await repo.addKnowledge(target.conversationId, {
+      ...(topic ? { topic } : {}),
       statement: prompt.text,
       status: 'answer',
+      ...(saveActivityId.value !== null ? { activityId: saveActivityId.value } : {}),
     });
     showSaveSheet.value = false;
     postSendPrompt.value = null;
-    uni.showToast({ title: `Saved to ${target.title}`, icon: 'success' });
+    saveTargets.value = [];
+    selectedSaveTargetId.value = '';
+    saveTopic.value = '';
+    saveActivityId.value = null;
+    uni.showToast({ title: `Saved to ${target.name}`, icon: 'success' });
   } catch (error) {
     uni.showToast({
       title: error instanceof Error ? error.message : 'Could not save that answer',
       icon: 'none',
     });
+  } finally {
+    saveBusy.value = false;
   }
 }
 
@@ -1357,6 +1581,14 @@ watch(conversationId, (next, previous) => {
   cancelPendingReloads();
   assistantRefreshSeq += 1;
   exitActiveRoom();
+  ledGroupsLoadedFor = '';
+  ledGroups.value = [];
+  postSendPrompt.value = null;
+  showSaveSheet.value = false;
+  saveTargets.value = [];
+  selectedSaveTargetId.value = '';
+  saveBusy.value = false;
+  resetDraftMeta();
   room.value = null;
   messages.value = [];
   replyTo.value = null;
@@ -1585,13 +1817,15 @@ onUnmounted(() => {
                 @jump="jumpToMessage"
                 @undo-knowledge="undoKnowledge"
               />
-              <!-- TODO(F8): restore draft-reply prompt when AI consumer ships -->
               <view
                 v-if="
-                  isMock &&
                   canDraftReply &&
                   draftState === 'idle' &&
+                  !draftLoading &&
                   item.message.id === lastIncomingId &&
+                  item.message.senderKind === 'human' &&
+                  item.message.senderId !== viewer.id &&
+                  !item.message.recalled &&
                   !postSendPrompt
                 "
                 class="draft-chip-row"
@@ -1638,8 +1872,19 @@ onUnmounted(() => {
       <text>{{ pendingNew ? `${pendingNew} new` : 'Latest' }}</text>
     </view>
 
-    <!-- TODO(F8): restore save-to-knowledge prompt when AI consumer ships -->
-    <view v-if="isMock && postSendPrompt" class="save-prompt">
+    <view
+      v-if="draftNote"
+      class="draft-note"
+      :class="draftOutcome ? `draft-note--${draftOutcome}` : ''"
+    >
+      <view class="draft-note-icon">✦</view>
+      <text class="draft-note-text">{{ draftNote }}</text>
+      <view class="draft-note-close" @click="clearDraftNote">
+        <up-icon name="close" size="13" color="#71717a" />
+      </view>
+    </view>
+
+    <view v-if="postSendPrompt" class="save-prompt">
       <view class="save-prompt-main" @click="openSaveSheet">
         <text class="save-prompt-spark">✦</text>
         <text class="save-prompt-text">Save this answer to a group’s knowledge?</text>
@@ -1805,31 +2050,93 @@ onUnmounted(() => {
     </ChatSheet>
 
     <ChatSheet
-      v-if="isMock"
       :show="showSaveSheet"
       title="Save to a group’s knowledge"
       subtitle="The assistant will reuse this answer when students ask."
       @close="showSaveSheet = false"
     >
       <scroll-view scroll-y class="save-scroll">
-        <view
-          v-for="target in ledGroups"
-          :key="target.id"
-          class="save-row"
-          @click="saveToGroup(target)"
-        >
-          <ChatAvatar :name="target.title" :seed="target.id" :size="68" group />
-          <view class="save-copy">
-            <text class="save-title">{{ target.title }}</text>
-            <text class="save-meta">
-              {{ target.activityTitles[0] ?? 'Social group' }}
+        <template v-if="saveTargets.length > 1">
+          <view
+            v-for="target in saveTargets"
+            :key="target.conversationId"
+            :class="[
+              'save-row',
+              'save-row--selectable',
+              { 'save-row--selected': target.conversationId === selectedSaveTargetId },
+            ]"
+            @click="chooseSaveTarget(target)"
+          >
+            <ChatAvatar :name="target.name" :seed="target.conversationId" :size="68" group />
+            <view class="save-copy">
+              <text class="save-title">{{ target.name }}</text>
+              <text class="save-meta">{{ target.orgName || 'Group' }}</text>
+            </view>
+            <text class="save-action">
+              {{ target.conversationId === selectedSaveTargetId ? 'Selected' : 'Choose' }}
             </text>
           </view>
-          <text class="save-action">Save</text>
+        </template>
+        <view v-else-if="selectedSaveTarget" class="save-target-single">
+          <ChatAvatar
+            :name="selectedSaveTarget.name"
+            :seed="selectedSaveTarget.conversationId"
+            :size="68"
+            group
+          />
+          <view class="save-copy">
+            <text class="save-title">{{ selectedSaveTarget.name }}</text>
+            <text class="save-meta">{{ selectedSaveTarget.orgName || 'Group' }}</text>
+          </view>
         </view>
-        <view v-if="!ledGroups.length" class="queue-empty">
+
+        <view v-if="selectedSaveTarget && postSendPrompt" class="save-form">
+          <text class="save-field-label">Topic</text>
+          <input
+            v-model="saveTopic"
+            class="save-topic-input"
+            placeholder="e.g. submission language"
+            :maxlength="120"
+          />
+          <template v-if="selectedSaveTarget.activityIds.length > 0">
+            <text class="save-field-label">
+              Linked activity <text class="save-field-optional">(optional)</text>
+            </text>
+            <view class="save-activity-row">
+              <view
+                class="save-activity-chip"
+                :class="{ 'save-activity-chip--active': saveActivityId === null }"
+                @click="saveActivityId = null"
+              >General</view>
+              <view
+                v-for="aid in selectedSaveTarget.activityIds"
+                :key="aid"
+                class="save-activity-chip"
+                :class="{ 'save-activity-chip--active': saveActivityId === aid }"
+                @click="saveActivityId = aid"
+              >Activity #{{ aid }}</view>
+            </view>
+          </template>
+          <view class="save-statement">
+            <text class="save-field-label">Answer</text>
+            <text class="save-statement-text">{{ postSendPrompt.text }}</text>
+          </view>
+          <view
+            class="save-submit"
+            :class="{ 'save-submit--busy': saveBusy }"
+            @click="saveToGroup"
+          >
+            <text>{{ saveBusy ? 'Saving…' : 'Save to knowledge' }}</text>
+          </view>
+        </view>
+
+        <view v-else-if="!saveTargets.length" class="queue-empty">
           <text class="queue-empty-title">You don’t lead a group yet</text>
           <text class="queue-empty-text">Lead a group to save answers to its knowledge.</text>
+        </view>
+        <view v-else class="queue-empty">
+          <text class="queue-empty-title">Choose a group</text>
+          <text class="queue-empty-text">Pick where this answer should be remembered.</text>
         </view>
       </scroll-view>
     </ChatSheet>
@@ -2258,6 +2565,64 @@ onUnmounted(() => {
   font-size: 19rpx;
   font-weight: 700;
   color: #5b4bd6;
+}
+
+.draft-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10rpx;
+  flex-shrink: 0;
+  margin: 0 20rpx 8rpx;
+  padding: 12rpx 12rpx 12rpx 16rpx;
+  border-radius: 16rpx;
+  background: #fffbf3;
+  border: 1rpx solid #f3e7c3;
+}
+
+.draft-note--confirming {
+  background: #fff7ed;
+  border-color: #fed7aa;
+}
+
+.draft-note--decline {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.draft-note-icon {
+  flex-shrink: 0;
+  font-size: 17rpx;
+  line-height: 1.6;
+  color: #b45309;
+}
+
+.draft-note--confirming .draft-note-icon,
+.draft-note--decline .draft-note-icon {
+  color: #c2410c;
+}
+
+.draft-note-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 19rpx;
+  line-height: 1.45;
+  font-weight: 600;
+  color: #78350f;
+}
+
+.draft-note--decline .draft-note-text {
+  color: #991b1b;
+}
+
+.draft-note-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34rpx;
+  height: 34rpx;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #ffffff;
 }
 
 .try-dock {
@@ -2857,6 +3222,114 @@ onUnmounted(() => {
   color: #5b4bd6;
   font-size: 20rpx;
   font-weight: 800;
+}
+
+.save-row--selectable {
+  padding-right: 4rpx;
+}
+
+.save-row--selected .save-title {
+  color: #4c1d95;
+}
+
+.save-row--selected .save-action {
+  background: #ede9fe;
+}
+
+.save-target-single {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 14rpx 0;
+  border-bottom: 1rpx solid #f4f4f5;
+}
+
+.save-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+  padding: 16rpx 0 6rpx;
+}
+
+.save-field-label {
+  font-size: 19rpx;
+  font-weight: 800;
+  letter-spacing: 0.3rpx;
+  color: #52525b;
+}
+
+.save-field-optional {
+  font-weight: 600;
+  color: #a1a1aa;
+}
+
+.save-topic-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 14rpx 18rpx;
+  border-radius: 16rpx;
+  background: #fafafa;
+  border: 1rpx solid #e4e4e7;
+  font-size: 23rpx;
+  color: #18181b;
+}
+
+.save-activity-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+
+.save-activity-chip {
+  padding: 8rpx 16rpx;
+  border-radius: 999rpx;
+  background: #fafafa;
+  border: 1rpx solid #efeff1;
+  font-size: 19rpx;
+  font-weight: 600;
+  color: #52525b;
+}
+
+.save-activity-chip--active {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+  color: #5b4bd6;
+  font-weight: 800;
+}
+
+.save-statement {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 16rpx;
+  background: #fafafa;
+  border: 1rpx solid #efeff1;
+}
+
+.save-statement-text {
+  font-size: 22rpx;
+  line-height: 1.45;
+  color: #3f3f46;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.save-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6rpx;
+  padding: 16rpx;
+  border-radius: 18rpx;
+  background: linear-gradient(135deg, #6d5bd0 0%, #8b7cf6 100%);
+  color: #ffffff;
+  font-size: 23rpx;
+  font-weight: 800;
+}
+
+.save-submit--busy {
+  opacity: 0.65;
 }
 
 .room-page :deep(.u-popup) {

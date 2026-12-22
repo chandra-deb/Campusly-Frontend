@@ -10,9 +10,12 @@ import type {
     CreateMessagingGroupInput,
     CreateMessagingGroupResponse,
     DismissEscalationResponse,
+    DraftReplyRequest,
+    DraftReplyResponse,
     EligibleActivitiesResponse,
     EnableAssistantRequest,
     EnableAssistantResponse,
+    LedGroupsResponse,
     LinkedActivitiesResponse,
     LinkActivityRequest,
     MessagingGroupDetailResponse,
@@ -137,6 +140,8 @@ export interface CoreMessagingApi {
     unlinkGroupActivity(conversationId: string, activityId: number): Promise<void>;
     getGroupViewerStatuses(conversationId: string): Promise<ViewerStatusesResponse>;
     getActivityGroups(activityId: number): Promise<ActivityGroupsResponse>;
+    listAssistantLedGroups(): Promise<LedGroupsResponse>;
+    draftAssistantReply(input: DraftReplyRequest): Promise<DraftReplyResponse>;
 }
 
 export function fetchMessagingToken(options?: {
@@ -423,6 +428,26 @@ export function getActivityGroups(activityId: number): Promise<ActivityGroupsRes
     });
 }
 
+export function listAssistantLedGroups(): Promise<LedGroupsResponse> {
+    return request<LedGroupsResponse>({
+        url: MESSAGING_ENDPOINTS.ASSISTANT_LED_GROUPS,
+        method: 'GET',
+        ...ASSISTANT_READ_REQUEST_OPTIONS,
+    });
+}
+
+export function draftAssistantReply(
+    input: DraftReplyRequest,
+): Promise<DraftReplyResponse> {
+    return request<DraftReplyResponse>({
+        url: MESSAGING_ENDPOINTS.ASSISTANT_DRAFT_REPLY,
+        method: 'POST',
+        data: input,
+        timeoutMs: 30_000,
+        retryOnNetworkError: false,
+    });
+}
+
 export function getMessagingInvitePreview(
     code: string,
 ): Promise<MessagingInvitePreviewResponse> {
@@ -493,4 +518,6 @@ export const defaultCoreMessagingApi: CoreMessagingApi = {
     unlinkGroupActivity,
     getGroupViewerStatuses,
     getActivityGroups,
+    listAssistantLedGroups,
+    draftAssistantReply,
 };
