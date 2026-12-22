@@ -23,6 +23,7 @@ import type {
     OpenQuestion,
     ResolveConflictInput,
     ResolveConflictResult,
+    RoomAssistantState,
     SendMessageInput,
     ViewerActivityStatus,
 } from '../../models/chat.types';
@@ -449,6 +450,34 @@ export class MockChatRepository implements ChatRepository {
             assistantUnavailable: false,
             viewerStatuses,
             viewer,
+        };
+    }
+
+    async refreshRoomAssistant(conversationId: string): Promise<RoomAssistantState> {
+        const group = this.groupFor(conversationId);
+        if (!group) {
+            return {
+                assistantMode: 'off',
+                assistantPaused: false,
+                pausedUntil: null,
+                knowledge: [],
+                assistantUnavailable: false,
+            };
+        }
+        const viewer = this.getViewer();
+        const isLeader = this.isLeaderOf(group, viewer.id);
+        return {
+            assistantMode: group.assistant.mode,
+            assistantPaused: this.isPaused(group),
+            pausedUntil: group.assistant.pausedUntil,
+            knowledge: isLeader
+                ? clone(
+                      this.state.knowledge.filter(
+                          (item) => item.conversationId === conversationId,
+                      ),
+                  )
+                : [],
+            assistantUnavailable: false,
         };
     }
 
@@ -1194,7 +1223,7 @@ export class MockChatRepository implements ChatRepository {
                 : null;
         }
         this.save();
-        this.emit({ type: 'conversation-changed', conversationId });
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
     }
 
     async linkActivity(conversationId: string, activityId: number): Promise<void> {
@@ -1245,7 +1274,7 @@ export class MockChatRepository implements ChatRepository {
         if (activityId !== undefined) added.activityId = activityId;
         this.state.knowledge.push(added);
         this.save();
-        this.emit({ type: 'conversation-changed', conversationId });
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
     }
 
     async updateKnowledge(
@@ -1279,7 +1308,7 @@ export class MockChatRepository implements ChatRepository {
         item.createdAt = this.now().toISOString();
         void group;
         this.save();
-        this.emit({ type: 'conversation-changed', conversationId });
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
     }
 
     async removeKnowledge(conversationId: string, knowledgeId: string): Promise<void> {
@@ -1289,7 +1318,7 @@ export class MockChatRepository implements ChatRepository {
                 item.id !== knowledgeId || item.conversationId !== conversationId,
         );
         this.save();
-        this.emit({ type: 'conversation-changed', conversationId });
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
     }
 
     async resolveConflict(
@@ -1317,7 +1346,7 @@ export class MockChatRepository implements ChatRepository {
         if (!details) {
             question.status = 'answered';
             this.save();
-            this.emit({ type: 'conversation-changed', conversationId });
+            this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
             return emptyResult('');
         }
 
@@ -1342,7 +1371,7 @@ export class MockChatRepository implements ChatRepository {
             );
             question.status = 'answered';
             this.save();
-            this.emit({ type: 'conversation-changed', conversationId });
+            this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
             const coreValue = details.coreValue?.trim() || 'the activity page';
             return emptyResult(`Quick update on ${details.topic}: ${coreValue}`);
         }
@@ -1383,7 +1412,7 @@ export class MockChatRepository implements ChatRepository {
 
         question.status = 'answered';
         this.save();
-        this.emit({ type: 'conversation-changed', conversationId });
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
         void group;
         return emptyResult(`Quick update on ${details.topic}: ${option.value}`);
     }
@@ -1396,7 +1425,7 @@ export class MockChatRepository implements ChatRepository {
         if (question) {
             question.status = 'dismissed';
             this.save();
-            this.emit({ type: 'conversation-changed', conversationId });
+            this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
         }
     }
 

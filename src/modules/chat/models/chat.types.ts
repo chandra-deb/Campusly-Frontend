@@ -186,6 +186,15 @@ export interface ChatRoom {
     viewer: ChatUser;
 }
 
+/** Lightweight assistant refresh payload for an already-open room. */
+export interface RoomAssistantState {
+    assistantMode: AssistantMode;
+    assistantPaused: boolean;
+    pausedUntil: string | null;
+    knowledge: KnowledgeItem[];
+    assistantUnavailable: boolean;
+}
+
 export interface ChatGroupDetail {
     conversation: ChatConversation;
     group: ChatGroup;
@@ -341,10 +350,16 @@ export interface ChatInviteSummary {
     useCount: number;
 }
 
+export type ConversationChangeReason = 'read-ack' | 'assistant' | 'metadata';
+
 export type ChatRepositoryEvent =
     | { type: 'message'; conversationId: string; message: ChatMessage }
     | { type: 'message-recalled'; conversationId: string; message: ChatMessage }
-    | { type: 'conversation-changed'; conversationId: string }
+    | {
+          type: 'conversation-changed';
+          conversationId: string;
+          reason?: ConversationChangeReason;
+      }
     | { type: 'room-degraded'; conversationId: string; reason: 'ws_handshake' }
     | { type: 'room-ready'; conversationId: string }
     | { type: 'room-error'; conversationId: string; terminal: boolean; message: string }
@@ -357,6 +372,8 @@ export interface ChatRepository {
     getViewer(): ChatUser;
     listConversations(): Promise<ChatConversation[]>;
     getRoom(conversationId: string): Promise<ChatRoom>;
+    /** Lightweight settings + leader knowledge refresh without re-fetching room history. */
+    refreshRoomAssistant(conversationId: string): Promise<RoomAssistantState>;
     sendMessage(input: SendMessageInput): Promise<ChatMessage>;
     markRead(conversationId: string): Promise<void>;
     searchUsers(query: string): Promise<ChatUser[]>;

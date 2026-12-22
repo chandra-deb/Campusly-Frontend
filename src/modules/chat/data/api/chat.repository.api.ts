@@ -80,6 +80,7 @@ import type {
     OpenQuestion,
     ResolveConflictInput,
     ResolveConflictResult,
+    RoomAssistantState,
     SendMessageInput,
     SenderKind,
 } from '../../models/chat.types';
@@ -90,6 +91,7 @@ const MAX_MENTIONS_PER_MESSAGE = 20;
 const DEFAULT_HISTORY_LIMIT = 50;
 const ASSISTANT_KNOWLEDGE_PAGE_LIMIT = 200;
 const MAX_ASSISTANT_KNOWLEDGE_PAGES = 5;
+const DEFAULT_ASSISTANT_READ_TIMEOUT_MS = 3000;
 
 function normalizeAssistantTopic(topic: string | undefined, statement: string): string {
     const trimmedTopic = (topic ?? '').trim();
@@ -115,6 +117,7 @@ export interface ApiChatRepositoryOptions {
     subscribeAuthSessionChange?: typeof onAuthSessionChange;
     getCurrentAuthEpoch?: typeof currentAuthEpoch;
     sweepStorage?: (userId: string) => void;
+    assistantReadTimeoutMs?: number;
 }
 
 interface CachedGroupMeta {
@@ -464,6 +467,7 @@ export class ApiChatRepository implements ChatRepository {
     private readonly getCurrentAuthEpoch: typeof currentAuthEpoch;
     private readonly sweepStorageFn: (userId: string) => void;
     private readonly unsubscribeAuth: () => void;
+    private readonly assistantReadTimeoutMs: number;
 
     private activeCtx: ActiveUserChatContext | null = null;
     private listeners = new Set<ChatRepositoryListener>();
@@ -495,6 +499,8 @@ export class ApiChatRepository implements ChatRepository {
         this.sweepStorageFn =
             options.sweepStorage ??
             ((userId: string) => sweepUserMessagingStorage(userId, this.uniRuntime));
+        this.assistantReadTimeoutMs =
+            options.assistantReadTimeoutMs ?? DEFAULT_ASSISTANT_READ_TIMEOUT_MS;
 
         const subscribeAuth = options.subscribeAuthSessionChange ?? onAuthSessionChange;
         this.unsubscribeAuth = subscribeAuth((evt) => {
@@ -982,16 +988,53 @@ export class ApiChatRepository implements ChatRepository {
         }
     }
 
+    private withAssistantReadTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
+        return new Promise<T>((resolve, reject) => {
+            let settled = false;
+            const timer = setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                reject(new Error(`Assistant read timed out (${label})`));
+            }, this.assistantReadTimeoutMs);
+            promise.then(
+                (value) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    resolve(value);
+                },
+                (error) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    reject(error);
+                },
+            );
+        });
+    }
+
     private async fetchAllAssistantKnowledge(
+        ctx: ActiveUserChatContext,
         conversationId: string,
+        deadlineMs?: number,
     ): Promise<AssistantKnowledgeItemResponse[]> {
+        const boundEpoch = ctx.authEpoch;
         const items: AssistantKnowledgeItemResponse[] = [];
         let cursor: number | undefined;
         for (let page = 0; page < MAX_ASSISTANT_KNOWLEDGE_PAGES; page += 1) {
+            if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) {
+                throw new DisposedError('Chat session was reset');
+            }
+            if (deadlineMs !== undefined && Date.now() >= deadlineMs) {
+                throw new Error('Assistant knowledge request timed out');
+            }
             const res = await this.coreApi.listAssistantKnowledge(conversationId, {
                 limit: ASSISTANT_KNOWLEDGE_PAGE_LIMIT,
                 ...(cursor !== undefined ? { cursor } : {}),
             });
+            if (ctx.disposed || this.getCurrentAuthEpoch() !== boundEpoch) {
+                throw new DisposedError('Chat session was reset');
+            }
             const pageItems = res.items ?? [];
             for (let i = 0; i < pageItems.length; i += 1) {
                 const item = pageItems[i];
@@ -999,6 +1042,7 @@ export class ApiChatRepository implements ChatRepository {
             }
             const next = res.next_cursor;
             if (next === null || next === undefined) break;
+            if (cursor !== undefined && next <= cursor) break;
             if (next === cursor) break;
             cursor = next;
             if (items.length >= ASSISTANT_KNOWLEDGE_PAGE_LIMIT * MAX_ASSISTANT_KNOWLEDGE_PAGES) {
@@ -1006,6 +1050,70 @@ export class ApiChatRepository implements ChatRepository {
             }
         }
         return items;
+    }
+
+    private async hydrateRoomAssistant(
+        ctx: ActiveUserChatContext,
+        conversationId: string,
+        isLeader: boolean,
+    ): Promise<{
+        settings: AssistantSettingsResponse | null;
+        knowledge: KnowledgeItem[];
+        unavailable: boolean;
+    }> {
+        const deadlineMs = Date.now() + this.assistantReadTimeoutMs;
+        const settingsPromise = this.withAssistantReadTimeout(
+            this.coreApi.getAssistantSettings(conversationId),
+            'settings',
+        );
+        const knowledgePromise = isLeader
+            ? this.withAssistantReadTimeout(
+                  this.fetchAllAssistantKnowledge(ctx, conversationId, deadlineMs),
+                  'knowledge',
+              )
+            : Promise.resolve<AssistantKnowledgeItemResponse[] | null>(null);
+        const [settingsResult, knowledgeResult] = await Promise.allSettled([
+            settingsPromise,
+            knowledgePromise,
+        ]);
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset');
+        }
+        let settings: AssistantSettingsResponse | null = null;
+        let assistantUnavailable = false;
+        if (settingsResult.status === 'fulfilled') {
+            settings = settingsResult.value;
+        } else {
+            assistantUnavailable = true;
+        }
+        let knowledge: KnowledgeItem[] = [];
+        if (isLeader) {
+            if (knowledgeResult.status === 'fulfilled' && knowledgeResult.value !== null) {
+                const rawItems = knowledgeResult.value;
+                const authorIds: string[] = [];
+                for (let i = 0; i < rawItems.length; i += 1) {
+                    const rawItem = rawItems[i];
+                    if (rawItem?.author_sub) authorIds.push(rawItem.author_sub);
+                }
+                try {
+                    await this.withAssistantReadTimeout(
+                        this.enrichAssistantPrincipals(ctx, authorIds),
+                        'principals',
+                    );
+                } catch {
+                    assistantUnavailable = true;
+                }
+                if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+                    throw new DisposedError('Chat session was reset');
+                }
+                knowledge = rawItems.map((rawItem) =>
+                    this.mapKnowledgeItem(ctx, conversationId, rawItem),
+                );
+            } else if (knowledgeResult.status === 'rejected') {
+                assistantUnavailable = true;
+            }
+        }
+        return { settings, knowledge, unavailable: assistantUnavailable };
     }
 
     private async enrichAssistantPrincipals(
@@ -1114,7 +1222,6 @@ export class ApiChatRepository implements ChatRepository {
                 item.author_sub,
                 'Organizer',
                 roomMembers,
-                !item.is_local ? leaderName || undefined : undefined,
             );
             const option: ConflictOption = {
                 id: String(item.id),
@@ -1761,41 +1868,16 @@ export class ApiChatRepository implements ChatRepository {
         let knowledge: KnowledgeItem[] = [];
         let assistantUnavailable = false;
         if (kind === 'group') {
-            const settingsPromise = this.coreApi.getAssistantSettings(conversationId);
-            const knowledgePromise = viewerIsManager
-                ? this.fetchAllAssistantKnowledge(conversationId)
-                : Promise.resolve<AssistantKnowledgeItemResponse[] | null>(null);
-            const [settingsResult, knowledgeResult] = await Promise.allSettled([
-                settingsPromise,
-                knowledgePromise,
-            ]);
-            if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
-                throw new DisposedError('Chat session was reset');
+            const hydration = await this.hydrateRoomAssistant(
+                ctx,
+                conversationId,
+                viewerIsManager,
+            );
+            if (hydration.settings) {
+                this.applyAssistantSettings(hydration.settings, conversation, group);
             }
-            if (settingsResult.status === 'fulfilled') {
-                this.applyAssistantSettings(settingsResult.value, conversation, group);
-            } else {
-                assistantUnavailable = true;
-            }
-            if (viewerIsManager) {
-                if (knowledgeResult.status === 'fulfilled' && knowledgeResult.value !== null) {
-                    const rawItems = knowledgeResult.value;
-                    const authorIds: string[] = [];
-                    for (let i = 0; i < rawItems.length; i += 1) {
-                        const rawItem = rawItems[i];
-                        if (rawItem?.author_sub) authorIds.push(rawItem.author_sub);
-                    }
-                    await this.enrichAssistantPrincipals(ctx, authorIds);
-                    if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
-                        throw new DisposedError('Chat session was reset');
-                    }
-                    knowledge = rawItems.map((rawItem) =>
-                        this.mapKnowledgeItem(ctx, conversationId, rawItem),
-                    );
-                } else if (knowledgeResult.status === 'rejected') {
-                    assistantUnavailable = true;
-                }
-            }
+            knowledge = hydration.knowledge;
+            assistantUnavailable = hydration.unavailable;
         }
 
         return {
@@ -1807,6 +1889,44 @@ export class ApiChatRepository implements ChatRepository {
             assistantUnavailable,
             viewerStatuses: [],
             viewer: this.getViewer(),
+        };
+    }
+
+    async refreshRoomAssistant(conversationId: string): Promise<RoomAssistantState> {
+        const ctx = this.requireActiveContext();
+        const inbox = ctx.lastInboxByRoom.get(conversationId);
+        const isDirect =
+            inbox?.kind === 'direct' ||
+            (inbox === undefined && ctx.knownDirectIds.has(conversationId));
+        if (isDirect) {
+            return {
+                assistantMode: 'off',
+                assistantPaused: false,
+                pausedUntil: null,
+                knowledge: [],
+                assistantUnavailable: false,
+            };
+        }
+        const roomMembers = ctx.membersByRoom.get(conversationId);
+        const viewerMember = roomMembers?.get(ctx.userId);
+        const isLeader =
+            inbox?.role === 'manager' || viewerMember?.role === 'leader';
+        const hydration = await this.hydrateRoomAssistant(ctx, conversationId, isLeader);
+        if (!hydration.settings) {
+            return {
+                assistantMode: 'off',
+                assistantPaused: false,
+                pausedUntil: null,
+                knowledge: hydration.knowledge,
+                assistantUnavailable: hydration.unavailable,
+            };
+        }
+        return {
+            assistantMode: hydration.settings.mode,
+            assistantPaused: hydration.settings.is_paused === true,
+            pausedUntil: hydration.settings.paused_until ?? null,
+            knowledge: hydration.knowledge,
+            assistantUnavailable: hydration.unavailable,
         };
     }
 
@@ -1878,7 +1998,11 @@ export class ApiChatRepository implements ChatRepository {
                                     unread_count: state.unread_count,
                                 });
                             }
-                            this.emit({ type: 'conversation-changed', conversationId });
+                            this.emit({
+                                type: 'conversation-changed',
+                                conversationId,
+                                reason: 'read-ack',
+                            });
                         },
                         onError: () => {
                             // Handled internally by ReadSeqSyncer retry/terminal logic.
@@ -2184,7 +2308,7 @@ export class ApiChatRepository implements ChatRepository {
         }
 
         await session.client.markRead(conversationId, lastSeq);
-        this.emit({ type: 'conversation-changed', conversationId });
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'read-ack' });
     }
 
     async loadOlderMessages(
@@ -2428,12 +2552,22 @@ export class ApiChatRepository implements ChatRepository {
         let assistantUnavailable = false;
         let knowledgeRaw: AssistantKnowledgeItemResponse[] = [];
         let escalationsRaw: AssistantEscalationsResponse | null = null;
-        const settingsPromise = this.coreApi.getAssistantSettings(conversationId);
+        const deadlineMs = Date.now() + this.assistantReadTimeoutMs;
+        const settingsPromise = this.withAssistantReadTimeout(
+            this.coreApi.getAssistantSettings(conversationId),
+            'settings',
+        );
         const knowledgePromise = isManager
-            ? this.fetchAllAssistantKnowledge(conversationId)
+            ? this.withAssistantReadTimeout(
+                  this.fetchAllAssistantKnowledge(ctx, conversationId, deadlineMs),
+                  'knowledge',
+              )
             : Promise.resolve<AssistantKnowledgeItemResponse[] | null>(null);
         const escalationsPromise = isManager
-            ? this.coreApi.listAssistantEscalations(conversationId, { status: 'open' })
+            ? this.withAssistantReadTimeout(
+                  this.coreApi.listAssistantEscalations(conversationId, { status: 'open' }),
+                  'escalations',
+              )
             : Promise.resolve<AssistantEscalationsResponse | null>(null);
         const [settingsResult, knowledgeResult, escalationsResult] = await Promise.allSettled([
             settingsPromise,
@@ -2483,7 +2617,14 @@ export class ApiChatRepository implements ChatRepository {
                 if (item?.author_sub) principalIds.push(item.author_sub);
             }
         }
-        await this.enrichAssistantPrincipals(ctx, principalIds);
+        try {
+            await this.withAssistantReadTimeout(
+                this.enrichAssistantPrincipals(ctx, principalIds),
+                'principals',
+            );
+        } catch {
+            assistantUnavailable = true;
+        }
         if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
             throw new DisposedError('Chat session was reset');
         }
@@ -2692,7 +2833,7 @@ export class ApiChatRepository implements ChatRepository {
             throw new Error('Choose an assistant setting to update.');
         }
         await this.coreApi.updateAssistantSettings(conversationId, payload);
-        this.emit({ type: 'conversation-changed', conversationId });
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
     }
 
     async linkActivity(_conversationId: string, _activityId: number): Promise<void> {
@@ -2717,7 +2858,7 @@ export class ApiChatRepository implements ChatRepository {
             payload.activity_id = input.activityId;
         }
         await this.coreApi.createAssistantKnowledge(conversationId, payload);
-        this.emit({ type: 'conversation-changed', conversationId });
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
     }
 
     async updateKnowledge(
@@ -2755,12 +2896,12 @@ export class ApiChatRepository implements ChatRepository {
             throw new Error('Change at least one field before saving.');
         }
         await this.coreApi.updateAssistantKnowledge(conversationId, knowledgeId, payload);
-        this.emit({ type: 'conversation-changed', conversationId });
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
     }
 
     async removeKnowledge(conversationId: string, knowledgeId: string): Promise<void> {
         await this.coreApi.deleteAssistantKnowledge(conversationId, knowledgeId);
-        this.emit({ type: 'conversation-changed', conversationId });
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
     }
 
     async resolveConflict(
@@ -2783,7 +2924,7 @@ export class ApiChatRepository implements ChatRepository {
             questionId,
             request,
         );
-        this.emit({ type: 'conversation-changed', conversationId });
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
         const resolution = res.resolution;
         const unchanged = Array.isArray(resolution?.unchanged_foreign_item_ids)
             ? resolution.unchanged_foreign_item_ids
@@ -2801,7 +2942,7 @@ export class ApiChatRepository implements ChatRepository {
 
     async dismissOpenQuestion(conversationId: string, questionId: string): Promise<void> {
         await this.coreApi.dismissAssistantEscalation(conversationId, questionId);
-        this.emit({ type: 'conversation-changed', conversationId });
+        this.emit({ type: 'conversation-changed', conversationId, reason: 'assistant' });
     }
 
     async listLeaderNotifications(): Promise<LeaderNotification[]> {

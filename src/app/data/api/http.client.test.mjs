@@ -149,3 +149,20 @@ test('a successful refresh and retry returns data without logging out', async ()
   assert.deepEqual(data, { ok: true });
   assert.equal(logoutCalls, 0);
 });
+
+test('request honors per-request timeoutMs and retryOnNetworkError:false', async () => {
+  requestQueue = [{ networkError: 'request:fail timeout' }];
+
+  await assert.rejects(
+    () =>
+      http.request({
+        url: '/messaging/groups/cid/assistant/settings',
+        retryOnNetworkError: false,
+        timeoutMs: 1234,
+      }),
+    (error) => error.statusCode === 0,
+  );
+
+  assert.equal(recordedRequests.length, 1);
+  assert.equal(recordedRequests[0].timeout, 1234);
+});

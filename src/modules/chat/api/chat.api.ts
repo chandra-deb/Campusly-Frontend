@@ -38,6 +38,16 @@ export interface AssistantEscalationsQuery {
     limit?: number;
 }
 
+// Best-effort assistant reads must never stall opening a chat room when Core
+// is slow or unreachable. They do not retry on transport errors and use a
+// short timeout instead of the global 30s default.
+const ASSISTANT_READ_TIMEOUT_MS = 3000;
+
+const ASSISTANT_READ_REQUEST_OPTIONS = {
+    retryOnNetworkError: false,
+    timeoutMs: ASSISTANT_READ_TIMEOUT_MS,
+} as const;
+
 function buildQueryString(params: Record<string, string | number | undefined>): string {
     const parts: string[] = [];
     const keys = Object.keys(params);
@@ -209,6 +219,7 @@ export function getAssistantSettings(
     return request<AssistantSettingsResponse>({
         url: MESSAGING_ENDPOINTS.GROUP_ASSISTANT_SETTINGS(conversationId),
         method: 'GET',
+        ...ASSISTANT_READ_REQUEST_OPTIONS,
     });
 }
 
@@ -237,6 +248,7 @@ export function listAssistantKnowledge(
     return request<AssistantKnowledgeListResponse>({
         url: `${MESSAGING_ENDPOINTS.GROUP_ASSISTANT_KNOWLEDGE(conversationId)}${qs}`,
         method: 'GET',
+        ...ASSISTANT_READ_REQUEST_OPTIONS,
     });
 }
 
@@ -284,6 +296,7 @@ export function listAssistantEscalations(
     return request<AssistantEscalationsResponse>({
         url: `${MESSAGING_ENDPOINTS.GROUP_ASSISTANT_ESCALATIONS(conversationId)}${qs}`,
         method: 'GET',
+        ...ASSISTANT_READ_REQUEST_OPTIONS,
     });
 }
 
