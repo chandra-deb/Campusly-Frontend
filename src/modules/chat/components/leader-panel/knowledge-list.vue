@@ -42,6 +42,7 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
 
     <view v-for="item in items" :key="item.id" class="knowledge-row">
       <view class="knowledge-top">
+        <text class="knowledge-topic">{{ item.topic }}</text>
         <text :class="['knowledge-status', `knowledge-status--${item.status}`]">
           {{ statusLabel(item.status) }}
         </text>
@@ -49,6 +50,7 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
       </view>
       <text class="knowledge-statement">{{ item.statement }}</text>
       <view class="knowledge-actions">
+        <text v-if="item.sourceKind === 'manual'" class="knowledge-manual">Added manually</text>
         <text
           v-if="item.sourceMessageId"
           class="knowledge-source"
@@ -188,6 +190,16 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
   flex-wrap: wrap;
 }
 
+.knowledge-topic {
+  padding: 3rpx 10rpx;
+  border-radius: 6rpx;
+  background: #f4f4f5;
+  color: #3f3f46;
+  font-size: 17rpx;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
 .knowledge-status {
   padding: 3rpx 10rpx;
   border-radius: 6rpx;
@@ -221,6 +233,11 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
   display: flex;
   align-items: center;
   gap: 24rpx;
+}
+
+.knowledge-manual {
+  font-size: 19rpx;
+  color: #a1a1aa;
 }
 
 .knowledge-source,
