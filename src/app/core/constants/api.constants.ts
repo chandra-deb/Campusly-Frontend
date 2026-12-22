@@ -95,6 +95,16 @@ export const MESSAGING_ENDPOINTS = {
         `/messaging/groups/${cid}/assistant/escalations/${escalationId}/dismiss`,
     GROUP_ASSISTANT_CONFLICT_RESOLVE: (cid: string, conflictId: number | string) =>
         `/messaging/groups/${cid}/assistant/conflicts/${conflictId}/resolve`,
+    ASSISTANT_ELIGIBLE_ACTIVITIES: '/messaging/assistant/eligible-activities',
+    GROUP_ASSISTANT_ENABLE: (cid: string) =>
+        `/messaging/groups/${encodeURIComponent(cid)}/assistant/enable`,
+    GROUP_ACTIVITIES: (cid: string) =>
+        `/messaging/groups/${encodeURIComponent(cid)}/activities`,
+    GROUP_ACTIVITY_ITEM: (cid: string, aid: number) =>
+        `/messaging/groups/${encodeURIComponent(cid)}/activities/${aid}`,
+    GROUP_VIEWER_STATUSES: (cid: string) =>
+        `/messaging/groups/${encodeURIComponent(cid)}/viewer-statuses`,
+    ACTIVITY_GROUPS: (aid: number) => `/messaging/activities/${aid}/groups`,
     INVITE_PREVIEW: (code: string) => `/messaging/invites/${encodeURIComponent(code)}`,
     INVITE_REDEEM: (code: string) => `/messaging/invites/${encodeURIComponent(code)}/redeem`,
     PRINCIPALS_RESOLVE: '/messaging/principals/resolve',

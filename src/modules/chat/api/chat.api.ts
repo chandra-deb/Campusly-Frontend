@@ -1,6 +1,7 @@
 import { request } from '@/app/data/api/http.client';
 import { MESSAGING_ENDPOINTS } from '@/app/core/constants/api.constants';
 import type {
+    ActivityGroupsResponse,
     AssistantEscalationsResponse,
     AssistantKnowledgeItemResponse,
     AssistantKnowledgeListResponse,
@@ -9,6 +10,11 @@ import type {
     CreateMessagingGroupInput,
     CreateMessagingGroupResponse,
     DismissEscalationResponse,
+    EligibleActivitiesResponse,
+    EnableAssistantRequest,
+    EnableAssistantResponse,
+    LinkedActivitiesResponse,
+    LinkActivityRequest,
     MessagingGroupDetailResponse,
     MessagingInviteInfo,
     MessagingInvitePreviewResponse,
@@ -23,6 +29,7 @@ import type {
     UpdateAssistantKnowledgeRequest,
     UpdateAssistantKnowledgeResponse,
     UpdateAssistantSettingsRequest,
+    ViewerStatusesResponse,
 } from '../models/chat.models';
 
 export interface AssistantKnowledgeListQuery {
@@ -118,6 +125,18 @@ export interface CoreMessagingApi {
         conflictId: number | string,
         input: ResolveConflictRequest,
     ): Promise<ResolveConflictResponse>;
+    listAssistantEligibleActivities(): Promise<EligibleActivitiesResponse>;
+    enableGroupAssistant(
+        conversationId: string,
+        input: EnableAssistantRequest,
+    ): Promise<EnableAssistantResponse>;
+    linkGroupActivity(
+        conversationId: string,
+        input: LinkActivityRequest,
+    ): Promise<LinkedActivitiesResponse>;
+    unlinkGroupActivity(conversationId: string, activityId: number): Promise<void>;
+    getGroupViewerStatuses(conversationId: string): Promise<ViewerStatusesResponse>;
+    getActivityGroups(activityId: number): Promise<ActivityGroupsResponse>;
 }
 
 export function fetchMessagingToken(options?: {
@@ -148,6 +167,18 @@ export function createMessagingGroup(
     };
     if (input.client_key !== undefined) {
         payload.client_key = input.client_key;
+    }
+    if (input.org_id !== undefined) {
+        payload.org_id = input.org_id;
+    }
+    if (input.activity_ids !== undefined) {
+        payload.activity_ids = input.activity_ids;
+    }
+    if (input.enable_assistant !== undefined) {
+        payload.enable_assistant = input.enable_assistant;
+    }
+    if (input.assistant_mode !== undefined) {
+        payload.assistant_mode = input.assistant_mode;
     }
     return request<CreateMessagingGroupResponse>({
         url: MESSAGING_ENDPOINTS.GROUPS,
@@ -325,6 +356,73 @@ export function resolveAssistantConflict(
     });
 }
 
+export function listAssistantEligibleActivities(): Promise<EligibleActivitiesResponse> {
+    return request<EligibleActivitiesResponse>({
+        url: MESSAGING_ENDPOINTS.ASSISTANT_ELIGIBLE_ACTIVITIES,
+        method: 'GET',
+        ...ASSISTANT_READ_REQUEST_OPTIONS,
+    });
+}
+
+export function enableGroupAssistant(
+    conversationId: string,
+    input: EnableAssistantRequest,
+): Promise<EnableAssistantResponse> {
+    const payload: Record<string, unknown> = {};
+    if (input.org_id !== undefined) {
+        payload.org_id = input.org_id;
+    }
+    if (input.activity_ids !== undefined) {
+        payload.activity_ids = input.activity_ids;
+    }
+    if (input.mode !== undefined) {
+        payload.mode = input.mode;
+    }
+    return request<EnableAssistantResponse>({
+        url: MESSAGING_ENDPOINTS.GROUP_ASSISTANT_ENABLE(conversationId),
+        method: 'POST',
+        data: payload,
+    });
+}
+
+export function linkGroupActivity(
+    conversationId: string,
+    input: LinkActivityRequest,
+): Promise<LinkedActivitiesResponse> {
+    return request<LinkedActivitiesResponse>({
+        url: MESSAGING_ENDPOINTS.GROUP_ACTIVITIES(conversationId),
+        method: 'POST',
+        data: { activity_id: input.activity_id },
+    });
+}
+
+export function unlinkGroupActivity(
+    conversationId: string,
+    activityId: number,
+): Promise<void> {
+    return request<void>({
+        url: MESSAGING_ENDPOINTS.GROUP_ACTIVITY_ITEM(conversationId, activityId),
+        method: 'DELETE',
+    });
+}
+
+export function getGroupViewerStatuses(
+    conversationId: string,
+): Promise<ViewerStatusesResponse> {
+    return request<ViewerStatusesResponse>({
+        url: MESSAGING_ENDPOINTS.GROUP_VIEWER_STATUSES(conversationId),
+        method: 'GET',
+        ...ASSISTANT_READ_REQUEST_OPTIONS,
+    });
+}
+
+export function getActivityGroups(activityId: number): Promise<ActivityGroupsResponse> {
+    return request<ActivityGroupsResponse>({
+        url: MESSAGING_ENDPOINTS.ACTIVITY_GROUPS(activityId),
+        method: 'GET',
+    });
+}
+
 export function getMessagingInvitePreview(
     code: string,
 ): Promise<MessagingInvitePreviewResponse> {
@@ -389,4 +487,10 @@ export const defaultCoreMessagingApi: CoreMessagingApi = {
     listAssistantEscalations,
     dismissAssistantEscalation,
     resolveAssistantConflict,
+    listAssistantEligibleActivities,
+    enableGroupAssistant,
+    linkGroupActivity,
+    unlinkGroupActivity,
+    getGroupViewerStatuses,
+    getActivityGroups,
 };

@@ -45,20 +45,107 @@ export interface CreateMessagingGroupInput {
     name: string;
     description?: string;
     client_key?: string;
+    org_id?: number;
+    activity_ids?: number[];
+    enable_assistant?: boolean;
+    assistant_mode?: AssistantSettingsMode;
 }
 
 export interface CreateMessagingGroupResponse extends MessagingGroupSummary {
     active_invite?: MessagingInviteInfo | null;
+    org_id?: number | null;
+    assistant_enabled?: boolean;
+    agent_sub?: string | null;
+    assistant_synced?: boolean;
 }
 
 export interface ResolveMessagingGroupsResponse {
     groups: MessagingGroupSummary[];
 }
 
+export interface LinkedActivitySummaryResponse {
+    id: number;
+    org_id: number;
+    title: string;
+    status: string;
+    start_date?: string | null;
+    end_date?: string | null;
+    registration_close?: string | null;
+    venue?: string | null;
+    registration_mode?: string;
+}
+
+export interface EligibleActivityResponse extends LinkedActivitySummaryResponse {
+    org_name: string;
+    description?: string | null;
+}
+
+export interface EligibleActivitiesResponse {
+    activities: EligibleActivityResponse[];
+}
+
+export interface EnableAssistantRequest {
+    org_id?: number;
+    activity_ids?: number[];
+    mode?: AssistantSettingsMode;
+}
+
+export interface EnableAssistantResponse {
+    conversation_id: string;
+    group_id: string;
+    org_id: number;
+    assistant_enabled: boolean;
+    agent_sub: string;
+    assistant_synced: boolean;
+    linked_activities: LinkedActivitySummaryResponse[];
+}
+
+export interface LinkActivityRequest {
+    activity_id: number;
+}
+
+export interface LinkedActivitiesResponse {
+    conversation_id: string;
+    org_id?: number | null;
+    linked_activities: LinkedActivitySummaryResponse[];
+}
+
+export interface ViewerActivityStatusResponse {
+    activity_id: number;
+    title: string;
+    kind: 'checked-in' | 'check-in-open' | 'registered' | 'waitlist' | 'not-registered';
+    label: string;
+    detail: string;
+}
+
+export interface ViewerStatusesResponse {
+    conversation_id: string;
+    statuses: ViewerActivityStatusResponse[];
+}
+
+export interface ActivityGroupItemResponse {
+    conversation_id: string;
+    name: string;
+    description: string;
+    member_count: number;
+    assistant_enabled: boolean;
+}
+
+export interface ActivityGroupsResponse {
+    activity_id: number;
+    activity_title: string;
+    groups: ActivityGroupItemResponse[];
+}
+
 export interface MessagingGroupDetailResponse extends MessagingGroupSummary {
     caller_role: 'member' | 'manager';
     member_count: number;
     active_invite: MessagingInviteInfo | null;
+    org_id?: number | null;
+    org_name?: string | null;
+    assistant_enabled?: boolean;
+    agent_sub?: string | null;
+    linked_activities?: LinkedActivitySummaryResponse[];
 }
 
 export interface MessagingInvitePreviewResponse {
