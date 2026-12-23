@@ -2,7 +2,11 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
-import type { ProposalDetailResponse, ProposalVariant } from '../models/chat.models';
+import type {
+    ProposalDetailResponse,
+    ProposalStatus,
+    ProposalVariant,
+} from '../models/chat.models';
 import type {
   ChatActivity,
   ChatConversation,
@@ -107,6 +111,14 @@ const PERSONAL_STARTER_CHIPS = [
   "Today's attendance report",
   "Assign volunteers for today's session",
 ];
+
+const TERMINAL_PROPOSAL_STATUSES: ReadonlySet<ProposalStatus> = new Set([
+  'executed',
+  'cancelled',
+  'expired',
+  'superseded',
+  'failed',
+]);
 
 const RECALL_WINDOW_MS = 30_000;
 const KNOWLEDGE_REFRESH_DELAYS_MS = [2500, 6000];
@@ -570,7 +582,7 @@ async function loadEarlier() {
       if (findMessageIndex(message) === -1) added += 1;
       upsert(message);
     }
-    hydrateProposalsFromMessages(older, true);
+    hydrateProposalsFromMessages(older);
     if (!added) olderExhausted.value = true;
   } catch (error) {
     uni.showToast({
@@ -872,7 +884,7 @@ async function reloadRoomMetadata() {
         }
       : data;
     for (const message of data.messages) upsert(message);
-    hydrateProposalsFromMessages(data.messages, true);
+    hydrateProposalsFromMessages(data.messages);
   } catch {
     // Metadata refresh is best-effort; keep the last known room state.
   } finally {
@@ -914,7 +926,7 @@ async function load(silent = false) {
     if (generation !== loadGeneration) return;
     room.value = data;
     messages.value = [...data.messages].sort(compareMessages);
-    hydrateProposalsFromMessages(messages.value, true);
+    hydrateProposalsFromMessages(messages.value);
     if (isDirect.value) void refreshLedGroups();
     await ensureRoomEntered();
     if (generation !== loadGeneration) return;
@@ -1122,6 +1134,8 @@ async function refreshProposal(proposalId: string, force = false): Promise<void>
   if (!force) {
     const existing = proposalInFlight.get(proposalId);
     if (existing) return existing;
+    const cached = proposalCache.value[proposalId];
+    if (cached && TERMINAL_PROPOSAL_STATUSES.has(cached.status)) return;
   }
   const seq = (proposalRequestSeq.get(proposalId) ?? 0) + 1;
   proposalRequestSeq.set(proposalId, seq);
