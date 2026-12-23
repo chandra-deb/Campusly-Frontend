@@ -439,6 +439,18 @@ export interface ProposalErrorResponse {
     message: string;
 }
 
+export interface ProposalHydratedStudentResponse {
+    student_id: number;
+    university_id: string;
+    name: string;
+    department: string;
+    year?: number | null;
+}
+
+export interface ProposalHydratedEntitiesResponse {
+    students?: ProposalHydratedStudentResponse[];
+}
+
 export interface ProposalDetailResponse {
     proposal_id: string;
     conversation_id: string;
@@ -459,6 +471,7 @@ export interface ProposalDetailResponse {
     created_at: string;
     updated_at: string;
     actions: Record<string, unknown>[];
+    hydrated_entities?: ProposalHydratedEntitiesResponse | null;
     decision?: {
         decision: 'approve' | 'cancel';
         variant?: ProposalVariant | null;

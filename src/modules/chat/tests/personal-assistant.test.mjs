@@ -611,6 +611,58 @@ test('proposal card renders loading placeholder, edge statuses, blockers and vol
     assert.match(bundleHtml, /Approve/);
 });
 
+test('proposal card hydrates volunteer identities from detail hydrated_entities', async () => {
+    const base = assistant.buildPersonalVolunteerBundleProposal(new Date(NOW), [
+        assistant.MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
+    ]);
+    const proposal = {
+        ...base,
+        actions: base.actions.map((action) =>
+            action.type === 'assign_session_volunteers'
+                ? {
+                      type: 'assign_session_volunteers',
+                      activity_id: 101,
+                      session_id: 501,
+                      student_ids: [88],
+                  }
+                : action,
+        ),
+        hydrated_entities: {
+            students: [
+                {
+                    student_id: 88,
+                    university_id: 'STU-2023-0012',
+                    name: 'Rahim Ahmed',
+                    department: 'CST',
+                    year: 3,
+                },
+            ],
+        },
+    };
+    const pointer = {
+        kind: 'proposal',
+        headline: 'Review proposal',
+        body: 'Ready.',
+        proposalId: proposal.proposal_id,
+        revision: 1,
+        proposalKind: proposal.kind,
+        summary: proposal.summary,
+        suggestions: [],
+    };
+    const html = await renderCard({
+        message: baseMessage(pointer),
+        proposal,
+        loading: false,
+        error: '',
+        submitting: false,
+        decisionError: '',
+        forbidden: false,
+    });
+
+    assert.match(html, /Rahim Ahmed · STU-2023-0012 · CST/);
+    assert.doesNotMatch(html, /Student #88/);
+});
+
 test('clone proposal card shows Based on pill and highlighted overrides; report/reply cards render chips', async () => {
     const clone = assistant.buildPersonalCloneProposal(new Date(NOW));
     const clonePointer = {

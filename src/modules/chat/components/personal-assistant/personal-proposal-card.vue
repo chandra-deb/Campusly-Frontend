@@ -481,55 +481,84 @@ const windowDetails = computed<WindowDetail[]>(() => {
     return out;
 });
 
+function volunteerRowText(item: Record<string, unknown>): string {
+    const name = asString(item.name);
+    const universityId =
+        asString(item.university_id) || asString(item.universityId);
+    const department = asString(item.department) || asString(item.dept);
+    return [name, universityId, department]
+        .filter((part) => part.length > 0)
+        .join(' · ');
+}
+
+function volunteerItemId(item: Record<string, unknown>): number | null {
+    return (
+        asPositiveInt(item.student_id) ??
+        asPositiveInt(item.studentId) ??
+        asPositiveInt(item.id)
+    );
+}
+
 const volunteerRows = computed<VolunteerRow[]>(() => {
     const out: VolunteerRow[] = [];
     const seen = new Set<string>();
+    const add = (text: string): boolean => {
+        if (!text || seen.has(text)) return false;
+        seen.add(text);
+        out.push({ key: `volunteer-${out.length}`, text });
+        return true;
+    };
+    const hydratedStudents = new Map<number, Record<string, unknown>>();
+    const rawDetailStudents: unknown = detail.value?.hydrated_entities?.students;
+    if (Array.isArray(rawDetailStudents)) {
+        for (let i = 0; i < rawDetailStudents.length; i += 1) {
+            const raw = rawDetailStudents[i];
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+            const item = raw as Record<string, unknown>;
+            const id = volunteerItemId(item);
+            if (id !== null && !hydratedStudents.has(id)) {
+                hydratedStudents.set(id, item);
+            }
+        }
+    }
     for (const action of actions.value) {
         if (!action || action.type !== 'assign_session_volunteers') continue;
-        const rawLists = [
+        const actionEntries: Array<{ studentId: number | null; text: string }> = [];
+        for (const rawList of [
             action.volunteers,
             action.students,
             action.hydrated_students,
-        ];
-        let added = false;
-        for (const rawList of rawLists) {
+        ]) {
             if (!Array.isArray(rawList) || rawList.length === 0) continue;
             let usedList = false;
             for (let i = 0; i < rawList.length; i += 1) {
                 const raw = rawList[i];
                 if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
                 const item = raw as Record<string, unknown>;
-                const name = asString(item.name);
-                const universityId =
-                    asString(item.university_id) || asString(item.universityId);
-                const department =
-                    asString(item.department) || asString(item.dept);
-                if (!name && !universityId && !department) continue;
-                const parts = [name, universityId, department].filter(
-                    (part) => part.length > 0,
-                );
-                const text = parts.join(' · ');
+                const text = volunteerRowText(item);
+                if (!text) continue;
                 usedList = true;
-                if (seen.has(text)) continue;
-                seen.add(text);
-                out.push({
-                    key: `volunteer-${out.length}`,
-                    text,
-                });
-                added = true;
+                actionEntries.push({ studentId: volunteerItemId(item), text });
             }
             if (usedList) break;
         }
-        if (!added && Array.isArray(action.student_ids)) {
-            for (let i = 0; i < action.student_ids.length; i += 1) {
-                const id = asPositiveInt(action.student_ids[i]);
-                if (id === null) continue;
-                const text = `Student #${id}`;
-                if (seen.has(text)) continue;
-                seen.add(text);
-                out.push({ key: `volunteer-${out.length}`, text });
-            }
+        const studentIds: number[] = Array.isArray(action.student_ids)
+            ? action.student_ids
+                  .map((value) => asPositiveInt(value))
+                  .filter((id): id is number => id !== null)
+            : [];
+        for (const studentId of studentIds) {
+            const matched = actionEntries.find(
+                (entry) => entry.studentId === studentId,
+            )?.text;
+            const hydrated = hydratedStudents.get(studentId);
+            const text =
+                matched ||
+                (hydrated ? volunteerRowText(hydrated) : '') ||
+                `Student #${studentId}`;
+            add(text);
         }
+        for (const entry of actionEntries) add(entry.text);
     }
     return out;
 });
