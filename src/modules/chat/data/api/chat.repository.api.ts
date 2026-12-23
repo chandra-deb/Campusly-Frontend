@@ -20,6 +20,7 @@ import {
     createUniCursorStore,
     createUniHttpTransport,
     createUniWebSocketTransport,
+    resolveUniFacade,
     sweepUserMessagingStorage,
     type UniMessagingFacade,
 } from '@/app/core/messaging/uni-adapters';
@@ -784,9 +785,7 @@ export class ApiChatRepository implements ChatRepository {
 
     constructor(options: ApiChatRepositoryOptions = {}) {
         this.coreApi = options.coreApi ?? defaultCoreMessagingApi;
-        this.uniRuntime =
-            options.uniRuntime ??
-            (typeof uni !== 'undefined' ? (uni as unknown as UniMessagingFacade) : undefined);
+        this.uniRuntime = resolveUniFacade(options.uniRuntime);
         this.httpTransport = options.httpTransport ?? createUniHttpTransport(this.uniRuntime);
         this.wsTransport = options.wsTransport ?? createUniWebSocketTransport(this.uniRuntime);
         this.cursorStore = options.cursorStore ?? createUniCursorStore(this.uniRuntime);

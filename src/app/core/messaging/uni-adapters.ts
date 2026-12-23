@@ -49,12 +49,47 @@ export interface UniHttpTransportOptions {
 export const CHAT_CACHE_KEY_PREFIX = 'cams.chat.cache.v1:';
 export const CURSOR_STORAGE_PREFIX = 'msg:v1:';
 
-function resolveUniFacade(runtime?: UniMessagingFacade): UniMessagingFacade | undefined {
-    if (runtime) {
+function hasUsableUniFacade(
+    runtime: UniMessagingFacade | undefined,
+): runtime is UniMessagingFacade {
+    return (
+        runtime !== undefined &&
+        (typeof runtime.request === 'function' ||
+            typeof runtime.connectSocket === 'function' ||
+            typeof runtime.getStorageSync === 'function' ||
+            typeof runtime.setStorageSync === 'function' ||
+            typeof runtime.removeStorageSync === 'function' ||
+            typeof runtime.getStorageInfoSync === 'function')
+    );
+}
+
+function defaultUniFacade(): UniMessagingFacade {
+    // H5 production builds expose an empty `window.uni = {}` placeholder, and
+    // bare `uni` reads are not rewritten by the compiler. Direct `uni.*` calls
+    // are rewritten to platform imports, so the fallback facade must call them
+    // directly instead of returning the global placeholder object.
+    return {
+        request: (options) =>
+            uni.request(
+                options as unknown as UniApp.RequestOptions,
+            ) as unknown as UniRequestTaskLike,
+        connectSocket: (options) =>
+            uni.connectSocket(
+                options as unknown as UniApp.ConnectSocketOption,
+            ) as unknown as UniSocketTaskLike,
+        getStorageSync: (key) => uni.getStorageSync(key),
+        setStorageSync: (key, value) => uni.setStorageSync(key, value),
+        removeStorageSync: (key) => uni.removeStorageSync(key),
+        getStorageInfoSync: () => uni.getStorageInfoSync(),
+    };
+}
+
+export function resolveUniFacade(runtime?: UniMessagingFacade): UniMessagingFacade | undefined {
+    if (hasUsableUniFacade(runtime)) {
         return runtime;
     }
     if (typeof uni !== 'undefined') {
-        return uni as unknown as UniMessagingFacade;
+        return defaultUniFacade();
     }
     return undefined;
 }
