@@ -251,6 +251,88 @@ test('createUniWebSocketTransport passes complete callback, omits protocols, rou
     assert.deepEqual(closeCalls, [{ code: 1000, reason: 'bye' }]);
 });
 
+test('empty or missing runtime falls back to direct uni APIs', async () => {
+    const requested = [];
+    const connected = [];
+    const storage = new Map();
+
+    globalThis.uni = {
+        request(opts) {
+            requested.push(opts);
+            opts.success({ statusCode: 200, header: {}, data: '{"ok":true}' });
+            return { abort() {} };
+        },
+        connectSocket(opts) {
+            connected.push(opts);
+            return {
+                onOpen(cb) {
+                    cb();
+                },
+                onMessage() {},
+                onError() {},
+                onClose() {},
+                send() {},
+                close() {},
+            };
+        },
+        getStorageSync(key) {
+            return storage.has(key) ? storage.get(key) : '';
+        },
+        setStorageSync(key, value) {
+            storage.set(key, value);
+        },
+        removeStorageSync(key) {
+            storage.delete(key);
+        },
+        getStorageInfoSync() {
+            return { keys: [...storage.keys()] };
+        },
+    };
+
+    try {
+        const emptyRuntime = {};
+        const transport = createUniHttpTransport(emptyRuntime);
+        const res = await transport.request({
+            method: 'GET',
+            url: 'https://example.test/v1/conversations',
+            headers: {},
+            body: null,
+        });
+        assert.equal(res.status, 200);
+        assert.equal(res.body, '{"ok":true}');
+        assert.equal(requested.length, 1);
+
+        const missingRuntimeTransport = createUniHttpTransport();
+        const missingRuntimeRes = await missingRuntimeTransport.request({
+            method: 'GET',
+            url: 'https://example.test/v1/conversations',
+            headers: {},
+            body: null,
+        });
+        assert.equal(missingRuntimeRes.status, 200);
+        assert.equal(requested.length, 2);
+
+        const ws = createUniWebSocketTransport(emptyRuntime);
+        const events = [];
+        ws.connect('wss://example.test/v1/ws', {
+            onOpen: () => events.push('open'),
+            onText: () => {},
+            onNonText: () => {},
+            onClose: (ev) => events.push(ev),
+        });
+        assert.equal(connected.length, 1);
+        assert.equal(connected[0].url, 'wss://example.test/v1/ws');
+        assert.deepEqual(events, ['open']);
+
+        const cursorStore = createUniCursorStore(emptyRuntime);
+        await cursorStore.save(`${CURSOR_STORAGE_PREFIX}user-a:conv-1`, 9);
+        assert.equal(await cursorStore.load(`${CURSOR_STORAGE_PREFIX}user-a:conv-1`), 9);
+        assert.equal(storage.get(`${CURSOR_STORAGE_PREFIX}user-a:conv-1`), '9');
+    } finally {
+        delete globalThis.uni;
+    }
+});
+
 test('createUniCursorStore maps empty string to null and sweepUserMessagingStorage removes only target user keys', async () => {
     const store = new Map([
         [`${CURSOR_STORAGE_PREFIX}user-a:conv-1`, '12'],
