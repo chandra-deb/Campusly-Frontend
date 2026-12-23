@@ -27,6 +27,7 @@ import AssistantReply from '../components/assistant-reply.vue';
 import PersonalProposalCard from '../components/personal-assistant/personal-proposal-card.vue';
 import PersonalReportCard from '../components/personal-assistant/personal-report-card.vue';
 import PersonalReply from '../components/personal-assistant/personal-reply.vue';
+import PersonalTyping from '../components/personal-assistant/personal-typing.vue';
 import Composer from '../components/composer.vue';
 import ChatActionSheet from '../components/chat-action-sheet.vue';
 import ChatSheet from '../components/chat-sheet.vue';
@@ -66,6 +67,7 @@ const replyTo = ref<ChatMessage | null>(null);
 const actionMessage = ref<ChatMessage | null>(null);
 const showActions = ref(false);
 const draftState = ref<'idle' | 'drafting' | 'ready'>('idle');
+const assistantTyping = ref(false);
 const draftSource = ref('');
 const draftOutcome = ref<DraftReplyOutcome | null>(null);
 const draftNote = ref('');
@@ -121,6 +123,7 @@ const TERMINAL_PROPOSAL_STATUSES: ReadonlySet<ProposalStatus> = new Set([
 ]);
 
 const RECALL_WINDOW_MS = 30_000;
+const PERSONAL_TYPING_TIMEOUT_MS = 20_000;
 const KNOWLEDGE_REFRESH_DELAYS_MS = [2500, 6000];
 
 let unsubscribe: (() => void) | null = null;
@@ -139,6 +142,7 @@ let ledGroupsLoadedFor = '';
 let draftRequestSeq = 0;
 let metaReloadTimer: ReturnType<typeof setTimeout> | null = null;
 let assistantReloadTimer: ReturnType<typeof setTimeout> | null = null;
+let assistantTypingTimer: ReturnType<typeof setTimeout> | null = null;
 let knowledgeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let knowledgeRefreshAttempt = 0;
 let knowledgeRefreshTargetId = '';
@@ -563,6 +567,32 @@ async function markReadIfVisible() {
     await repo.markRead(conversationId.value);
   } catch {
     // Read markers are best-effort and never block the conversation.
+  }
+}
+
+function clearAssistantTypingTimer() {
+  if (assistantTypingTimer) {
+    clearTimeout(assistantTypingTimer);
+    assistantTypingTimer = null;
+  }
+}
+
+function stopAssistantTyping() {
+  clearAssistantTypingTimer();
+  assistantTyping.value = false;
+}
+
+function startAssistantTyping() {
+  if (!isPersonalAssistant.value) return;
+  const wasTyping = assistantTyping.value;
+  assistantTyping.value = true;
+  clearAssistantTypingTimer();
+  assistantTypingTimer = setTimeout(() => {
+    assistantTypingTimer = null;
+    assistantTyping.value = false;
+  }, PERSONAL_TYPING_TIMEOUT_MS);
+  if (!wasTyping && !scrolledUp.value) {
+    void nextTick(() => scrollToId('assistant-typing'));
   }
 }
 
@@ -995,6 +1025,7 @@ async function dispatchMessage(text: string, replyToId?: string, options: { manu
       : null;
   cancelPendingDraftRequest();
   try {
+    if (isPersonalAssistant.value) startAssistantTyping();
     const message = await repo.sendMessage({
       conversationId: conversationId.value,
       text: trimmed,
@@ -1017,8 +1048,13 @@ async function dispatchMessage(text: string, replyToId?: string, options: { manu
     }
     if (!isMock) scheduleKnowledgeRefresh(message.id);
     await nextTick();
-    scrollToLatest();
+    if (isPersonalAssistant.value && assistantTyping.value) {
+      scrollToId('assistant-typing');
+    } else {
+      scrollToLatest();
+    }
   } catch (error) {
+    stopAssistantTyping();
     uni.showToast({
       title: error instanceof Error ? error.message : 'Message was not sent',
       icon: 'none',
@@ -1909,6 +1945,7 @@ function subscribe() {
     if (event.type === 'message') {
       upsert(event.message);
       if (isPersonalAssistant.value && event.message.senderKind === 'agent') {
+        stopAssistantTyping();
         const pointer = event.message.personalAssistant;
         if (pointer?.kind === 'proposal') {
           void refreshProposal(pointer.proposalId, true);
@@ -1967,6 +2004,7 @@ watch(conversationId, (next, previous) => {
   if (!previous || previous === next) return;
   cancelPendingReloads();
   assistantRefreshSeq += 1;
+  stopAssistantTyping();
   cancelPendingDraftRequest();
   exitActiveRoom();
   ledGroupsLoadedFor = '';
@@ -2035,6 +2073,7 @@ function cleanup() {
     clearTimeout(pressOpenTimer);
     pressOpenTimer = null;
   }
+  stopAssistantTyping();
   cancelPendingReloads();
   undoingKnowledgeIds.clear();
   exitActiveRoom();
@@ -2292,6 +2331,8 @@ onUnmounted(() => {
             </template>
           </view>
         </view>
+
+        <PersonalTyping v-if="isPersonalAssistant && assistantTyping" />
 
         <view class="scroll-spacer" />
       </view>
