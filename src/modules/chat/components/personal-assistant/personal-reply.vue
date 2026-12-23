@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import type { ChatMessage, PersonalAssistantMessage } from '../../models/chat.types';
 import { formatShortDate, formatTime } from '../../utils/chat-time';
 import ChatAvatar from '../chat-avatar.vue';
+import MarkdownBody from '../markdown-body.vue';
 
 type ReplyPointer = Extract<PersonalAssistantMessage, { kind: 'reply' }>;
 
@@ -49,7 +50,9 @@ function openActivity() {
 
       <view :class="['pa-bubble', { 'pa-bubble--compact': isCompact }]">
         <text v-if="pointer?.headline" class="pa-reply-headline">{{ pointer.headline }}</text>
-        <text class="pa-reply-body">{{ pointer?.body || message.text }}</text>
+        <view class="pa-reply-body">
+          <MarkdownBody :content="pointer?.body || message.text" />
+        </view>
 
         <view v-if="pointer?.activityId" class="pa-action-row">
           <view class="pa-open-activity" @click="openActivity">
