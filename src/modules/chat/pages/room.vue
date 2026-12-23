@@ -1139,7 +1139,12 @@ async function refreshProposal(proposalId: string, force = false): Promise<void>
           delete next[proposalId];
           proposalErrors.value = next;
         }
-      } else if (!proposalCache.value[proposalId]) {
+      } else {
+        if (proposalCache.value[proposalId]) {
+          const next = { ...proposalCache.value };
+          delete next[proposalId];
+          proposalCache.value = next;
+        }
         proposalErrors.value = {
           ...proposalErrors.value,
           [proposalId]: 'Proposal details are unavailable.',

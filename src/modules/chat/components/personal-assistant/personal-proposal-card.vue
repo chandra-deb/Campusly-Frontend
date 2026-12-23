@@ -880,6 +880,11 @@ function sendSuggestion(message: string) {
             <text>Based on {{ detail.cloned_from.title }}</text>
           </view>
 
+          <view v-if="error" class="pa-load-error">
+            <text class="pa-error-text">{{ error }}</text>
+            <view class="pa-retry" @click="retry"><text>Retry</text></view>
+          </view>
+
           <template v-if="effectiveStatus === 'pending_approval' && !oldRevision">
             <view v-if="showDiff" class="pa-diff">
               <text class="pa-diff-title">{{ diffTitle }}</text>

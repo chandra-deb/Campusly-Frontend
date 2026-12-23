@@ -324,6 +324,26 @@ test('loading earlier messages hydrates proposal cards from scrollback', async (
     }
 });
 
+test('a 404 proposal refresh clears stale cached detail and shows unavailable error', async () => {
+    const { repo, state } = createFakeRepo({
+        messages: [makeProposalMessage(1)],
+        proposals: { 'prop-1': makeProposal() },
+    });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        assert.equal(s.proposalCache.value['prop-1'].title, 'Create Python Workshop');
+        delete state.proposals['prop-1'];
+
+        await s.refreshProposal('prop-1', true);
+        await flush(2);
+        assert.equal(s.proposalCache.value['prop-1'], undefined);
+        assert.equal(s.proposalErrors.value['prop-1'], 'Proposal details are unavailable.');
+    } finally {
+        scope.stop();
+    }
+});
+
 test('new proposal revision or receipt message refreshes the shared proposal cache', async () => {
     const p1 = makeProposal();
     const p2 = makeProposal({ revision: 2, changes_from_previous: ['Max participants: 60 → 80'] });

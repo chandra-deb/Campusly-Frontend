@@ -417,6 +417,30 @@ test('proposal card renders actionable r2 details, diff, questionnaire and two b
     assert.doesNotMatch(html, /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
 });
 
+test('proposal card surfaces refresh errors with retry and hides actions over cached detail', async () => {
+    const repo = makeRepo();
+    await repo.setViewerRole('president');
+    await send(repo, 'Create a workshop');
+    const message = (await repo.getRoom(PA_ID)).messages.at(-1);
+    const pointer = message.personalAssistant;
+    const proposal = await repo.getProposal(pointer.proposalId);
+    const html = await renderCard({
+        message: baseMessage(pointer),
+        proposal,
+        loading: false,
+        error: 'Could not load live proposal details.',
+        submitting: false,
+        decisionError: '',
+        forbidden: false,
+    });
+
+    assert.match(html, /Could not load live proposal details\./);
+    assert.match(html, /Retry/);
+    assert.doesNotMatch(html, />Create &amp; Publish</);
+    assert.doesNotMatch(html, />Save as Draft</);
+    assert.doesNotMatch(html, />Cancel</);
+});
+
 test('proposal card renders superseded old revision without buttons and executed deep-links', async () => {
     const repo = makeRepo();
     await repo.setViewerRole('president');
