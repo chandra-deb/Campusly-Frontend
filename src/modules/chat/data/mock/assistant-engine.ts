@@ -1250,7 +1250,8 @@ export function collectVolunteerStudents(text: string): MockVolunteerStudent[] {
     };
     if (lower.includes('stu-2023-0012') || /\brahim ahmed\b/.test(lower)) {
         push(MOCK_VOLUNTEER_STUDENTS.rahimAhmed);
-    } else if (lower.includes('stu-2022-0104') || /\brahim khan\b/.test(lower)) {
+    }
+    if (lower.includes('stu-2022-0104') || /\brahim khan\b/.test(lower)) {
         push(MOCK_VOLUNTEER_STUDENTS.rahimKhan);
     }
     if (/\bsara\b/.test(lower)) push(MOCK_VOLUNTEER_STUDENTS.sara);

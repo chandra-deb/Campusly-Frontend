@@ -365,6 +365,14 @@ test('mock scenario builders are pure and exported for fixtures', () => {
     assert.equal(proposal.revision, 1);
     assert.equal(proposal.preferred_variant, 'draft');
     assert.equal(seed.PERSONAL_ASSISTANT_CONVERSATION_ID, PA_ID);
+
+    const bothRahims = assistant.collectVolunteerStudents(
+        'Assign Rahim Ahmed and Rahim Khan as volunteers',
+    );
+    assert.deepEqual(
+        bothRahims.map((student) => student.studentId),
+        [88, 89],
+    );
 });
 
 function renderCard(props) {
