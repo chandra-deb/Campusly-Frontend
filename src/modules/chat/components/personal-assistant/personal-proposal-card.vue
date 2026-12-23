@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed } from 'vue';
 import type { ProposalDetailResponse, ProposalStatus, ProposalVariant } from '../../models/chat.models';
 import type { ChatMessage, PersonalAssistantMessage } from '../../models/chat.types';
 import { formatShortDate, formatTime } from '../../utils/chat-time';
@@ -90,20 +90,6 @@ const emit = defineEmits<{
     (event: 'open-group', conversationId: string): void;
     (event: 'suggestion', message: string): void;
 }>();
-
-const tapLock = ref(false);
-watch(
-    () => props.submitting,
-    (value, previous) => {
-        if (previous && !value) tapLock.value = false;
-    },
-);
-watch(
-    () => [props.proposal?.revision, props.proposal?.status],
-    () => {
-        tapLock.value = false;
-    },
-);
 
 const pointer = computed(
     () => props.message.personalAssistant as ProposalPointer | undefined,
@@ -807,8 +793,7 @@ const executionResult = computed(() => detail.value?.execution_result ?? null);
 const proposalError = computed(() => detail.value?.error ?? null);
 
 function choose(button: ActionButton) {
-    if (props.submitting || props.forbidden || tapLock.value) return;
-    tapLock.value = true;
+    if (props.submitting || props.forbidden) return;
     if (button.decision === 'cancel') {
         emit('decision', { decision: 'cancel' });
         return;

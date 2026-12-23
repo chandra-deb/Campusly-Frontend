@@ -97,7 +97,7 @@ const actionOpenedAt = ref(0);
 const proposalCache = ref<Record<string, ProposalDetailResponse>>({});
 const proposalLoading = ref<Record<string, boolean>>({});
 const proposalErrors = ref<Record<string, string>>({});
-const proposalDecidingKey = ref('');
+const proposalDecidingKeys = ref<Record<string, boolean>>({});
 const proposalDecisionErrors = ref<Record<string, string>>({});
 const proposalForbidden = ref<Record<string, boolean>>({});
 
@@ -1103,7 +1103,7 @@ function proposalDecisionKey(message: ChatMessage): string {
 
 function proposalSubmittingForMessage(message: ChatMessage): boolean {
   const key = proposalDecisionKey(message);
-  return Boolean(key && proposalDecidingKey.value === key);
+  return Boolean(key && proposalDecidingKeys.value[key] === true);
 }
 
 function proposalDecisionErrorForMessage(message: ChatMessage): string {
@@ -1252,8 +1252,8 @@ async function onProposalDecision(
   const pointer = message.personalAssistant;
   if (!pointer || pointer.kind !== 'proposal') return;
   const key = `${pointer.proposalId}:${pointer.revision}`;
-  if (proposalDecidingKey.value || proposalForbidden.value[pointer.proposalId]) return;
-  proposalDecidingKey.value = key;
+  if (proposalDecidingKeys.value[key] || proposalForbidden.value[pointer.proposalId]) return;
+  proposalDecidingKeys.value = { ...proposalDecidingKeys.value, [key]: true };
   if (proposalDecisionErrors.value[key]) {
     const next = { ...proposalDecisionErrors.value };
     delete next[key];
@@ -1322,7 +1322,11 @@ async function onProposalDecision(
       });
     }
   } finally {
-    if (proposalDecidingKey.value === key) proposalDecidingKey.value = '';
+    if (proposalDecidingKeys.value[key]) {
+      const next = { ...proposalDecidingKeys.value };
+      delete next[key];
+      proposalDecidingKeys.value = next;
+    }
   }
 }
 
@@ -1962,7 +1966,7 @@ watch(conversationId, (next, previous) => {
   proposalCache.value = {};
   proposalLoading.value = {};
   proposalErrors.value = {};
-  proposalDecidingKey.value = '';
+  proposalDecidingKeys.value = {};
   proposalDecisionErrors.value = {};
   proposalForbidden.value = {};
   proposalRequestSeq.clear();

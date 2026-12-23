@@ -422,7 +422,7 @@ test('proposal decision error mapping handles 403, 409 superseded, stale current
             await flush(4);
             assert.equal(s.proposalForbidden.value['prop-1'], true);
             assert.equal(toasts.at(-1).title, 'Organizer access is no longer active');
-            assert.equal(s.proposalDecidingKey.value, '');
+            assert.deepEqual(s.proposalDecidingKeys.value, {});
         } finally {
             scope.stop();
         }
@@ -498,7 +498,7 @@ test('proposal decision error mapping handles 403, 409 superseded, stale current
                 'Max participants must be positive.',
             );
             assert.equal(toasts.length, before);
-            assert.equal(s.proposalDecidingKey.value, '');
+            assert.deepEqual(s.proposalDecidingKeys.value, {});
         } finally {
             scope.stop();
         }
@@ -522,7 +522,7 @@ test('proposal decision error mapping handles 403, 409 superseded, stale current
                 'Assistant temporarily unavailable — please try again',
             );
             assert.equal(s.proposalForbidden.value['prop-1'], undefined);
-            assert.equal(s.proposalDecidingKey.value, '');
+            assert.deepEqual(s.proposalDecidingKeys.value, {});
         } finally {
             scope.stop();
         }
@@ -578,14 +578,69 @@ test('duplicate decision taps are ignored while the first request is in flight',
             variant: 'publish',
         });
         assert.equal(state.decideCalls.length, 1);
-        assert.equal(s.proposalDecidingKey.value, 'prop-1:1');
+        assert.equal(s.proposalDecidingKeys.value['prop-1:1'], true);
         assert.equal(s.proposalSubmittingForMessage(s.messages.value[0]), true);
         resolveDecision({ ...makeProposal(), status: 'executed' });
         await Promise.all([first, second]);
         await flush(4);
         assert.equal(state.decideCalls.length, 1);
-        assert.equal(s.proposalDecidingKey.value, '');
+        assert.deepEqual(s.proposalDecidingKeys.value, {});
         assert.equal(s.proposalCache.value['prop-1'].status, 'executed');
+    } finally {
+        scope.stop();
+    }
+});
+
+test('decisions on different proposals do not block each other or stay locked', async () => {
+    let resolveFirst;
+    let resolveSecond;
+    const firstDecision = new Promise((resolve) => {
+        resolveFirst = resolve;
+    });
+    const secondDecision = new Promise((resolve) => {
+        resolveSecond = resolve;
+    });
+    const messageOne = makeProposalMessage(1, 'prop-1');
+    const messageTwo = {
+        ...makeProposalMessage(1, 'prop-2'),
+        id: 'pa-msg-prop-2',
+    };
+    const { repo, state } = createFakeRepo({
+        messages: [messageOne, messageTwo],
+        proposals: {
+            'prop-1': makeProposal(),
+            'prop-2': makeProposal({ proposal_id: 'prop-2' }),
+        },
+        decideQueue: [firstDecision, secondDecision],
+    });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        const first = s.onProposalDecision(s.messages.value[0], {
+            decision: 'approve',
+            variant: 'publish',
+        });
+        const second = s.onProposalDecision(s.messages.value[1], {
+            decision: 'approve',
+            variant: 'publish',
+        });
+        assert.equal(state.decideCalls.length, 2);
+        assert.equal(s.proposalDecidingKeys.value['prop-1:1'], true);
+        assert.equal(s.proposalDecidingKeys.value['prop-2:1'], true);
+        assert.equal(s.proposalSubmittingForMessage(s.messages.value[0]), true);
+        assert.equal(s.proposalSubmittingForMessage(s.messages.value[1]), true);
+
+        resolveFirst({ ...makeProposal(), status: 'executed' });
+        await first;
+        assert.equal(s.proposalDecidingKeys.value['prop-1:1'], undefined);
+        assert.equal(s.proposalDecidingKeys.value['prop-2:1'], true);
+
+        resolveSecond({
+            ...makeProposal({ proposal_id: 'prop-2' }),
+            status: 'executed',
+        });
+        await second;
+        assert.deepEqual(s.proposalDecidingKeys.value, {});
     } finally {
         scope.stop();
     }
