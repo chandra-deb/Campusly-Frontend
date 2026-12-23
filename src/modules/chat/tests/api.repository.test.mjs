@@ -3533,5 +3533,14 @@ test('M4 post-send save uses manual knowledge endpoint with edited answer, topic
     const second = core.calls.filter((c) => c.op === 'createAssistantKnowledge').pop();
     assert.equal(second.arg.input.topic, 'Bring your own laptop.');
     assert.equal('activity_id' in second.arg.input, false);
+
+    await repo.addKnowledge(CONV_GROUP, {
+        topic: 'general note',
+        statement: 'This answer applies to the whole group.',
+        status: 'answer',
+        activityId: null,
+    });
+    const general = core.calls.filter((c) => c.op === 'createAssistantKnowledge').pop();
+    assert.equal('activity_id' in general.arg.input, false);
     await repo.dispose();
 });

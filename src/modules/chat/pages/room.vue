@@ -107,6 +107,7 @@ let loadGeneration = 0;
 let activeRoomId = '';
 let enteringRoomId = '';
 let ledGroupsLoadedFor = '';
+let draftRequestSeq = 0;
 let metaReloadTimer: ReturnType<typeof setTimeout> | null = null;
 let assistantReloadTimer: ReturnType<typeof setTimeout> | null = null;
 let knowledgeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -308,6 +309,7 @@ const messageActions = computed(() => {
   ];
   if (
     canDraftReply.value &&
+    !draftLoading.value &&
     message.senderKind === 'human' &&
     message.senderId !== viewer.value.id
   ) {
@@ -499,6 +501,7 @@ function applyRecall(incoming: ChatMessage) {
     actionMessage.value = null;
   }
   if (replyTo.value && messageMatches(replyTo.value, incoming)) {
+    cancelPendingDraftRequest();
     replyTo.value = null;
   }
   if (room.value) {
@@ -863,7 +866,8 @@ async function refreshLedGroups() {
     }
   } catch {
     if (id === conversationId.value) {
-      ledGroups.value = [];
+      // Transient failure: allow a later onShow/load to retry discovery.
+      ledGroupsLoadedFor = '';
     }
   }
 }
@@ -946,6 +950,7 @@ async function dispatchMessage(text: string, replyToId?: string, options: { manu
           };
         })()
       : null;
+  cancelPendingDraftRequest();
   try {
     const message = await repo.sendMessage({
       conversationId: conversationId.value,
@@ -996,12 +1001,21 @@ function resetDraftMeta() {
   draftPrefill.value = '';
 }
 
+function cancelPendingDraftRequest() {
+  draftRequestSeq += 1;
+  if (draftState.value === 'drafting') {
+    draftState.value = 'idle';
+    draftSource.value = '';
+  }
+}
+
 function clearDraftNote() {
   draftNote.value = '';
   draftOutcome.value = null;
 }
 
 function useHint(question: string) {
+  cancelPendingDraftRequest();
   draft.value = question;
   replyTo.value = null;
   draftState.value = 'idle';
@@ -1012,6 +1026,7 @@ function useHint(question: string) {
 }
 
 function onVoiceTranscript(value: string) {
+  cancelPendingDraftRequest();
   draft.value = draft.value.trim() ? `${draft.value.trim()} ${value}` : value;
   draftState.value = 'idle';
   draftSource.value = '';
@@ -1083,11 +1098,17 @@ function endMessagePress() {
 }
 
 function discardDraft() {
+  cancelPendingDraftRequest();
   draft.value = '';
   draftSource.value = '';
   draftState.value = 'idle';
   replyTo.value = null;
   resetDraftMeta();
+}
+
+function cancelReply() {
+  cancelPendingDraftRequest();
+  replyTo.value = null;
 }
 
 function defaultDraftNote(outcome: DraftReplyOutcome): string {
@@ -1132,10 +1153,13 @@ function draftErrorMessage(error: unknown): string {
 }
 
 async function createDraftReply(message: ChatMessage) {
-  if (!canDraftReply.value || draftLoading.value) return;
+  if (!canDraftReply.value || draftLoading.value || sending.value) return;
   if (message.recalled || message.senderKind !== 'human' || message.senderId === viewer.value.id) {
     return;
   }
+  const requestConversationId = conversationId.value;
+  const targetMessageId = message.id;
+  const requestSeq = ++draftRequestSeq;
   draftState.value = 'drafting';
   draftSource.value = '';
   resetDraftMeta();
@@ -1143,8 +1167,23 @@ async function createDraftReply(message: ChatMessage) {
   postSendPrompt.value = null;
   showSaveSheet.value = false;
   try {
-    const result = await repo.draftReply(conversationId.value, message.id);
+    const result = await repo.draftReply(requestConversationId, targetMessageId);
     if (isMock) await new Promise((resolve) => setTimeout(resolve, 700));
+    if (
+      requestSeq !== draftRequestSeq ||
+      requestConversationId !== conversationId.value
+    ) {
+      return;
+    }
+    const currentTarget = messages.value.find((item) => item.id === targetMessageId);
+    if (!currentTarget || currentTarget.recalled) {
+      draftState.value = 'idle';
+      draftSource.value = '';
+      if (replyTo.value && replyTo.value.id === targetMessageId) {
+        replyTo.value = null;
+      }
+      return;
+    }
     const outcome = result.outcome ?? 'answer';
     draftOutcome.value = outcome;
     const canSave = outcome !== 'decline' && result.canSaveToKnowledge === true;
@@ -1174,6 +1213,12 @@ async function createDraftReply(message: ChatMessage) {
     }
     void nextTick(() => scrollToLatest());
   } catch (error) {
+    if (
+      requestSeq !== draftRequestSeq ||
+      requestConversationId !== conversationId.value
+    ) {
+      return;
+    }
     draftState.value = 'idle';
     replyTo.value = null;
     resetDraftMeta();
@@ -1194,8 +1239,10 @@ function selectAction(key: string) {
   if (!message) return;
   if (message.recalled) return;
   if (key === 'reply') {
+    cancelPendingDraftRequest();
     replyTo.value = message;
     draftState.value = 'idle';
+    draftSource.value = '';
     return;
   }
   if (key === 'copy') {
@@ -1239,6 +1286,7 @@ function prefillReply(notification: LeaderNotification) {
     (message) => message.id === notification.questionMessageId,
   );
   if (target) {
+    cancelPendingDraftRequest();
     replyTo.value = target;
     draftState.value = 'idle';
     draftSource.value = '';
@@ -1482,7 +1530,7 @@ async function saveToGroup() {
       ...(topic ? { topic } : {}),
       statement: prompt.text,
       status: 'answer',
-      ...(saveActivityId.value !== null ? { activityId: saveActivityId.value } : {}),
+      activityId: saveActivityId.value,
     });
     showSaveSheet.value = false;
     postSendPrompt.value = null;
@@ -1580,9 +1628,13 @@ watch(conversationId, (next, previous) => {
   if (!previous || previous === next) return;
   cancelPendingReloads();
   assistantRefreshSeq += 1;
+  cancelPendingDraftRequest();
   exitActiveRoom();
   ledGroupsLoadedFor = '';
   ledGroups.value = [];
+  draft.value = '';
+  draftState.value = 'idle';
+  draftSource.value = '';
   postSendPrompt.value = null;
   showSaveSheet.value = false;
   saveTargets.value = [];
@@ -1625,6 +1677,7 @@ onShow(() => {
 function cleanup() {
   loadGeneration += 1;
   assistantRefreshSeq += 1;
+  draftRequestSeq += 1;
   unsubscribe?.();
   unsubscribe = null;
   if (highlightTimer) {
@@ -1924,6 +1977,7 @@ onUnmounted(() => {
       v-if="room && !errorMessage"
       v-model="draft"
       :placeholder="isDirect ? 'Message this person…' : 'Message the group…'"
+      :disabled="draftLoading"
       :sending="sending"
       :reply-to="replyTo"
       :draft-state="draftState"
@@ -1938,7 +1992,7 @@ onUnmounted(() => {
       :is-direct="isDirect"
       :allow-mentions="!isDirect"
       @send="send"
-      @cancel-reply="replyTo = null"
+      @cancel-reply="cancelReply"
       @dismiss-draft="discardDraft"
       @cancel-recording="onCancelRecording"
       @voice-transcript="onVoiceTranscript"

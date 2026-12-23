@@ -3222,7 +3222,7 @@ export class ApiChatRepository implements ChatRepository {
             statement,
             status: input.status,
         };
-        if (input.activityId !== undefined) {
+        if (input.activityId !== undefined && input.activityId !== null) {
             payload.activity_id = input.activityId;
         }
         await this.coreApi.createAssistantKnowledge(conversationId, payload);
