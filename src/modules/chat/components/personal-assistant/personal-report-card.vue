@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import type { ChatMessage, PersonalAssistantMessage } from '../../models/chat.types';
 import { formatShortDate, formatTime } from '../../utils/chat-time';
 import ChatAvatar from '../chat-avatar.vue';
+import MarkdownBody from '../markdown-body.vue';
 
 type ReportPointer = Extract<PersonalAssistantMessage, { kind: 'report' }>;
 
@@ -57,7 +58,9 @@ function openActivity() {
         </view>
 
         <text class="pa-title">{{ pointer?.headline || 'Report' }}</text>
-        <text class="pa-body">{{ pointer?.body || message.text }}</text>
+        <view class="pa-body">
+          <MarkdownBody :content="pointer?.body || message.text" />
+        </view>
 
         <view v-if="metrics.length" class="pa-metrics">
           <view v-for="metric in metrics" :key="metric.label" class="pa-metric">

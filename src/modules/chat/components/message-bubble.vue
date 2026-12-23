@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import type { ChatMessage } from '../models/chat.types';
-import { mentionSegments } from '../utils/chat-text';
 import { formatTime } from '../utils/chat-time';
 import ChatAvatar from './chat-avatar.vue';
+import MarkdownBody from './markdown-body.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -30,8 +29,6 @@ const emit = defineEmits<{
   (event: 'jump', messageId: string): void;
   (event: 'undo-knowledge', message: ChatMessage): void;
 }>();
-
-const segments = computed(() => mentionSegments(props.message.text, props.message.mentions));
 
 function onLongPress() {
   if (props.message.recalled) return;
@@ -73,14 +70,7 @@ function onLongPress() {
             <text class="quoted-text">{{ replyTo.text }}</text>
           </view>
           <view class="bubble-text">
-            <text
-              v-for="(segment, index) in segments"
-              :key="`${message.id}-seg-${index}`"
-              :class="{
-                'mention-text': segment.mention,
-                'mention-text--agent': segment.assistant,
-              }"
-            >{{ segment.text }}</text>
+            <MarkdownBody :content="message.text" :mentions="message.mentions" />
           </view>
         </template>
       </view>
@@ -177,6 +167,8 @@ function onLongPress() {
 }
 
 .bubble-text {
+  --md-mention-color: #2563eb;
+  --md-mention-agent-color: #5b4bd6;
   font-size: 28rpx;
   line-height: 1.48;
   color: #18181b;
@@ -184,7 +176,65 @@ function onLongPress() {
 }
 
 .bubble--mine .bubble-text {
+  --md-mention-color: #fff1f2;
+  --md-mention-agent-color: #ffffff;
   color: #ffffff;
+}
+
+.bubble--mine .bubble-text :deep(.md-mention) {
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.5);
+}
+
+.bubble--mine .bubble-text :deep(.md-link) {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.38);
+  color: #ffffff;
+}
+
+.bubble--mine .bubble-text :deep(.md-link:active) {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.bubble--mine .bubble-text :deep(.md-code-inline) {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.bubble--mine .bubble-text :deep(.md-code-block) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.bubble--mine .bubble-text :deep(.md-code-text) {
+  color: #ffffff;
+}
+
+.bubble--mine .bubble-text :deep(.md-marker) {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.bubble--mine .bubble-text :deep(.md-quoted) {
+  border-left-color: rgba(255, 255, 255, 0.65);
+}
+
+.bubble--mine .bubble-text :deep(.md-hr) {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.bubble--mine .bubble-text :deep(.md-table) {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.bubble--mine .bubble-text :deep(.md-tr) {
+  border-bottom-color: rgba(255, 255, 255, 0.25);
+}
+
+.bubble--mine .bubble-text :deep(.md-td) {
+  border-right-color: rgba(255, 255, 255, 0.25);
+}
+
+.bubble--mine .bubble-text :deep(.md-tr--head) {
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .bubble--recalled .bubble-text,
@@ -196,25 +246,6 @@ function onLongPress() {
   font-size: 24rpx;
   font-style: italic;
   color: #a1a1aa;
-}
-
-.mention-text {
-  color: #2563eb;
-  font-weight: 700;
-}
-
-.bubble--mine .mention-text {
-  color: #fff1f2;
-  text-decoration: underline;
-  text-decoration-color: rgba(255, 255, 255, 0.5);
-}
-
-.mention-text--agent {
-  color: #5b4bd6;
-}
-
-.bubble--mine .mention-text--agent {
-  color: #ffffff;
 }
 
 .quoted {

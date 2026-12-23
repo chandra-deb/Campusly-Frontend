@@ -4,6 +4,7 @@ import type { ProposalDetailResponse, ProposalStatus, ProposalVariant } from '..
 import type { ChatMessage, PersonalAssistantMessage } from '../../models/chat.types';
 import { formatShortDate, formatTime } from '../../utils/chat-time';
 import ChatAvatar from '../chat-avatar.vue';
+import MarkdownBody from '../markdown-body.vue';
 
 type ProposalPointer = Extract<PersonalAssistantMessage, { kind: 'proposal' }>;
 
@@ -889,7 +890,9 @@ function sendSuggestion(message: string) {
 
         <view v-if="!detail" class="pa-placeholder">
           <text class="pa-title">{{ pointer?.summary || 'Proposal' }}</text>
-          <text v-if="pointer?.body" class="pa-body">{{ pointer.body }}</text>
+          <view v-if="pointer?.body || message.text" class="pa-body">
+            <MarkdownBody :content="pointer?.body || message.text" />
+          </view>
           <view v-if="loading" class="pa-loading-row">
             <view class="pa-mini-spinner pa-mini-spinner--dark" />
             <text>Loading live approval details…</text>

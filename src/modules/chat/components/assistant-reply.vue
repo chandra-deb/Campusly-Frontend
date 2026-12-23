@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import type { AssistantOutcome, AssistantSource, ChatMessage } from '../models/chat.types';
 import { formatTime } from '../utils/chat-time';
 import ChatAvatar from './chat-avatar.vue';
+import MarkdownBody from './markdown-body.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -120,7 +121,9 @@ function openSourceKey(source: AssistantSource, index: number): string {
         <text class="assistant-compact-label">{{ outcomeLabel }}</text>
         <text class="assistant-compact-time">{{ formatTime(message.createdAt) }}</text>
       </view>
-      <text class="assistant-compact-body">{{ reply?.body }}</text>
+      <view class="assistant-compact-body">
+        <MarkdownBody :content="reply?.body || message.text" />
+      </view>
     </view>
   </view>
 
@@ -157,7 +160,9 @@ function openSourceKey(source: AssistantSource, index: number): string {
           <text class="assistant-quoted-text">{{ replyTo.text }}</text>
         </view>
 
-        <text class="assistant-body">{{ reply?.body }}</text>
+        <view class="assistant-body">
+          <MarkdownBody :content="reply?.body || message.text" />
+        </view>
 
         <view v-if="reply?.suggestions?.length" class="assistant-suggestions">
           <view
