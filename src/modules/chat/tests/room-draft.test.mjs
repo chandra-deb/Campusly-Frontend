@@ -133,6 +133,7 @@ function createFakeRepo({
             state.sends.push(input);
             return makeMessage({
                 id: 'sent-1',
+                conversationId: input.conversationId,
                 senderId: 'u1',
                 senderName: 'Grace Lin',
                 text: input.text,
@@ -402,6 +403,61 @@ test('save-to-knowledge forwards an explicit null activity for the General selec
         assert.equal(state.knowledgeCalls[0].input.activityId, null);
         assert.equal(state.knowledgeCalls[0].input.statement, 'This answer applies to the whole group.');
         assert.equal(s.postSendPrompt.value, null);
+    } finally {
+        scope.stop();
+    }
+});
+
+test('group rooms never show the Personal Assistant typing indicator', async () => {
+    const room = makeRoom('grp-1', [
+        makeMessage({
+            id: 'm-1',
+            conversationId: 'grp-1',
+            senderId: 'u2',
+            senderName: 'Daniel Wu',
+            seq: 1,
+        }),
+    ]);
+    room.conversation.kind = 'group';
+    room.conversation.title = 'Code Sprint 2026';
+    room.conversation.assistantMode = 'auto';
+    room.conversation.isLeader = false;
+    room.conversation.peerId = null;
+    room.group = {
+        id: 'grp-1',
+        orgId: 'org-1',
+        name: 'Code Sprint 2026',
+        description: 'Official Q&A chat',
+        memberCount: 3,
+        members: [
+            { id: 'u1', name: 'Grace Lin', role: 'leader', joinedAt: '2026-12-23T00:00:00Z' },
+            { id: 'u2', name: 'Daniel Wu', role: 'member', joinedAt: '2026-12-23T00:00:00Z' },
+            {
+                id: 'agent-assistant',
+                name: 'Assistant',
+                isAgent: true,
+                role: 'member',
+                joinedAt: '2026-12-23T00:00:00Z',
+            },
+        ],
+        leaderIds: ['u1'],
+        adminIds: ['u1'],
+        activityIds: [101],
+        assistant: { mode: 'auto', pausedUntil: null },
+        assistantEnabled: true,
+        inviteToken: 'invite-test',
+        createdAt: '2026-12-23T00:00:00Z',
+    };
+    const { repo, state } = createFakeRepo({ rooms: { 'grp-1': room } });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h, 'grp-1');
+        s.draft.value = 'Do we need a laptop?';
+        s.send();
+        await flush(6);
+        assert.equal(state.sends.length, 1);
+        assert.equal(s.isPersonalAssistant.value, false);
+        assert.equal(s.assistantTyping.value, false);
     } finally {
         scope.stop();
     }

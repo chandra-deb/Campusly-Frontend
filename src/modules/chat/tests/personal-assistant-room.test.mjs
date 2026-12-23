@@ -736,3 +736,53 @@ test('Open Activity navigates to the president activity detail route', async () 
         scope.stop();
     }
 });
+
+test('Personal Assistant typing row renders animated dots while working', async () => {
+    const html = await harness().render(
+        'modules/chat/components/personal-assistant/personal-typing.vue',
+    );
+    assert.match(html, /Campusly Assistant/);
+    assert.match(html, /Working on it/);
+    assert.match(html, /typing-dot--3/);
+});
+
+test('sending a Personal Assistant message shows typing until the agent replies', async () => {
+    const { repo, state } = createFakeRepo();
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        s.draft.value = 'Create a workshop';
+        s.send();
+        await flush(8);
+        assert.equal(state.sends.length, 1);
+        assert.equal(s.assistantTyping.value, true);
+
+        state.listener({
+            type: 'message',
+            conversationId: PA_ID,
+            message: makeProposalMessage(1),
+        });
+        await flush(6);
+        assert.equal(s.assistantTyping.value, false);
+    } finally {
+        scope.stop();
+    }
+});
+
+test('Personal Assistant typing indicator clears if no reply arrives', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { repo } = createFakeRepo();
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        s.draft.value = 'Hello';
+        s.send();
+        await flush(8);
+        assert.equal(s.assistantTyping.value, true);
+
+        t.mock.timers.tick(20000);
+        assert.equal(s.assistantTyping.value, false);
+    } finally {
+        scope.stop();
+    }
+});

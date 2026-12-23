@@ -20,7 +20,7 @@ The single mock/API switch is
 
 Screens from the current UX are attached to the change summary. The captures in
 `screenshots/` are from the first preview pass and still show a few retired
-pieces (typing indicator, `Answered by …` closed-loop reply); the flows below
+pieces (for example the `Answered by …` closed-loop reply); the flows below
 describe the current behavior.
 
 ## Demo script
