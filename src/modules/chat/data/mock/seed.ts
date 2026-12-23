@@ -1038,6 +1038,11 @@ function proposalFixture(
         created_at: created,
         updated_at: input.updated_at ?? created,
         actions: input.actions,
+        hydrated_entities: input.hydrated_entities ?? {
+            activities: [],
+            sessions: [],
+            students: [],
+        },
         decision: input.decision ?? null,
         execution_result: input.execution_result ?? null,
         error: input.error ?? null,
@@ -1186,13 +1191,19 @@ function seedProposals(now: Date): Record<string, ProposalDetailResponse> {
             kind: 'extend_attendance_window',
             title: 'Extend Attendance Window',
             summary: 'Extend Window 1 by 15 minutes',
+            hydrated_entities: {
+                activities: [
+                    { id: 101, title: 'Code Sprint 2026', status: 'PUBLISHED' },
+                ],
+                sessions: [],
+                students: [],
+            },
             actions: [
                 {
                     type: 'extend_attendance_window',
                     activity_id: 101,
                     window_id: 701,
                     additional_minutes: 15,
-                    activity_title: 'Code Sprint 2026',
                 },
             ],
         }),

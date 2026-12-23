@@ -324,6 +324,60 @@ test('loading earlier messages hydrates proposal cards from scrollback', async (
     }
 });
 
+test('room refresh skips cached terminal proposals while refreshing pending ones', async () => {
+    const terminalMessage = {
+        ...makeProposalMessage(1, 'prop-terminal'),
+        id: 'pa-msg-terminal',
+        seq: 2,
+    };
+    const pendingMessage = {
+        ...makeProposalMessage(1, 'prop-pending'),
+        id: 'pa-msg-pending',
+        seq: 3,
+    };
+    const terminal = makeProposal({
+        proposal_id: 'prop-terminal',
+        status: 'executed',
+        decision: {
+            decision: 'approve',
+            variant: 'publish',
+            decided_at: '2026-12-23T09:06:00Z',
+        },
+    });
+    const pending = makeProposal({ proposal_id: 'prop-pending' });
+    const { repo, state } = createFakeRepo({
+        messages: [terminalMessage, pendingMessage],
+        proposals: {
+            'prop-terminal': terminal,
+            'prop-pending': pending,
+        },
+    });
+    const { h, s, scope } = setupRoom(repo, 'api');
+    try {
+        await openRoom(h);
+        const callsFor = (proposalId) =>
+            state.getProposalCalls.filter((id) => id === proposalId).length;
+        assert.equal(callsFor('prop-terminal'), 1);
+        assert.equal(callsFor('prop-pending'), 1);
+
+        await s.load(true);
+        await flush(6);
+        assert.equal(callsFor('prop-terminal'), 1);
+        assert.equal(callsFor('prop-pending'), 2);
+
+        await s.reloadRoomMetadata();
+        await flush(6);
+        assert.equal(callsFor('prop-terminal'), 1);
+        assert.equal(callsFor('prop-pending'), 3);
+
+        await s.refreshProposal('prop-terminal', true);
+        await flush(2);
+        assert.equal(callsFor('prop-terminal'), 2);
+    } finally {
+        scope.stop();
+    }
+});
+
 test('a 404 proposal refresh clears stale cached detail and shows unavailable error', async () => {
     const { repo, state } = createFakeRepo({
         messages: [makeProposalMessage(1)],

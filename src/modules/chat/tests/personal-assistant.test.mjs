@@ -285,8 +285,22 @@ test('ambiguous Rahim disambiguates first, then a chip tap builds a bundled volu
     assert.equal(proposal.actions[0].is_live, true);
     assert.equal(proposal.actions[0].duration_minutes, 30);
     assert.deepEqual(proposal.actions[1].student_ids, [88, 90]);
+    assert.deepEqual(Object.keys(proposal.actions[0]).sort(), [
+        'activity_id',
+        'attendance_mode',
+        'duration_minutes',
+        'is_live',
+        'session_id',
+        'type',
+    ]);
+    assert.deepEqual(Object.keys(proposal.actions[1]).sort(), [
+        'activity_id',
+        'session_id',
+        'student_ids',
+        'type',
+    ]);
     assert.deepEqual(
-        proposal.actions[1].volunteers.map(
+        proposal.hydrated_entities.students.map(
             (student) => `${student.name} · ${student.university_id} · ${student.department}`,
         ),
         ['Rahim Ahmed · STU-2023-0012 · CST', 'Sara Khan · STU-2023-0041 · CST'],
@@ -612,10 +626,12 @@ test('proposal card renders loading placeholder, edge statuses, blockers and vol
     });
     assert.match(bundleHtml, /Volunteer QR/);
     assert.match(bundleHtml, /Live · 30 min/);
+    assert.match(bundleHtml, /Code Sprint 2026 · Session 1/);
     assert.match(bundleHtml, /Rahim Ahmed · STU-2023-0012 · CST/);
     assert.match(bundleHtml, /Sara Khan · STU-2023-0041 · CST/);
     assert.equal((bundleHtml.match(/Rahim Ahmed · STU-2023-0012 · CST/g) ?? []).length, 1);
     assert.equal((bundleHtml.match(/Sara Khan · STU-2023-0041 · CST/g) ?? []).length, 1);
+    assert.doesNotMatch(bundleHtml, /Student #88/);
     assert.match(bundleHtml, /Approve/);
 });
 
@@ -625,17 +641,8 @@ test('proposal card hydrates volunteer identities from detail hydrated_entities'
     ]);
     const proposal = {
         ...base,
-        actions: base.actions.map((action) =>
-            action.type === 'assign_session_volunteers'
-                ? {
-                      type: 'assign_session_volunteers',
-                      activity_id: 101,
-                      session_id: 501,
-                      student_ids: [88],
-                  }
-                : action,
-        ),
         hydrated_entities: {
+            ...base.hydrated_entities,
             students: [
                 {
                     student_id: 88,
@@ -669,6 +676,203 @@ test('proposal card hydrates volunteer identities from detail hydrated_entities'
 
     assert.match(html, /Rahim Ahmed · STU-2023-0012 · CST/);
     assert.doesNotMatch(html, /Student #88/);
+});
+
+test('canonical volunteer bundle and remove-session-volunteer render hydrated labels without duplicates', async () => {
+    const bundle = assistant.buildPersonalVolunteerBundleProposal(new Date(NOW), [
+        assistant.MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
+        assistant.MOCK_VOLUNTEER_STUDENTS.sara,
+    ]);
+    assert.equal('volunteers' in bundle.actions[1], false);
+    assert.equal('students' in bundle.actions[1], false);
+    assert.equal('activity_title' in bundle.actions[0], false);
+    assert.equal('session_number' in bundle.actions[0], false);
+    assert.equal(bundle.hydrated_entities.activities[0].title, 'Code Sprint 2026');
+    assert.equal(bundle.hydrated_entities.sessions[0].session_number, 1);
+
+    const bundleHtml = await renderCard({
+        message: baseMessage({
+            kind: 'proposal',
+            headline: 'Review proposal',
+            body: 'Ready.',
+            proposalId: bundle.proposal_id,
+            revision: 1,
+            proposalKind: bundle.kind,
+            summary: bundle.summary,
+            suggestions: [],
+        }),
+        proposal: bundle,
+        loading: false,
+        error: '',
+        submitting: false,
+        decisionError: '',
+        forbidden: false,
+    });
+    assert.match(bundleHtml, /Code Sprint 2026 · Session 1/);
+    assert.match(bundleHtml, /Rahim Ahmed · STU-2023-0012 · CST/);
+    assert.match(bundleHtml, /Sara Khan · STU-2023-0041 · CST/);
+    assert.equal((bundleHtml.match(/Rahim Ahmed · STU-2023-0012 · CST/g) ?? []).length, 1);
+    assert.equal((bundleHtml.match(/Sara Khan · STU-2023-0041 · CST/g) ?? []).length, 1);
+
+    const removal = assistant.buildPersonalRemoveVolunteerProposal(
+        new Date(NOW),
+        assistant.MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
+    );
+    assert.deepEqual(Object.keys(removal.actions[0]).sort(), [
+        'activity_id',
+        'session_id',
+        'student_id',
+        'type',
+    ]);
+    assert.equal(removal.hydrated_entities.activities[0].title, 'Code Sprint 2026');
+    assert.equal(removal.hydrated_entities.sessions[0].session_number, 1);
+    const removalHtml = await renderCard({
+        message: baseMessage({
+            kind: 'proposal',
+            headline: 'Review proposal',
+            body: 'Ready.',
+            proposalId: removal.proposal_id,
+            revision: 1,
+            proposalKind: removal.kind,
+            summary: removal.summary,
+            suggestions: [],
+        }),
+        proposal: removal,
+        loading: false,
+        error: '',
+        submitting: false,
+        decisionError: '',
+        forbidden: false,
+    });
+    assert.match(removalHtml, /Remove session volunteer/);
+    assert.match(removalHtml, /Rahim Ahmed · STU-2023-0012 · CST/);
+    assert.match(removalHtml, /Code Sprint 2026 · Session 1/);
+    assert.doesNotMatch(removalHtml, /Student #88/);
+    assert.doesNotMatch(removalHtml, /Session #501/);
+});
+
+test('proposal card falls back cleanly when hydrated_entities is missing or empty', async () => {
+    const bundle = assistant.buildPersonalVolunteerBundleProposal(new Date(NOW), [
+        assistant.MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
+    ]);
+    const includeRemoval = assistant.buildPersonalRemoveVolunteerProposal(
+        new Date(NOW),
+        assistant.MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
+    );
+    const pointerFor = (proposal) => ({
+        kind: 'proposal',
+        headline: 'Review proposal',
+        body: 'Ready.',
+        proposalId: proposal.proposal_id,
+        revision: 1,
+        proposalKind: proposal.kind,
+        summary: proposal.summary,
+        suggestions: [],
+    });
+    const variants = [null, undefined, { activities: [], sessions: [], students: [] }];
+    for (const hydrated of variants) {
+        const bundleHtml = await renderCard({
+            message: baseMessage(pointerFor(bundle)),
+            proposal: { ...bundle, hydrated_entities: hydrated },
+            loading: false,
+            error: '',
+            submitting: false,
+            decisionError: '',
+            forbidden: false,
+        });
+        assert.match(bundleHtml, /Activity #101 · Session #501/);
+        assert.match(bundleHtml, /Student #88/);
+        assert.doesNotMatch(bundleHtml, /Rahim Ahmed/);
+
+        const removalHtml = await renderCard({
+            message: baseMessage(pointerFor(includeRemoval)),
+            proposal: { ...includeRemoval, hydrated_entities: hydrated },
+            loading: false,
+            error: '',
+            submitting: false,
+            decisionError: '',
+            forbidden: false,
+        });
+        assert.match(removalHtml, /Student #88/);
+        assert.match(removalHtml, /Session #501/);
+        assert.doesNotMatch(removalHtml, /Rahim Ahmed · STU-2023-0012/);
+        assert.doesNotMatch(removalHtml, /Code Sprint 2026/);
+    }
+});
+
+test('proposal card uses hydrated activity and session labels on other actions', async () => {
+    const proposal = {
+        ...assistant.buildPersonalVolunteerBundleProposal(new Date(NOW), [
+            assistant.MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
+        ]),
+        proposal_id: 'mock-prop-hydrated-actions',
+        kind: 'update_activity',
+        title: 'Update Code Sprint 2026',
+        summary: 'Update details',
+        actions: [
+            {
+                type: 'update_activity',
+                activity_id: 101,
+                expected_version: 'act-1',
+                patch: { max_participants: 80 },
+            },
+            {
+                type: 'update_session',
+                activity_id: 101,
+                session_id: 501,
+                expected_version: 'act-1',
+                session: {
+                    session_date: '2026-12-23',
+                    start_time: '2026-12-23T06:00:00Z',
+                    end_time: '2026-12-23T09:00:00Z',
+                    location: 'Engineering Hall B201',
+                },
+            },
+            {
+                type: 'extend_attendance_window',
+                activity_id: 101,
+                window_id: 701,
+                additional_minutes: 15,
+            },
+        ],
+        hydrated_entities: {
+            activities: [{ id: 101, title: 'Code Sprint 2026', status: 'PUBLISHED' }],
+            sessions: [
+                {
+                    id: 501,
+                    activity_id: 101,
+                    session_number: 1,
+                    session_date: '2026-12-23',
+                    start_time: '2026-12-23T06:00:00Z',
+                    end_time: '2026-12-23T09:00:00Z',
+                    location: 'Engineering Hall B201',
+                },
+            ],
+            students: [],
+        },
+    };
+    const html = await renderCard({
+        message: baseMessage({
+            kind: 'proposal',
+            headline: 'Review proposal',
+            body: 'Ready.',
+            proposalId: proposal.proposal_id,
+            revision: 1,
+            proposalKind: proposal.kind,
+            summary: proposal.summary,
+            suggestions: [],
+        }),
+        proposal,
+        loading: false,
+        error: '',
+        submitting: false,
+        decisionError: '',
+        forbidden: false,
+    });
+    assert.match(html, /Edit Code Sprint 2026/);
+    assert.match(html, /Update Session 1/);
+    assert.match(html, /Code Sprint 2026/);
+    assert.match(html, /Window #701/);
 });
 
 test('clone proposal card shows Based on pill and highlighted overrides; report/reply cards render chips', async () => {
