@@ -2,6 +2,7 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import type { ProposalDetailResponse, ProposalVariant } from '../models/chat.models';
 import type {
   ChatActivity,
   ChatConversation,
@@ -19,6 +20,9 @@ import { dayKey, formatDayLabel, formatPauseUntil } from '../utils/chat-time';
 import ChatAvatar from '../components/chat-avatar.vue';
 import MessageBubble from '../components/message-bubble.vue';
 import AssistantReply from '../components/assistant-reply.vue';
+import PersonalProposalCard from '../components/personal-assistant/personal-proposal-card.vue';
+import PersonalReportCard from '../components/personal-assistant/personal-report-card.vue';
+import PersonalReply from '../components/personal-assistant/personal-reply.vue';
 import Composer from '../components/composer.vue';
 import ChatActionSheet from '../components/chat-action-sheet.vue';
 import ChatSheet from '../components/chat-sheet.vue';
@@ -90,6 +94,19 @@ const loadingOlder = ref(false);
 const olderExhausted = ref(false);
 const recallingId = ref('');
 const actionOpenedAt = ref(0);
+const proposalCache = ref<Record<string, ProposalDetailResponse>>({});
+const proposalLoading = ref<Record<string, boolean>>({});
+const proposalErrors = ref<Record<string, string>>({});
+const proposalDecidingKey = ref('');
+const proposalDecisionErrors = ref<Record<string, string>>({});
+const proposalForbidden = ref<Record<string, boolean>>({});
+
+const PERSONAL_STARTER_CHIPS = [
+  'Create a workshop',
+  'Clone a past activity',
+  "Today's attendance report",
+  "Assign volunteers for today's session",
+];
 
 const RECALL_WINDOW_MS = 30_000;
 const KNOWLEDGE_REFRESH_DELAYS_MS = [2500, 6000];
@@ -118,15 +135,25 @@ let assistantRefreshSeq = 0;
 let metaReloadInFlight = false;
 let metaReloadQueued = false;
 const undoingKnowledgeIds = new Set<string>();
+const proposalRequestSeq = new Map<string, number>();
+const proposalInFlight = new Map<string, Promise<void>>();
 
 const viewer = computed(() => room.value?.viewer ?? session.viewer.value);
 const conversation = computed(() => room.value?.conversation ?? null);
 const group = computed(() => room.value?.group ?? null);
 const isDirect = computed(() => conversation.value?.kind === 'direct');
+const isPersonalAssistant = computed(() => conversation.value?.isPersonalAssistant === true);
 const isLeader = computed(() => conversation.value?.isLeader === true);
 const canDraftReply = computed(
-  () => isDirect.value && (isMock ? isLeader.value : ledGroups.value.length > 0),
+  () =>
+    isDirect.value &&
+    !isPersonalAssistant.value &&
+    (isMock ? isLeader.value : ledGroups.value.length > 0),
 );
+const composerPlaceholder = computed(() => {
+  if (isPersonalAssistant.value) return 'Message your Personal Assistant…';
+  return isDirect.value ? 'Message this person…' : 'Message the group…';
+});
 const draftLoading = computed(() => draftState.value === 'drafting');
 const selectedSaveTarget = computed(
   () =>
@@ -241,6 +268,7 @@ const assistantModeLabel = computed(() => {
 
 const headerSubtitle = computed(() => {
   if (!conversation.value) return '';
+  if (isPersonalAssistant.value) return 'Create, edit & manage activities';
   if (isDirect.value) {
     return canDraftReply.value ? 'Direct message · Leader tools' : 'Direct message';
   }
@@ -843,6 +871,7 @@ async function reloadRoomMetadata() {
         }
       : data;
     for (const message of data.messages) upsert(message);
+    hydrateProposalsFromMessages(data.messages, true);
   } catch {
     // Metadata refresh is best-effort; keep the last known room state.
   } finally {
@@ -884,6 +913,7 @@ async function load(silent = false) {
     if (generation !== loadGeneration) return;
     room.value = data;
     messages.value = [...data.messages].sort(compareMessages);
+    hydrateProposalsFromMessages(messages.value, true);
     if (isDirect.value) void refreshLedGroups();
     await ensureRoomEntered();
     if (generation !== loadGeneration) return;
@@ -1039,6 +1069,283 @@ function onCancelRecording() {
 
 function onSuggestion(message: string) {
   void dispatchMessage(message, replyTo.value?.id);
+}
+
+function useStarterPrompt(prompt: string) {
+  if (sending.value) return;
+  void dispatchMessage(prompt);
+}
+
+function proposalForMessage(message: ChatMessage): ProposalDetailResponse | null {
+  const pointer = message.personalAssistant;
+  if (!pointer || pointer.kind !== 'proposal') return null;
+  return proposalCache.value[pointer.proposalId] ?? null;
+}
+
+function proposalLoadingForMessage(message: ChatMessage): boolean {
+  const pointer = message.personalAssistant;
+  if (!pointer || pointer.kind !== 'proposal') return false;
+  return proposalLoading.value[pointer.proposalId] === true;
+}
+
+function proposalErrorForMessage(message: ChatMessage): string {
+  const pointer = message.personalAssistant;
+  if (!pointer || pointer.kind !== 'proposal') return '';
+  return proposalErrors.value[pointer.proposalId] ?? '';
+}
+
+function proposalDecisionKey(message: ChatMessage): string {
+  const pointer = message.personalAssistant;
+  if (!pointer || pointer.kind !== 'proposal') return '';
+  return `${pointer.proposalId}:${pointer.revision}`;
+}
+
+function proposalSubmittingForMessage(message: ChatMessage): boolean {
+  const key = proposalDecisionKey(message);
+  return Boolean(key && proposalDecidingKey.value === key);
+}
+
+function proposalDecisionErrorForMessage(message: ChatMessage): string {
+  const key = proposalDecisionKey(message);
+  return key ? proposalDecisionErrors.value[key] ?? '' : '';
+}
+
+function proposalForbiddenForMessage(message: ChatMessage): boolean {
+  const pointer = message.personalAssistant;
+  if (!pointer || pointer.kind !== 'proposal') return false;
+  return proposalForbidden.value[pointer.proposalId] === true;
+}
+
+async function refreshProposal(proposalId: string, force = false): Promise<void> {
+  if (!proposalId) return;
+  if (!force) {
+    const existing = proposalInFlight.get(proposalId);
+    if (existing) return existing;
+  }
+  const seq = (proposalRequestSeq.get(proposalId) ?? 0) + 1;
+  proposalRequestSeq.set(proposalId, seq);
+  if (force || !proposalCache.value[proposalId]) {
+    proposalLoading.value = { ...proposalLoading.value, [proposalId]: true };
+  }
+  const task = (async () => {
+    try {
+      const result = await repo.getProposal(proposalId);
+      if (proposalRequestSeq.get(proposalId) !== seq) return;
+      if (result) {
+        proposalCache.value = { ...proposalCache.value, [proposalId]: result };
+        if (proposalErrors.value[proposalId]) {
+          const next = { ...proposalErrors.value };
+          delete next[proposalId];
+          proposalErrors.value = next;
+        }
+      } else if (!proposalCache.value[proposalId]) {
+        proposalErrors.value = {
+          ...proposalErrors.value,
+          [proposalId]: 'Proposal details are unavailable.',
+        };
+      }
+    } catch (error) {
+      if (proposalRequestSeq.get(proposalId) !== seq) return;
+      const info = readProposalError(error);
+      proposalErrors.value = {
+        ...proposalErrors.value,
+        [proposalId]: info.message || 'Could not load live proposal details.',
+      };
+    } finally {
+      if (proposalRequestSeq.get(proposalId) === seq) {
+        if (proposalLoading.value[proposalId]) {
+          const next = { ...proposalLoading.value };
+          delete next[proposalId];
+          proposalLoading.value = next;
+        }
+      }
+    }
+  })();
+  proposalInFlight.set(proposalId, task);
+  try {
+    await task;
+  } finally {
+    if (proposalInFlight.get(proposalId) === task) {
+      proposalInFlight.delete(proposalId);
+    }
+  }
+}
+
+function hydrateProposalsFromMessages(list: ChatMessage[], force = false): void {
+  const planned = new Set<string>();
+  for (const message of list) {
+    if (!message || message.senderKind !== 'agent') continue;
+    const pointer = message.personalAssistant;
+    if (!pointer) continue;
+    if (pointer.kind === 'proposal') {
+      planned.add(pointer.proposalId);
+    } else if (pointer.kind === 'reply' && pointer.proposalId) {
+      planned.add(pointer.proposalId);
+    }
+  }
+  for (const proposalId of planned) {
+    void refreshProposal(proposalId, force);
+  }
+}
+
+function readProposalError(error: unknown): {
+  code: string;
+  status: number;
+  message: string;
+  currentProposal: ProposalDetailResponse | null;
+} {
+  if (!error || typeof error !== 'object') {
+    return { code: '', status: 0, message: '', currentProposal: null };
+  }
+  const record = error as Record<string, unknown>;
+  const rawData =
+    record.data && typeof record.data === 'object' && !Array.isArray(record.data)
+      ? (record.data as Record<string, unknown>)
+      : null;
+  const code =
+    typeof record.code === 'string'
+      ? record.code
+      : rawData && typeof rawData.error === 'string'
+        ? rawData.error
+        : rawData && typeof rawData.code === 'string'
+          ? rawData.code
+          : '';
+  const status =
+    typeof record.statusCode === 'number'
+      ? record.statusCode
+      : typeof record.status === 'number'
+        ? record.status
+        : 0;
+  const rawMessage = typeof record.message === 'string' ? record.message : '';
+  const dataMessage =
+    rawData && typeof rawData.message === 'string' ? rawData.message : '';
+  const message =
+    dataMessage ||
+    (rawMessage && rawMessage !== 'Request failed' ? rawMessage : '');
+  const rawCurrent =
+    rawData && rawData.current_proposal && typeof rawData.current_proposal === 'object'
+      ? rawData.current_proposal
+      : null;
+  const currentProposal =
+    rawCurrent && isProposalDetail(rawCurrent)
+      ? (rawCurrent as ProposalDetailResponse)
+      : null;
+  return { code, status, message, currentProposal };
+}
+
+function isProposalDetail(value: unknown): value is ProposalDetailResponse {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.proposal_id === 'string' &&
+    typeof record.revision === 'number' &&
+    typeof record.status === 'string' &&
+    Array.isArray(record.actions)
+  );
+}
+
+async function onProposalDecision(
+  message: ChatMessage,
+  input: { decision: 'approve' | 'cancel'; variant?: ProposalVariant },
+): Promise<void> {
+  const pointer = message.personalAssistant;
+  if (!pointer || pointer.kind !== 'proposal') return;
+  const key = `${pointer.proposalId}:${pointer.revision}`;
+  if (proposalDecidingKey.value || proposalForbidden.value[pointer.proposalId]) return;
+  proposalDecidingKey.value = key;
+  if (proposalDecisionErrors.value[key]) {
+    const next = { ...proposalDecisionErrors.value };
+    delete next[key];
+    proposalDecisionErrors.value = next;
+  }
+  const payload: {
+    revision: number;
+    decision: 'approve' | 'cancel';
+    variant?: ProposalVariant;
+  } = {
+    revision: pointer.revision,
+    decision: input.decision,
+  };
+  if (input.decision === 'approve' && input.variant !== undefined) {
+    payload.variant = input.variant;
+  }
+  try {
+    const updated = await repo.decideProposal(pointer.proposalId, payload);
+    proposalCache.value = { ...proposalCache.value, [pointer.proposalId]: updated };
+  } catch (error) {
+    const info = readProposalError(error);
+    if (info.status === 403 || info.code === 'permission_denied') {
+      proposalForbidden.value = {
+        ...proposalForbidden.value,
+        [pointer.proposalId]: true,
+      };
+      uni.showToast({ title: 'Organizer access is no longer active', icon: 'none' });
+    } else if (info.status === 503 || info.code === 'assistant_unavailable') {
+      uni.showToast({
+        title: 'Assistant temporarily unavailable — please try again',
+        icon: 'none',
+      });
+    } else if (info.status === 409 && info.code === 'proposal_superseded') {
+      await refreshProposal(pointer.proposalId, true);
+      uni.showToast({ title: 'A newer revision is below', icon: 'none' });
+    } else if (
+      info.status === 409 ||
+      info.code === 'proposal_already_decided' ||
+      info.code === 'proposal_expired' ||
+      info.code === 'stale_activity' ||
+      info.code === 'window_overlap' ||
+      info.code === 'proposal_executing' ||
+      info.code === 'invalid_variant'
+    ) {
+      if (info.currentProposal) {
+        proposalCache.value = {
+          ...proposalCache.value,
+          [pointer.proposalId]: info.currentProposal,
+        };
+      } else {
+        await refreshProposal(pointer.proposalId, true);
+      }
+      uni.showToast({
+        title: info.message || 'This proposal changed and was refreshed.',
+        icon: 'none',
+      });
+    } else if (info.status === 422 || info.code === 'validation_failed') {
+      proposalDecisionErrors.value = {
+        ...proposalDecisionErrors.value,
+        [key]: info.message || 'Could not apply this proposal.',
+      };
+    } else {
+      uni.showToast({
+        title: info.message || 'Could not update this proposal',
+        icon: 'none',
+      });
+    }
+  } finally {
+    if (proposalDecidingKey.value === key) proposalDecidingKey.value = '';
+  }
+}
+
+function onProposalRetry(message: ChatMessage): void {
+  const pointer = message.personalAssistant;
+  if (!pointer || pointer.kind !== 'proposal') return;
+  void refreshProposal(pointer.proposalId, true);
+}
+
+function openPresidentActivity(activityId: number): void {
+  if (!Number.isSafeInteger(activityId) || activityId <= 0) return;
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL)}?activityId=${activityId}`,
+  });
+}
+
+function openGroupConversation(groupConversationId: string): void {
+  if (!groupConversationId) return;
+  if (groupConversationId === conversationId.value) return;
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.CHAT_ROOM)}?conversationId=${encodeURIComponent(
+      groupConversationId,
+    )}`,
+  });
 }
 
 function handleLongPress(message: ChatMessage) {
@@ -1577,6 +1884,14 @@ function subscribe() {
     if (event.conversationId !== conversationId.value) return;
     if (event.type === 'message') {
       upsert(event.message);
+      if (isPersonalAssistant.value && event.message.senderKind === 'agent') {
+        const pointer = event.message.personalAssistant;
+        if (pointer?.kind === 'proposal') {
+          void refreshProposal(pointer.proposalId, true);
+        } else if (pointer?.kind === 'reply' && pointer.proposalId) {
+          void refreshProposal(pointer.proposalId, true);
+        }
+      }
       if (
         !isMock &&
         isLeader.value &&
@@ -1643,6 +1958,14 @@ watch(conversationId, (next, previous) => {
   resetDraftMeta();
   room.value = null;
   messages.value = [];
+  proposalCache.value = {};
+  proposalLoading.value = {};
+  proposalErrors.value = {};
+  proposalDecidingKey.value = '';
+  proposalDecisionErrors.value = {};
+  proposalForbidden.value = {};
+  proposalRequestSeq.clear();
+  proposalInFlight.clear();
   replyTo.value = null;
   actionMessage.value = null;
   showActions.value = false;
@@ -1715,6 +2038,7 @@ onUnmounted(() => {
           :seed="avatarSeed"
           :size="72"
           :group="!isDirect"
+          :agent="isPersonalAssistant"
         />
         <view v-else class="identity-placeholder" />
         <view class="identity-copy">
@@ -1810,18 +2134,40 @@ onUnmounted(() => {
           </view>
         </view>
 
-        <view v-if="!sections.length" class="empty-room">
-          <view v-if="isMock" class="empty-room-art">
-            <ChatAvatar name="Assistant" :size="86" agent />
+        <view v-if="!sections.length" :class="['empty-room', { 'empty-room--personal': isPersonalAssistant }]">
+          <view v-if="isMock || isPersonalAssistant" class="empty-room-art">
+            <ChatAvatar
+              :name="isPersonalAssistant ? 'Campusly Assistant' : 'Assistant'"
+              :size="86"
+              agent
+            />
           </view>
-          <text class="empty-room-title">No messages yet</text>
-          <text class="empty-room-text">
-            {{
-              isMock
-                ? 'Say hello, or ask the assistant about this group’s activities.'
-                : 'Say hello to get the conversation started.'
-            }}
-          </text>
+          <template v-if="isPersonalAssistant">
+            <text class="empty-room-title">Your Personal Assistant</text>
+            <text class="empty-room-text">
+              Create, edit &amp; manage activities. Pick a starter or ask in your own words, then approve the card.
+            </text>
+            <view class="pa-starter-grid">
+              <view
+                v-for="chip in PERSONAL_STARTER_CHIPS"
+                :key="chip"
+                class="pa-starter-chip"
+                @click="useStarterPrompt(chip)"
+              >
+                <text>{{ chip }}</text>
+              </view>
+            </view>
+          </template>
+          <template v-else>
+            <text class="empty-room-title">No messages yet</text>
+            <text class="empty-room-text">
+              {{
+                isMock
+                  ? 'Say hello, or ask the assistant about this group’s activities.'
+                  : 'Say hello to get the conversation started.'
+              }}
+            </text>
+          </template>
         </view>
 
         <view v-for="section in sections" :key="section.key" class="day-section">
@@ -1844,16 +2190,47 @@ onUnmounted(() => {
             @mouseup="endMousePress"
             @mouseleave="endMousePress"
           >
-            <AssistantReply
-              v-if="item.message.senderKind === 'agent'"
-              :message="item.message"
-              :reply-to="item.replyTo"
-              :previous-id="item.previousId"
-              :highlight="highlightId === item.message.id"
-              @jump="jumpToMessage"
-              @activity="openActivitySheet"
-              @suggestion="onSuggestion"
-            />
+            <template v-if="item.message.senderKind === 'agent'">
+              <template v-if="item.message.personalAssistant">
+                <PersonalProposalCard
+                  v-if="item.message.personalAssistant.kind === 'proposal'"
+                  :message="item.message"
+                  :proposal="proposalForMessage(item.message)"
+                  :loading="proposalLoadingForMessage(item.message)"
+                  :error="proposalErrorForMessage(item.message)"
+                  :submitting="proposalSubmittingForMessage(item.message)"
+                  :decision-error="proposalDecisionErrorForMessage(item.message)"
+                  :forbidden="proposalForbiddenForMessage(item.message)"
+                  @decision="onProposalDecision(item.message, $event)"
+                  @retry="onProposalRetry(item.message)"
+                  @open-activity="openPresidentActivity"
+                  @open-group="openGroupConversation"
+                  @suggestion="onSuggestion"
+                />
+                <PersonalReportCard
+                  v-else-if="item.message.personalAssistant.kind === 'report'"
+                  :message="item.message"
+                  @suggestion="onSuggestion"
+                  @open-activity="openPresidentActivity"
+                />
+                <PersonalReply
+                  v-else
+                  :message="item.message"
+                  @suggestion="onSuggestion"
+                  @open-activity="openPresidentActivity"
+                />
+              </template>
+              <AssistantReply
+                v-else
+                :message="item.message"
+                :reply-to="item.replyTo"
+                :previous-id="item.previousId"
+                :highlight="highlightId === item.message.id"
+                @jump="jumpToMessage"
+                @activity="openActivitySheet"
+                @suggestion="onSuggestion"
+              />
+            </template>
             <template v-else>
               <MessageBubble
                 :message="item.message"
@@ -1976,7 +2353,7 @@ onUnmounted(() => {
     <Composer
       v-if="room && !errorMessage"
       v-model="draft"
-      :placeholder="isDirect ? 'Message this person…' : 'Message the group…'"
+      :placeholder="composerPlaceholder"
       :disabled="draftLoading"
       :sending="sending"
       :reply-to="replyTo"
@@ -1984,11 +2361,13 @@ onUnmounted(() => {
       :draft-source-label="draftSource"
       :members="members"
       :assistant-enabled="
-        isMock
-          ? assistantActive
-          : hasAgentMember && !room?.assistantUnavailable && assistantActive
+        isPersonalAssistant
+          ? false
+          : isMock
+            ? assistantActive
+            : hasAgentMember && !room?.assistantUnavailable && assistantActive
       "
-      :show-assistant="isMock || hasAgentMember"
+      :show-assistant="isPersonalAssistant ? false : isMock || hasAgentMember"
       :is-direct="isDirect"
       :allow-mentions="!isDirect"
       @send="send"
@@ -2862,6 +3241,43 @@ onUnmounted(() => {
 
 .empty-room-art {
   margin-bottom: 18rpx;
+}
+
+.empty-room--personal {
+  padding-top: 30rpx;
+}
+
+.pa-starter-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  width: 100%;
+  margin-top: 24rpx;
+  box-sizing: border-box;
+}
+
+.pa-starter-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(50% - 6rpx);
+  min-height: 88rpx;
+  padding: 14rpx 16rpx;
+  border-radius: 20rpx;
+  background: #ffffff;
+  border: 1rpx solid #e4ddff;
+  box-shadow: 0 6rpx 16rpx rgba(76, 29, 149, 0.06);
+  font-size: 21rpx;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #4c1d95;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.pa-starter-chip:active {
+  background: #f5f3ff;
+  transform: scale(0.98);
 }
 
 .empty-room-title {

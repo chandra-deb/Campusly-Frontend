@@ -1,4 +1,9 @@
 import type {
+    ProposalDecisionRequest,
+    ProposalDetailResponse,
+    ProposalVariant,
+} from '../../models/chat.models';
+import type {
     ActivityGroupPreview,
     AssistantMode,
     AssistantReply,
@@ -23,6 +28,8 @@ import type {
     KnowledgeItem,
     LeaderNotification,
     OpenQuestion,
+    PersonalAssistantDmInfo,
+    PersonalAssistantMessage,
     ResolveConflictInput,
     ResolveConflictResult,
     RoomAssistantState,
@@ -33,6 +40,10 @@ import {
     DEMO_ACTIVITIES,
     DEMO_STATE_VERSION,
     DEMO_USERS,
+    PERSONAL_ASSISTANT_AGENT_ID,
+    PERSONAL_ASSISTANT_AGENT_NAME,
+    PERSONAL_ASSISTANT_CONVERSATION_ID,
+    PERSONAL_ASSISTANT_ORGANIZATION,
     VIEWER_BY_ROLE,
     activityById,
     createSeedState,
@@ -41,10 +52,27 @@ import {
 } from './seed';
 import {
     CORE_FACT_TOPICS,
+    buildPersonalAttendanceReport,
+    buildPersonalCloneProposal,
+    buildPersonalRahimDisambiguation,
+    buildPersonalVolunteerBundleProposal,
+    buildPersonalWorkshopProposal,
+    buildPersonalWorkshopRevision,
+    collectVolunteerStudents,
     decideAssistantReply,
     inferTopic,
+    isPersonalAssistantApproveText,
+    isPersonalAssistantAttendanceReportPrompt,
+    isPersonalAssistantClonePrompt,
+    isPersonalAssistantCreatePrompt,
+    isPersonalAssistantSideQuestion,
+    isPersonalAssistantTweakPrompt,
+    isPersonalAssistantVolunteerPrompt,
     isSocialChatter,
+    mentionsAmbiguousRahim,
+    personalAssistantProposalReply,
     readLeaderStatement,
+    resolveVolunteerStudent,
     type AssistantContext,
     type AssistantDecision,
     type LeaderStatementEffect,
@@ -128,6 +156,109 @@ function coreValueFor(activity: ChatActivity, topic: string): string | null {
     return null;
 }
 
+function personalAssistantError(
+    statusCode: number,
+    code: string,
+    message: string,
+    extra: Record<string, unknown> = {},
+): Error {
+    const error = new Error(message) as Error & {
+        statusCode?: number;
+        code?: string;
+        data?: unknown;
+    };
+    error.statusCode = statusCode;
+    error.code = code;
+    error.data = { error: code, message, ...extra };
+    return error;
+}
+
+function buildPersonalExecutionResult(
+    proposal: ProposalDetailResponse,
+    variant: ProposalVariant,
+) {
+    const firstAction = (proposal.actions[0] ?? {}) as Record<string, unknown>;
+    const actionType = typeof firstAction.type === 'string' ? firstAction.type : '';
+    if (actionType === 'create_activity_bundle') {
+        const title =
+            typeof firstAction.title === 'string' && firstAction.title.trim()
+                ? firstAction.title.trim()
+                : proposal.title.replace(/^Create\s+/i, '');
+        const sessions = Array.isArray(firstAction.sessions) ? firstAction.sessions : [];
+        const createdSessionIds = sessions.length > 0 ? [601] : [];
+        if (variant === 'draft') {
+            return {
+                summary: `Saved ${title} as a draft.`,
+                activity_id: 105,
+                activity_status: 'DRAFT',
+                created_session_ids: createdSessionIds,
+                created_window_ids: [],
+                assigned_volunteer_student_ids: [],
+                group_conversation_id: null,
+            };
+        }
+        return {
+            summary: `Created and published ${title} (${sessions.length} session${sessions.length === 1 ? '' : 's'}).`,
+            activity_id: 105,
+            activity_status: 'PUBLISHED',
+            created_session_ids: createdSessionIds,
+            created_window_ids: [],
+            assigned_volunteer_student_ids: [],
+            group_conversation_id: '550e8400-e29b-41d4-a716-446655440099',
+        };
+    }
+    if (actionType === 'create_attendance_window') {
+        const assignAction = proposal.actions.find(
+            (action) => action && action.type === 'assign_session_volunteers',
+        ) as Record<string, unknown> | undefined;
+        const rawIds = Array.isArray(assignAction?.student_ids)
+            ? assignAction?.student_ids
+            : [];
+        const assignedIds = rawIds.filter(
+            (id): id is number => typeof id === 'number' && Number.isSafeInteger(id),
+        );
+        const activityId =
+            typeof firstAction.activity_id === 'number' ? firstAction.activity_id : 101;
+        return {
+            summary: `Created a Volunteer QR window and assigned ${assignedIds.length} volunteer${assignedIds.length === 1 ? '' : 's'}.`,
+            activity_id: activityId,
+            activity_status: 'ACTIVE',
+            created_session_ids: [],
+            created_window_ids: [701],
+            assigned_volunteer_student_ids: assignedIds,
+            group_conversation_id: null,
+        };
+    }
+    if (actionType === 'extend_attendance_window') {
+        const minutes =
+            typeof firstAction.additional_minutes === 'number'
+                ? firstAction.additional_minutes
+                : 15;
+        const activityId =
+            typeof firstAction.activity_id === 'number' ? firstAction.activity_id : 101;
+        return {
+            summary: `Extended the attendance window by ${minutes} minutes.`,
+            activity_id: activityId,
+            activity_status: 'ACTIVE',
+            created_session_ids: [],
+            created_window_ids: [],
+            assigned_volunteer_student_ids: [],
+            group_conversation_id: null,
+        };
+    }
+    const activityId =
+        typeof firstAction.activity_id === 'number' ? firstAction.activity_id : 101;
+    return {
+        summary: `Applied ${proposal.title}.`,
+        activity_id: activityId,
+        activity_status: 'PUBLISHED',
+        created_session_ids: [],
+        created_window_ids: [],
+        assigned_volunteer_student_ids: [],
+        group_conversation_id: null,
+    };
+}
+
 export class MockChatRepository implements ChatRepository {
     readonly source = 'mock' as const;
 
@@ -163,9 +294,12 @@ export class MockChatRepository implements ChatRepository {
                         ? (JSON.parse(stored) as MockChatState)
                         : stored;
                 if (parsed && parsed.version === DEMO_STATE_VERSION && parsed.groups) {
+                    const fallback = createSeedState(this.now());
                     return {
                         ...parsed,
                         pendingChoices: parsed.pendingChoices ?? {},
+                        proposals: parsed.proposals ?? fallback.proposals,
+                        personalAssistant: parsed.personalAssistant ?? fallback.personalAssistant,
                     };
                 }
             } catch {
@@ -256,6 +390,21 @@ export class MockChatRepository implements ChatRepository {
     private nextMessageId(prefix = 'm'): string {
         this.messageCounter += 1;
         return `${prefix}-${this.now().getTime()}-${this.messageCounter}`;
+    }
+
+    /** Monotonic timestamp inside the Personal Assistant DM, even with a fixed test clock. */
+    private nextPersonalMessageTimestamp(): string {
+        const base = this.now().getTime();
+        let latest = base - 1;
+        for (let i = 0; i < this.state.messages.length; i += 1) {
+            const message = this.state.messages[i];
+            if (!message || message.conversationId !== PERSONAL_ASSISTANT_CONVERSATION_ID) {
+                continue;
+            }
+            const ms = Date.parse(message.createdAt);
+            if (Number.isFinite(ms) && ms > latest) latest = ms;
+        }
+        return new Date(latest + 1).toISOString();
     }
 
     private groupMessages(conversationId: string): ChatMessage[] {
@@ -380,23 +529,27 @@ export class MockChatRepository implements ChatRepository {
         if (!direct) throw new Error('Conversation not found.');
         const otherId = direct.participantIds.find((id) => id !== viewer.id);
         const other = otherId ? DEMO_USERS[otherId] : undefined;
+        const personalAssistant = direct.isPersonalAssistant === true;
         return {
             id: direct.id,
             kind: 'direct',
-            title: other?.name ?? 'Direct message',
-            subtitle: 'Direct message',
+            title: personalAssistant ? 'Personal Assistant' : other?.name ?? 'Direct message',
+            subtitle: personalAssistant
+                ? 'Create, edit & manage activities'
+                : 'Direct message',
             lastMessage: last?.text ?? 'No messages yet',
             lastMessageAt: last?.createdAt ?? direct.createdAt,
             lastMessageSenderId: last?.senderId ?? null,
             unreadCount: this.unreadCount(direct.id, viewer.id),
             assistantMode: 'off',
             assistantPaused: false,
-            isLeader: this.leadsAnyGroup(viewer.id),
+            isLeader: personalAssistant ? false : this.leadsAnyGroup(viewer.id),
             isAdmin: false,
             memberCount: 2,
             activityTitles: [],
             peerId: otherId ?? null,
             openQuestionCount: 0,
+            ...(personalAssistant ? { isPersonalAssistant: true } : {}),
         };
     }
 
@@ -647,7 +800,10 @@ export class MockChatRepository implements ChatRepository {
             senderName: viewer.name,
             senderKind: 'human',
             text,
-            createdAt: this.now().toISOString(),
+            createdAt:
+                input.conversationId === PERSONAL_ASSISTANT_CONVERSATION_ID
+                    ? this.nextPersonalMessageTimestamp()
+                    : this.now().toISOString(),
             replyToId: replyTo?.id,
             mentions: extractMentions(text, names),
         };
@@ -661,6 +817,11 @@ export class MockChatRepository implements ChatRepository {
             this.processLeaderMessage(group, message);
         } else if (group) {
             this.maybeAnswer(group, message);
+        } else if (
+            input.conversationId === PERSONAL_ASSISTANT_CONVERSATION_ID &&
+            this.getViewerRole() === 'president'
+        ) {
+            this.maybePersonalAssistantReply(message);
         }
         return message;
     }
@@ -1594,6 +1755,554 @@ export class MockChatRepository implements ChatRepository {
             text: 'Thanks for asking — let me check with the organizers and get back to you here.',
             sourceLabel: 'Your groups',
         };
+    }
+
+    async openPersonalAssistantDm(): Promise<PersonalAssistantDmInfo> {
+        if (this.getViewerRole() !== 'president') {
+            return {
+                eligible: false,
+                conversationId: null,
+                agentSub: null,
+                assistantName: null,
+                defaultTimezone: 'Asia/Shanghai',
+                organizations: [],
+            };
+        }
+        return {
+            eligible: true,
+            conversationId: PERSONAL_ASSISTANT_CONVERSATION_ID,
+            agentSub: PERSONAL_ASSISTANT_AGENT_ID,
+            assistantName: PERSONAL_ASSISTANT_AGENT_NAME,
+            defaultTimezone: 'Asia/Shanghai',
+            organizations: [
+                {
+                    orgId: PERSONAL_ASSISTANT_ORGANIZATION.orgId,
+                    name: PERSONAL_ASSISTANT_ORGANIZATION.name,
+                    role: 'PRESIDENT',
+                    isActing: false,
+                },
+            ],
+        };
+    }
+
+    private expirePersonalProposalIfNeeded(proposal: ProposalDetailResponse): boolean {
+        if (proposal.status !== 'pending_approval') return false;
+        const expiresMs = Date.parse(proposal.expires_at);
+        if (!Number.isFinite(expiresMs) || expiresMs > this.now().getTime()) return false;
+        proposal.status = 'expired';
+        proposal.updated_at = this.now().toISOString();
+        this.save();
+        return true;
+    }
+
+    async getProposal(proposalId: string): Promise<ProposalDetailResponse | null> {
+        const proposal = this.state.proposals[proposalId];
+        if (!proposal) return null;
+        this.expirePersonalProposalIfNeeded(proposal);
+        return clone(proposal);
+    }
+
+    async decideProposal(
+        proposalId: string,
+        input: ProposalDecisionRequest,
+    ): Promise<ProposalDetailResponse> {
+        const proposal = this.state.proposals[proposalId];
+        if (!proposal) {
+            throw personalAssistantError(404, 'proposal_not_found', 'Proposal not found.');
+        }
+        this.expirePersonalProposalIfNeeded(proposal);
+        if (proposalId === 'mock-prop-forbidden') {
+            throw personalAssistantError(
+                403,
+                'permission_denied',
+                'Organizer access is no longer active',
+            );
+        }
+        if (proposal.status === 'expired') {
+            throw personalAssistantError(
+                409,
+                'proposal_expired',
+                'This proposal has expired. Ask the assistant to draft again.',
+                { current_proposal: clone(proposal) },
+            );
+        }
+        if (
+            proposal.status === 'superseded' ||
+            input.revision < proposal.revision
+        ) {
+            throw personalAssistantError(
+                409,
+                'proposal_superseded',
+                'A newer revision is available.',
+                { current_proposal: clone(proposal) },
+            );
+        }
+        if (input.revision !== proposal.revision) {
+            throw personalAssistantError(
+                409,
+                'proposal_superseded',
+                'This revision is out of date.',
+                { current_proposal: clone(proposal) },
+            );
+        }
+        if (proposal.status !== 'pending_approval') {
+            throw personalAssistantError(
+                409,
+                'proposal_already_decided',
+                'This proposal was already decided.',
+                { current_proposal: clone(proposal) },
+            );
+        }
+        const nowIso = this.now().toISOString();
+        if (input.decision === 'cancel') {
+            proposal.status = 'cancelled';
+            proposal.decision = {
+                decision: 'cancel',
+                variant: null,
+                decided_at: nowIso,
+            };
+            proposal.updated_at = nowIso;
+            if (this.state.personalAssistant.activeProposalId === proposal.proposal_id) {
+                this.state.personalAssistant.activeProposalId = null;
+            }
+            this.save();
+            this.emit({
+                type: 'conversation-changed',
+                conversationId: proposal.conversation_id,
+                reason: 'metadata',
+            });
+            return clone(proposal);
+        }
+        if (input.decision !== 'approve') {
+            throw personalAssistantError(
+                422,
+                'validation_failed',
+                'Unknown proposal decision.',
+            );
+        }
+        const variant: ProposalVariant | null = input.variant ?? null;
+        if (!variant || !proposal.allowed_variants.includes(variant)) {
+            throw personalAssistantError(
+                409,
+                'invalid_variant',
+                'That option is not available for this revision.',
+                { current_proposal: clone(proposal) },
+            );
+        }
+        proposal.status = 'executed';
+        proposal.decision = {
+            decision: 'approve',
+            variant,
+            decided_at: nowIso,
+        };
+        proposal.execution_result = buildPersonalExecutionResult(proposal, variant);
+        proposal.updated_at = nowIso;
+        if (this.state.personalAssistant.activeProposalId === proposal.proposal_id) {
+            this.state.personalAssistant.activeProposalId = null;
+        }
+        const donePayload = personalAssistantProposalReply(proposal, variant);
+        const doneMessage = this.pushPersonalAgentMessage(donePayload);
+        this.save();
+        this.emitPersonalMessage(doneMessage);
+        return clone(proposal);
+    }
+
+    private nextPersonalProposalId(base: string): string {
+        if (!this.state.proposals[base]) return base;
+        const suffix = this.state.personalAssistant.nextProposalSuffix;
+        this.state.personalAssistant.nextProposalSuffix = suffix + 1;
+        return `${base}-${suffix}`;
+    }
+
+    private activePersonalProposal(): ProposalDetailResponse | null {
+        const id = this.state.personalAssistant.activeProposalId;
+        if (!id) return null;
+        return this.state.proposals[id] ?? null;
+    }
+
+    private storePersonalProposal(proposal: ProposalDetailResponse): void {
+        const active = this.activePersonalProposal();
+        if (
+            active &&
+            active.status === 'pending_approval' &&
+            active.proposal_id !== proposal.proposal_id
+        ) {
+            active.status = 'superseded';
+            active.updated_at = this.now().toISOString();
+        }
+        this.state.proposals[proposal.proposal_id] = proposal;
+        this.state.personalAssistant.activeProposalId = proposal.proposal_id;
+        this.save();
+    }
+
+    private pushPersonalAgentMessage(
+        payload: PersonalAssistantMessage,
+        createdAt?: string,
+    ): ChatMessage {
+        const text =
+            payload.kind === 'proposal'
+                ? `${payload.headline}: ${payload.summary}`
+                : payload.body;
+        const message: ChatMessage = {
+            id: this.nextMessageId('pa'),
+            conversationId: PERSONAL_ASSISTANT_CONVERSATION_ID,
+            senderId: PERSONAL_ASSISTANT_AGENT_ID,
+            senderName: PERSONAL_ASSISTANT_AGENT_NAME,
+            senderKind: 'agent',
+            text,
+            createdAt: createdAt ?? this.nextPersonalMessageTimestamp(),
+            mentions: [],
+            personalAssistant: payload,
+        };
+        this.state.messages.push(message);
+        return message;
+    }
+
+    private emitPersonalMessage(message: ChatMessage): void {
+        this.emit({
+            type: 'message',
+            conversationId: message.conversationId,
+            message,
+        });
+        this.emit({
+            type: 'conversation-changed',
+            conversationId: message.conversationId,
+            reason: 'assistant',
+        });
+    }
+
+    private replyPersonal(
+        payload: PersonalAssistantMessage,
+        createdAt?: string,
+    ): ChatMessage {
+        const message = this.pushPersonalAgentMessage(payload, createdAt);
+        this.save();
+        this.emitPersonalMessage(message);
+        return message;
+    }
+
+    private pushPersonalProposalMessage(
+        proposal: ProposalDetailResponse,
+        pointerRevision: number,
+        options: {
+            body?: string;
+            summary?: string;
+            suggestions?: Array<{ label: string; message: string }>;
+            createdAt?: string;
+        } = {},
+    ): ChatMessage {
+        const payload: Extract<PersonalAssistantMessage, { kind: 'proposal' }> = {
+            kind: 'proposal',
+            headline: 'Review proposal',
+            body:
+                options.body ??
+                (pointerRevision < proposal.revision
+                    ? `Earlier revision ${pointerRevision} of ${proposal.title}.`
+                    : `Ready to apply ${proposal.title}.`),
+            proposalId: proposal.proposal_id,
+            revision: pointerRevision,
+            proposalKind: proposal.kind,
+            summary: options.summary ?? proposal.summary,
+            suggestions: options.suggestions ?? [],
+        };
+        return this.pushPersonalAgentMessage(payload, options.createdAt);
+    }
+
+    private proposalPointerSuggestions(
+        proposal: ProposalDetailResponse,
+    ): Array<{ label: string; message: string }> {
+        if (
+            proposal.kind === 'create_activity_bundle' &&
+            proposal.status === 'pending_approval' &&
+            proposal.proposal_id.startsWith('mock-prop-create')
+        ) {
+            return [
+                {
+                    label: 'Change seats to 80',
+                    message: 'Change seats to 80 and add questions',
+                },
+                { label: 'Add a question', message: 'Add application questions' },
+                { label: 'Move to 2:30', message: 'Move to 2:30' },
+            ];
+        }
+        return [];
+    }
+
+    private publishPersonalProposal(
+        proposal: ProposalDetailResponse,
+        body: string,
+        suggestions: Array<{ label: string; message: string }> = [],
+    ): void {
+        this.storePersonalProposal(proposal);
+        const message = this.pushPersonalProposalMessage(proposal, proposal.revision, {
+            body,
+            suggestions,
+        });
+        this.save();
+        this.emitPersonalMessage(message);
+    }
+
+    private publishVolunteerBundleProposal(
+        students: ReturnType<typeof collectVolunteerStudents>,
+    ): void {
+        const proposalId = this.nextPersonalProposalId('mock-prop-volunteer-1');
+        const proposal = buildPersonalVolunteerBundleProposal(
+            this.now(),
+            students,
+            proposalId,
+        );
+        const names = students.map((student) => student.name).join(' and ');
+        this.publishPersonalProposal(
+            proposal,
+            `Ready to create a Volunteer QR attendance window and assign ${names || 'the selected volunteer'}.`,
+        );
+    }
+
+    private postPersonalEdgeFixtures(): void {
+        const fixtures: Array<{
+            id: string;
+            pointerRevision: number;
+            summary?: string;
+            body: string;
+        }> = [
+            {
+                id: 'mock-prop-superseded',
+                pointerRevision: 1,
+                summary: '1 session · AI Lab 204 · 40 seats',
+                body: 'Earlier revision of Create AI Seminar.',
+            },
+            {
+                id: 'mock-prop-cancelled',
+                pointerRevision: 1,
+                body: 'Cancelled update fixture.',
+            },
+            {
+                id: 'mock-prop-expired',
+                pointerRevision: 1,
+                body: 'Expired proposal fixture.',
+            },
+            {
+                id: 'mock-prop-failed',
+                pointerRevision: 1,
+                body: 'Failed stale-activity proposal fixture.',
+            },
+            {
+                id: 'mock-prop-draft-only',
+                pointerRevision: 1,
+                body: 'Draft-only proposal with publish blockers.',
+            },
+        ];
+        const messages: ChatMessage[] = [];
+        for (const fixture of fixtures) {
+            if (!fixture) continue;
+            const proposal = this.state.proposals[fixture.id];
+            if (!proposal) continue;
+            messages.push(
+                this.pushPersonalProposalMessage(proposal, fixture.pointerRevision, {
+                    body: fixture.body,
+                    summary: fixture.summary,
+                }),
+            );
+        }
+        this.save();
+        for (const message of messages) this.emitPersonalMessage(message);
+    }
+
+    private postPersonalForbiddenFixture(): void {
+        const proposal = this.state.proposals['mock-prop-forbidden'];
+        if (!proposal) return;
+        const message = this.pushPersonalProposalMessage(proposal, proposal.revision, {
+            body: 'Approve this fixture to simulate a revoked organizer role (403).',
+        });
+        this.save();
+        this.emitPersonalMessage(message);
+    }
+
+    private maybePersonalAssistantReply(message: ChatMessage): void {
+        const text = message.text;
+        if (!text.trim()) return;
+        const delay = this.assistantDelayMs;
+        this.schedule(() => {
+            if (this.getViewerRole() !== 'president') return;
+            this.handlePersonalAssistantPrompt(text);
+        }, delay);
+    }
+
+    private handlePersonalAssistantPrompt(text: string): void {
+        const lower = text.toLowerCase();
+
+        if (/\b(edge cases?|edge states?|show fixtures|show edges)\b/i.test(lower)) {
+            this.postPersonalEdgeFixtures();
+            return;
+        }
+        if (/\b(permission denied|403|forbidden|revoke access)\b/i.test(lower)) {
+            this.postPersonalForbiddenFixture();
+            return;
+        }
+
+        const pending = this.state.personalAssistant.pendingDisambiguation;
+        if (pending) {
+            const resolved = resolveVolunteerStudent(text);
+            if (resolved) {
+                const others = collectVolunteerStudents(pending.originalText).filter(
+                    (student) => student.studentId !== resolved.studentId,
+                );
+                this.state.personalAssistant.pendingDisambiguation = null;
+                this.publishVolunteerBundleProposal([resolved, ...others]);
+                return;
+            }
+            if (mentionsAmbiguousRahim(text)) {
+                this.replyPersonal(buildPersonalRahimDisambiguation());
+                return;
+            }
+            this.state.personalAssistant.pendingDisambiguation = null;
+        }
+
+        if (mentionsAmbiguousRahim(text)) {
+            this.state.personalAssistant.pendingDisambiguation = { originalText: text };
+            this.replyPersonal(buildPersonalRahimDisambiguation());
+            return;
+        }
+
+        const active = this.activePersonalProposal();
+        if (
+            active &&
+            active.kind === 'create_activity_bundle' &&
+            active.status === 'pending_approval' &&
+            active.proposal_id.startsWith('mock-prop-create')
+        ) {
+            if (isPersonalAssistantTweakPrompt(text)) {
+                const next = buildPersonalWorkshopRevision(this.now(), active, text);
+                active.status = 'superseded';
+                active.updated_at = this.now().toISOString();
+                this.state.proposals[active.proposal_id] = next;
+                this.state.personalAssistant.activeProposalId = next.proposal_id;
+                const message = this.pushPersonalProposalMessage(next, next.revision, {
+                    body: `Updated ${next.title} — review the changes and approve when ready.`,
+                    suggestions: this.proposalPointerSuggestions(next),
+                });
+                this.save();
+                this.emitPersonalMessage(message);
+                return;
+            }
+            if (isPersonalAssistantApproveText(text)) {
+                this.replyPersonal({
+                    kind: 'reply',
+                    headline: 'Use the card button',
+                    body: 'Tap Create & Publish or Save as Draft on the card above to confirm.',
+                    suggestions: [],
+                });
+                return;
+            }
+            if (isPersonalAssistantSideQuestion(text)) {
+                if (/walk[- ]?in/i.test(text)) {
+                    this.replyPersonal({
+                        kind: 'reply',
+                        headline: 'Walk-in eligibility',
+                        body: 'This workshop is set to Registered entry. Ask me to change it to Walk-in before publishing if you want walk-ins.',
+                        activityId: 101,
+                        suggestions: [],
+                    });
+                } else if (/\b(how many|attended|checked in|registered)\b/i.test(text)) {
+                    this.replyPersonal(buildPersonalAttendanceReport());
+                } else {
+                    this.replyPersonal({
+                        kind: 'reply',
+                        headline: 'Workshop details',
+                        body: 'The Python Workshop has 60 seats and one session in Engineering Hall B201. Ask me to change the seats or time on the card above.',
+                        activityId: 101,
+                        suggestions: [],
+                    });
+                }
+                return;
+            }
+        }
+
+        if (isPersonalAssistantClonePrompt(text)) {
+            const proposalId = this.nextPersonalProposalId('mock-prop-clone-1');
+            const proposal = buildPersonalCloneProposal(this.now(), proposalId);
+            this.publishPersonalProposal(
+                proposal,
+                'Cloned Code Sprint 2025 with your overrides — review the highlighted fields before approving.',
+            );
+            return;
+        }
+
+        if (isPersonalAssistantCreatePrompt(text)) {
+            const proposalId = this.nextPersonalProposalId('mock-prop-create-1');
+            const proposal = buildPersonalWorkshopProposal(this.now(), proposalId);
+            this.publishPersonalProposal(
+                proposal,
+                'Ready to create Python Workshop. Review the details or ask for changes before approving.',
+                this.proposalPointerSuggestions(proposal),
+            );
+            return;
+        }
+
+        if (isPersonalAssistantAttendanceReportPrompt(text)) {
+            this.replyPersonal(buildPersonalAttendanceReport());
+            return;
+        }
+
+        if (/extend window/i.test(lower)) {
+            this.replyPersonal({
+                kind: 'reply',
+                headline: 'Window extended',
+                body: 'Window 1 for Code Sprint 2026 now runs 15 minutes longer.',
+                activityId: 101,
+                suggestions: [],
+            });
+            return;
+        }
+        if (/who hasn'?t checked in|not checked in/i.test(lower)) {
+            this.replyPersonal({
+                kind: 'reply',
+                headline: 'Not checked in',
+                body: '16 registered students have not checked in yet: Ayesha Rahman · STU-2023-0004, Tom Chen · STU-2023-0019, and 14 more.',
+                activityId: 101,
+                suggestions: [],
+            });
+            return;
+        }
+
+        if (isPersonalAssistantVolunteerPrompt(text)) {
+            const resolved = resolveVolunteerStudent(text);
+            if (resolved) {
+                const students = collectVolunteerStudents(text);
+                if (!students.some((student) => student.studentId === resolved.studentId)) {
+                    students.unshift(resolved);
+                }
+                this.publishVolunteerBundleProposal(students);
+                return;
+            }
+            this.replyPersonal({
+                kind: 'reply',
+                headline: 'Assign volunteers',
+                body: 'Who should I assign? Name one or more students, for example Rahim and Sara.',
+                activityId: 101,
+                suggestions: [
+                    {
+                        label: 'Assign Rahim',
+                        message: 'Make Rahim a volunteer for today’s session',
+                    },
+                    {
+                        label: 'Assign Sara',
+                        message: 'Make Sara a volunteer for today’s session',
+                    },
+                ],
+            });
+            return;
+        }
+
+        this.replyPersonal({
+            kind: 'reply',
+            headline: 'Personal Assistant',
+            body: 'I can help create, clone or edit activities, check attendance, and assign session volunteers. Try one of the starter prompts.',
+            suggestions: [
+                { label: 'Create a workshop', message: 'Create a workshop' },
+                { label: "Today's attendance report", message: "Today's attendance report" },
+            ],
+        });
     }
 
     async openActivityGroup(activityId: number): Promise<ChatConversation | null> {

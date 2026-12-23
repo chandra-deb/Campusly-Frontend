@@ -2,7 +2,7 @@ export interface MessagingPrincipalProfile {
     id: string;
     display_name: string;
     avatar_url: string | null;
-    kind: 'human';
+    kind: 'human' | 'agent';
     org: string | null;
 }
 
@@ -389,6 +389,83 @@ export interface DraftReplyResponse {
     activity_id?: number | null;
     can_save_to_knowledge: boolean;
     save_targets: LedGroupItemResponse[];
+}
+
+export interface PersonalDmOrgResponse {
+    org_id: number;
+    name: string;
+    role: 'PRESIDENT';
+    is_acting: boolean;
+}
+
+export interface PersonalDmResponse {
+    eligible: boolean;
+    conversation_id: string | null;
+    agent_sub: string | null;
+    assistant_name: string | null;
+    default_timezone: string;
+    organizations: PersonalDmOrgResponse[];
+}
+
+export type ProposalStatus =
+    | 'pending_approval'
+    | 'superseded'
+    | 'executing'
+    | 'executed'
+    | 'cancelled'
+    | 'failed'
+    | 'expired';
+
+export type ProposalVariant = 'publish' | 'draft' | 'execute';
+
+export interface ProposalDecisionRequest {
+    revision: number;
+    decision: 'approve' | 'cancel';
+    variant?: ProposalVariant | null;
+}
+
+export interface ProposalExecutionResultResponse {
+    summary: string;
+    activity_id?: number | null;
+    activity_status?: string | null;
+    created_session_ids: number[];
+    created_window_ids: number[];
+    assigned_volunteer_student_ids: number[];
+    group_conversation_id?: string | null;
+}
+
+export interface ProposalErrorResponse {
+    code: string;
+    message: string;
+}
+
+export interface ProposalDetailResponse {
+    proposal_id: string;
+    conversation_id: string;
+    org_id: number;
+    org_name: string;
+    revision: number;
+    status: ProposalStatus;
+    kind: string;
+    title: string;
+    summary: string;
+    cloned_from?: { activity_id: number; title: string } | null;
+    changes_from_previous: string[];
+    allowed_variants: ProposalVariant[];
+    preferred_variant: ProposalVariant;
+    publish_blockers: string[];
+    warnings: string[];
+    expires_at: string;
+    created_at: string;
+    updated_at: string;
+    actions: Record<string, unknown>[];
+    decision?: {
+        decision: 'approve' | 'cancel';
+        variant?: ProposalVariant | null;
+        decided_at: string;
+    } | null;
+    execution_result?: ProposalExecutionResultResponse | null;
+    error?: ProposalErrorResponse | null;
 }
 
 export type ChatSocketState = 'connecting' | 'live' | 'offline' | 'denied';

@@ -1,0 +1,566 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as Vue from 'vue';
+import { harness } from '../../student/tests/social-harness.mjs';
+
+const toasts = [];
+const navigations = [];
+globalThis.uni = {
+    showToast: (opts) => toasts.push(opts),
+    navigateTo: (opts) => navigations.push(opts),
+    navigateBack() {},
+    reLaunch() {},
+    getStorageSync() {
+        return '';
+    },
+    setStorageSync() {},
+    setClipboardData() {},
+    getSystemInfoSync() {
+        return {};
+    },
+};
+
+const PA_ID = 'pa-1';
+
+function makeProposal(overrides = {}) {
+    return {
+        proposal_id: 'prop-1',
+        conversation_id: PA_ID,
+        org_id: 12,
+        org_name: 'CESS',
+        revision: 1,
+        status: 'pending_approval',
+        kind: 'create_activity_bundle',
+        title: 'Create Python Workshop',
+        summary: '1 session · 60 seats',
+        cloned_from: null,
+        changes_from_previous: [],
+        allowed_variants: ['publish', 'draft'],
+        preferred_variant: 'publish',
+        publish_blockers: [],
+        warnings: [],
+        expires_at: '2026-12-24T09:00:00Z',
+        created_at: '2026-12-23T09:00:00Z',
+        updated_at: '2026-12-23T09:00:00Z',
+        actions: [
+            {
+                type: 'create_activity_bundle',
+                title: 'Python Workshop',
+                activity_type: 'WORKSHOP',
+                category: 'Technology',
+                entry_mode: 'REGISTERED',
+                max_participants: 60,
+                has_waitlist: true,
+                waitlist_max: 20,
+                questionnaire_questions: [],
+                reviewer_emails: [],
+                create_group: true,
+                sessions: [],
+            },
+        ],
+        decision: null,
+        execution_result: null,
+        error: null,
+        ...overrides,
+    };
+}
+
+function makeProposalMessage(revision = 1, proposalId = 'prop-1') {
+    return {
+        id: `pa-msg-${revision}`,
+        conversationId: PA_ID,
+        senderId: 'pa-u-lin',
+        senderName: 'Campusly Assistant',
+        senderKind: 'agent',
+        text: 'Review proposal',
+        createdAt: `2026-12-23T09:0${revision}:00Z`,
+        mentions: [],
+        personalAssistant: {
+            kind: 'proposal',
+            headline: 'Review proposal',
+            body: 'Ready.',
+            proposalId,
+            revision,
+            proposalKind: 'create_activity_bundle',
+            summary: '1 session · 60 seats',
+            suggestions: [],
+        },
+    };
+}
+
+function makeRoom(messages = []) {
+    return {
+        conversation: {
+            id: PA_ID,
+            kind: 'direct',
+            title: 'Personal Assistant',
+            subtitle: 'Create, edit & manage activities',
+            lastMessage: messages[messages.length - 1]?.text ?? 'No messages yet',
+            lastMessageAt: null,
+            lastMessageSenderId: null,
+            unreadCount: 0,
+            assistantMode: 'off',
+            assistantPaused: false,
+            isLeader: true,
+            isAdmin: false,
+            memberCount: 2,
+            activityTitles: [],
+            peerId: 'pa-u-lin',
+            openQuestionCount: 0,
+            isPersonalAssistant: true,
+        },
+        group: null,
+        messages,
+        activities: [],
+        knowledge: [],
+        viewerStatuses: [],
+        viewer: { id: 'u-lin', name: 'Lin Wei' },
+    };
+}
+
+function createFakeRepo({ messages = [], proposals = {}, decideQueue = [] } = {}) {
+    const state = {
+        listener: null,
+        getProposalCalls: [],
+        decideCalls: [],
+        sends: [],
+        proposals: { ...proposals },
+        decideQueue: [...decideQueue],
+    };
+    let releaseRoom = null;
+    const repo = {
+        source: 'mock',
+        async getRoom() {
+            return makeRoom(messages);
+        },
+        async enterRoom() {},
+        async exitRoom() {},
+        async markRead() {},
+        subscribe(listener) {
+            state.listener = listener;
+            return () => {
+                if (state.listener === listener) state.listener = null;
+            };
+        },
+        async listLeaderNotifications() {
+            return [];
+        },
+        async refreshRoomAssistant() {
+            return {
+                assistantMode: 'off',
+                assistantPaused: false,
+                pausedUntil: null,
+                knowledge: [],
+                assistantUnavailable: false,
+            };
+        },
+        async listLedGroups() {
+            return [
+                {
+                    id: 'g-1',
+                    kind: 'group',
+                    title: 'Code Sprint',
+                    subtitle: '',
+                    lastMessage: '',
+                    lastMessageAt: null,
+                    lastMessageSenderId: null,
+                    unreadCount: 0,
+                    assistantMode: 'auto',
+                    assistantPaused: false,
+                    isLeader: true,
+                    isAdmin: false,
+                    memberCount: 2,
+                    activityTitles: [],
+                    peerId: null,
+                    openQuestionCount: 0,
+                },
+            ];
+        },
+        async getProposal(proposalId) {
+            state.getProposalCalls.push(proposalId);
+            return state.proposals[proposalId] ?? null;
+        },
+        async decideProposal(proposalId, input) {
+            state.decideCalls.push({ proposalId, input });
+            if (state.decideQueue.length > 0) {
+                const next = state.decideQueue.shift();
+                if (next instanceof Error) throw next;
+                if (typeof next === 'function') return next(proposalId, input);
+                return next;
+            }
+            return { ...makeProposal(), status: 'executed' };
+        },
+        async sendMessage(input) {
+            state.sends.push(input);
+            return {
+                id: 'sent-1',
+                conversationId: input.conversationId,
+                senderId: 'u-lin',
+                senderName: 'Lin Wei',
+                senderKind: 'human',
+                text: input.text,
+                createdAt: '2026-12-23T09:10:00Z',
+                mentions: [],
+            };
+        },
+        async getActivity() {
+            return null;
+        },
+        async addKnowledge() {},
+        async removeKnowledge() {},
+        async draftReply() {
+            throw new Error('Draft reply must not be called in the Personal Assistant DM');
+        },
+    };
+    return { repo, state };
+}
+
+function setupRoom(repo, source = 'mock') {
+    const h = harness({
+        '../data/chat.repository': { getChatRepository: () => repo },
+        '../data/chat.session': {
+            useChatSession: () => ({
+                viewer: { value: { id: 'u-lin', name: 'Lin Wei' } },
+                role: { value: 'president' },
+            }),
+        },
+        '../data/chat.config': {
+            CHAT_DATA_SOURCE: source,
+            CHAT_HINTS_DISMISSED_KEY: 'chat-hints',
+        },
+    });
+    const scope = Vue.effectScope();
+    const s = scope.run(() => h.setup('modules/chat/pages/room.vue'));
+    return { h, s, scope };
+}
+
+async function flush(times = 6) {
+    for (let i = 0; i < times; i += 1) {
+        await Promise.resolve();
+        await Vue.nextTick();
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+}
+
+async function openRoom(h, cid = PA_ID) {
+    h.hooks.onLoad[0]({ conversationId: cid });
+    await flush(10);
+}
+
+function apiError(statusCode, code, message, extra = {}) {
+    const error = new Error(message);
+    error.statusCode = statusCode;
+    error.code = code;
+    error.data = { error: code, message, ...extra };
+    return error;
+}
+
+test('Personal Assistant room shows starter chips, hides Draft reply and preloads proposal state', async () => {
+    const p1 = makeProposal();
+    const { repo, state } = createFakeRepo({
+        messages: [makeProposalMessage(1)],
+        proposals: { 'prop-1': p1 },
+    });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        assert.equal(s.isPersonalAssistant.value, true);
+        assert.equal(s.isLeader.value, true);
+        assert.equal(s.canDraftReply.value, false);
+        assert.match(s.composerPlaceholder.value, /Personal Assistant/);
+        assert.deepEqual(s.PERSONAL_STARTER_CHIPS, [
+            'Create a workshop',
+            'Clone a past activity',
+            "Today's attendance report",
+            "Assign volunteers for today's session",
+        ]);
+        assert.equal(state.getProposalCalls.includes('prop-1'), true);
+        assert.equal(s.proposalCache.value['prop-1'].revision, 1);
+    } finally {
+        scope.stop();
+    }
+});
+
+test('new proposal revision or receipt message refreshes the shared proposal cache', async () => {
+    const p1 = makeProposal();
+    const p2 = makeProposal({ revision: 2, changes_from_previous: ['Max participants: 60 → 80'] });
+    const { repo, state } = createFakeRepo({
+        messages: [makeProposalMessage(1)],
+        proposals: { 'prop-1': p1 },
+    });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        assert.equal(s.proposalCache.value['prop-1'].revision, 1);
+        const callsBefore = state.getProposalCalls.length;
+
+        state.proposals['prop-1'] = p2;
+        state.listener({
+            type: 'message',
+            conversationId: PA_ID,
+            message: makeProposalMessage(2),
+        });
+        await flush(10);
+        assert.ok(state.getProposalCalls.length > callsBefore);
+        assert.equal(s.proposalCache.value['prop-1'].revision, 2);
+        assert.deepEqual(s.proposalCache.value['prop-1'].changes_from_previous, [
+            'Max participants: 60 → 80',
+        ]);
+
+        // A Done receipt reply carrying proposalId also refreshes the cache.
+        const done = {
+            id: 'pa-done',
+            conversationId: PA_ID,
+            senderId: 'pa-u-lin',
+            senderName: 'Campusly Assistant',
+            senderKind: 'agent',
+            text: 'Done',
+            createdAt: '2026-12-23T09:05:00Z',
+            mentions: [],
+            personalAssistant: {
+                kind: 'reply',
+                headline: 'Done',
+                body: 'Created and published Python Workshop.',
+                activityId: 105,
+                proposalId: 'prop-1',
+                suggestions: [],
+            },
+        };
+        const executed = makeProposal({
+            revision: 2,
+            status: 'executed',
+            decision: { decision: 'approve', variant: 'publish', decided_at: '2026-12-23T09:06:00Z' },
+            execution_result: {
+                summary: 'Created and published Python Workshop (1 session).',
+                activity_id: 105,
+                activity_status: 'PUBLISHED',
+                created_session_ids: [601],
+                created_window_ids: [],
+                assigned_volunteer_student_ids: [],
+                group_conversation_id: null,
+            },
+        });
+        const beforeDone = state.getProposalCalls.length;
+        state.proposals['prop-1'] = executed;
+        state.listener({ type: 'message', conversationId: PA_ID, message: done });
+        await flush(10);
+        assert.ok(state.getProposalCalls.length > beforeDone);
+        assert.equal(s.proposalCache.value['prop-1'].status, 'executed');
+    } finally {
+        scope.stop();
+    }
+});
+
+test('proposal decision error mapping handles 403, 409 superseded, stale current_proposal, 422 inline and 503', async () => {
+    const toastsCount = () => toasts.length;
+    const makeSetup = (decideQueue) => {
+        const p1 = makeProposal();
+        const fake = createFakeRepo({
+            messages: [makeProposalMessage(1)],
+            proposals: { 'prop-1': p1 },
+            decideQueue,
+        });
+        const ctx = setupRoom(fake.repo);
+        return { ...fake, ...ctx };
+    };
+
+    // 403 permission_denied disables the card.
+    {
+        toasts.length = 0;
+        const { repo, s, h, scope } = makeSetup([
+            apiError(403, 'permission_denied', 'Organizer access is no longer active'),
+        ]);
+        try {
+            await openRoom(h);
+            await s.onProposalDecision(s.messages.value[0], {
+                decision: 'approve',
+                variant: 'publish',
+            });
+            await flush(4);
+            assert.equal(s.proposalForbidden.value['prop-1'], true);
+            assert.equal(toasts.at(-1).title, 'Organizer access is no longer active');
+            assert.equal(s.proposalDecidingKey.value, '');
+        } finally {
+            scope.stop();
+        }
+    }
+
+    // 409 proposal_superseded re-fetches and toasts.
+    {
+        toasts.length = 0;
+        const updated = makeProposal({ revision: 2, status: 'superseded' });
+        const { repo, state, s, h, scope } = makeSetup([
+            apiError(409, 'proposal_superseded', 'A newer revision is available.'),
+        ]);
+        state.proposals['prop-1'] = makeProposal();
+        try {
+            await openRoom(h);
+            state.proposals['prop-1'] = updated;
+            const callsBefore = state.getProposalCalls.length;
+            await s.onProposalDecision(s.messages.value[0], {
+                decision: 'approve',
+                variant: 'publish',
+            });
+            await flush(6);
+            assert.ok(state.getProposalCalls.length > callsBefore);
+            assert.equal(s.proposalCache.value['prop-1'].revision, 2);
+            assert.equal(toasts.at(-1).title, 'A newer revision is below');
+        } finally {
+            scope.stop();
+        }
+    }
+
+    // 409 stale_activity applies current_proposal and shows server message.
+    {
+        toasts.length = 0;
+        const current = makeProposal({
+            status: 'failed',
+            error: { code: 'stale_activity', message: 'Activity changed since this proposal was drafted.' },
+        });
+        const { s, h, scope } = makeSetup([
+            apiError(409, 'stale_activity', 'Activity changed since this proposal was drafted.', {
+                current_proposal: current,
+            }),
+        ]);
+        try {
+            await openRoom(h);
+            await s.onProposalDecision(s.messages.value[0], {
+                decision: 'approve',
+                variant: 'publish',
+            });
+            await flush(4);
+            assert.equal(s.proposalCache.value['prop-1'].status, 'failed');
+            assert.equal(toasts.at(-1).title, 'Activity changed since this proposal was drafted.');
+        } finally {
+            scope.stop();
+        }
+    }
+
+    // 422 validation_failed stays inline on the card, no toast.
+    {
+        toasts.length = 0;
+        const before = toastsCount();
+        const { s, h, scope } = makeSetup([
+            apiError(422, 'validation_failed', 'Max participants must be positive.'),
+        ]);
+        try {
+            await openRoom(h);
+            await s.onProposalDecision(s.messages.value[0], {
+                decision: 'approve',
+                variant: 'publish',
+            });
+            await flush(4);
+            assert.equal(
+                s.proposalDecisionErrors.value['prop-1:1'],
+                'Max participants must be positive.',
+            );
+            assert.equal(toasts.length, before);
+            assert.equal(s.proposalDecidingKey.value, '');
+        } finally {
+            scope.stop();
+        }
+    }
+
+    // 503 assistant_unavailable shows the exact retry toast and re-enables buttons.
+    {
+        toasts.length = 0;
+        const { s, h, scope } = makeSetup([
+            apiError(503, 'assistant_unavailable', 'Unavailable'),
+        ]);
+        try {
+            await openRoom(h);
+            await s.onProposalDecision(s.messages.value[0], {
+                decision: 'approve',
+                variant: 'publish',
+            });
+            await flush(4);
+            assert.equal(
+                toasts.at(-1).title,
+                'Assistant temporarily unavailable — please try again',
+            );
+            assert.equal(s.proposalForbidden.value['prop-1'], undefined);
+            assert.equal(s.proposalDecidingKey.value, '');
+        } finally {
+            scope.stop();
+        }
+    }
+});
+
+test('Cancel omits variant from the decision payload and quick replies send suggestions', async () => {
+    const { repo, state } = createFakeRepo({
+        messages: [makeProposalMessage(1)],
+        proposals: { 'prop-1': makeProposal() },
+    });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        await s.onProposalDecision(s.messages.value[0], { decision: 'cancel' });
+        assert.deepEqual(state.decideCalls.at(-1), {
+            proposalId: 'prop-1',
+            input: { revision: 1, decision: 'cancel' },
+        });
+        assert.equal('variant' in state.decideCalls.at(-1).input, false);
+
+        s.onSuggestion('Change seats to 80');
+        await flush(6);
+        assert.deepEqual(state.sends.at(-1), {
+            conversationId: PA_ID,
+            text: 'Change seats to 80',
+            replyToId: undefined,
+        });
+    } finally {
+        scope.stop();
+    }
+});
+
+test('duplicate decision taps are ignored while the first request is in flight', async () => {
+    let resolveDecision;
+    const pendingDecision = new Promise((resolve) => {
+        resolveDecision = resolve;
+    });
+    const { repo, state } = createFakeRepo({
+        messages: [makeProposalMessage(1)],
+        proposals: { 'prop-1': makeProposal() },
+        decideQueue: [pendingDecision],
+    });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        const first = s.onProposalDecision(s.messages.value[0], {
+            decision: 'approve',
+            variant: 'publish',
+        });
+        const second = s.onProposalDecision(s.messages.value[0], {
+            decision: 'approve',
+            variant: 'publish',
+        });
+        assert.equal(state.decideCalls.length, 1);
+        assert.equal(s.proposalDecidingKey.value, 'prop-1:1');
+        assert.equal(s.proposalSubmittingForMessage(s.messages.value[0]), true);
+        resolveDecision({ ...makeProposal(), status: 'executed' });
+        await Promise.all([first, second]);
+        await flush(4);
+        assert.equal(state.decideCalls.length, 1);
+        assert.equal(s.proposalDecidingKey.value, '');
+        assert.equal(s.proposalCache.value['prop-1'].status, 'executed');
+    } finally {
+        scope.stop();
+    }
+});
+
+test('Open Activity navigates to the president activity detail route', async () => {
+    navigations.length = 0;
+    const { repo } = createFakeRepo({ messages: [makeProposalMessage(1)] });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        s.openPresidentActivity(105);
+        assert.equal(navigations.length, 1);
+        assert.match(
+            navigations[0].url,
+            /modules\/president\/pages\/president-activity-detail\?activityId=105$/,
+        );
+    } finally {
+        scope.stop();
+    }
+});

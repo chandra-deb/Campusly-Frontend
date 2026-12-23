@@ -26,7 +26,7 @@ const configuredWsUrl = (
 export const MESSAGING_HTTP_BASE_URL: string | undefined = configuredHttpUrl || undefined;
 export const MESSAGING_WS_URL: string | undefined = configuredWsUrl || undefined;
 
-export const CHAT_DATA_STORAGE_KEY = 'cams.chat.demo.v5';
+export const CHAT_DATA_STORAGE_KEY = 'cams.chat.demo.v6';
 export const CHAT_ROLE_STORAGE_KEY = 'cams.chat.viewerRole';
 export const CHAT_HINTS_DISMISSED_KEY = 'cams.chat.hintsDismissed';
 
