@@ -439,6 +439,22 @@ export interface ProposalErrorResponse {
     message: string;
 }
 
+export interface ProposalHydratedActivityResponse {
+    id: number;
+    title: string;
+    status: string;
+}
+
+export interface ProposalHydratedSessionResponse {
+    id: number;
+    activity_id: number;
+    session_number: number;
+    session_date: string;
+    start_time: string;
+    end_time: string;
+    location?: string | null;
+}
+
 export interface ProposalHydratedStudentResponse {
     student_id: number;
     university_id: string;
@@ -448,6 +464,8 @@ export interface ProposalHydratedStudentResponse {
 }
 
 export interface ProposalHydratedEntitiesResponse {
+    activities?: ProposalHydratedActivityResponse[];
+    sessions?: ProposalHydratedSessionResponse[];
     students?: ProposalHydratedStudentResponse[];
 }
 
