@@ -1,0 +1,1911 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import type { ProposalDetailResponse, ProposalStatus, ProposalVariant } from '../../models/chat.models';
+import type { ChatMessage, PersonalAssistantMessage } from '../../models/chat.types';
+import { formatShortDate, formatTime } from '../../utils/chat-time';
+import ChatAvatar from '../chat-avatar.vue';
+
+type ProposalPointer = Extract<PersonalAssistantMessage, { kind: 'proposal' }>;
+
+interface DetailRow {
+    key: string;
+    label: string;
+    value: string;
+    override: boolean;
+}
+
+interface SessionRow {
+    key: string;
+    index: number;
+    date: string;
+    time: string;
+    location: string;
+    override: boolean;
+}
+
+interface QuestionPreview {
+    key: string;
+    label: string;
+    typeLabel: string;
+    required: boolean;
+    options: string[];
+}
+
+interface VolunteerRow {
+    key: string;
+    text: string;
+}
+
+interface WindowDetail {
+    key: string;
+    modeLabel: string;
+    modeKind: 'volunteer' | 'static' | 'other';
+    timeLabel: string;
+    context: string;
+}
+
+interface ActionRow {
+    key: string;
+    title: string;
+    lines: string[];
+    override: boolean;
+}
+
+interface ActionButton {
+    key: string;
+    label: string;
+    decision: 'approve' | 'cancel';
+    variant?: ProposalVariant;
+    emphasis: boolean;
+    tone: 'primary' | 'secondary' | 'ghost';
+}
+
+const props = withDefaults(
+    defineProps<{
+        message: ChatMessage;
+        proposal?: ProposalDetailResponse | null;
+        loading?: boolean;
+        error?: string;
+        submitting?: boolean;
+        decisionError?: string;
+        forbidden?: boolean;
+    }>(),
+    {
+        proposal: null,
+        loading: false,
+        error: '',
+        submitting: false,
+        decisionError: '',
+        forbidden: false,
+    },
+);
+
+const emit = defineEmits<{
+    (
+        event: 'decision',
+        payload: { decision: 'approve' | 'cancel'; variant?: ProposalVariant },
+    ): void;
+    (event: 'retry'): void;
+    (event: 'open-activity', activityId: number): void;
+    (event: 'open-group', conversationId: string): void;
+    (event: 'suggestion', message: string): void;
+}>();
+
+const pointer = computed(
+    () => props.message.personalAssistant as ProposalPointer | undefined,
+);
+const pointerRevision = computed(() => pointer.value?.revision ?? 1);
+const detail = computed(() => props.proposal);
+const oldRevision = computed(
+    () => Boolean(detail.value && detail.value.revision > pointerRevision.value),
+);
+const effectiveStatus = computed<ProposalStatus>(() => {
+    if (oldRevision.value) return 'superseded';
+    return detail.value?.status ?? 'pending_approval';
+});
+const actionable = computed(
+    () =>
+        Boolean(detail.value) &&
+        !props.loading &&
+        !props.error &&
+        !oldRevision.value &&
+        detail.value?.status === 'pending_approval' &&
+        detail.value.revision === pointerRevision.value,
+);
+
+const supersededLabel = computed(() => {
+    const revision = detail.value?.revision ?? pointerRevision.value + 1;
+    return `Superseded by rev ${Math.max(revision, pointerRevision.value + 1)}`;
+});
+
+const executedLabel = computed(() => {
+    const current = detail.value;
+    if (!current) return 'Done';
+    if (current.kind === 'create_activity_bundle' && current.decision?.decision === 'approve') {
+        if (current.decision.variant === 'publish') return 'Approved · Published';
+        if (current.decision.variant === 'draft') return 'Approved · Draft saved';
+    }
+    return 'Done';
+});
+
+const statusLabel = computed(() => {
+    switch (effectiveStatus.value) {
+        case 'pending_approval':
+            return props.forbidden ? 'Organizer access inactive' : 'Needs approval';
+        case 'executing':
+            return 'Applying changes…';
+        case 'executed':
+            return executedLabel.value;
+        case 'cancelled':
+            return 'Cancelled';
+        case 'expired':
+            return 'Expired';
+        case 'failed':
+            return "Couldn't apply";
+        case 'superseded':
+            return supersededLabel.value;
+        default:
+            return '';
+    }
+});
+
+const statusTone = computed(() => {
+    if (effectiveStatus.value === 'superseded') return 'muted';
+    if (effectiveStatus.value === 'pending_approval') return props.forbidden ? 'danger' : 'pending';
+    if (effectiveStatus.value === 'executed') return 'success';
+    if (effectiveStatus.value === 'failed') return 'danger';
+    if (effectiveStatus.value === 'expired' || effectiveStatus.value === 'cancelled') return 'muted';
+    return 'pending';
+});
+
+function asString(value: unknown): string {
+    return typeof value === 'string' ? value.trim() : '';
+}
+
+function asPositiveInt(value: unknown): number | null {
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return value;
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+        const parsed = Number(value.trim());
+        return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+    }
+    return null;
+}
+
+function asStringList(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    const out: string[] = [];
+    for (let i = 0; i < value.length; i += 1) {
+        const item = value[i];
+        if (typeof item === 'string' && item.trim()) out.push(item.trim());
+    }
+    return out;
+}
+
+function humanizeKey(key: string): string {
+    const spaced = key.replace(/_/g, ' ').trim();
+    return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : key;
+}
+
+function formatLocalDateTime(value: string): string {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return `${formatShortDate(date)} · ${formatTime(date)}`;
+}
+
+function formatSessionDate(value: string): string {
+    const parts = value.split('-');
+    if (parts.length !== 3) return value;
+    const year = Number(parts[0]);
+    const month = Number(parts[1]);
+    const day = Number(parts[2]);
+    if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
+        return value;
+    }
+    const date = new Date(year, month - 1, day);
+    if (Number.isNaN(date.getTime())) return value;
+    return `${formatShortDate(date)} ${year}`;
+}
+
+function formatTimeRange(start: string, end: string): string {
+    const startLabel = formatTime(start);
+    const endLabel = formatTime(end);
+    if (startLabel && endLabel) return `${startLabel}–${endLabel}`;
+    return startLabel || endLabel;
+}
+
+function formatEntryMode(value: unknown): string {
+    const raw = asString(value).toUpperCase();
+    if (raw === 'REGISTERED') return 'Registered';
+    if (raw === 'WALK_IN') return 'Walk-in';
+    if (!raw) return '';
+    return humanizeKey(raw.toLowerCase());
+}
+
+function formatActivityType(value: unknown): string {
+    const raw = asString(value).toUpperCase();
+    if (!raw) return '';
+    return raw.charAt(0) + raw.slice(1).toLowerCase();
+}
+
+function formatPlatform(value: unknown): string {
+    const raw = asString(value).toUpperCase();
+    const labels: Record<string, string> = {
+        HACKERRANK: 'HackerRank',
+        LEETCODE: 'LeetCode',
+        CODEFORCES: 'Codeforces',
+        CODECHEF: 'CodeChef',
+        CUSTOM: 'Custom platform',
+    };
+    return labels[raw] ?? (raw ? humanizeKey(raw.toLowerCase()) : '');
+}
+
+function questionTypeLabel(value: unknown): string {
+    const raw = asString(value).toLowerCase();
+    const labels: Record<string, string> = {
+        text: 'Text',
+        single_choice: 'Single choice',
+        multiple_choice: 'Multiple choice',
+        boolean: 'Yes / No',
+        url: 'URL',
+        number: 'Number',
+    };
+    return labels[raw] ?? (raw ? humanizeKey(raw) : 'Text');
+}
+
+function formatFieldValue(value: unknown): string {
+    if (value === null || value === undefined) return 'None';
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    if (Array.isArray(value)) {
+        const items = value
+            .map((item) => (typeof item === 'string' ? item : String(item ?? '')))
+            .filter((item) => item.trim().length > 0);
+        return items.length > 0 ? items.join(', ') : 'None';
+    }
+    if (typeof value === 'string') {
+        const trimmed = value.trim();
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed)) return formatLocalDateTime(trimmed);
+        return trimmed || 'None';
+    }
+    if (typeof value === 'number') return String(value);
+    return '';
+}
+
+const actions = computed<Record<string, unknown>[]>(() =>
+    Array.isArray(detail.value?.actions) ? detail.value!.actions : [],
+);
+
+const createAction = computed<Record<string, unknown> | null>(() => {
+    for (const action of actions.value) {
+        if (action && action.type === 'create_activity_bundle') return action;
+    }
+    return null;
+});
+
+const overrideSet = computed(() => {
+    const action = createAction.value;
+    if (!action) return new Set<string>();
+    return new Set<string>([
+        ...asStringList(action.overridden_fields),
+        ...asStringList(action.highlighted_fields),
+    ]);
+});
+
+const bundleRows = computed<DetailRow[]>(() => {
+    const action = createAction.value;
+    if (!action) return [];
+    const rows: DetailRow[] = [];
+    const add = (key: string, label: string, value: string, overrideKey = key) => {
+        if (!value) return;
+        rows.push({
+            key,
+            label,
+            value,
+            override: overrideSet.value.has(overrideKey),
+        });
+    };
+    const title = asString(action.title);
+    const activityType =
+        asString(action.activity_type) ||
+        asString(action.activityType) ||
+        asString(
+            (action.activity as Record<string, unknown> | null | undefined)?.type,
+        );
+    const category = asString(action.category);
+    const entryMode = formatEntryMode(action.entry_mode ?? action.entryMode);
+    const maxParticipants = asPositiveInt(action.max_participants);
+    const hasWaitlist = action.has_waitlist === true;
+    const waitlistMax = asPositiveInt(action.waitlist_max);
+    const registrationOpen = asString(action.registration_open);
+    const registrationClose = asString(action.registration_close);
+    const platform = formatPlatform(action.required_platform_for_competition);
+    const reviewers = asStringList(action.reviewer_emails);
+    const description = asString(action.description);
+
+    add('title', 'Title', title);
+    const typeCategory = [formatActivityType(activityType), category]
+        .filter((part) => part.length > 0)
+        .join(' · ');
+    add(
+        'type',
+        'Type & category',
+        typeCategory,
+        overrideSet.value.has('type') ? 'type' : 'type',
+    );
+    add('entry_mode', 'Entry mode', entryMode);
+    if (maxParticipants !== null) {
+        let capacity = `${maxParticipants} seats`;
+        if (hasWaitlist) {
+            capacity += waitlistMax ? ` · Waitlist up to ${waitlistMax}` : ' · Waitlist';
+        }
+        add('max_participants', 'Capacity', capacity);
+    } else if (hasWaitlist) {
+        add('max_participants', 'Capacity', 'Unlimited · Waitlist');
+    }
+    if (registrationOpen || registrationClose) {
+        const openLabel = registrationOpen ? formatLocalDateTime(registrationOpen) : '';
+        const closeLabel = registrationClose ? formatLocalDateTime(registrationClose) : '';
+        const value = openLabel && closeLabel
+            ? `${openLabel} – ${closeLabel}`
+            : openLabel || closeLabel;
+        add('registration_window', 'Registration window', value);
+    }
+    if (platform) add('required_platform_for_competition', 'Competition platform', platform);
+    if (reviewers.length > 0) add('reviewer_emails', 'Reviewers', reviewers.join(', '));
+    if (action.requires_approval === true) {
+        add('requires_approval', 'Approval required', 'Yes — reviewers approve registrations');
+    }
+    if (description) add('description', 'Description', description);
+    return rows;
+});
+
+const priorityBadges = computed<Array<{ key: string; label: string; override: boolean }>>(() => {
+    const action = createAction.value;
+    if (!action) return [];
+    const out: Array<{ key: string; label: string; override: boolean }> = [];
+    const departments = asStringList(action.priority_departments);
+    const levels = asStringList(action.priority_academic_levels);
+    const deptOverride = overrideSet.value.has('priority_departments');
+    const levelOverride = overrideSet.value.has('priority_academic_levels');
+    for (const department of departments) {
+        out.push({ key: `dept-${department}`, label: department, override: deptOverride });
+    }
+    for (const level of levels) {
+        out.push({ key: `level-${level}`, label: humanizeKey(level.toLowerCase()), override: levelOverride });
+    }
+    return out;
+});
+
+const questionnaire = computed<QuestionPreview[]>(() => {
+    const action = createAction.value;
+    if (!action) return [];
+    const schema = action.questionnaire_schema;
+    const rawQuestions: unknown[] = Array.isArray(action.questionnaire_questions)
+        ? (action.questionnaire_questions as unknown[])
+        : schema &&
+            typeof schema === 'object' &&
+            !Array.isArray(schema) &&
+            Array.isArray((schema as Record<string, unknown>).questions)
+          ? ((schema as Record<string, unknown>).questions as unknown[])
+          : [];
+    const out: QuestionPreview[] = [];
+    for (let i = 0; i < rawQuestions.length; i += 1) {
+        const raw = rawQuestions[i];
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const item = raw as Record<string, unknown>;
+        out.push({
+            key: `q-${asString(item.id) || i}`,
+            label: asString(item.label) || `Question ${i + 1}`,
+            typeLabel: questionTypeLabel(item.type),
+            required: item.required === true,
+            options: asStringList(item.options),
+        });
+    }
+    return out;
+});
+
+const sessionRows = computed<SessionRow[]>(() => {
+    const action = createAction.value;
+    if (!action || !Array.isArray(action.sessions)) return [];
+    const out: SessionRow[] = [];
+    const sessions = action.sessions as unknown[];
+    const override = overrideSet.value.has('sessions');
+    for (let i = 0; i < sessions.length; i += 1) {
+        const raw = sessions[i];
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const session = raw as Record<string, unknown>;
+        const start = asString(session.start_time);
+        const end = asString(session.end_time);
+        const dateValue = asString(session.session_date);
+        out.push({
+            key: `session-${i}`,
+            index: i + 1,
+            date: dateValue ? formatSessionDate(dateValue) : '',
+            time: formatTimeRange(start, end),
+            location: asString(session.location) || 'Location to be announced',
+            override: override || overrideSet.value.has(`sessions.${i}`),
+        });
+    }
+    return out;
+});
+
+const createGroupLabel = computed(() => {
+    const action = createAction.value;
+    if (!action) return '';
+    return action.create_group === false ? 'No activity group' : 'Creates activity group';
+});
+
+const windowDetails = computed<WindowDetail[]>(() => {
+    const out: WindowDetail[] = [];
+    for (const action of actions.value) {
+        if (!action || action.type !== 'create_attendance_window') continue;
+        const rawMode = asString(action.attendance_mode).toUpperCase();
+        const modeLabel =
+            rawMode === 'VOLUNTEER'
+                ? 'Volunteer QR'
+                : rawMode === 'STATIC_QR'
+                  ? 'Static QR'
+                  : rawMode || 'Attendance window';
+        const modeKind: WindowDetail['modeKind'] =
+            rawMode === 'VOLUNTEER' ? 'volunteer' : rawMode === 'STATIC_QR' ? 'static' : 'other';
+        const opensAt = asString(action.opens_at);
+        const closesAt = asString(action.closes_at);
+        const duration = asPositiveInt(action.duration_minutes);
+        let timeLabel = '';
+        if (action.is_live === true || (duration !== null && !opensAt && !closesAt)) {
+            timeLabel = `Live · ${duration ?? 30} min`;
+        } else if (opensAt && closesAt) {
+            timeLabel = `${formatLocalDateTime(opensAt)} – ${formatTime(closesAt)}`;
+        } else if (opensAt) {
+            timeLabel = `Opens ${formatLocalDateTime(opensAt)}`;
+        } else {
+            timeLabel = 'Scheduled';
+        }
+        const activityTitle = asString(action.activity_title);
+        const activityId = asPositiveInt(action.activity_id);
+        const sessionNumber = asPositiveInt(action.session_number);
+        const contextParts: string[] = [];
+        if (activityTitle) {
+            contextParts.push(activityTitle);
+        } else if (activityId !== null) {
+            contextParts.push(`Activity #${activityId}`);
+        }
+        if (sessionNumber !== null) contextParts.push(`Session ${sessionNumber}`);
+        out.push({
+            key: `window-${out.length}`,
+            modeLabel,
+            modeKind,
+            timeLabel,
+            context: contextParts.join(' · '),
+        });
+    }
+    return out;
+});
+
+function volunteerRowText(item: Record<string, unknown>): string {
+    const name = asString(item.name);
+    const universityId =
+        asString(item.university_id) || asString(item.universityId);
+    const department = asString(item.department) || asString(item.dept);
+    return [name, universityId, department]
+        .filter((part) => part.length > 0)
+        .join(' · ');
+}
+
+function volunteerItemId(item: Record<string, unknown>): number | null {
+    return (
+        asPositiveInt(item.student_id) ??
+        asPositiveInt(item.studentId) ??
+        asPositiveInt(item.id)
+    );
+}
+
+const volunteerRows = computed<VolunteerRow[]>(() => {
+    const out: VolunteerRow[] = [];
+    const seen = new Set<string>();
+    const add = (text: string): boolean => {
+        if (!text || seen.has(text)) return false;
+        seen.add(text);
+        out.push({ key: `volunteer-${out.length}`, text });
+        return true;
+    };
+    const hydratedStudents = new Map<number, Record<string, unknown>>();
+    const rawDetailStudents: unknown = detail.value?.hydrated_entities?.students;
+    if (Array.isArray(rawDetailStudents)) {
+        for (let i = 0; i < rawDetailStudents.length; i += 1) {
+            const raw = rawDetailStudents[i];
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+            const item = raw as Record<string, unknown>;
+            const id = volunteerItemId(item);
+            if (id !== null && !hydratedStudents.has(id)) {
+                hydratedStudents.set(id, item);
+            }
+        }
+    }
+    for (const action of actions.value) {
+        if (!action || action.type !== 'assign_session_volunteers') continue;
+        const actionEntries: Array<{ studentId: number | null; text: string }> = [];
+        for (const rawList of [
+            action.volunteers,
+            action.students,
+            action.hydrated_students,
+        ]) {
+            if (!Array.isArray(rawList) || rawList.length === 0) continue;
+            let usedList = false;
+            for (let i = 0; i < rawList.length; i += 1) {
+                const raw = rawList[i];
+                if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+                const item = raw as Record<string, unknown>;
+                const text = volunteerRowText(item);
+                if (!text) continue;
+                usedList = true;
+                actionEntries.push({ studentId: volunteerItemId(item), text });
+            }
+            if (usedList) break;
+        }
+        const studentIds: number[] = Array.isArray(action.student_ids)
+            ? action.student_ids
+                  .map((value) => asPositiveInt(value))
+                  .filter((id): id is number => id !== null)
+            : [];
+        for (const studentId of studentIds) {
+            const matched = actionEntries.find(
+                (entry) => entry.studentId === studentId,
+            )?.text;
+            const hydrated = hydratedStudents.get(studentId);
+            const text =
+                matched ||
+                (hydrated ? volunteerRowText(hydrated) : '') ||
+                `Student #${studentId}`;
+            add(text);
+        }
+        for (const entry of actionEntries) add(entry.text);
+    }
+    return out;
+});
+
+const otherActionRows = computed<ActionRow[]>(() => {
+    const out: ActionRow[] = [];
+    for (const action of actions.value) {
+        if (!action) continue;
+        const type = asString(action.type);
+        if (
+            type === 'create_activity_bundle' ||
+            type === 'create_attendance_window' ||
+            type === 'assign_session_volunteers'
+        ) {
+            continue;
+        }
+        if (type === 'update_activity') {
+            const patch =
+                action.patch &&
+                typeof action.patch === 'object' &&
+                !Array.isArray(action.patch)
+                    ? (action.patch as Record<string, unknown>)
+                    : {};
+            const lines: string[] = [];
+            const keys = Object.keys(patch);
+            for (const key of keys) {
+                const value = formatFieldValue(patch[key]);
+                lines.push(`${humanizeKey(key)}: ${value || 'None'}`);
+            }
+            const activityId = asPositiveInt(action.activity_id);
+            out.push({
+                key: `action-${out.length}`,
+                title: activityId
+                    ? `Edit activity #${activityId}`
+                    : 'Edit activity',
+                lines: lines.length > 0 ? lines : ['No field changes listed'],
+                override: false,
+            });
+            continue;
+        }
+        if (type === 'add_session' || type === 'update_session') {
+            const raw =
+                action.session &&
+                typeof action.session === 'object' &&
+                !Array.isArray(action.session)
+                    ? (action.session as Record<string, unknown>)
+                    : action.patch && typeof action.patch === 'object'
+                      ? (action.patch as Record<string, unknown>)
+                      : {};
+            const dateValue = asString(raw.session_date);
+            const start = asString(raw.start_time);
+            const end = asString(raw.end_time);
+            const location = asString(raw.location);
+            const lines: string[] = [];
+            if (dateValue) lines.push(formatSessionDate(dateValue));
+            const range = formatTimeRange(start, end);
+            if (range) lines.push(range);
+            if (location) lines.push(location);
+            const activityId = asPositiveInt(action.activity_id);
+            const sessionId = asPositiveInt(action.session_id);
+            out.push({
+                key: `action-${out.length}`,
+                title:
+                    type === 'add_session'
+                        ? `Add session${activityId ? ` to activity #${activityId}` : ''}`
+                        : `Update session${sessionId ? ` #${sessionId}` : ''}`,
+                lines: lines.length > 0 ? lines : ['Session details updated'],
+                override: true,
+            });
+            continue;
+        }
+        if (type === 'delete_session') {
+            const sessionId = asPositiveInt(action.session_id);
+            out.push({
+                key: `action-${out.length}`,
+                title: 'Remove session',
+                lines: [sessionId ? `Session #${sessionId}` : 'Session removal'],
+                override: false,
+            });
+            continue;
+        }
+        if (type === 'publish_activity') {
+            const activityId = asPositiveInt(action.activity_id);
+            out.push({
+                key: `action-${out.length}`,
+                title: 'Publish activity',
+                lines: [
+                    activityId ? `Activity #${activityId}` : 'Activity to publish',
+                    action.create_group === false ? 'No activity group' : 'Creates activity group',
+                ],
+                override: false,
+            });
+            continue;
+        }
+        if (type === 'extend_attendance_window') {
+            const windowId = asPositiveInt(action.window_id);
+            const minutes = asPositiveInt(action.additional_minutes);
+            out.push({
+                key: `action-${out.length}`,
+                title: 'Extend attendance window',
+                lines: [
+                    windowId ? `Window #${windowId}` : 'Attendance window',
+                    minutes ? `+${minutes} minutes` : '',
+                ].filter((line) => line.length > 0),
+                override: false,
+            });
+            continue;
+        }
+        if (
+            type === 'activate_attendance_window' ||
+            type === 'deactivate_attendance_window'
+        ) {
+            const windowId = asPositiveInt(action.window_id);
+            out.push({
+                key: `action-${out.length}`,
+                title:
+                    type === 'activate_attendance_window'
+                        ? 'Activate attendance window'
+                        : 'Deactivate attendance window',
+                lines: [windowId ? `Window #${windowId}` : 'Attendance window'],
+                override: false,
+            });
+            continue;
+        }
+        if (type === 'remove_session_volunteer') {
+            const sessionId = asPositiveInt(action.session_id);
+            const studentId = asPositiveInt(action.student_id);
+            out.push({
+                key: `action-${out.length}`,
+                title: 'Remove session volunteer',
+                lines: [
+                    studentId ? `Student #${studentId}` : 'Volunteer',
+                    sessionId ? `Session #${sessionId}` : '',
+                ].filter((line) => line.length > 0),
+                override: false,
+            });
+            continue;
+        }
+        out.push({
+            key: `action-${out.length}`,
+            title: humanizeKey(type || 'action'),
+            lines: [],
+            override: false,
+        });
+    }
+    return out;
+});
+
+const showDiff = computed(
+    () =>
+        Boolean(detail.value) &&
+        detail.value!.revision >= 2 &&
+        detail.value!.changes_from_previous.length > 0,
+);
+const diffTitle = computed(
+    () => `Updated from rev ${Math.max(1, (detail.value?.revision ?? 2) - 1)}`,
+);
+
+const warningsAndBlockers = computed(() => {
+    const current = detail.value;
+    if (!current) return { blockers: [] as string[], warnings: [] as string[] };
+    return {
+        blockers: Array.isArray(current.publish_blockers) ? current.publish_blockers : [],
+        warnings: Array.isArray(current.warnings) ? current.warnings : [],
+    };
+});
+
+const caseStatus = computed(() => {
+    if (effectiveStatus.value === 'superseded') return 'superseded';
+    if (effectiveStatus.value === 'executing') return 'executing';
+    if (effectiveStatus.value === 'executed') return 'executed';
+    if (effectiveStatus.value === 'cancelled') return 'cancelled';
+    if (effectiveStatus.value === 'expired') return 'expired';
+    if (effectiveStatus.value === 'failed') return 'failed';
+    return 'pending';
+});
+
+const actionButtons = computed<ActionButton[]>(() => {
+    const current = detail.value;
+    if (!current) return [];
+    const allowed = new Set<ProposalVariant>(
+        Array.isArray(current.allowed_variants) ? current.allowed_variants : [],
+    );
+    const preferred = current.preferred_variant;
+    const buttons: ActionButton[] = [];
+    if (allowed.has('publish') && allowed.has('draft')) {
+        buttons.push({
+            key: 'publish',
+            label: 'Create & Publish',
+            decision: 'approve',
+            variant: 'publish',
+            emphasis: preferred !== 'draft',
+            tone: preferred === 'draft' ? 'secondary' : 'primary',
+        });
+        buttons.push({
+            key: 'draft',
+            label: 'Save as Draft',
+            decision: 'approve',
+            variant: 'draft',
+            emphasis: preferred === 'draft',
+            tone: preferred === 'draft' ? 'primary' : 'secondary',
+        });
+    } else if (allowed.has('draft')) {
+        buttons.push({
+            key: 'draft',
+            label: 'Save as Draft',
+            decision: 'approve',
+            variant: 'draft',
+            emphasis: true,
+            tone: 'primary',
+        });
+    } else if (allowed.has('publish')) {
+        buttons.push({
+            key: 'publish',
+            label: 'Create & Publish',
+            decision: 'approve',
+            variant: 'publish',
+            emphasis: true,
+            tone: 'primary',
+        });
+    } else if (allowed.has('execute')) {
+        buttons.push({
+            key: 'execute',
+            label: 'Approve',
+            decision: 'approve',
+            variant: 'execute',
+            emphasis: true,
+            tone: 'primary',
+        });
+    } else {
+        const variants = current.allowed_variants ?? [];
+        const first = variants[0];
+        if (first) {
+            const label =
+                first === 'publish'
+                    ? 'Create & Publish'
+                    : first === 'draft'
+                      ? 'Save as Draft'
+                      : 'Approve';
+            buttons.push({
+                key: first,
+                label,
+                decision: 'approve',
+                variant: first,
+                emphasis: true,
+                tone: 'primary',
+            });
+        }
+    }
+    buttons.push({
+        key: 'cancel',
+        label: 'Cancel',
+        decision: 'cancel',
+        emphasis: false,
+        tone: 'ghost',
+    });
+    return buttons;
+});
+
+const executionResult = computed(() => detail.value?.execution_result ?? null);
+const proposalError = computed(() => detail.value?.error ?? null);
+
+function choose(button: ActionButton) {
+    if (props.submitting || props.forbidden) return;
+    if (button.decision === 'cancel') {
+        emit('decision', { decision: 'cancel' });
+        return;
+    }
+    emit('decision', {
+        decision: 'approve',
+        ...(button.variant !== undefined ? { variant: button.variant } : {}),
+    });
+}
+
+function retry() {
+    emit('retry');
+}
+
+function openActivity() {
+    const id = executionResult.value?.activity_id;
+    if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) {
+        emit('open-activity', id);
+    }
+}
+
+function openGroup() {
+    const id = executionResult.value?.group_conversation_id;
+    if (typeof id === 'string' && id.trim()) {
+        emit('open-group', id);
+    }
+}
+
+function sendSuggestion(message: string) {
+    if (!message.trim()) return;
+    emit('suggestion', message);
+}
+</script>
+
+<template>
+  <view class="pa-row">
+    <ChatAvatar name="Campusly Assistant" :size="64" agent />
+    <view class="pa-main">
+      <view class="pa-head">
+        <view class="pa-name-row">
+          <text class="pa-name">Campusly Assistant</text>
+          <text class="pa-ai">AI</text>
+        </view>
+        <text class="pa-time">{{ formatShortDate(message.createdAt) }} · {{ formatTime(message.createdAt) }}</text>
+      </view>
+
+      <view
+        :class="[
+          'pa-card',
+          `pa-card--${caseStatus}`,
+          { 'pa-card--dim': effectiveStatus === 'superseded', 'pa-card--far': effectiveStatus === 'cancelled' || effectiveStatus === 'expired' },
+        ]"
+      >
+        <view class="pa-top">
+          <view class="pa-kicker-row">
+            <view class="pa-kicker-dot" />
+            <text class="pa-kicker">{{ pointer?.headline || 'Review proposal' }}</text>
+          </view>
+          <view v-if="detail || loading" :class="['pa-status', `pa-status--${statusTone}`]">
+            <view v-if="effectiveStatus === 'executing'" class="pa-mini-spinner" />
+            <text>{{ statusLabel }}</text>
+          </view>
+        </view>
+
+        <view v-if="!detail" class="pa-placeholder">
+          <text class="pa-title">{{ pointer?.summary || 'Proposal' }}</text>
+          <text v-if="pointer?.body" class="pa-body">{{ pointer.body }}</text>
+          <view v-if="loading" class="pa-loading-row">
+            <view class="pa-mini-spinner pa-mini-spinner--dark" />
+            <text>Loading live approval details…</text>
+          </view>
+          <view v-else-if="error" class="pa-load-error">
+            <text class="pa-error-text">{{ error }}</text>
+            <view class="pa-retry" @click="retry"><text>Retry</text></view>
+          </view>
+        </view>
+
+        <template v-else>
+          <text class="pa-title">{{ detail.title || pointer?.summary }}</text>
+          <text v-if="oldRevision ? pointer?.summary : detail.summary" class="pa-summary">{{
+            oldRevision ? pointer?.summary : detail.summary
+          }}</text>
+          <view v-if="detail.cloned_from" class="pa-clone-pill">
+            <text>Based on {{ detail.cloned_from.title }}</text>
+          </view>
+
+          <view v-if="error" class="pa-load-error">
+            <text class="pa-error-text">{{ error }}</text>
+            <view class="pa-retry" @click="retry"><text>Retry</text></view>
+          </view>
+
+          <template v-if="effectiveStatus === 'pending_approval' && !oldRevision">
+            <view v-if="showDiff" class="pa-diff">
+              <text class="pa-diff-title">{{ diffTitle }}</text>
+              <view v-for="(change, index) in detail.changes_from_previous" :key="`diff-${index}`" class="pa-bullet-row">
+                <text class="pa-bullet">•</text>
+                <text class="pa-bullet-text">{{ change }}</text>
+              </view>
+            </view>
+
+            <view v-if="createAction" class="pa-detail-block">
+              <view
+                v-for="row in bundleRows"
+                :key="row.key"
+                :class="['pa-field-row', { 'pa-field-row--override': row.override }]"
+              >
+                <text class="pa-field-label">{{ row.label }}</text>
+                <text class="pa-field-value">{{ row.value }}</text>
+              </view>
+
+              <view v-if="priorityBadges.length" class="pa-badge-block">
+                <text class="pa-field-label">Priority audiences</text>
+                <view class="pa-badge-row">
+                  <view
+                    v-for="badge in priorityBadges"
+                    :key="badge.key"
+                    :class="['pa-badge', { 'pa-badge--override': badge.override }]"
+                  >
+                    <text>{{ badge.label }}</text>
+                  </view>
+                </view>
+              </view>
+
+              <view class="pa-inline-badges">
+                <view class="pa-feature-badge">
+                  <text>{{ createGroupLabel }}</text>
+                </view>
+              </view>
+
+              <view v-if="questionnaire.length" class="pa-question-block">
+                <text class="pa-section-title">Questionnaire preview</text>
+                <view
+                  v-for="question in questionnaire"
+                  :key="question.key"
+                  class="pa-question-row"
+                >
+                  <view class="pa-question-head">
+                    <text class="pa-question-label">{{ question.label }}</text>
+                    <view class="pa-question-meta">
+                      <text>{{ question.typeLabel }}</text>
+                      <text v-if="question.required" class="pa-required">Required</text>
+                    </view>
+                  </view>
+                  <view v-if="question.options.length" class="pa-option-row">
+                    <view
+                      v-for="option in question.options"
+                      :key="`${question.key}-${option}`"
+                      class="pa-option-chip"
+                    >
+                      <text>{{ option }}</text>
+                    </view>
+                  </view>
+                </view>
+              </view>
+
+              <view v-if="sessionRows.length" class="pa-session-block">
+                <text class="pa-section-title">Sessions</text>
+                <view
+                  v-for="session in sessionRows"
+                  :key="session.key"
+                  :class="['pa-session-row', { 'pa-field-row--override': session.override }]"
+                >
+                  <view class="pa-session-index"><text>{{ session.index }}</text></view>
+                  <view class="pa-session-copy">
+                    <text class="pa-session-date">{{ session.date || 'Date to be announced' }}</text>
+                    <text class="pa-session-meta">{{ session.time }} · {{ session.location }}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+
+            <view v-if="windowDetails.length || volunteerRows.length" class="pa-detail-block">
+              <view v-for="window in windowDetails" :key="window.key" class="pa-window-card">
+                <view class="pa-window-top">
+                  <view :class="['pa-mode-badge', `pa-mode-badge--${window.modeKind}`]">
+                    <text>{{ window.modeLabel }}</text>
+                  </view>
+                  <text class="pa-window-time">{{ window.timeLabel }}</text>
+                </view>
+                <text v-if="window.context" class="pa-window-context">{{ window.context }}</text>
+              </view>
+              <view v-if="volunteerRows.length" class="pa-volunteer-block">
+                <text class="pa-section-title">Volunteers</text>
+                <view
+                  v-for="volunteer in volunteerRows"
+                  :key="volunteer.key"
+                  class="pa-volunteer-row"
+                >
+                  <view class="pa-volunteer-dot" />
+                  <text class="pa-volunteer-text">{{ volunteer.text }}</text>
+                </view>
+              </view>
+            </view>
+
+            <view v-for="row in otherActionRows" :key="row.key" class="pa-action-block">
+              <text class="pa-action-title">{{ row.title }}</text>
+              <view v-for="(line, index) in row.lines" :key="`${row.key}-${index}`" class="pa-field-row">
+                <text class="pa-field-value">{{ line }}</text>
+              </view>
+            </view>
+
+            <view
+              v-if="warningsAndBlockers.warnings.length || warningsAndBlockers.blockers.length"
+              class="pa-callout"
+            >
+              <text v-if="warningsAndBlockers.blockers.length" class="pa-callout-title">Before publishing</text>
+              <view v-for="(blocker, index) in warningsAndBlockers.blockers" :key="`blocker-${index}`" class="pa-bullet-row">
+                <text class="pa-bullet pa-bullet--amber">•</text>
+                <text class="pa-bullet-text">{{ blocker }}</text>
+              </view>
+              <text v-if="warningsAndBlockers.warnings.length" class="pa-callout-title pa-callout-title--warn">Warnings</text>
+              <view v-for="(warning, index) in warningsAndBlockers.warnings" :key="`warning-${index}`" class="pa-bullet-row">
+                <text class="pa-bullet pa-bullet--amber">•</text>
+                <text class="pa-bullet-text">{{ warning }}</text>
+              </view>
+            </view>
+          </template>
+
+          <view v-if="effectiveStatus === 'executing'" class="pa-state-note">
+            <view class="pa-mini-spinner pa-mini-spinner--dark" />
+            <text class="pa-state-text">Applying your decision…</text>
+          </view>
+
+          <view v-else-if="effectiveStatus === 'executed'" class="pa-executed">
+            <text v-if="executionResult?.summary" class="pa-executed-summary">{{ executionResult.summary }}</text>
+            <view v-if="executionResult?.activity_id || executionResult?.group_conversation_id" class="pa-deeplink-row">
+              <view
+                v-if="executionResult?.activity_id"
+                class="pa-deeplink"
+                @click="openActivity"
+              >
+                <text>Open Activity</text>
+                <up-icon name="arrow-right" size="13" color="#ffffff" />
+              </view>
+              <view
+                v-if="executionResult?.group_conversation_id"
+                class="pa-deeplink pa-deeplink--secondary"
+                @click="openGroup"
+              >
+                <text>Open Group</text>
+              </view>
+            </view>
+          </view>
+
+          <view v-else-if="effectiveStatus === 'failed'" class="pa-state-note pa-state-note--danger">
+            <text class="pa-state-text">{{ proposalError?.message || 'Could not apply this proposal.' }}</text>
+          </view>
+
+          <view v-else-if="effectiveStatus === 'expired'" class="pa-state-note">
+            <text class="pa-state-text">Ask the assistant to draft again.</text>
+          </view>
+
+          <view v-if="effectiveStatus === 'pending_approval' && !oldRevision && actionable">
+            <view v-if="forbidden" class="pa-inline-error">
+              <text>Organizer access is no longer active.</text>
+            </view>
+            <view v-if="decisionError" class="pa-inline-error">
+              <text>{{ decisionError }}</text>
+            </view>
+            <view class="pa-button-row">
+              <view
+                v-for="button in actionButtons"
+                :key="button.key"
+                :class="[
+                  'pa-btn',
+                  `pa-btn--${button.tone}`,
+                  {
+                    'pa-btn--emphasis': button.emphasis,
+                    'pa-btn--locked': submitting || forbidden,
+                  },
+                ]"
+                @click="choose(button)"
+              >
+                <view v-if="submitting && button.decision === 'approve'" class="pa-btn-spinner" />
+                <text>{{ button.label }}</text>
+              </view>
+            </view>
+            <text class="pa-lock-note">{{ submitting ? 'Submitting your decision…' : forbidden ? 'Buttons are disabled for this proposal.' : '' }}</text>
+          </view>
+
+          <view v-if="pointer?.suggestions?.length && effectiveStatus === 'pending_approval' && !oldRevision" class="pa-suggestion-row">
+            <view
+              v-for="suggestion in pointer.suggestions"
+              :key="suggestion.label"
+              class="pa-suggestion-chip"
+              @click="sendSuggestion(suggestion.message)"
+            >
+              <text>{{ suggestion.label }}</text>
+              <up-icon name="arrow-right" size="12" color="#5b4bd6" />
+            </view>
+          </view>
+        </template>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@import '@/styles/design-tokens.scss';
+
+.pa-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding: 0 24rpx;
+  margin-bottom: 24rpx;
+  box-sizing: border-box;
+}
+
+.pa-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.pa-head {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin: 0 0 8rpx 4rpx;
+}
+
+.pa-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
+}
+
+.pa-name {
+  font-size: 21rpx;
+  font-weight: 800;
+  color: #4c1d95;
+  white-space: nowrap;
+}
+
+.pa-ai {
+  padding: 2rpx 8rpx;
+  border-radius: 6rpx;
+  background: #ede9fe;
+  color: #5b4bd6;
+  font-size: 15rpx;
+  font-weight: 800;
+  letter-spacing: 0.4rpx;
+}
+
+.pa-time {
+  margin-left: auto;
+  font-size: 18rpx;
+  color: #71717a;
+  white-space: nowrap;
+}
+
+.pa-card {
+  padding: 22rpx;
+  border-radius: 24rpx;
+  background: #ffffff;
+  border: 1rpx solid #ece9f8;
+  box-shadow: 0 10rpx 26rpx rgba(76, 29, 149, 0.08);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.pa-card--dim {
+  background: #fafafa;
+  border-color: #e4e4e7;
+  box-shadow: none;
+  opacity: 0.72;
+}
+
+.pa-card--far {
+  background: #fafafa;
+  border-color: #ececef;
+  box-shadow: none;
+}
+
+.pa-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  margin-bottom: 12rpx;
+}
+
+.pa-kicker-row {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
+}
+
+.pa-kicker-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: #6d5bd0;
+  flex-shrink: 0;
+}
+
+.pa-kicker {
+  font-size: 19rpx;
+  font-weight: 800;
+  letter-spacing: 0.8rpx;
+  text-transform: uppercase;
+  color: #6d5bd0;
+}
+
+.pa-status {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  flex-shrink: 0;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  font-size: 17rpx;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.pa-status--pending {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.pa-status--success {
+  background: #ecfdf3;
+  color: #067647;
+}
+
+.pa-status--danger {
+  background: #fef2f2;
+  color: #b42318;
+}
+
+.pa-status--muted {
+  background: #f4f4f5;
+  color: #52525b;
+}
+
+.pa-title {
+  display: block;
+  font-size: 30rpx;
+  line-height: 1.32;
+  font-weight: 800;
+  color: #18181b;
+  word-break: break-word;
+}
+
+.pa-summary {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  line-height: 1.45;
+  color: #52525b;
+  word-break: break-word;
+}
+
+.pa-body {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 23rpx;
+  line-height: 1.5;
+  color: #3f3f46;
+  word-break: break-word;
+}
+
+.pa-clone-pill {
+  display: inline-flex;
+  margin-top: 12rpx;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: #f5f3ff;
+  border: 1rpx solid #ddd6fe;
+  color: #5b4bd6;
+  font-size: 18rpx;
+  font-weight: 800;
+}
+
+.pa-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.pa-loading-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin-top: 10rpx;
+  font-size: 20rpx;
+  color: #71717a;
+}
+
+.pa-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  margin-top: 12rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 14rpx;
+  background: #fef2f2;
+}
+
+.pa-error-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 20rpx;
+  color: #b42318;
+  word-break: break-word;
+}
+
+.pa-retry {
+  flex-shrink: 0;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: #ffffff;
+  border: 1rpx solid #fecaca;
+  font-size: 18rpx;
+  font-weight: 800;
+  color: #b42318;
+}
+
+.pa-diff {
+  margin-top: 16rpx;
+  padding: 16rpx 18rpx;
+  border-radius: 18rpx;
+  background: #faf5ff;
+  border: 1rpx solid #ddd6fe;
+}
+
+.pa-diff-title {
+  display: block;
+  margin-bottom: 8rpx;
+  font-size: 20rpx;
+  font-weight: 800;
+  color: #5b4bd6;
+}
+
+.pa-bullet-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8rpx;
+  margin-top: 4rpx;
+}
+
+.pa-bullet {
+  flex-shrink: 0;
+  font-size: 20rpx;
+  line-height: 1.5;
+  color: #6d5bd0;
+}
+
+.pa-bullet--amber {
+  color: #b54708;
+}
+
+.pa-bullet-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 21rpx;
+  line-height: 1.48;
+  color: #3f3f46;
+  word-break: break-word;
+}
+
+.pa-detail-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+  margin-top: 16rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid #f4f4f5;
+}
+
+.pa-field-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+  padding: 8rpx 10rpx;
+  border-radius: 12rpx;
+}
+
+.pa-field-row--override,
+.pa-session-row.pa-field-row--override {
+  background: #fffbeb;
+  box-shadow: inset 3rpx 0 0 #f59e0b;
+}
+
+.pa-field-label {
+  flex-shrink: 0;
+  width: 190rpx;
+  font-size: 19rpx;
+  font-weight: 700;
+  color: #71717a;
+  line-height: 1.5;
+}
+
+.pa-field-value {
+  flex: 1;
+  min-width: 0;
+  font-size: 21rpx;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #27272a;
+  word-break: break-word;
+}
+
+.pa-badge-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 8rpx 10rpx;
+}
+
+.pa-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+
+.pa-badge {
+  padding: 5rpx 12rpx;
+  border-radius: 999rpx;
+  background: #f4f4f5;
+  border: 1rpx solid #e4e4e7;
+  font-size: 18rpx;
+  font-weight: 700;
+  color: #3f3f46;
+}
+
+.pa-badge--override {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.pa-inline-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+
+.pa-feature-badge {
+  padding: 5rpx 12rpx;
+  border-radius: 8rpx;
+  background: #ecfdf3;
+  border: 1rpx solid #bbf7d0;
+  font-size: 17rpx;
+  font-weight: 800;
+  color: #067647;
+}
+
+.pa-feature-badge--soft {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+  color: #5b4bd6;
+}
+
+.pa-section-title {
+  display: block;
+  font-size: 19rpx;
+  font-weight: 800;
+  letter-spacing: 0.6rpx;
+  text-transform: uppercase;
+  color: #71717a;
+}
+
+.pa-question-block,
+.pa-session-block,
+.pa-volunteer-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+  margin-top: 6rpx;
+}
+
+.pa-question-row {
+  padding: 12rpx 14rpx;
+  border-radius: 14rpx;
+  background: #fafafa;
+  border: 1rpx solid #f0f0f2;
+}
+
+.pa-question-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10rpx;
+}
+
+.pa-question-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 21rpx;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #27272a;
+  word-break: break-word;
+}
+
+.pa-question-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4rpx;
+  flex-shrink: 0;
+  font-size: 17rpx;
+  color: #71717a;
+}
+
+.pa-required {
+  padding: 2rpx 8rpx;
+  border-radius: 6rpx;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 15rpx;
+  font-weight: 800;
+}
+
+.pa-option-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6rpx;
+  margin-top: 8rpx;
+}
+
+.pa-option-chip {
+  padding: 3rpx 10rpx;
+  border-radius: 999rpx;
+  background: #ffffff;
+  border: 1rpx solid #e4e4e7;
+  font-size: 17rpx;
+  color: #52525b;
+}
+
+.pa-session-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+  padding: 10rpx;
+  border-radius: 14rpx;
+  background: #fafafa;
+}
+
+.pa-session-index {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38rpx;
+  height: 38rpx;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #ede9fe;
+  color: #5b4bd6;
+  font-size: 18rpx;
+  font-weight: 800;
+}
+
+.pa-session-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3rpx;
+  min-width: 0;
+}
+
+.pa-session-date {
+  font-size: 21rpx;
+  font-weight: 800;
+  color: #27272a;
+}
+
+.pa-session-meta {
+  font-size: 19rpx;
+  line-height: 1.45;
+  color: #52525b;
+  word-break: break-word;
+}
+
+.pa-window-card {
+  padding: 14rpx 16rpx;
+  border-radius: 16rpx;
+  background: #f8fafc;
+  border: 1rpx solid #e2e8f0;
+}
+
+.pa-window-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10rpx;
+}
+
+.pa-mode-badge {
+  padding: 5rpx 12rpx;
+  border-radius: 8rpx;
+  font-size: 17rpx;
+  font-weight: 800;
+}
+
+.pa-mode-badge--volunteer {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.pa-mode-badge--static {
+  background: #f4f4f5;
+  color: #3f3f46;
+}
+
+.pa-mode-badge--other {
+  background: #f4f4f5;
+  color: #3f3f46;
+}
+
+.pa-window-time {
+  font-size: 21rpx;
+  font-weight: 800;
+  color: #18181b;
+  text-align: right;
+}
+
+.pa-window-context {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 19rpx;
+  color: #52525b;
+}
+
+.pa-volunteer-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10rpx;
+  padding: 10rpx 12rpx;
+  border-radius: 12rpx;
+  background: #ffffff;
+  border: 1rpx solid #efeff1;
+}
+
+.pa-volunteer-dot {
+  width: 10rpx;
+  height: 10rpx;
+  margin-top: 10rpx;
+  border-radius: 50%;
+  background: #6d5bd0;
+  flex-shrink: 0;
+}
+
+.pa-volunteer-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 21rpx;
+  font-weight: 700;
+  line-height: 1.45;
+  color: #27272a;
+  word-break: break-word;
+}
+
+.pa-action-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  margin-top: 14rpx;
+  padding-top: 14rpx;
+  border-top: 1rpx solid #f4f4f5;
+}
+
+.pa-action-title {
+  font-size: 21rpx;
+  font-weight: 800;
+  color: #27272a;
+}
+
+.pa-callout {
+  margin-top: 16rpx;
+  padding: 14rpx 16rpx;
+  border-radius: 16rpx;
+  background: #fffbeb;
+  border: 1rpx solid #fde68a;
+}
+
+.pa-callout-title {
+  display: block;
+  margin-bottom: 4rpx;
+  font-size: 19rpx;
+  font-weight: 800;
+  color: #92400e;
+}
+
+.pa-callout-title--warn {
+  margin-top: 10rpx;
+}
+
+.pa-state-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10rpx;
+  margin-top: 14rpx;
+  padding: 14rpx 16rpx;
+  border-radius: 16rpx;
+  background: #fafafa;
+  border: 1rpx solid #efeff1;
+}
+
+.pa-state-note--danger {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.pa-state-text {
+  flex: 1;
+  font-size: 21rpx;
+  line-height: 1.48;
+  color: #52525b;
+  word-break: break-word;
+}
+
+.pa-state-note--danger .pa-state-text {
+  color: #b42318;
+  font-weight: 600;
+}
+
+.pa-executed {
+  margin-top: 14rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.pa-executed-summary {
+  font-size: 22rpx;
+  line-height: 1.48;
+  font-weight: 600;
+  color: #3f3f46;
+  word-break: break-word;
+}
+
+.pa-deeplink-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+
+.pa-deeplink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 12rpx 20rpx;
+  border-radius: 999rpx;
+  background: linear-gradient(135deg, #5b4bd6 0%, #7c6cf0 100%);
+  color: #ffffff;
+  font-size: 20rpx;
+  font-weight: 800;
+  box-shadow: 0 8rpx 18rpx rgba(91, 75, 214, 0.24);
+}
+
+.pa-deeplink--secondary {
+  background: #ffffff;
+  color: #5b4bd6;
+  border: 1rpx solid #ddd6fe;
+  box-shadow: none;
+}
+
+.pa-inline-error {
+  margin-top: 12rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 14rpx;
+  background: #fef2f2;
+  border: 1rpx solid #fecaca;
+  font-size: 20rpx;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #b42318;
+  word-break: break-word;
+  box-sizing: border-box;
+}
+
+.pa-button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 18rpx;
+}
+
+.pa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  min-height: 76rpx;
+  padding: 0 24rpx;
+  border-radius: 20rpx;
+  font-size: 22rpx;
+  font-weight: 800;
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  text-align: center;
+}
+
+.pa-btn--primary {
+  background: linear-gradient(135deg, #5b4bd6 0%, #7c6cf0 100%);
+  color: #ffffff;
+  box-shadow: 0 10rpx 20rpx rgba(91, 75, 214, 0.24);
+}
+
+.pa-btn--secondary {
+  background: #ffffff;
+  color: #4c1d95;
+  border: 1rpx solid #d8d2f5;
+}
+
+.pa-btn--ghost {
+  flex: 0 0 auto;
+  background: #f4f4f5;
+  color: #52525b;
+  padding: 0 22rpx;
+}
+
+.pa-btn--emphasis {
+  outline: 2rpx solid rgba(91, 75, 214, 0.18);
+}
+
+.pa-btn--locked {
+  opacity: 0.5;
+}
+
+.pa-btn-spinner {
+  width: 22rpx;
+  height: 22rpx;
+  border-radius: 50%;
+  border: 3rpx solid rgba(255, 255, 255, 0.45);
+  border-top-color: #ffffff;
+  animation: pa-spin 0.8s linear infinite;
+}
+
+.pa-lock-note {
+  display: block;
+  min-height: 22rpx;
+  margin-top: 8rpx;
+  font-size: 18rpx;
+  color: #71717a;
+}
+
+.pa-suggestion-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 14rpx;
+}
+
+.pa-suggestion-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 8rpx 14rpx;
+  border-radius: 999rpx;
+  background: #f5f3ff;
+  border: 1rpx solid #e4ddff;
+  font-size: 19rpx;
+  font-weight: 700;
+  color: #5b4bd6;
+}
+
+.pa-mini-spinner {
+  width: 20rpx;
+  height: 20rpx;
+  border-radius: 50%;
+  border: 3rpx solid rgba(67, 56, 202, 0.25);
+  border-top-color: #4338ca;
+  animation: pa-spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+.pa-mini-spinner--dark {
+  border-color: #d4d4d8;
+  border-top-color: #5b4bd6;
+}
+
+@keyframes pa-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+</style>

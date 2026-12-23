@@ -6,6 +6,8 @@
  * whether it is backed by the scripted demo or the live API.
  */
 
+import type { ProposalDecisionRequest, ProposalDetailResponse } from './chat.models';
+
 export type ChatDataSource = 'mock' | 'api';
 
 /** The identity the demo is currently browsing as. */
@@ -127,8 +129,57 @@ export interface ChatMessage {
     replyToId?: string;
     mentions: string[];
     assistant?: AssistantReply;
+    personalAssistant?: PersonalAssistantMessage;
     /** Set while the mocked engine is composing this message. */
     pending?: boolean;
+}
+
+export interface PersonalReportMetric {
+    label: string;
+    value: string;
+}
+
+export type PersonalAssistantMessage =
+    | {
+          kind: 'proposal';
+          headline: string;
+          body: string;
+          proposalId: string;
+          revision: number;
+          proposalKind: string;
+          summary: string;
+          suggestions: AssistantSuggestion[];
+      }
+    | {
+          kind: 'report';
+          headline: string;
+          body: string;
+          reportType: string;
+          metrics: PersonalReportMetric[];
+          activityId?: number;
+          suggestions: AssistantSuggestion[];
+      }
+    | {
+          kind: 'reply';
+          headline: string;
+          body: string;
+          activityId?: number;
+          proposalId?: string;
+          suggestions: AssistantSuggestion[];
+      };
+
+export interface PersonalAssistantDmInfo {
+    eligible: boolean;
+    conversationId: string | null;
+    agentSub: string | null;
+    assistantName: string | null;
+    defaultTimezone: string;
+    organizations: Array<{
+        orgId: number;
+        name: string;
+        role: 'PRESIDENT';
+        isActing: boolean;
+    }>;
 }
 
 export interface MessagePreview {
@@ -158,6 +209,8 @@ export interface ChatConversation {
     peerId: string | null;
     /** Open escalations waiting on this viewer, leaders only. */
     openQuestionCount: number;
+    /** The organizer's private V2 Personal Assistant DM. */
+    isPersonalAssistant?: boolean;
 }
 
 /** A viewer's own, private status for a covered activity. */
@@ -461,6 +514,12 @@ export interface ChatRepository {
     listLeaderNotifications(): Promise<LeaderNotification[]>;
     dismissLeaderNotification(notificationId: string): Promise<void>;
     draftReply(conversationId: string, messageId: string): Promise<DraftReply>;
+    openPersonalAssistantDm(): Promise<PersonalAssistantDmInfo>;
+    getProposal(proposalId: string): Promise<ProposalDetailResponse | null>;
+    decideProposal(
+        proposalId: string,
+        input: ProposalDecisionRequest,
+    ): Promise<ProposalDetailResponse>;
     openActivityGroup(activityId: number): Promise<ChatConversation | null>;
     getActivityGroupPreview(activityId: number): Promise<ActivityGroupPreview | null>;
     createGroupForActivity(

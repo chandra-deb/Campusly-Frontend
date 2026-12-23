@@ -98,6 +98,10 @@ export const MESSAGING_ENDPOINTS = {
     ASSISTANT_ELIGIBLE_ACTIVITIES: '/messaging/assistant/eligible-activities',
     ASSISTANT_LED_GROUPS: '/messaging/assistant/led-groups',
     ASSISTANT_DRAFT_REPLY: '/messaging/assistant/draft-reply',
+    PERSONAL_DM: '/messaging/assistant/personal-dm',
+    PROPOSAL_DETAIL: (id: string) => `/messaging/assistant/proposals/${id}`,
+    PROPOSAL_DECISIONS: (id: string) =>
+        `/messaging/assistant/proposals/${id}/decisions`,
     GROUP_ASSISTANT_ENABLE: (cid: string) =>
         `/messaging/groups/${encodeURIComponent(cid)}/assistant/enable`,
     GROUP_ACTIVITIES: (cid: string) =>

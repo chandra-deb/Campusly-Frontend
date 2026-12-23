@@ -10,13 +10,31 @@ import type {
     PersonalStatusKind,
     ViewerActivityStatus,
 } from '../../models/chat.types';
+import type { ProposalDetailResponse } from '../../models/chat.models';
 
-export const DEMO_STATE_VERSION = 5;
+export const DEMO_STATE_VERSION = 6;
+
+export const PERSONAL_ASSISTANT_CONVERSATION_ID = 'dm-personal-assistant';
+export const PERSONAL_ASSISTANT_AGENT_ID = 'pa-u-lin';
+export const PERSONAL_ASSISTANT_AGENT_NAME = 'Campusly Assistant';
+export const PERSONAL_ASSISTANT_ORGANIZATION = {
+    orgId: 12,
+    name: 'CESS',
+    role: 'PRESIDENT' as const,
+    isActing: false,
+};
 
 export interface DirectChat {
     id: string;
     participantIds: string[];
     createdAt: string;
+    isPersonalAssistant?: boolean;
+}
+
+export interface PersonalAssistantMockState {
+    activeProposalId: string | null;
+    pendingDisambiguation: { originalText: string } | null;
+    nextProposalSuffix: number;
 }
 
 export interface MockChatState {
@@ -33,6 +51,9 @@ export interface MockChatState {
     pendingChoices: Record<string, string>;
     /** conversationId -> userId -> ISO time the user last opened it. */
     readMarkers: Record<string, Record<string, string>>;
+    /** Personal Assistant V2 proposal snapshots keyed by proposal_id. */
+    proposals: Record<string, ProposalDetailResponse>;
+    personalAssistant: PersonalAssistantMockState;
 }
 
 export const DEMO_USERS: Record<string, ChatUser> = {
@@ -58,6 +79,12 @@ export const DEMO_USERS: Record<string, ChatUser> = {
         id: 'agent-assistant',
         name: 'Assistant',
         headline: 'Group assistant',
+        isAgent: true,
+    },
+    [PERSONAL_ASSISTANT_AGENT_ID]: {
+        id: PERSONAL_ASSISTANT_AGENT_ID,
+        name: PERSONAL_ASSISTANT_AGENT_NAME,
+        headline: 'Personal Assistant',
         isAgent: true,
     },
 };
@@ -305,6 +332,12 @@ function seedDirectChats(now: Date): Record<string, DirectChat> {
             id: 'dm-lin-ayesha',
             participantIds: ['u-lin', 'u-ayesha'],
             createdAt: dayAt(now, 4, 9, 0),
+        },
+        [PERSONAL_ASSISTANT_CONVERSATION_ID]: {
+            id: PERSONAL_ASSISTANT_CONVERSATION_ID,
+            participantIds: ['u-lin', PERSONAL_ASSISTANT_AGENT_ID],
+            createdAt: dayAt(now, 6, 9, 0),
+            isPersonalAssistant: true,
         },
     };
 }
@@ -968,6 +1001,209 @@ export function personalStatusFor(userId: string, activityId: number): ViewerAct
     };
 }
 
+function isoOffset(now: Date, deltaMs: number): string {
+    return new Date(now.getTime() + deltaMs).toISOString();
+}
+
+function utcDatePlusDays(now: Date, days: number): string {
+    const date = new Date(now.getTime() + days * 86_400_000);
+    const month = `${date.getUTCMonth() + 1}`.padStart(2, '0');
+    const day = `${date.getUTCDate()}`.padStart(2, '0');
+    return `${date.getUTCFullYear()}-${month}-${day}`;
+}
+
+function proposalFixture(
+    now: Date,
+    input: Partial<ProposalDetailResponse> &
+        Pick<ProposalDetailResponse, 'proposal_id' | 'revision' | 'status' | 'kind' | 'title' | 'summary' | 'actions'>,
+): ProposalDetailResponse {
+    const created = input.created_at ?? isoOffset(now, -3_600_000);
+    return {
+        proposal_id: input.proposal_id,
+        conversation_id: PERSONAL_ASSISTANT_CONVERSATION_ID,
+        org_id: PERSONAL_ASSISTANT_ORGANIZATION.orgId,
+        org_name: PERSONAL_ASSISTANT_ORGANIZATION.name,
+        revision: input.revision,
+        status: input.status,
+        kind: input.kind,
+        title: input.title,
+        summary: input.summary,
+        cloned_from: input.cloned_from ?? null,
+        changes_from_previous: input.changes_from_previous ?? [],
+        allowed_variants: input.allowed_variants ?? ['execute'],
+        preferred_variant: input.preferred_variant ?? 'execute',
+        publish_blockers: input.publish_blockers ?? [],
+        warnings: input.warnings ?? [],
+        expires_at: input.expires_at ?? isoOffset(now, 24 * 3_600_000),
+        created_at: created,
+        updated_at: input.updated_at ?? created,
+        actions: input.actions,
+        decision: input.decision ?? null,
+        execution_result: input.execution_result ?? null,
+        error: input.error ?? null,
+    };
+}
+
+function seedProposals(now: Date): Record<string, ProposalDetailResponse> {
+    const futureSessionDate = utcDatePlusDays(now, 5);
+    const futureSession = {
+        session_date: futureSessionDate,
+        start_time: `${futureSessionDate}T06:00:00Z`,
+        end_time: `${futureSessionDate}T08:00:00Z`,
+        location: 'AI Lab 204',
+    };
+    const fixtures: ProposalDetailResponse[] = [
+        proposalFixture(now, {
+            proposal_id: 'mock-prop-superseded',
+            revision: 2,
+            status: 'superseded',
+            kind: 'create_activity_bundle',
+            title: 'Create AI Seminar',
+            summary: '1 session · AI Lab 204 · 50 seats',
+            changes_from_previous: ['Max participants: 40 → 50'],
+            allowed_variants: ['publish', 'draft'],
+            preferred_variant: 'publish',
+            actions: [
+                {
+                    type: 'create_activity_bundle',
+                    title: 'AI Seminar',
+                    activity_type: 'SEMINAR',
+                    category: 'Technology',
+                    entry_mode: 'REGISTERED',
+                    description: 'An introductory seminar on applied AI.',
+                    max_participants: 50,
+                    has_waitlist: false,
+                    priority_departments: ['CST', 'AI'],
+                    priority_academic_levels: [],
+                    questionnaire_questions: [],
+                    reviewer_emails: [],
+                    create_group: true,
+                    sessions: [futureSession],
+                },
+            ],
+        }),
+        proposalFixture(now, {
+            proposal_id: 'mock-prop-cancelled',
+            revision: 1,
+            status: 'cancelled',
+            kind: 'update_activity',
+            title: 'Update Python Workshop',
+            summary: 'Change title and capacity',
+            actions: [
+                {
+                    type: 'update_activity',
+                    activity_id: 101,
+                    expected_version: 'act-9f1a2b3c4d5e6f70',
+                    patch: { title: 'Python Workshop 2026', max_participants: 80 },
+                },
+            ],
+            decision: {
+                decision: 'cancel',
+                variant: null,
+                decided_at: isoOffset(now, -600_000),
+            },
+        }),
+        proposalFixture(now, {
+            proposal_id: 'mock-prop-expired',
+            revision: 1,
+            status: 'expired',
+            kind: 'create_activity_bundle',
+            title: 'Create Robotics Workshop',
+            summary: '1 session · Engineering Hall B201 · 30 seats',
+            allowed_variants: ['publish', 'draft'],
+            preferred_variant: 'publish',
+            expires_at: isoOffset(now, -3_600_000),
+            created_at: isoOffset(now, -25 * 3_600_000),
+            updated_at: isoOffset(now, -25 * 3_600_000),
+            actions: [
+                {
+                    type: 'create_activity_bundle',
+                    title: 'Robotics Workshop',
+                    activity_type: 'WORKSHOP',
+                    category: 'Engineering',
+                    entry_mode: 'REGISTERED',
+                    max_participants: 30,
+                    has_waitlist: false,
+                    questionnaire_questions: [],
+                    reviewer_emails: [],
+                    create_group: true,
+                    sessions: [],
+                },
+            ],
+        }),
+        proposalFixture(now, {
+            proposal_id: 'mock-prop-failed',
+            revision: 1,
+            status: 'failed',
+            kind: 'update_activity',
+            title: 'Edit Code Sprint 2026',
+            summary: 'Raise capacity to 120 seats',
+            actions: [
+                {
+                    type: 'update_activity',
+                    activity_id: 101,
+                    expected_version: 'act-9f1a2b3c4d5e6f70',
+                    patch: { max_participants: 120 },
+                },
+            ],
+            error: {
+                code: 'stale_activity',
+                message: 'Activity changed since this proposal was drafted. Ask the assistant to re-check.',
+            },
+        }),
+        proposalFixture(now, {
+            proposal_id: 'mock-prop-draft-only',
+            revision: 1,
+            status: 'pending_approval',
+            kind: 'create_activity_bundle',
+            title: 'Create Design Thinking Workshop',
+            summary: 'Draft · 50 seats · add a session before publishing',
+            allowed_variants: ['draft'],
+            preferred_variant: 'draft',
+            publish_blockers: ['Add at least one session to publish this activity'],
+            warnings: ['No sessions yet — students will not see a date or venue.'],
+            actions: [
+                {
+                    type: 'create_activity_bundle',
+                    title: 'Design Thinking Workshop',
+                    activity_type: 'WORKSHOP',
+                    category: 'Design',
+                    entry_mode: 'REGISTERED',
+                    description: 'Hands-on design thinking session.',
+                    max_participants: 50,
+                    has_waitlist: false,
+                    questionnaire_questions: [],
+                    reviewer_emails: [],
+                    create_group: true,
+                    sessions: [],
+                },
+            ],
+        }),
+        proposalFixture(now, {
+            proposal_id: 'mock-prop-forbidden',
+            revision: 1,
+            status: 'pending_approval',
+            kind: 'extend_attendance_window',
+            title: 'Extend Attendance Window',
+            summary: 'Extend Window 1 by 15 minutes',
+            actions: [
+                {
+                    type: 'extend_attendance_window',
+                    activity_id: 101,
+                    window_id: 701,
+                    additional_minutes: 15,
+                    activity_title: 'Code Sprint 2026',
+                },
+            ],
+        }),
+    ];
+    const out: Record<string, ProposalDetailResponse> = {};
+    for (const fixture of fixtures) {
+        out[fixture.proposal_id] = fixture;
+    }
+    return out;
+}
+
 export function createSeedState(now = new Date()): MockChatState {
     const iso = now.toISOString();
     return {
@@ -982,6 +1218,12 @@ export function createSeedState(now = new Date()): MockChatState {
         dismissedNotificationIds: [],
         pendingChoices: {},
         readMarkers: seedReadMarkers(now),
+        proposals: seedProposals(now),
+        personalAssistant: {
+            activeProposalId: null,
+            pendingDisambiguation: null,
+            nextProposalSuffix: 1,
+        },
     };
 }
 

@@ -6,8 +6,14 @@ import type {
     ConflictDetails,
     KnowledgeItem,
     OpenQuestion,
+    PersonalAssistantMessage,
 } from '../../models/chat.types';
+import type { ProposalDetailResponse, ProposalVariant } from '../../models/chat.models';
 import { formatShortDate } from '../../utils/chat-time';
+import {
+    PERSONAL_ASSISTANT_CONVERSATION_ID,
+    PERSONAL_ASSISTANT_ORGANIZATION,
+} from './seed';
 
 export interface AssistantContext {
     group: ChatGroup;
@@ -779,5 +785,656 @@ export function readLeaderStatement(
         answersQuestionIds,
         resolvesKnowledgeIds,
         resolvesConflictIds,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// V2 Personal Assistant DM scenarios (mock mode)
+// ---------------------------------------------------------------------------
+
+export interface MockVolunteerStudent {
+    studentId: number;
+    universityId: string;
+    name: string;
+    department: string;
+    year: number;
+}
+
+export const MOCK_VOLUNTEER_STUDENTS: Record<
+    'rahimAhmed' | 'rahimKhan' | 'sara' | 'karim',
+    MockVolunteerStudent
+> = {
+    rahimAhmed: {
+        studentId: 88,
+        universityId: 'STU-2023-0012',
+        name: 'Rahim Ahmed',
+        department: 'CST',
+        year: 3,
+    },
+    rahimKhan: {
+        studentId: 89,
+        universityId: 'STU-2022-0104',
+        name: 'Rahim Khan',
+        department: 'AI',
+        year: 4,
+    },
+    sara: {
+        studentId: 90,
+        universityId: 'STU-2023-0041',
+        name: 'Sara Khan',
+        department: 'CST',
+        year: 3,
+    },
+    karim: {
+        studentId: 91,
+        universityId: 'STU-2024-0007',
+        name: 'Karim Hossain',
+        department: 'EIE',
+        year: 2,
+    },
+};
+
+export const MOCK_RAHIM_CHIPS: AssistantSuggestion[] = [
+    {
+        label: 'Rahim Ahmed · STU-2023-0012 · CST',
+        message: 'Use Rahim Ahmed (STU-2023-0012)',
+    },
+    {
+        label: 'Rahim Khan · STU-2022-0104 · AI',
+        message: 'Use Rahim Khan (STU-2022-0104)',
+    },
+];
+
+const SHANGHAI_OFFSET_MS = 8 * 3_600_000;
+const PERSONAL_MONTHS = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+];
+
+function shanghaiDateParts(now: Date, addDays: number): { year: number; month: number; day: number } {
+    const shifted = new Date(now.getTime() + SHANGHAI_OFFSET_MS + addDays * 86_400_000);
+    return {
+        year: shifted.getUTCFullYear(),
+        month: shifted.getUTCMonth() + 1,
+        day: shifted.getUTCDate(),
+    };
+}
+
+function shanghaiDateString(now: Date, addDays: number): string {
+    const { year, month, day } = shanghaiDateParts(now, addDays);
+    return `${year}-${`${month}`.padStart(2, '0')}-${`${day}`.padStart(2, '0')}`;
+}
+
+function nextWeekdayDate(now: Date, weekday: number): string {
+    const shifted = new Date(now.getTime() + SHANGHAI_OFFSET_MS);
+    const current = shifted.getUTCDay();
+    const delta = (weekday - current + 7) % 7 || 7;
+    return shanghaiDateString(now, delta);
+}
+
+function shanghaiUtcIso(dateStr: string, hour: number, minute = 0, second = 0): string {
+    const parts = dateStr.split('-').map((part) => Number(part));
+    const year = parts[0] ?? 2026;
+    const month = parts[1] ?? 1;
+    const day = parts[2] ?? 1;
+    return new Date(
+        Date.UTC(year, month - 1, day, hour - 8, minute, second, 0),
+    ).toISOString();
+}
+
+function dateLabelFromIsoDate(dateStr: string): string {
+    const parts = dateStr.split('-').map((part) => Number(part));
+    const month = parts[1] ?? 1;
+    const day = parts[2] ?? 1;
+    return `${day} ${PERSONAL_MONTHS[month - 1] ?? 'Jan'}`;
+}
+
+function formatShanghaiHHMM(iso: string): string {
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return '';
+    const shifted = new Date(ms + SHANGHAI_OFFSET_MS);
+    return `${`${shifted.getUTCHours()}`.padStart(2, '0')}:${`${shifted.getUTCMinutes()}`.padStart(2, '0')}`;
+}
+
+function formatShanghaiTime12(iso: string): string {
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return '';
+    const shifted = new Date(ms + SHANGHAI_OFFSET_MS);
+    const rawHours = shifted.getUTCHours();
+    const suffix = rawHours >= 12 ? 'PM' : 'AM';
+    const hours = rawHours % 12 || 12;
+    const minutes = `${shifted.getUTCMinutes()}`.padStart(2, '0');
+    return `${hours}:${minutes} ${suffix}`;
+}
+
+function baseProposal(
+    now: Date,
+    input: Partial<ProposalDetailResponse> &
+        Pick<ProposalDetailResponse, 'proposal_id' | 'revision' | 'status' | 'kind' | 'title' | 'summary' | 'actions'>,
+): ProposalDetailResponse {
+    const created = input.created_at ?? now.toISOString();
+    return {
+        proposal_id: input.proposal_id,
+        conversation_id: PERSONAL_ASSISTANT_CONVERSATION_ID,
+        org_id: PERSONAL_ASSISTANT_ORGANIZATION.orgId,
+        org_name: PERSONAL_ASSISTANT_ORGANIZATION.name,
+        revision: input.revision,
+        status: input.status,
+        kind: input.kind,
+        title: input.title,
+        summary: input.summary,
+        cloned_from: input.cloned_from ?? null,
+        changes_from_previous: input.changes_from_previous ?? [],
+        allowed_variants: input.allowed_variants ?? ['execute'],
+        preferred_variant: input.preferred_variant ?? 'execute',
+        publish_blockers: input.publish_blockers ?? [],
+        warnings: input.warnings ?? [],
+        expires_at:
+            input.expires_at ?? new Date(now.getTime() + 24 * 3_600_000).toISOString(),
+        created_at: created,
+        updated_at: input.updated_at ?? created,
+        actions: input.actions,
+        decision: input.decision ?? null,
+        execution_result: input.execution_result ?? null,
+        error: input.error ?? null,
+    };
+}
+
+export function buildPersonalWorkshopProposal(
+    now: Date,
+    proposalId = 'mock-prop-create-1',
+): ProposalDetailResponse {
+    const sessionDate = shanghaiDateString(now, 3);
+    const closeDate = shanghaiDateString(now, 2);
+    const start = shanghaiUtcIso(sessionDate, 14, 0);
+    const end = shanghaiUtcIso(sessionDate, 17, 0);
+    const registrationClose = shanghaiUtcIso(closeDate, 23, 59, 59);
+    const dateLabel = dateLabelFromIsoDate(sessionDate);
+    return baseProposal(now, {
+        proposal_id: proposalId,
+        revision: 1,
+        status: 'pending_approval',
+        kind: 'create_activity_bundle',
+        title: 'Create Python Workshop',
+        summary: `1 session · ${dateLabel} · 2:00 PM–5:00 PM · Engineering Hall B201 · 60 seats + waitlist`,
+        allowed_variants: ['publish', 'draft'],
+        preferred_variant: 'draft',
+        changes_from_previous: [],
+        actions: [
+            {
+                type: 'create_activity_bundle',
+                title: 'Python Workshop',
+                activity_type: 'WORKSHOP',
+                category: 'Technology',
+                entry_mode: 'REGISTERED',
+                description: 'Hands-on Python 3.12 workshop for campus builders.',
+                max_participants: 60,
+                has_waitlist: true,
+                waitlist_max: 20,
+                registration_open: now.toISOString(),
+                registration_close: registrationClose,
+                priority_departments: ['CST', 'AI'],
+                priority_academic_levels: ['BACHELOR'],
+                required_platform_for_competition: null,
+                requires_approval: false,
+                reviewer_emails: [],
+                questionnaire_questions: [],
+                questionnaire_schema: { questions: [] },
+                create_group: true,
+                overridden_fields: [],
+                sessions: [
+                    {
+                        session_date: sessionDate,
+                        start_time: start,
+                        end_time: end,
+                        location: 'Engineering Hall B201',
+                    },
+                ],
+            },
+        ],
+    });
+}
+
+function parseSeatCount(text: string): number | null {
+    const match =
+        /(?:seats?|capacity|participants|max(?:imum)?)\D{0,24}(\d{1,4})|(\d{1,4})\s*(?:seats?|participants)/i.exec(
+            text,
+        );
+    if (!match) return null;
+    const raw = Number(match[1] ?? match[2]);
+    return Number.isSafeInteger(raw) && raw > 0 ? raw : null;
+}
+
+function parseRequestedStartHour(text: string): { hour: number; minute: number } | null {
+    const match =
+        /(?:move|shift|start|set|change)[^0-9]{0,24}(?:to\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(
+            text,
+        );
+    if (!match) return null;
+    let hour = Number(match[1]);
+    const minute = Number(match[2] ?? '0');
+    const meridiem = (match[3] ?? '').toLowerCase();
+    if (!Number.isFinite(hour) || hour > 23 || !Number.isFinite(minute) || minute > 59) {
+        return null;
+    }
+    if (meridiem === 'pm' && hour < 12) hour += 12;
+    if (meridiem === 'am' && hour === 12) hour = 0;
+    if (!meridiem && hour <= 7) hour += 12;
+    return { hour, minute };
+}
+
+export function isPersonalAssistantTweakPrompt(text: string): boolean {
+    const normalized = text.trim();
+    if (!normalized) return false;
+    if (/\b(change|set|update)\b[^.!?]{0,40}\b(seats?|capacity|participants|max)\b/i.test(normalized)) {
+        return true;
+    }
+    if (/\b(add|insert|include)\b[^.!?]{0,30}\bquestions?\b/i.test(normalized)) {
+        return true;
+    }
+    if (
+        /\b(move|shift|change|set)\b[^.!?]{0,24}\b(?:to\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/i.test(
+            normalized,
+        )
+    ) {
+        return true;
+    }
+    return false;
+}
+
+export function buildPersonalWorkshopRevision(
+    now: Date,
+    base: ProposalDetailResponse,
+    tweakText: string,
+): ProposalDetailResponse {
+    const baseAction = (base.actions[0] ?? {}) as Record<string, unknown>;
+    const action: Record<string, unknown> = JSON.parse(JSON.stringify(baseAction));
+    const changes: string[] = [];
+
+    const oldMax = Number(action.max_participants);
+    const requestedSeats = parseSeatCount(tweakText);
+    if (requestedSeats !== null && requestedSeats !== oldMax) {
+        action.max_participants = requestedSeats;
+        changes.push(`Max participants: ${oldMax} → ${requestedSeats}`);
+    }
+
+    const sessions = Array.isArray(action.sessions)
+        ? (action.sessions as Array<Record<string, unknown>>)
+        : [];
+    const firstSession = sessions[0];
+    let start = typeof firstSession?.start_time === 'string' ? firstSession.start_time : '';
+    let end = typeof firstSession?.end_time === 'string' ? firstSession.end_time : '';
+    const requestedTime = parseRequestedStartHour(tweakText);
+    if (requestedTime && firstSession && typeof firstSession.session_date === 'string') {
+        const oldStart = start;
+        const oldEnd = end;
+        const oldDuration = Math.max(
+            30 * 60_000,
+            (Date.parse(oldEnd) || 0) - (Date.parse(oldStart) || 0),
+        );
+        const nextStart = shanghaiUtcIso(
+            firstSession.session_date,
+            requestedTime.hour,
+            requestedTime.minute,
+        );
+        const nextEnd = new Date(Date.parse(nextStart) + oldDuration).toISOString();
+        firstSession.start_time = nextStart;
+        firstSession.end_time = nextEnd;
+        start = nextStart;
+        end = nextEnd;
+        if (nextStart !== oldStart) {
+            changes.push(
+                `Session 1 start time: ${formatShanghaiHHMM(oldStart)} → ${formatShanghaiHHMM(nextStart)}`,
+            );
+        }
+    }
+
+    const existingQuestions: Array<Record<string, unknown>> = Array.isArray(
+        action.questionnaire_questions,
+    )
+        ? [...(action.questionnaire_questions as Array<Record<string, unknown>>)]
+        : Array.isArray((action.questionnaire_schema as Record<string, unknown> | undefined)?.questions)
+          ? [
+                ...(((action.questionnaire_schema as Record<string, unknown>).questions ??
+                    []) as Array<Record<string, unknown>>),
+            ]
+          : [];
+    const questions = existingQuestions;
+    if (!questions.some((question) => question.id === 'q1')) {
+        const firstQuestion = {
+            id: 'q1',
+            type: 'text',
+            label: 'Why do you want to join this workshop?',
+            required: true,
+            max_length: 500,
+            options: null,
+            min: null,
+            max: null,
+        };
+        questions.push(firstQuestion);
+        changes.push(`Added question: ${firstQuestion.label} (text, required)`);
+    }
+    if (
+        /\bquestions\b/i.test(tweakText) &&
+        !questions.some((question) => question.id === 'q2')
+    ) {
+        const secondQuestion = {
+            id: 'q2',
+            type: 'single_choice',
+            label: 'Which track are you interested in?',
+            required: false,
+            max_length: null,
+            options: ['Web', 'AI', 'Systems'],
+            min: null,
+            max: null,
+        };
+        questions.push(secondQuestion);
+        changes.push(`Added question: ${secondQuestion.label} (single_choice, optional)`);
+    }
+    action.questionnaire_questions = questions;
+    action.questionnaire_schema = { questions };
+
+    if (changes.length === 0) {
+        changes.push('Updated workshop details');
+    }
+
+    const nextMax = Number(action.max_participants);
+    const location =
+        typeof firstSession?.location === 'string' && firstSession.location.trim()
+            ? firstSession.location.trim()
+            : 'Engineering Hall B201';
+    const dateLabel =
+        typeof firstSession?.session_date === 'string'
+            ? dateLabelFromIsoDate(firstSession.session_date)
+            : 'Date to be announced';
+    const hasWaitlist = action.has_waitlist === true;
+    const summary = `1 session · ${dateLabel} · ${formatShanghaiTime12(start)}–${formatShanghaiTime12(end)} · ${location} · ${nextMax} seats${hasWaitlist ? ' + waitlist' : ''}`;
+
+    return baseProposal(now, {
+        ...base,
+        proposal_id: base.proposal_id,
+        revision: base.revision + 1,
+        status: 'pending_approval',
+        kind: 'create_activity_bundle',
+        title: base.title,
+        summary,
+        changes_from_previous: changes,
+        allowed_variants: ['publish', 'draft'],
+        preferred_variant: 'publish',
+        publish_blockers: [],
+        warnings: [],
+        expires_at: new Date(now.getTime() + 24 * 3_600_000).toISOString(),
+        created_at: base.created_at,
+        updated_at: now.toISOString(),
+        actions: [action],
+        decision: null,
+        execution_result: null,
+        error: null,
+    });
+}
+
+export function isPersonalAssistantClonePrompt(text: string): boolean {
+    return (
+        /\bclone\b/i.test(text) ||
+        /\blike\s+(?:last|the|a|an|my|past|previous|code sprint)\b/i.test(text) ||
+        /\bsimilar to\b/i.test(text)
+    );
+}
+
+export function isPersonalAssistantCreatePrompt(text: string): boolean {
+    return (
+        /\bcreate\b/i.test(text) &&
+        /\b(workshop|activity)\b/i.test(text) &&
+        !/\b(attendance|window|volunteer|volunteers|session)\b/i.test(text)
+    );
+}
+
+export function isPersonalAssistantAttendanceReportPrompt(text: string): boolean {
+    return (
+        (/\battendance\b/i.test(text) &&
+            /\b(report|stats|statistics|today|summary)\b/i.test(text)) ||
+        /\bhow many\b[^?]{0,30}\b(attended|checked in|registered)\b/i.test(text)
+    );
+}
+
+export function isPersonalAssistantSideQuestion(text: string): boolean {
+    return (
+        /\bhow many\b/i.test(text) ||
+        /\bcan (?:people|students|i)?\s*walk[- ]?in\b/i.test(text) ||
+        /\bwalk[- ]?in\b/i.test(text) ||
+        /^\s*(?:what|when|where|who|why|how|is|are|does|do|can)\b/i.test(text) ||
+        text.includes('?')
+    );
+}
+
+export function isPersonalAssistantApproveText(text: string): boolean {
+    return /\b(approve|publish(?: it)?|go ahead|looks good|do it|confirm)\b/i.test(text);
+}
+
+export function mentionsAmbiguousRahim(text: string): boolean {
+    const lower = text.toLowerCase();
+    if (!/\brahim\b/.test(lower)) return false;
+    if (lower.includes('stu-2023-0012') || lower.includes('stu-2022-0104')) return false;
+    if (/\brahim\s+ahmed\b/.test(lower) || /\brahim\s+khan\b/.test(lower)) return false;
+    return true;
+}
+
+export function resolveVolunteerStudent(text: string): MockVolunteerStudent | null {
+    const lower = text.toLowerCase();
+    if (lower.includes('stu-2023-0012') || /\brahim ahmed\b/.test(lower)) {
+        return MOCK_VOLUNTEER_STUDENTS.rahimAhmed;
+    }
+    if (lower.includes('stu-2022-0104') || /\brahim khan\b/.test(lower)) {
+        return MOCK_VOLUNTEER_STUDENTS.rahimKhan;
+    }
+    if (/\bsara\b/.test(lower)) return MOCK_VOLUNTEER_STUDENTS.sara;
+    if (/\bkarim\b/.test(lower)) return MOCK_VOLUNTEER_STUDENTS.karim;
+    return null;
+}
+
+export function collectVolunteerStudents(text: string): MockVolunteerStudent[] {
+    const lower = text.toLowerCase();
+    const out: MockVolunteerStudent[] = [];
+    const push = (student: MockVolunteerStudent) => {
+        if (!out.some((item) => item.studentId === student.studentId)) out.push(student);
+    };
+    if (lower.includes('stu-2023-0012') || /\brahim ahmed\b/.test(lower)) {
+        push(MOCK_VOLUNTEER_STUDENTS.rahimAhmed);
+    }
+    if (lower.includes('stu-2022-0104') || /\brahim khan\b/.test(lower)) {
+        push(MOCK_VOLUNTEER_STUDENTS.rahimKhan);
+    }
+    if (/\bsara\b/.test(lower)) push(MOCK_VOLUNTEER_STUDENTS.sara);
+    if (/\bkarim\b/.test(lower)) push(MOCK_VOLUNTEER_STUDENTS.karim);
+    return out;
+}
+
+export function isPersonalAssistantVolunteerPrompt(text: string): boolean {
+    return /\b(volunteer|volunteers|attendance window|assign)\b/i.test(text);
+}
+
+export function buildPersonalCloneProposal(
+    now: Date,
+    proposalId = 'mock-prop-clone-1',
+): ProposalDetailResponse {
+    const sessionDate = nextWeekdayDate(now, 6);
+    const closeDate = (() => {
+        const parts = sessionDate.split('-').map((part) => Number(part));
+        const date = new Date(Date.UTC(parts[0] ?? 2026, (parts[1] ?? 1) - 1, (parts[2] ?? 1) - 1));
+        return `${date.getUTCFullYear()}-${`${date.getUTCMonth() + 1}`.padStart(2, '0')}-${`${date.getUTCDate()}`.padStart(2, '0')}`;
+    })();
+    const start = shanghaiUtcIso(sessionDate, 10, 0);
+    const end = shanghaiUtcIso(sessionDate, 12, 0);
+    const registrationClose = shanghaiUtcIso(closeDate, 23, 59, 59);
+    const dateLabel = dateLabelFromIsoDate(sessionDate);
+    return baseProposal(now, {
+        proposal_id: proposalId,
+        revision: 1,
+        status: 'pending_approval',
+        kind: 'create_activity_bundle',
+        title: 'Clone Code Sprint 2025',
+        summary: `1 session · ${dateLabel} · 10:00 AM–12:00 PM · Innovation Hall B201 · 120 seats + waitlist`,
+        cloned_from: { activity_id: 101, title: 'Code Sprint 2025' },
+        changes_from_previous: [],
+        allowed_variants: ['publish', 'draft'],
+        preferred_variant: 'publish',
+        actions: [
+            {
+                type: 'create_activity_bundle',
+                title: 'Code Sprint 2026',
+                activity_type: 'COMPETITION',
+                category: 'Technology',
+                entry_mode: 'REGISTERED',
+                description:
+                    'Cloned from Code Sprint 2025 with updated capacity, priority audiences, and a Saturday morning session.',
+                max_participants: 120,
+                has_waitlist: true,
+                waitlist_max: 20,
+                registration_open: now.toISOString(),
+                registration_close: registrationClose,
+                priority_departments: ['CST', 'AI'],
+                priority_academic_levels: ['BACHELOR', 'MASTER'],
+                required_platform_for_competition: 'HACKERRANK',
+                requires_approval: false,
+                reviewer_emails: [],
+                questionnaire_questions: [],
+                questionnaire_schema: { questions: [] },
+                create_group: true,
+                overridden_fields: [
+                    'title',
+                    'max_participants',
+                    'priority_departments',
+                    'priority_academic_levels',
+                    'required_platform_for_competition',
+                    'sessions',
+                ],
+                sessions: [
+                    {
+                        session_date: sessionDate,
+                        start_time: start,
+                        end_time: end,
+                        location: 'Innovation Hall B201',
+                    },
+                ],
+            },
+        ],
+    });
+}
+
+export function buildPersonalAttendanceReport(): Extract<
+    PersonalAssistantMessage,
+    { kind: 'report' }
+> {
+    return {
+        kind: 'report',
+        headline: 'Attendance report',
+        body: 'Code Sprint 2026 · Session 1: 44 of 60 checked in (73%). Window 1 is active until 2:30 PM.',
+        reportType: 'attendance',
+        metrics: [
+            { label: 'Registered', value: '60' },
+            { label: 'Checked in', value: '44 (73%)' },
+            { label: 'Active window', value: 'Window 1 · Volunteer QR' },
+            { label: 'Volunteers on shift', value: '2 / 3' },
+        ],
+        activityId: 101,
+        suggestions: [
+            {
+                label: 'Extend window 15m',
+                message: 'Extend Window 1 for Code Sprint 2026 by 15 minutes',
+            },
+            {
+                label: "Who hasn't checked in?",
+                message: "Show who hasn't checked in for Window 1 of Code Sprint 2026",
+            },
+        ],
+    };
+}
+
+export function buildPersonalRahimDisambiguation(): Extract<
+    PersonalAssistantMessage,
+    { kind: 'reply' }
+> {
+    return {
+        kind: 'reply',
+        headline: 'Which student?',
+        body: 'I found 2 students named Rahim. Tap one to assign as volunteer:',
+        activityId: 101,
+        suggestions: MOCK_RAHIM_CHIPS,
+    };
+}
+
+export function buildPersonalVolunteerBundleProposal(
+    now: Date,
+    students: MockVolunteerStudent[],
+    proposalId = 'mock-prop-volunteer-1',
+): ProposalDetailResponse {
+    const safeStudents = students.length > 0 ? students : [MOCK_VOLUNTEER_STUDENTS.rahimAhmed];
+    const volunteerRows = safeStudents.map((student) => ({
+        student_id: student.studentId,
+        university_id: student.universityId,
+        name: student.name,
+        department: student.department,
+        year: student.year,
+    }));
+    return baseProposal(now, {
+        proposal_id: proposalId,
+        revision: 1,
+        status: 'pending_approval',
+        kind: 'create_attendance_window',
+        title: 'Set up volunteer attendance',
+        summary: `Live · 30 min · Volunteer QR · ${safeStudents.length} volunteer${safeStudents.length === 1 ? '' : 's'}`,
+        changes_from_previous: [],
+        allowed_variants: ['execute'],
+        preferred_variant: 'execute',
+        actions: [
+            {
+                type: 'create_attendance_window',
+                activity_id: 101,
+                activity_title: 'Code Sprint 2026',
+                session_id: 501,
+                session_number: 1,
+                attendance_mode: 'VOLUNTEER',
+                is_live: true,
+                duration_minutes: 30,
+            },
+            {
+                type: 'assign_session_volunteers',
+                activity_id: 101,
+                activity_title: 'Code Sprint 2026',
+                session_id: 501,
+                session_number: 1,
+                student_ids: safeStudents.map((student) => student.studentId),
+                volunteers: volunteerRows,
+                students: volunteerRows,
+            },
+        ],
+    });
+}
+
+export function personalAssistantProposalReply(
+    proposal: ProposalDetailResponse,
+    variant: ProposalVariant | null,
+): Extract<PersonalAssistantMessage, { kind: 'reply' }> {
+    const activityId = proposal.execution_result?.activity_id ?? undefined;
+    const summary =
+        proposal.execution_result?.summary ??
+        (variant === 'draft' ? 'Saved as draft' : 'Done');
+    return {
+        kind: 'reply',
+        headline: 'Done',
+        body: summary,
+        ...(activityId !== undefined ? { activityId } : {}),
+        proposalId: proposal.proposal_id,
+        suggestions: [],
     };
 }

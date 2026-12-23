@@ -7,6 +7,7 @@ import type {
   ChatUser,
   ChatViewerRole,
   LeaderNotification,
+  PersonalAssistantDmInfo,
 } from '../models/chat.types';
 import { getChatRepository } from '../data/chat.repository';
 import { CHAT_DATA_SOURCE } from '../data/chat.config';
@@ -36,6 +37,7 @@ const userResults = ref<ChatUser[]>([]);
 const userSearching = ref(false);
 const userSearchError = ref('');
 const openingUserId = ref('');
+const personalDm = ref<PersonalAssistantDmInfo | null>(null);
 
 const INBOX_POLL_INTERVAL_MS = 3000;
 
@@ -47,14 +49,24 @@ let userSearchSeq = 0;
 let listRefreshInFlight = false;
 let listRefreshQueued = false;
 let pageVisible = false;
+let personalDmLoaded = false;
+let personalDmLoading = false;
 
 const roleLabel = computed(() => session.meta.value?.label ?? 'Student');
 const viewer = computed(() => (isMock ? session.viewer.value : repo.getViewer()));
 const latestNotification = computed(() => notifications.value[0] ?? null);
+const showPersonalAssistant = computed(() => {
+  if (isMock) return session.role.value === 'president';
+  return personalDm.value?.eligible === true;
+});
+
+const visibleConversations = computed(() =>
+  conversations.value.filter((conversation) => conversation.isPersonalAssistant !== true),
+);
 
 const filtered = computed(() => {
   const query = search.value.trim().toLowerCase();
-  return conversations.value.filter((conversation) => {
+  return visibleConversations.value.filter((conversation) => {
     if (filter.value !== 'all' && conversation.kind !== filter.value) return false;
     if (!query) return true;
     return (
@@ -66,16 +78,24 @@ const filtered = computed(() => {
 });
 
 const groups = computed(() => filtered.value.filter((item) => item.kind === 'group'));
-const directs = computed(() => filtered.value.filter((item) => item.kind === 'direct'));
+const directs = computed(() =>
+  filtered.value.filter((item) => item.kind === 'direct'),
+);
 const totalUnread = computed(() =>
   conversations.value.reduce((sum, conversation) => sum + conversation.unreadCount, 0),
 );
 const hasFilter = computed(() => Boolean(search.value.trim()) || filter.value !== 'all');
 const isEmpty = computed(
-  () => !loading.value && !errorMessage.value && conversations.value.length === 0,
+  () =>
+    !loading.value &&
+    !errorMessage.value &&
+    visibleConversations.value.length === 0,
 );
 const noResults = computed(
-  () => !loading.value && conversations.value.length > 0 && filtered.value.length === 0,
+  () =>
+    !loading.value &&
+    visibleConversations.value.length > 0 &&
+    filtered.value.length === 0,
 );
 
 async function load(stopRefresh = false) {
@@ -169,6 +189,52 @@ function clearSearchTimer() {
     clearTimeout(searchTimer);
     searchTimer = null;
   }
+}
+
+async function refreshPersonalAssistantDm(force = false) {
+  if (personalDmLoading) return;
+  if (!force && personalDmLoaded) return;
+  personalDmLoading = true;
+  try {
+    personalDm.value = await repo.openPersonalAssistantDm();
+    personalDmLoaded = true;
+  } catch {
+    // 503 degradation: hide the entry point without disturbing normal chats,
+    // and keep it retryable on the next inbox show or pull-to-refresh.
+    personalDm.value = null;
+    personalDmLoaded = false;
+  } finally {
+    personalDmLoading = false;
+  }
+}
+
+async function openPersonalAssistant() {
+  const info = personalDm.value;
+  const existing = conversations.value.find(
+    (conversation) =>
+      conversation.isPersonalAssistant === true ||
+      (info?.conversationId !== null &&
+        info?.conversationId !== undefined &&
+        conversation.id === info.conversationId),
+  );
+  if (existing) {
+    openRoom(existing);
+    return;
+  }
+  let conversationId = info?.conversationId ?? '';
+  if (!conversationId) {
+    await refreshPersonalAssistantDm(true);
+    conversationId = personalDm.value?.conversationId ?? '';
+  }
+  if (!conversationId) {
+    uni.showToast({ title: 'Personal Assistant is unavailable', icon: 'none' });
+    return;
+  }
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.CHAT_ROOM)}?conversationId=${encodeURIComponent(
+      conversationId,
+    )}`,
+  });
 }
 
 function openNewMessage() {
@@ -324,6 +390,7 @@ async function pickRole(role: ChatViewerRole) {
   try {
     await repo.setViewerRole(role);
     showRoles.value = false;
+    if (isMock) await refreshPersonalAssistantDm(true);
     await load();
     const label = session.meta.value?.label ?? 'Student';
     uni.showToast({ title: `Viewing as ${label}`, icon: 'none' });
@@ -379,6 +446,7 @@ onShow(() => {
   pageVisible = true;
   subscribe();
   startInboxPolling();
+  if (!personalDmLoaded && !personalDmLoading) void refreshPersonalAssistantDm();
   void load();
 });
 
@@ -388,6 +456,7 @@ onHide(() => {
 });
 
 onPullDownRefresh(() => {
+  void refreshPersonalAssistantDm(true);
   void load(true);
 });
 
@@ -453,6 +522,28 @@ onUnmounted(() => {
         :class="['filter-chip', { 'filter-chip--active': filter === 'direct' }]"
         @click="filter = 'direct'"
       >Direct</view>
+    </view>
+
+    <view
+      v-if="showPersonalAssistant"
+      class="personal-assistant-card"
+      @click="openPersonalAssistant"
+    >
+      <view class="personal-assistant-avatar">
+        <ChatAvatar name="Campusly Assistant" :size="88" agent />
+        <view class="personal-assistant-spark"><text>✦</text></view>
+      </view>
+      <view class="personal-assistant-copy">
+        <view class="personal-assistant-title-row">
+          <text class="personal-assistant-title">Personal Assistant</text>
+          <view class="personal-assistant-badge"><text>AI</text></view>
+          <view class="personal-assistant-pinned"><text>Pinned</text></view>
+        </view>
+        <text class="personal-assistant-subtitle">Create, edit &amp; manage activities</text>
+      </view>
+      <view class="personal-assistant-open">
+        <up-icon name="arrow-right" color="#ffffff" size="16" />
+      </view>
     </view>
 
     <!-- TODO(F8): wire AI assistant & leader alerts when engine consumer ships -->
@@ -713,14 +804,17 @@ onUnmounted(() => {
 
 .inbox-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 20rpx;
+  row-gap: 12rpx;
   margin-bottom: 26rpx;
 }
 
 .head-copy {
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .title-row {
@@ -763,6 +857,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 12rpx;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .role-chip {
@@ -866,6 +961,103 @@ onUnmounted(() => {
   border-color: #18181b;
   color: #ffffff;
   font-weight: 700;
+}
+
+.personal-assistant-card {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  margin-bottom: 24rpx;
+  padding: 22rpx;
+  border-radius: 26rpx;
+  background: linear-gradient(135deg, #2e1065 0%, #4c1d95 48%, #5b4bd6 100%);
+  box-shadow: 0 16rpx 34rpx rgba(76, 29, 149, 0.24);
+  box-sizing: border-box;
+}
+
+.personal-assistant-card:active {
+  transform: scale(0.992);
+}
+
+.personal-assistant-avatar {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.personal-assistant-spark {
+  position: absolute;
+  right: -4rpx;
+  bottom: -4rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #5b4bd6;
+  font-size: 18rpx;
+  box-shadow: 0 4rpx 10rpx rgba(24, 24, 27, 0.18);
+}
+
+.personal-assistant-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.personal-assistant-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  min-width: 0;
+}
+
+.personal-assistant-title {
+  font-size: 29rpx;
+  line-height: 1.25;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.personal-assistant-badge {
+  padding: 2rpx 9rpx;
+  border-radius: 6rpx;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ede9fe;
+  font-size: 15rpx;
+  font-weight: 800;
+  letter-spacing: 0.4rpx;
+}
+
+.personal-assistant-pinned {
+  padding: 2rpx 9rpx;
+  border-radius: 6rpx;
+  background: #ffffff;
+  color: #4c1d95;
+  font-size: 15rpx;
+  font-weight: 800;
+}
+
+.personal-assistant-subtitle {
+  font-size: 21rpx;
+  line-height: 1.4;
+  color: #ddd6fe;
+  word-break: break-word;
+}
+
+.personal-assistant-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60rpx;
+  height: 60rpx;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .alert-card {

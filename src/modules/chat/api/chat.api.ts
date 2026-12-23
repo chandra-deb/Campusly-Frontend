@@ -23,6 +23,9 @@ import type {
     MessagingInvitePreviewResponse,
     MessagingTokenResponse,
     OpenDirectResponse,
+    PersonalDmResponse,
+    ProposalDecisionRequest,
+    ProposalDetailResponse,
     RedeemMessagingInviteResponse,
     ResolveConflictRequest,
     ResolveConflictResponse,
@@ -142,6 +145,12 @@ export interface CoreMessagingApi {
     getActivityGroups(activityId: number): Promise<ActivityGroupsResponse>;
     listAssistantLedGroups(): Promise<LedGroupsResponse>;
     draftAssistantReply(input: DraftReplyRequest): Promise<DraftReplyResponse>;
+    openPersonalAssistantDm(): Promise<PersonalDmResponse>;
+    getProposal(proposalId: string): Promise<ProposalDetailResponse>;
+    decideProposal(
+        proposalId: string,
+        input: ProposalDecisionRequest,
+    ): Promise<ProposalDetailResponse>;
 }
 
 export function fetchMessagingToken(options?: {
@@ -448,6 +457,43 @@ export function draftAssistantReply(
     });
 }
 
+export function openPersonalAssistantDm(): Promise<PersonalDmResponse> {
+    return request<PersonalDmResponse>({
+        url: MESSAGING_ENDPOINTS.PERSONAL_DM,
+        method: 'POST',
+        data: {},
+        retryOnNetworkError: false,
+    });
+}
+
+export function getProposal(proposalId: string): Promise<ProposalDetailResponse> {
+    return request<ProposalDetailResponse>({
+        url: MESSAGING_ENDPOINTS.PROPOSAL_DETAIL(proposalId),
+        method: 'GET',
+        retryOnNetworkError: false,
+    });
+}
+
+export function decideProposal(
+    proposalId: string,
+    input: ProposalDecisionRequest,
+): Promise<ProposalDetailResponse> {
+    const payload: ProposalDecisionRequest = {
+        revision: input.revision,
+        decision: input.decision,
+    };
+    if (input.decision === 'approve' && input.variant !== undefined && input.variant !== null) {
+        payload.variant = input.variant;
+    }
+    return request<ProposalDetailResponse>({
+        url: MESSAGING_ENDPOINTS.PROPOSAL_DECISIONS(proposalId),
+        method: 'POST',
+        data: payload,
+        timeoutMs: 20_000,
+        retryOnNetworkError: false,
+    });
+}
+
 export function getMessagingInvitePreview(
     code: string,
 ): Promise<MessagingInvitePreviewResponse> {
@@ -520,4 +566,7 @@ export const defaultCoreMessagingApi: CoreMessagingApi = {
     getActivityGroups,
     listAssistantLedGroups,
     draftAssistantReply,
+    openPersonalAssistantDm,
+    getProposal,
+    decideProposal,
 };

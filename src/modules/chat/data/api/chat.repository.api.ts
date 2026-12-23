@@ -50,6 +50,9 @@ import type {
     LinkedActivitySummaryResponse,
     MessagingGroupDetailResponse,
     MessagingPrincipalProfile,
+    PersonalDmResponse,
+    ProposalDecisionRequest,
+    ProposalDetailResponse,
     ResolveConflictRequest,
     UpdateAssistantKnowledgeRequest,
     UpdateAssistantSettingsRequest,
@@ -87,6 +90,9 @@ import type {
     LeaderNotification,
     MemberRole,
     OpenQuestion,
+    PersonalAssistantDmInfo,
+    PersonalAssistantMessage,
+    PersonalReportMetric,
     ResolveConflictInput,
     ResolveConflictResult,
     RoomAssistantState,
@@ -330,6 +336,8 @@ interface ActiveUserChatContext {
     groupAssistantEnabled: Map<string, boolean>;
     knownDirectIds: Set<string>;
     principalCache: Map<string, CachedPrincipal>;
+    /** Latest eligibility/conversation info from Core's personal-dm endpoint. */
+    personalDm: PersonalAssistantDmInfo | null;
 }
 
 function mergeChatMessage(
@@ -535,6 +543,146 @@ export function parseAssistantMetadata(
         reply.activityId = record.activityId;
     }
     return reply;
+}
+
+function parsePersonalSuggestionList(value: unknown): AssistantSuggestion[] {
+    const suggestions: AssistantSuggestion[] = [];
+    if (!Array.isArray(value)) return suggestions;
+    for (let i = 0; i < value.length; i += 1) {
+        const raw = value[i];
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const item = raw as Record<string, unknown>;
+        const label = typeof item.label === 'string' ? item.label.trim() : '';
+        const message = typeof item.message === 'string' ? item.message.trim() : '';
+        if (label && message) {
+            suggestions.push({ label, message });
+        }
+    }
+    return suggestions;
+}
+
+/**
+ * Parse validated Personal Assistant `metadata` v2 into the domain message.
+ * V1 group metadata stays untouched and returns `undefined` here so callers
+ * fall back cleanly to plain `message.text`.
+ */
+export function parsePersonalAssistantMetadata(
+    metadata: unknown,
+    fallbackText: string,
+): PersonalAssistantMessage | undefined {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+        return undefined;
+    }
+    const record = metadata as Record<string, unknown>;
+    if (record.v !== 2 && record.v !== '2') {
+        return undefined;
+    }
+    const kind = typeof record.kind === 'string' ? record.kind : '';
+    if (kind !== 'proposal' && kind !== 'report' && kind !== 'reply') {
+        return undefined;
+    }
+
+    const headline =
+        typeof record.headline === 'string' && record.headline.trim().length > 0
+            ? record.headline.trim()
+            : kind === 'proposal'
+              ? 'Review proposal'
+              : kind === 'report'
+                ? 'Report'
+                : 'Personal Assistant';
+    const body =
+        typeof record.body === 'string' && record.body.trim().length > 0
+            ? record.body.trim()
+            : fallbackText;
+    const suggestions = parsePersonalSuggestionList(record.suggestions);
+    const activityId =
+        typeof record.activityId === 'number' &&
+        Number.isSafeInteger(record.activityId) &&
+        record.activityId > 0
+            ? record.activityId
+            : undefined;
+
+    if (kind === 'proposal') {
+        const proposalId =
+            typeof record.proposalId === 'string' ? record.proposalId.trim() : '';
+        const revision =
+            typeof record.revision === 'number' &&
+            Number.isSafeInteger(record.revision) &&
+            record.revision > 0
+                ? record.revision
+                : 0;
+        if (!proposalId || revision <= 0) return undefined;
+        return {
+            kind: 'proposal',
+            headline,
+            body,
+            proposalId,
+            revision,
+            proposalKind:
+                typeof record.proposalKind === 'string' ? record.proposalKind.trim() : '',
+            summary: typeof record.summary === 'string' ? record.summary.trim() : '',
+            suggestions,
+        };
+    }
+
+    if (kind === 'report') {
+        const reportType =
+            typeof record.reportType === 'string' && record.reportType.trim().length > 0
+                ? record.reportType.trim()
+                : 'attendance';
+        const metrics: PersonalReportMetric[] = [];
+        if (Array.isArray(record.metrics)) {
+            for (let i = 0; i < record.metrics.length && metrics.length < 8; i += 1) {
+                const raw = record.metrics[i];
+                if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+                const item = raw as Record<string, unknown>;
+                const label = typeof item.label === 'string' ? item.label.trim() : '';
+                const value = typeof item.value === 'string' ? item.value.trim() : '';
+                if (label && value) metrics.push({ label, value });
+            }
+        }
+        const report: Extract<PersonalAssistantMessage, { kind: 'report' }> = {
+            kind: 'report',
+            headline,
+            body,
+            reportType,
+            metrics,
+            suggestions,
+        };
+        if (activityId !== undefined) report.activityId = activityId;
+        return report;
+    }
+
+    const reply: Extract<PersonalAssistantMessage, { kind: 'reply' }> = {
+        kind: 'reply',
+        headline,
+        body,
+        suggestions,
+    };
+    if (activityId !== undefined) reply.activityId = activityId;
+    const proposalId =
+        typeof record.proposalId === 'string' && record.proposalId.trim().length > 0
+            ? record.proposalId.trim()
+            : undefined;
+    if (proposalId !== undefined) reply.proposalId = proposalId;
+    return reply;
+}
+
+function mapPersonalDmResponse(raw: PersonalDmResponse): PersonalAssistantDmInfo {
+    const organizations = Array.isArray(raw.organizations) ? raw.organizations : [];
+    return {
+        eligible: raw.eligible === true,
+        conversationId: raw.conversation_id ?? null,
+        agentSub: raw.agent_sub ?? null,
+        assistantName: raw.assistant_name ?? null,
+        defaultTimezone: raw.default_timezone || 'Asia/Shanghai',
+        organizations: organizations.map((org) => ({
+            orgId: org.org_id,
+            name: org.name,
+            role: 'PRESIDENT' as const,
+            isActing: org.is_acting === true,
+        })),
+    };
 }
 
 function extractHumanMentionPrincipals(
@@ -754,6 +902,7 @@ export class ApiChatRepository implements ChatRepository {
         ctx.groupMetaCache.clear();
         ctx.knownDirectIds.clear();
         ctx.principalCache.clear();
+        ctx.personalDm = null;
 
         if (session) {
             try {
@@ -808,6 +957,7 @@ export class ApiChatRepository implements ChatRepository {
             groupAssistantEnabled: new Map(),
             knownDirectIds: new Set(),
             principalCache: new Map(),
+            personalDm: null,
         };
         this.hydrateUserCache(next);
         this.activeCtx = next;
@@ -1634,6 +1784,27 @@ export class ApiChatRepository implements ChatRepository {
         }
     }
 
+    private isPersonalAssistantConversation(
+        ctx: ActiveUserChatContext,
+        conversationId: string,
+    ): boolean {
+        if (ctx.personalDm?.conversationId === conversationId) return true;
+        const inbox = ctx.lastInboxByRoom.get(conversationId);
+        if (inbox?.kind === 'direct' && inbox.peer) {
+            const peer = parsePrincipalString(inbox.peer);
+            if (peer.kind === 'agent' && peer.sub.startsWith('pa-')) return true;
+        }
+        const members = ctx.membersByRoom.get(conversationId);
+        if (members) {
+            let found = false;
+            members.forEach((member) => {
+                if (member.isAgent && member.id.startsWith('pa-')) found = true;
+            });
+            if (found) return true;
+        }
+        return false;
+    }
+
     private toChatMessage(
         ctx: ActiveUserChatContext,
         conversationId: string,
@@ -1645,7 +1816,9 @@ export class ApiChatRepository implements ChatRepository {
         const { kind, sub } = parsePrincipalString(message.sender);
         const senderName =
             kind === 'agent'
-                ? 'Assistant'
+                ? this.isPersonalAssistantConversation(ctx, conversationId)
+                    ? ctx.personalDm?.assistantName ?? 'Campusly Assistant'
+                    : 'Assistant'
                 : this.resolvePrincipalName(ctx, sub, roomMembers);
 
         if (message.redacted_at !== undefined) {
@@ -1683,8 +1856,12 @@ export class ApiChatRepository implements ChatRepository {
             }
         }
 
-        const assistant =
+        const personalAssistant =
             kind === 'agent'
+                ? parsePersonalAssistantMetadata(message.metadata, message.text)
+                : undefined;
+        const assistant =
+            kind === 'agent' && personalAssistant === undefined
                 ? parseAssistantMetadata(message.metadata, message.text)
                 : undefined;
 
@@ -1701,6 +1878,7 @@ export class ApiChatRepository implements ChatRepository {
             ...(replyToId !== undefined ? { replyToId } : {}),
             mentions,
             ...(assistant !== undefined ? { assistant } : {}),
+            ...(personalAssistant !== undefined ? { personalAssistant } : {}),
         };
     }
 
@@ -1708,18 +1886,27 @@ export class ApiChatRepository implements ChatRepository {
         ctx: ActiveUserChatContext,
         inbox: InboxConversation,
     ): ChatConversation {
-        const peerSub =
+        const parsedPeer =
             inbox.kind === 'direct' && inbox.peer
-                ? parsePrincipalString(inbox.peer).sub
+                ? parsePrincipalString(inbox.peer)
                 : null;
+        const peerSub = parsedPeer ? parsedPeer.sub : null;
+        const personalAssistant =
+            inbox.kind === 'direct' &&
+            ((parsedPeer !== null &&
+                parsedPeer.kind === 'agent' &&
+                parsedPeer.sub.startsWith('pa-')) ||
+                ctx.personalDm?.conversationId === inbox.id);
         const groupMeta =
             inbox.kind === 'group' ? ctx.groupMetaCache.get(inbox.id) : undefined;
         const title =
             inbox.kind === 'group'
                 ? groupMeta?.name ?? 'Group'
-                : peerSub
-                  ? this.resolvePrincipalName(ctx, peerSub)
-                  : 'Direct message';
+                : personalAssistant
+                  ? 'Personal Assistant'
+                  : peerSub
+                    ? this.resolvePrincipalName(ctx, peerSub)
+                    : 'Direct message';
 
         let lastMessage = 'No messages yet';
         let lastMessageSenderId: string | null = null;
@@ -1743,7 +1930,9 @@ export class ApiChatRepository implements ChatRepository {
             title,
             subtitle:
                 inbox.kind === 'direct'
-                    ? 'Direct message'
+                    ? personalAssistant
+                        ? 'Create, edit & manage activities'
+                        : 'Direct message'
                     : groupMeta?.description || 'Group chat',
             lastMessage,
             lastMessageAt,
@@ -1751,12 +1940,13 @@ export class ApiChatRepository implements ChatRepository {
             unreadCount: inbox.unread_count,
             assistantMode: 'off',
             assistantPaused: false,
-            isLeader: inbox.role === 'manager',
-            isAdmin: inbox.role === 'manager',
+            isLeader: personalAssistant ? false : inbox.role === 'manager',
+            isAdmin: personalAssistant ? false : inbox.role === 'manager',
             memberCount,
             activityTitles: [],
             peerId: peerSub,
             openQuestionCount: 0,
+            ...(personalAssistant ? { isPersonalAssistant: true } : {}),
         };
     }
 
@@ -2011,15 +2201,33 @@ export class ApiChatRepository implements ChatRepository {
                     : members.find((m) => m.id !== ctx.userId)?.id ?? null
                 : null;
 
+        const personalAssistant =
+            kind === 'direct' &&
+            (ctx.personalDm?.conversationId === conversationId ||
+                (inbox?.kind === 'direct' && inbox.peer
+                    ? (() => {
+                          const peer = parsePrincipalString(inbox.peer as string);
+                          return peer.kind === 'agent' && peer.sub.startsWith('pa-');
+                      })()
+                    : false) ||
+                members.some((member) => member.isAgent && member.id.startsWith('pa-')));
+
         const title =
             kind === 'group'
                 ? groupMeta?.name ?? 'Group'
-                : peerId
-                  ? this.resolvePrincipalName(ctx, peerId, ctx.membersByRoom.get(conversationId))
-                  : 'Direct message';
+                : personalAssistant
+                  ? 'Personal Assistant'
+                  : peerId
+                    ? this.resolvePrincipalName(
+                          ctx,
+                          peerId,
+                          ctx.membersByRoom.get(conversationId),
+                      )
+                    : 'Direct message';
 
         const viewerIsManager =
-            leaderIds.includes(ctx.userId) || inbox?.role === 'manager';
+            !personalAssistant &&
+            (leaderIds.includes(ctx.userId) || inbox?.role === 'manager');
 
         const conversation: ChatConversation = {
             id: conversationId,
@@ -2027,7 +2235,9 @@ export class ApiChatRepository implements ChatRepository {
             title,
             subtitle:
                 kind === 'direct'
-                    ? 'Direct message'
+                    ? personalAssistant
+                        ? 'Create, edit & manage activities'
+                        : 'Direct message'
                     : groupMeta?.description ||
                       `${members.length} member${members.length === 1 ? '' : 's'}`,
             lastMessage: lastMsg
@@ -2050,6 +2260,7 @@ export class ApiChatRepository implements ChatRepository {
             activityTitles: coveredActivities.map((activity) => activity.title),
             peerId,
             openQuestionCount: 0,
+            ...(personalAssistant ? { isPersonalAssistant: true } : {}),
         };
 
         const group: ChatGroup | null =
@@ -3381,6 +3592,64 @@ export class ApiChatRepository implements ChatRepository {
             canSaveToKnowledge: res.can_save_to_knowledge === true,
             saveTargets: (res.save_targets ?? []).map(mapLedGroupSaveTarget),
         };
+    }
+
+    async openPersonalAssistantDm(): Promise<PersonalAssistantDmInfo> {
+        const ctx = this.requireActiveContext();
+        try {
+            const raw = await this.coreApi.openPersonalAssistantDm();
+            if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+                throw new DisposedError('Chat session was reset');
+            }
+            const info = mapPersonalDmResponse(raw);
+            ctx.personalDm = info;
+            if (info.eligible && info.conversationId) {
+                ctx.knownDirectIds.add(info.conversationId);
+            }
+            return info;
+        } catch (error) {
+            ctx.personalDm = null;
+            throw error;
+        }
+    }
+
+    async getProposal(proposalId: string): Promise<ProposalDetailResponse | null> {
+        const ctx = this.requireActiveContext();
+        const trimmed = proposalId.trim();
+        if (!trimmed) return null;
+        try {
+            const res = await this.coreApi.getProposal(trimmed);
+            if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+                throw new DisposedError('Chat session was reset');
+            }
+            return res;
+        } catch (error) {
+            if (isHttpStatus(error, 404)) return null;
+            throw error;
+        }
+    }
+
+    async decideProposal(
+        proposalId: string,
+        input: ProposalDecisionRequest,
+    ): Promise<ProposalDetailResponse> {
+        const ctx = this.requireActiveContext();
+        const payload: ProposalDecisionRequest = {
+            revision: input.revision,
+            decision: input.decision,
+        };
+        if (
+            input.decision === 'approve' &&
+            input.variant !== undefined &&
+            input.variant !== null
+        ) {
+            payload.variant = input.variant;
+        }
+        const res = await this.coreApi.decideProposal(proposalId, payload);
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset');
+        }
+        return res;
     }
 
     private async fetchActivityGroups(activityId: number) {
