@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { ProposalDetailResponse, ProposalStatus, ProposalVariant } from '../../models/chat.models';
+import type {
+    ProposalDetailResponse,
+    ProposalHydratedActivityResponse,
+    ProposalHydratedSessionResponse,
+    ProposalHydratedStudentResponse,
+    ProposalStatus,
+    ProposalVariant,
+} from '../../models/chat.models';
 import type { ChatMessage, PersonalAssistantMessage } from '../../models/chat.types';
 import { formatShortDate, formatTime } from '../../utils/chat-time';
 import ChatAvatar from '../chat-avatar.vue';
@@ -275,6 +282,107 @@ const actions = computed<Record<string, unknown>[]>(() =>
     Array.isArray(detail.value?.actions) ? detail.value!.actions : [],
 );
 
+const hydratedActivities = computed<Map<number, ProposalHydratedActivityResponse>>(() => {
+    const map = new Map<number, ProposalHydratedActivityResponse>();
+    const rawActivities: unknown = detail.value?.hydrated_entities?.activities;
+    if (!Array.isArray(rawActivities)) return map;
+    for (let i = 0; i < rawActivities.length; i += 1) {
+        const raw = rawActivities[i];
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const item = raw as Record<string, unknown>;
+        const id = asPositiveInt(item.id);
+        if (id === null || map.has(id)) continue;
+        map.set(id, {
+            id,
+            title: asString(item.title),
+            status: asString(item.status),
+        });
+    }
+    return map;
+});
+
+const hydratedSessions = computed<Map<number, ProposalHydratedSessionResponse>>(() => {
+    const map = new Map<number, ProposalHydratedSessionResponse>();
+    const rawSessions: unknown = detail.value?.hydrated_entities?.sessions;
+    if (!Array.isArray(rawSessions)) return map;
+    for (let i = 0; i < rawSessions.length; i += 1) {
+        const raw = rawSessions[i];
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const item = raw as Record<string, unknown>;
+        const id = asPositiveInt(item.id);
+        if (id === null || map.has(id)) continue;
+        map.set(id, {
+            id,
+            activity_id: asPositiveInt(item.activity_id) ?? 0,
+            session_number: asPositiveInt(item.session_number) ?? 0,
+            session_date: asString(item.session_date),
+            start_time: asString(item.start_time),
+            end_time: asString(item.end_time),
+            location: asString(item.location) || null,
+        });
+    }
+    return map;
+});
+
+const hydratedStudents = computed<Map<number, ProposalHydratedStudentResponse>>(() => {
+    const map = new Map<number, ProposalHydratedStudentResponse>();
+    const rawStudents: unknown = detail.value?.hydrated_entities?.students;
+    if (!Array.isArray(rawStudents)) return map;
+    for (let i = 0; i < rawStudents.length; i += 1) {
+        const raw = rawStudents[i];
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const item = raw as Record<string, unknown>;
+        const studentId = asPositiveInt(item.student_id);
+        if (studentId === null || map.has(studentId)) continue;
+        const year =
+            typeof item.year === 'number' && Number.isSafeInteger(item.year)
+                ? item.year
+                : null;
+        map.set(studentId, {
+            student_id: studentId,
+            university_id: asString(item.university_id),
+            name: asString(item.name),
+            department: asString(item.department),
+            year,
+        });
+    }
+    return map;
+});
+
+function hydratedActivityTitle(activityId: number | null): string {
+    if (activityId === null) return '';
+    return hydratedActivities.value.get(activityId)?.title.trim() ?? '';
+}
+
+function hydratedActivityLabel(activityId: number | null, includeFallback: boolean): string {
+    if (activityId === null) return '';
+    const title = hydratedActivityTitle(activityId);
+    if (title) return title;
+    return includeFallback ? `Activity #${activityId}` : '';
+}
+
+function hydratedSessionNumber(sessionId: number | null): number | null {
+    if (sessionId === null) return null;
+    const number = hydratedSessions.value.get(sessionId)?.session_number ?? 0;
+    return number > 0 ? number : null;
+}
+
+function hydratedSessionLabel(sessionId: number | null): string {
+    if (sessionId === null) return '';
+    const number = hydratedSessionNumber(sessionId);
+    return number !== null ? `Session ${number}` : `Session #${sessionId}`;
+}
+
+function hydratedStudentLabel(studentId: number): string {
+    const student = hydratedStudents.value.get(studentId);
+    if (!student) return `Student #${studentId}`;
+    const text = [student.name, student.university_id, student.department]
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0)
+        .join(' · ');
+    return text || `Student #${studentId}`;
+}
+
 const createAction = computed<Record<string, unknown> | null>(() => {
     for (const action of actions.value) {
         if (action && action.type === 'create_activity_bundle') return action;
@@ -461,16 +569,15 @@ const windowDetails = computed<WindowDetail[]>(() => {
         } else {
             timeLabel = 'Scheduled';
         }
-        const activityTitle = asString(action.activity_title);
         const activityId = asPositiveInt(action.activity_id);
-        const sessionNumber = asPositiveInt(action.session_number);
+        const sessionId = asPositiveInt(action.session_id);
         const contextParts: string[] = [];
-        if (activityTitle) {
-            contextParts.push(activityTitle);
-        } else if (activityId !== null) {
-            contextParts.push(`Activity #${activityId}`);
+        if (activityId !== null) {
+            contextParts.push(hydratedActivityLabel(activityId, true));
         }
-        if (sessionNumber !== null) contextParts.push(`Session ${sessionNumber}`);
+        if (sessionId !== null) {
+            contextParts.push(hydratedSessionLabel(sessionId));
+        }
         out.push({
             key: `window-${out.length}`,
             modeLabel,
@@ -482,24 +589,6 @@ const windowDetails = computed<WindowDetail[]>(() => {
     return out;
 });
 
-function volunteerRowText(item: Record<string, unknown>): string {
-    const name = asString(item.name);
-    const universityId =
-        asString(item.university_id) || asString(item.universityId);
-    const department = asString(item.department) || asString(item.dept);
-    return [name, universityId, department]
-        .filter((part) => part.length > 0)
-        .join(' · ');
-}
-
-function volunteerItemId(item: Record<string, unknown>): number | null {
-    return (
-        asPositiveInt(item.student_id) ??
-        asPositiveInt(item.studentId) ??
-        asPositiveInt(item.id)
-    );
-}
-
 const volunteerRows = computed<VolunteerRow[]>(() => {
     const out: VolunteerRow[] = [];
     const seen = new Set<string>();
@@ -509,57 +598,16 @@ const volunteerRows = computed<VolunteerRow[]>(() => {
         out.push({ key: `volunteer-${out.length}`, text });
         return true;
     };
-    const hydratedStudents = new Map<number, Record<string, unknown>>();
-    const rawDetailStudents: unknown = detail.value?.hydrated_entities?.students;
-    if (Array.isArray(rawDetailStudents)) {
-        for (let i = 0; i < rawDetailStudents.length; i += 1) {
-            const raw = rawDetailStudents[i];
-            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
-            const item = raw as Record<string, unknown>;
-            const id = volunteerItemId(item);
-            if (id !== null && !hydratedStudents.has(id)) {
-                hydratedStudents.set(id, item);
-            }
-        }
-    }
     for (const action of actions.value) {
         if (!action || action.type !== 'assign_session_volunteers') continue;
-        const actionEntries: Array<{ studentId: number | null; text: string }> = [];
-        for (const rawList of [
-            action.volunteers,
-            action.students,
-            action.hydrated_students,
-        ]) {
-            if (!Array.isArray(rawList) || rawList.length === 0) continue;
-            let usedList = false;
-            for (let i = 0; i < rawList.length; i += 1) {
-                const raw = rawList[i];
-                if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
-                const item = raw as Record<string, unknown>;
-                const text = volunteerRowText(item);
-                if (!text) continue;
-                usedList = true;
-                actionEntries.push({ studentId: volunteerItemId(item), text });
-            }
-            if (usedList) break;
-        }
         const studentIds: number[] = Array.isArray(action.student_ids)
             ? action.student_ids
                   .map((value) => asPositiveInt(value))
                   .filter((id): id is number => id !== null)
             : [];
         for (const studentId of studentIds) {
-            const matched = actionEntries.find(
-                (entry) => entry.studentId === studentId,
-            )?.text;
-            const hydrated = hydratedStudents.get(studentId);
-            const text =
-                matched ||
-                (hydrated ? volunteerRowText(hydrated) : '') ||
-                `Student #${studentId}`;
-            add(text);
+            add(hydratedStudentLabel(studentId));
         }
-        for (const entry of actionEntries) add(entry.text);
     }
     return out;
 });
@@ -590,11 +638,14 @@ const otherActionRows = computed<ActionRow[]>(() => {
                 lines.push(`${humanizeKey(key)}: ${value || 'None'}`);
             }
             const activityId = asPositiveInt(action.activity_id);
+            const activityTitle = hydratedActivityTitle(activityId);
             out.push({
                 key: `action-${out.length}`,
-                title: activityId
-                    ? `Edit activity #${activityId}`
-                    : 'Edit activity',
+                title: activityTitle
+                    ? `Edit ${activityTitle}`
+                    : activityId
+                      ? `Edit activity #${activityId}`
+                      : 'Edit activity',
                 lines: lines.length > 0 ? lines : ['No field changes listed'],
                 override: false,
             });
@@ -620,12 +671,23 @@ const otherActionRows = computed<ActionRow[]>(() => {
             if (location) lines.push(location);
             const activityId = asPositiveInt(action.activity_id);
             const sessionId = asPositiveInt(action.session_id);
+            const activityTitle = hydratedActivityTitle(activityId);
+            const sessionNumber = hydratedSessionNumber(sessionId);
+            const title =
+                type === 'add_session'
+                    ? activityTitle
+                        ? `Add session to ${activityTitle}`
+                        : activityId
+                          ? `Add session to activity #${activityId}`
+                          : 'Add session'
+                    : sessionNumber !== null
+                      ? `Update Session ${sessionNumber}`
+                      : sessionId
+                        ? `Update session #${sessionId}`
+                        : 'Update session';
             out.push({
                 key: `action-${out.length}`,
-                title:
-                    type === 'add_session'
-                        ? `Add session${activityId ? ` to activity #${activityId}` : ''}`
-                        : `Update session${sessionId ? ` #${sessionId}` : ''}`,
+                title,
                 lines: lines.length > 0 ? lines : ['Session details updated'],
                 override: true,
             });
@@ -636,63 +698,65 @@ const otherActionRows = computed<ActionRow[]>(() => {
             out.push({
                 key: `action-${out.length}`,
                 title: 'Remove session',
-                lines: [sessionId ? `Session #${sessionId}` : 'Session removal'],
+                lines: [sessionId ? hydratedSessionLabel(sessionId) : 'Session removal'],
                 override: false,
             });
             continue;
         }
         if (type === 'publish_activity') {
             const activityId = asPositiveInt(action.activity_id);
+            const activityTitle = hydratedActivityTitle(activityId);
             out.push({
                 key: `action-${out.length}`,
                 title: 'Publish activity',
                 lines: [
-                    activityId ? `Activity #${activityId}` : 'Activity to publish',
+                    activityTitle || (activityId ? `Activity #${activityId}` : 'Activity to publish'),
                     action.create_group === false ? 'No activity group' : 'Creates activity group',
                 ],
                 override: false,
             });
             continue;
         }
-        if (type === 'extend_attendance_window') {
+        if (
+            type === 'extend_attendance_window' ||
+            type === 'activate_attendance_window' ||
+            type === 'deactivate_attendance_window'
+        ) {
+            const activityId = asPositiveInt(action.activity_id);
+            const activityTitle = hydratedActivityTitle(activityId);
             const windowId = asPositiveInt(action.window_id);
             const minutes = asPositiveInt(action.additional_minutes);
+            const isExtend = type === 'extend_attendance_window';
             out.push({
                 key: `action-${out.length}`,
-                title: 'Extend attendance window',
+                title: isExtend
+                    ? 'Extend attendance window'
+                    : type === 'activate_attendance_window'
+                      ? 'Activate attendance window'
+                      : 'Deactivate attendance window',
                 lines: [
+                    activityTitle,
                     windowId ? `Window #${windowId}` : 'Attendance window',
-                    minutes ? `+${minutes} minutes` : '',
+                    isExtend && minutes ? `+${minutes} minutes` : '',
                 ].filter((line) => line.length > 0),
                 override: false,
             });
             continue;
         }
-        if (
-            type === 'activate_attendance_window' ||
-            type === 'deactivate_attendance_window'
-        ) {
-            const windowId = asPositiveInt(action.window_id);
-            out.push({
-                key: `action-${out.length}`,
-                title:
-                    type === 'activate_attendance_window'
-                        ? 'Activate attendance window'
-                        : 'Deactivate attendance window',
-                lines: [windowId ? `Window #${windowId}` : 'Attendance window'],
-                override: false,
-            });
-            continue;
-        }
         if (type === 'remove_session_volunteer') {
+            const activityId = asPositiveInt(action.activity_id);
             const sessionId = asPositiveInt(action.session_id);
             const studentId = asPositiveInt(action.student_id);
+            const contextParts: string[] = [];
+            const activityTitle = hydratedActivityTitle(activityId);
+            if (activityTitle) contextParts.push(activityTitle);
+            if (sessionId !== null) contextParts.push(hydratedSessionLabel(sessionId));
             out.push({
                 key: `action-${out.length}`,
                 title: 'Remove session volunteer',
                 lines: [
-                    studentId ? `Student #${studentId}` : 'Volunteer',
-                    sessionId ? `Session #${sessionId}` : '',
+                    studentId !== null ? hydratedStudentLabel(studentId) : 'Volunteer',
+                    contextParts.join(' · '),
                 ].filter((line) => line.length > 0),
                 override: false,
             });
