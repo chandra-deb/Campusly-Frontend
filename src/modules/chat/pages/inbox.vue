@@ -60,9 +60,13 @@ const showPersonalAssistant = computed(() => {
   return personalDm.value?.eligible === true;
 });
 
+const visibleConversations = computed(() =>
+  conversations.value.filter((conversation) => conversation.isPersonalAssistant !== true),
+);
+
 const filtered = computed(() => {
   const query = search.value.trim().toLowerCase();
-  return conversations.value.filter((conversation) => {
+  return visibleConversations.value.filter((conversation) => {
     if (filter.value !== 'all' && conversation.kind !== filter.value) return false;
     if (!query) return true;
     return (
@@ -75,19 +79,23 @@ const filtered = computed(() => {
 
 const groups = computed(() => filtered.value.filter((item) => item.kind === 'group'));
 const directs = computed(() =>
-  filtered.value.filter(
-    (item) => item.kind === 'direct' && item.isPersonalAssistant !== true,
-  ),
+  filtered.value.filter((item) => item.kind === 'direct'),
 );
 const totalUnread = computed(() =>
   conversations.value.reduce((sum, conversation) => sum + conversation.unreadCount, 0),
 );
 const hasFilter = computed(() => Boolean(search.value.trim()) || filter.value !== 'all');
 const isEmpty = computed(
-  () => !loading.value && !errorMessage.value && conversations.value.length === 0,
+  () =>
+    !loading.value &&
+    !errorMessage.value &&
+    visibleConversations.value.length === 0,
 );
 const noResults = computed(
-  () => !loading.value && conversations.value.length > 0 && filtered.value.length === 0,
+  () =>
+    !loading.value &&
+    visibleConversations.value.length > 0 &&
+    filtered.value.length === 0,
 );
 
 async function load(stopRefresh = false) {
@@ -189,11 +197,13 @@ async function refreshPersonalAssistantDm(force = false) {
   personalDmLoading = true;
   try {
     personalDm.value = await repo.openPersonalAssistantDm();
-  } catch {
-    // 503 degradation: hide the entry point without disturbing normal chats.
-    personalDm.value = null;
-  } finally {
     personalDmLoaded = true;
+  } catch {
+    // 503 degradation: hide the entry point without disturbing normal chats,
+    // and keep it retryable on the next inbox show or pull-to-refresh.
+    personalDm.value = null;
+    personalDmLoaded = false;
+  } finally {
     personalDmLoading = false;
   }
 }
@@ -446,6 +456,7 @@ onHide(() => {
 });
 
 onPullDownRefresh(() => {
+  void refreshPersonalAssistantDm(true);
   void load(true);
 });
 
