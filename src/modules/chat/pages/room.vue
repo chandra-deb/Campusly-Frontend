@@ -570,6 +570,7 @@ async function loadEarlier() {
       if (findMessageIndex(message) === -1) added += 1;
       upsert(message);
     }
+    hydrateProposalsFromMessages(older, true);
     if (!added) olderExhausted.value = true;
   } catch (error) {
     uni.showToast({

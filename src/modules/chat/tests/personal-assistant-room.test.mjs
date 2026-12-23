@@ -118,20 +118,32 @@ function makeRoom(messages = []) {
     };
 }
 
-function createFakeRepo({ messages = [], proposals = {}, decideQueue = [] } = {}) {
+function createFakeRepo({
+    messages = [],
+    olderMessages = [],
+    proposals = {},
+    decideQueue = [],
+} = {}) {
     const state = {
         listener: null,
         getProposalCalls: [],
         decideCalls: [],
         sends: [],
         proposals: { ...proposals },
+        olderMessages: [...olderMessages],
         decideQueue: [...decideQueue],
     };
     let releaseRoom = null;
     const repo = {
         source: 'mock',
+        getViewer() {
+            return { id: 'u-lin', name: 'Lin Wei' };
+        },
         async getRoom() {
             return makeRoom(messages);
+        },
+        async loadOlderMessages() {
+            return [...state.olderMessages];
         },
         async enterRoom() {},
         async exitRoom() {},
@@ -276,6 +288,37 @@ test('Personal Assistant room shows starter chips, hides Draft reply and preload
         ]);
         assert.equal(state.getProposalCalls.includes('prop-1'), true);
         assert.equal(s.proposalCache.value['prop-1'].revision, 1);
+    } finally {
+        scope.stop();
+    }
+});
+
+test('loading earlier messages hydrates proposal cards from scrollback', async () => {
+    const latestMessage = { ...makeProposalMessage(1, 'prop-latest'), seq: 10 };
+    const olderMessage = {
+        ...makeProposalMessage(1, 'prop-old'),
+        id: 'pa-msg-old',
+        seq: 2,
+    };
+    const { repo, state } = createFakeRepo({
+        messages: [latestMessage],
+        olderMessages: [olderMessage],
+        proposals: {
+            'prop-latest': makeProposal(),
+            'prop-old': makeProposal({
+                proposal_id: 'prop-old',
+                title: 'Create Older Workshop',
+            }),
+        },
+    });
+    const { h, s, scope } = setupRoom(repo, 'api');
+    try {
+        await openRoom(h);
+        assert.deepEqual(state.getProposalCalls, ['prop-latest']);
+        await s.loadEarlier();
+        await flush(6);
+        assert.deepEqual(state.getProposalCalls.sort(), ['prop-latest', 'prop-old']);
+        assert.equal(s.proposalCache.value['prop-old'].title, 'Create Older Workshop');
     } finally {
         scope.stop();
     }
