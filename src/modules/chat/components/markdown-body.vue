@@ -31,16 +31,42 @@ const blocks = computed<MarkdownBlock[]>(() =>
     }),
 );
 
+interface InlineGroup {
+    linkId: number | null;
+    link: string | null;
+    runs: InlineRun[];
+}
+
+function groupRuns(line: InlineRun[]): InlineGroup[] {
+    const groups: InlineGroup[] = [];
+    for (const run of line) {
+        const previous = groups[groups.length - 1];
+        if (run.linkId !== null && previous?.linkId === run.linkId) {
+            previous.runs.push(run);
+            continue;
+        }
+        groups.push({
+            linkId: run.linkId,
+            link: run.linkId !== null ? run.link : null,
+            runs: [run],
+        });
+    }
+    return groups;
+}
+
 function runClasses(run: InlineRun): string[] {
     const classes: string[] = [];
     if (run.bold) classes.push('md-strong');
     if (run.italic) classes.push('md-em');
     if (run.strike) classes.push('md-strike');
     if (run.code) classes.push('md-code-inline');
-    if (run.link) classes.push('md-link');
     if (run.mention === 'user') classes.push('md-mention');
     if (run.mention === 'agent') classes.push('md-mention', 'md-mention--agent');
     return classes;
+}
+
+function linkLabelClasses(run: InlineRun): string[] {
+    return ['md-link-label', ...runClasses(run)];
 }
 
 function blockClasses(block: MarkdownBlock): string[] {
@@ -84,18 +110,28 @@ function openInternalLink(url: string | null): void {
             class="md-line"
           >
             <template
-              v-for="(run, runIndex) in line"
-              :key="`md-run-${blockIndex}-${lineIndex}-${runIndex}`"
+              v-for="(group, groupIndex) in groupRuns(line)"
+              :key="`md-group-${blockIndex}-${lineIndex}-${groupIndex}`"
             >
               <view
-                v-if="run.link"
-                :class="runClasses(run)"
-                @click.stop="openInternalLink(run.link)"
+                v-if="group.link"
+                class="md-link"
+                @click.stop="openInternalLink(group.link)"
               >
-                <text class="md-link-label">{{ run.text }}</text>
+                <text
+                  v-for="(run, runIndex) in group.runs"
+                  :key="`md-run-${blockIndex}-${lineIndex}-${groupIndex}-${runIndex}`"
+                  :class="linkLabelClasses(run)"
+                >{{ run.text }}</text>
                 <text class="md-link-arrow">›</text>
               </view>
-              <text v-else :class="runClasses(run)">{{ run.text }}</text>
+              <template v-else>
+                <text
+                  v-for="(run, runIndex) in group.runs"
+                  :key="`md-run-${blockIndex}-${lineIndex}-${groupIndex}-${runIndex}`"
+                  :class="runClasses(run)"
+                >{{ run.text }}</text>
+              </template>
             </template>
           </view>
         </view>
@@ -120,18 +156,28 @@ function openInternalLink(url: string | null): void {
               class="md-td"
             >
               <template
-                v-for="(run, runIndex) in cell"
-                :key="`md-cell-run-${blockIndex}-${rowIndex}-${cellIndex}-${runIndex}`"
+                v-for="(group, groupIndex) in groupRuns(cell)"
+                :key="`md-cell-group-${blockIndex}-${rowIndex}-${cellIndex}-${groupIndex}`"
               >
                 <view
-                  v-if="run.link"
-                  :class="runClasses(run)"
-                  @click.stop="openInternalLink(run.link)"
+                  v-if="group.link"
+                  class="md-link"
+                  @click.stop="openInternalLink(group.link)"
                 >
-                  <text class="md-link-label">{{ run.text }}</text>
+                  <text
+                    v-for="(run, runIndex) in group.runs"
+                    :key="`md-cell-run-${blockIndex}-${rowIndex}-${cellIndex}-${groupIndex}-${runIndex}`"
+                    :class="linkLabelClasses(run)"
+                  >{{ run.text }}</text>
                   <text class="md-link-arrow">›</text>
                 </view>
-                <text v-else :class="runClasses(run)">{{ run.text }}</text>
+                <template v-else>
+                  <text
+                    v-for="(run, runIndex) in group.runs"
+                    :key="`md-cell-run-${blockIndex}-${rowIndex}-${cellIndex}-${groupIndex}-${runIndex}`"
+                    :class="runClasses(run)"
+                  >{{ run.text }}</text>
+                </template>
               </template>
             </view>
           </view>
@@ -142,8 +188,6 @@ function openInternalLink(url: string | null): void {
 </template>
 
 <style scoped lang="scss">
-@import '@/styles/design-tokens.scss';
-
 .md-body {
   display: block;
   width: 100%;

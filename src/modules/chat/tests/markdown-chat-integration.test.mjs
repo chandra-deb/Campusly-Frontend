@@ -74,3 +74,89 @@ test('human message bubbles render markdown and preserve mention highlighting', 
     assert.match(html, /md-link-arrow/);
     assert.match(html, /md-mention--agent/);
 });
+
+test('compact assistant replies and personal cards render markdown with message text fallback', async () => {
+    const compactHtml = await render('modules/chat/components/assistant-reply.vue', {
+        message: baseMessage({
+            text: '**Passed** to organizers',
+            assistant: {
+                outcome: 'passed-on',
+                headline: 'Passed on',
+                body: '',
+                sources: [],
+                suggestions: [],
+            },
+        }),
+    });
+    assert.match(compactHtml, /assistant-row--compact/);
+    assert.match(compactHtml, /md-strong/);
+    assert.match(compactHtml, /Passed/);
+
+    const replyHtml = await render('modules/chat/components/personal-assistant/personal-reply.vue', {
+        message: baseMessage({
+            text: '- **fallback reply**',
+            personalAssistant: {
+                kind: 'reply',
+                headline: 'Reply',
+                body: '',
+                suggestions: [],
+            },
+        }),
+    });
+    assert.match(replyHtml, /md-strong/);
+    assert.match(replyHtml, /md-marker/);
+
+    const reportHtml = await render(
+        'modules/chat/components/personal-assistant/personal-report-card.vue',
+        {
+            message: baseMessage({
+                text: '**fallback report**',
+                personalAssistant: {
+                    kind: 'report',
+                    headline: 'Report',
+                    body: '',
+                    reportType: 'attendance',
+                    metrics: [],
+                    suggestions: [],
+                },
+            }),
+        },
+    );
+    assert.match(reportHtml, /md-strong/);
+    assert.match(reportHtml, /fallback report/);
+
+    const proposalHtml = await render(
+        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+        {
+            message: baseMessage({
+                text: '**fallback proposal**',
+                personalAssistant: {
+                    kind: 'proposal',
+                    headline: 'Proposal',
+                    body: '',
+                    proposalId: 'p-1',
+                    revision: 1,
+                    proposalKind: 'create_activity_bundle',
+                    summary: 'Summary',
+                    suggestions: [],
+                },
+            }),
+        },
+    );
+    assert.match(proposalHtml, /md-strong/);
+    assert.match(proposalHtml, /fallback proposal/);
+});
+
+test('external markdown links stay non-clickable in message bubbles', async () => {
+    const html = await render('modules/chat/components/message-bubble.vue', {
+        message: baseMessage({
+            senderId: 'u-1',
+            senderName: 'Lin',
+            senderKind: 'human',
+            text: '[site](https://example.com/modules/chat/pages/room)',
+        }),
+        mine: false,
+    });
+    assert.doesNotMatch(html, /md-link/);
+    assert.match(html, /site/);
+});

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { harness } from '../../student/tests/social-harness.mjs';
 
-const { load, render } = harness();
+const { load, render, setup } = harness();
 const {
     normalizeInternalAppLink,
     parseMarkdown,
@@ -25,7 +25,12 @@ test('internal app links accept routes and same-app/full H5 URLs, rejecting exte
         normalizeInternalAppLink('https://ncams.tech/modules/student/pages/activity-detail?id=3#top'),
         '/modules/student/pages/activity-detail?id=3',
     );
+    assert.equal(normalizeInternalAppLink('https://ncams.tech/#/modules/chat/pages/room?conversationId=abc'), '/modules/chat/pages/room?conversationId=abc');
     assert.equal(normalizeInternalAppLink('https://example.com/modules/not-real'), null);
+    assert.equal(normalizeInternalAppLink('https://example.com/modules/chat/pages/room'), null);
+    assert.equal(normalizeInternalAppLink('https://user@ncams.tech/modules/chat/pages/room'), null);
+    assert.equal(normalizeInternalAppLink('http:///modules/chat/pages/room'), null);
+    assert.equal(normalizeInternalAppLink('https://ncams.tech?next=/modules/chat/pages/room'), null);
     assert.equal(normalizeInternalAppLink('/modules/not-a-route'), null);
     assert.equal(normalizeInternalAppLink('javascript:alert(1)'), null);
     assert.equal(normalizeInternalAppLink('data:text/html,<b>hi</b>'), null);
@@ -95,7 +100,7 @@ test('unsafe and external markdown links stay plain text, internal links are tag
         block.kind === 'paragraph' ? block.lines.flat() : [],
     );
     assert.equal(unsafeRuns.some((run) => run.link), false);
-    assert.match(unsafeRuns.map((run) => run.text).join(''), /click/);
+    assert.equal(unsafeRuns.map((run) => run.text).join(''), '[click](javascript:alert(1))');
 
     const external = parseMarkdown('[click](https://example.com/page)');
     const externalRuns = external.flatMap((block) =>
@@ -145,4 +150,49 @@ test('MarkdownBody renders safe Vue elements, escapes raw HTML and highlights me
     assert.match(html, /md-mention--agent/);
     assert.doesNotMatch(html, /<img/i);
     assert.match(html, /&lt;img/);
+});
+
+test('MarkdownBody renders formatted link labels as one pill and keeps separate links separate', async () => {
+    const formatted = await render('modules/chat/components/markdown-body.vue', {
+        content: '[**Open** `code` activity](/modules/student/pages/activity-detail?id=7)',
+    });
+    assert.equal((formatted.match(/md-link-arrow/g) ?? []).length, 1);
+    assert.match(formatted, /md-strong/);
+    assert.match(formatted, /md-code-inline/);
+    assert.match(formatted, /Open/);
+    assert.match(formatted, /code/);
+    assert.match(formatted, /activity/);
+
+    const adjacent = await render('modules/chat/components/markdown-body.vue', {
+        content: '[one](/modules/chat/pages/room)[two](/modules/chat/pages/room)',
+    });
+    assert.equal((adjacent.match(/md-link-arrow/g) ?? []).length, 2);
+});
+
+test('MarkdownBody opens internal links with uni.navigateTo and shows a toast on failure', () => {
+    const calls = [];
+    const toasts = [];
+    const previousUni = globalThis.uni;
+    globalThis.uni = {
+        navigateTo(options) {
+            calls.push(options);
+        },
+        showToast(options) {
+            toasts.push(options);
+        },
+    };
+    try {
+        const bindings = setup('modules/chat/components/markdown-body.vue', { content: '' });
+        bindings.openInternalLink('/modules/chat/pages/room?conversationId=c-1');
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].url, '/modules/chat/pages/room?conversationId=c-1');
+        assert.equal(typeof calls[0].fail, 'function');
+        calls[0].fail();
+        assert.deepEqual(toasts, [{ title: 'Unable to open link', icon: 'none' }]);
+        bindings.openInternalLink(null);
+        assert.equal(calls.length, 1);
+    } finally {
+        if (previousUni === undefined) delete globalThis.uni;
+        else globalThis.uni = previousUni;
+    }
 });

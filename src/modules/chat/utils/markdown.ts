@@ -4,6 +4,8 @@ import type {
     MarkdownItOptions,
     Token,
 } from 'markdown-it';
+import { API_CONFIG } from '@/app/core/constants/api.constants';
+import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
 import { APP_ROUTES } from '@/app/routes/app-routes';
 import { mentionSegments } from './chat-text';
 
@@ -14,6 +16,7 @@ export interface InlineRun {
     strike: boolean;
     code: boolean;
     link: string | null;
+    linkId: number | null;
     mention: 'user' | 'agent' | null;
 }
 
@@ -98,7 +101,7 @@ interface InlineStyle {
     bold: number;
     italic: number;
     strike: number;
-    linkStack: Array<string | null>;
+    linkStack: Array<{ id: number; url: string | null }>;
 }
 
 function getAttr(token: Token, name: string): string {
@@ -107,11 +110,52 @@ function getAttr(token: Token, name: string): string {
     return entry ? String(entry[1]) : '';
 }
 
+function extractHttpAuthority(url: string): string | null {
+    const match = /^https?:\/\/([^/?#]+)/i.exec(url.trim());
+    return match ? (match[1] ?? null) : null;
+}
+
+function normalizeHttpAuthority(raw: string): string | null {
+    if (!raw || raw.includes('@')) return null;
+    let host = raw;
+    let port = '';
+    if (raw.startsWith('[')) {
+        const closeIndex = raw.indexOf(']');
+        if (closeIndex <= 1) return null;
+        host = raw.slice(0, closeIndex + 1);
+        port = raw.slice(closeIndex + 1);
+    } else {
+        const colonIndex = raw.indexOf(':');
+        if (colonIndex !== -1 && raw.indexOf(':', colonIndex + 1) !== -1) return null;
+        host = colonIndex === -1 ? raw : raw.slice(0, colonIndex);
+        port = colonIndex === -1 ? '' : raw.slice(colonIndex);
+    }
+    if (!host || (port && !/^:\d+$/.test(port))) return null;
+    const normalizedHost = host.toLowerCase();
+    if (!normalizedHost.startsWith('[') && !/^[a-z0-9.-]+$/.test(normalizedHost)) return null;
+    return `${normalizedHost}${port}`;
+}
+
+function isAllowedAppAuthority(authority: string): boolean {
+    const host = authority.startsWith('[')
+        ? authority.slice(0, authority.indexOf(']') + 1)
+        : (authority.split(':')[0] ?? '');
+    if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return true;
+    const origins = [getPublicWebOrigin(), API_CONFIG.PUBLIC_WEB_BASE_URL];
+    for (const origin of origins) {
+        const rawAuthority = extractHttpAuthority(origin);
+        const normalized = rawAuthority ? normalizeHttpAuthority(rawAuthority) : null;
+        if (normalized && normalized === authority) return true;
+    }
+    return false;
+}
+
 /**
  * Normalize a markdown link target to an in-app H5 route. The assistant only
- * emits links to this app, so external hosts are never opened directly. This
- * implementation assumes H5 route URLs; mini-app support may need a different
- * navigation handler if this component is reused there later.
+ * emits links to this app, so external hosts are never opened directly and
+ * absolute URLs are accepted only for known app origins. This implementation
+ * assumes H5 route URLs; mini-app support may need a different navigation
+ * handler if this component is reused there later.
  */
 export function normalizeInternalAppLink(raw: string): string | null {
     if (!raw) return null;
@@ -131,12 +175,10 @@ export function normalizeInternalAppLink(raw: string): string | null {
         if (!rest.startsWith('//')) return null;
         const afterSlashes = rest.slice(2);
         if (!afterSlashes) return null;
-        const slashIndex = afterSlashes.indexOf('/');
-        const hashIndex = afterSlashes.indexOf('#');
-        let start = afterSlashes.length;
-        if (slashIndex !== -1) start = slashIndex;
-        else if (hashIndex !== -1) start = hashIndex;
-        pathAndQuery = afterSlashes.slice(start);
+        const rawAuthority = /^[^/?#]*/.exec(afterSlashes)?.[0] ?? '';
+        const authority = normalizeHttpAuthority(rawAuthority);
+        if (!authority || !isAllowedAppAuthority(authority)) return null;
+        pathAndQuery = afterSlashes.slice(rawAuthority.length);
         if (!pathAndQuery) return null;
     } else if (href.startsWith('#')) {
         pathAndQuery = href.slice(1);
@@ -180,6 +222,7 @@ function parseInline(
 ): InlineRun[][] {
     const lines: InlineRun[][] = [[]];
     const style: InlineStyle = { bold: 0, italic: 0, strike: 0, linkStack: [] };
+    let nextLinkId = 0;
 
     const pushRun = (
         text: string,
@@ -189,7 +232,8 @@ function parseInline(
         const activeLink = style.linkStack.length
             ? (style.linkStack[style.linkStack.length - 1] ?? null)
             : null;
-        const link = activeLink;
+        const link = activeLink?.url ?? null;
+        const linkId = link ? (activeLink?.id ?? null) : null;
         const pieces = options.code
             ? [{ text, mention: null as 'user' | 'agent' | null }]
             : splitMentionRuns(text, mentions, link);
@@ -202,6 +246,7 @@ function parseInline(
                 strike: style.strike > 0,
                 code: Boolean(options.code),
                 link,
+                linkId,
                 mention: options.code ? null : piece.mention,
             });
         }
@@ -239,7 +284,11 @@ function parseInline(
                 break;
             case 'link_open': {
                 const rawHref = getAttr(token, 'href');
-                style.linkStack.push(normalizeInternalAppLink(rawHref));
+                const url = normalizeInternalAppLink(rawHref);
+                style.linkStack.push({
+                    id: url ? nextLinkId++ : -1,
+                    url,
+                });
                 break;
             }
             case 'link_close':
@@ -292,6 +341,7 @@ function flattenCell(lines: InlineRun[][]): InlineRun[] {
                 strike: false,
                 code: false,
                 link: null,
+                linkId: null,
                 mention: null,
             });
         }
@@ -481,6 +531,7 @@ function parseBlocks(tokens: Token[], context: ParseContext): MarkdownBlock[] {
                         strike: false,
                         code: false,
                         link: null,
+                        linkId: null,
                         mention: null,
                     }]);
                 blocks.push({
@@ -516,7 +567,7 @@ export function parseMarkdown(
     markdown: string,
     options: ParseMarkdownOptions = {},
 ): MarkdownBlock[] {
-    if (!markdown) return [];
+    if (typeof markdown !== 'string' || !markdown) return [];
     const tokens = markdownParser.parse(markdown, {});
     return parseBlocks(tokens, {
         indent: 0,

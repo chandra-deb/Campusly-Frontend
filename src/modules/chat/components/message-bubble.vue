@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import type { ChatMessage } from '../models/chat.types';
 import { formatTime } from '../utils/chat-time';
 import ChatAvatar from './chat-avatar.vue';

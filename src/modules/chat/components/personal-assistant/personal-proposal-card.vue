@@ -890,8 +890,8 @@ function sendSuggestion(message: string) {
 
         <view v-if="!detail" class="pa-placeholder">
           <text class="pa-title">{{ pointer?.summary || 'Proposal' }}</text>
-          <view v-if="pointer?.body" class="pa-body">
-            <MarkdownBody :content="pointer.body" />
+          <view v-if="pointer?.body || message.text" class="pa-body">
+            <MarkdownBody :content="pointer?.body || message.text" />
           </view>
           <view v-if="loading" class="pa-loading-row">
             <view class="pa-mini-spinner pa-mini-spinner--dark" />
