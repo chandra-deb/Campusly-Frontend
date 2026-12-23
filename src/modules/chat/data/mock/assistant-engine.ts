@@ -944,6 +944,11 @@ function baseProposal(
         created_at: created,
         updated_at: input.updated_at ?? created,
         actions: input.actions,
+        hydrated_entities: input.hydrated_entities ?? {
+            activities: [],
+            sessions: [],
+            students: [],
+        },
         decision: input.decision ?? null,
         execution_result: input.execution_result ?? null,
         error: input.error ?? null,
@@ -1373,19 +1378,42 @@ export function buildPersonalRahimDisambiguation(): Extract<
     };
 }
 
+function mockVolunteerSession(now: Date) {
+    const sessionDate = shanghaiDateString(now, 0);
+    return {
+        id: 501,
+        activity_id: 101,
+        session_number: 1,
+        session_date: sessionDate,
+        start_time: shanghaiUtcIso(sessionDate, 14, 0),
+        end_time: shanghaiUtcIso(sessionDate, 17, 0),
+        location: 'Engineering Hall B201',
+    };
+}
+
+function mockVolunteerHydratedEntities(
+    now: Date,
+    students: MockVolunteerStudent[],
+) {
+    return {
+        activities: [{ id: 101, title: 'Code Sprint 2026', status: 'PUBLISHED' }],
+        sessions: [mockVolunteerSession(now)],
+        students: students.map((student) => ({
+            student_id: student.studentId,
+            university_id: student.universityId,
+            name: student.name,
+            department: student.department,
+            year: student.year,
+        })),
+    };
+}
+
 export function buildPersonalVolunteerBundleProposal(
     now: Date,
     students: MockVolunteerStudent[],
     proposalId = 'mock-prop-volunteer-1',
 ): ProposalDetailResponse {
     const safeStudents = students.length > 0 ? students : [MOCK_VOLUNTEER_STUDENTS.rahimAhmed];
-    const volunteerRows = safeStudents.map((student) => ({
-        student_id: student.studentId,
-        university_id: student.universityId,
-        name: student.name,
-        department: student.department,
-        year: student.year,
-    }));
     return baseProposal(now, {
         proposal_id: proposalId,
         revision: 1,
@@ -1396,13 +1424,12 @@ export function buildPersonalVolunteerBundleProposal(
         changes_from_previous: [],
         allowed_variants: ['execute'],
         preferred_variant: 'execute',
+        hydrated_entities: mockVolunteerHydratedEntities(now, safeStudents),
         actions: [
             {
                 type: 'create_attendance_window',
                 activity_id: 101,
-                activity_title: 'Code Sprint 2026',
                 session_id: 501,
-                session_number: 1,
                 attendance_mode: 'VOLUNTEER',
                 is_live: true,
                 duration_minutes: 30,
@@ -1410,12 +1437,35 @@ export function buildPersonalVolunteerBundleProposal(
             {
                 type: 'assign_session_volunteers',
                 activity_id: 101,
-                activity_title: 'Code Sprint 2026',
                 session_id: 501,
-                session_number: 1,
                 student_ids: safeStudents.map((student) => student.studentId),
-                volunteers: volunteerRows,
-                students: volunteerRows,
+            },
+        ],
+    });
+}
+
+export function buildPersonalRemoveVolunteerProposal(
+    now: Date,
+    student: MockVolunteerStudent = MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
+    proposalId = 'mock-prop-remove-volunteer-1',
+): ProposalDetailResponse {
+    return baseProposal(now, {
+        proposal_id: proposalId,
+        revision: 1,
+        status: 'pending_approval',
+        kind: 'remove_session_volunteer',
+        title: 'Remove session volunteer',
+        summary: `Remove ${student.name} from Session 1`,
+        changes_from_previous: [],
+        allowed_variants: ['execute'],
+        preferred_variant: 'execute',
+        hydrated_entities: mockVolunteerHydratedEntities(now, [student]),
+        actions: [
+            {
+                type: 'remove_session_volunteer',
+                activity_id: 101,
+                session_id: 501,
+                student_id: student.studentId,
             },
         ],
     });
