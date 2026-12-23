@@ -63,6 +63,7 @@
     "@dcloudio/uni-mp-xhs": "3.0.0-5030420261029002",
     "@dcloudio/uni-quickapp-webview": "3.0.0-5030420261029002",
     "html5-qrcode": "2.3.8",
+    "markdown-it": "^15.2.1",
     "uqrcodejs": "^4.0.7",
     "uview-plus": "^3.7.13",
     "vue": "^3.4.21",
