@@ -3265,13 +3265,27 @@ onUnmounted(() => {
 
 .save-topic-input {
   width: 100%;
+  height: 80rpx;
   box-sizing: border-box;
-  padding: 14rpx 18rpx;
+  padding: 0 18rpx;
   border-radius: 16rpx;
   background: #fafafa;
   border: 1rpx solid #e4e4e7;
   font-size: 23rpx;
   color: #18181b;
+}
+
+.save-topic-input :deep(.uni-input-wrapper) {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.save-topic-input :deep(.uni-input-input) {
+  width: 100%;
+  height: 100%;
+  line-height: 1.4;
 }
 
 .save-activity-row {
