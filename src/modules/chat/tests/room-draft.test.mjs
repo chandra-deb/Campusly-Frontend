@@ -1,0 +1,408 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as Vue from 'vue';
+import { harness } from '../../student/tests/social-harness.mjs';
+
+const toasts = [];
+globalThis.uni = {
+    showToast: (opts) => toasts.push(opts),
+    navigateTo() {},
+    navigateBack() {},
+    reLaunch() {},
+    getStorageSync() {
+        return '';
+    },
+    setStorageSync() {},
+    setClipboardData() {},
+    getSystemInfoSync() {
+        return {};
+    },
+};
+
+function makeMessage(overrides = {}) {
+    return {
+        id: 'm-1',
+        conversationId: 'dm-1',
+        senderId: 'u2',
+        senderName: 'Daniel Wu',
+        senderKind: 'human',
+        text: 'Question?',
+        createdAt: '2026-12-23T01:00:00Z',
+        seq: 1,
+        mentions: [],
+        ...overrides,
+    };
+}
+
+function makeRoom(conversationId, messages) {
+    return {
+        conversation: {
+            id: conversationId,
+            kind: 'direct',
+            title: 'Daniel Wu',
+            subtitle: 'Direct message',
+            lastMessage: messages[messages.length - 1]?.text ?? '',
+            lastMessageAt: null,
+            lastMessageSenderId: null,
+            unreadCount: 0,
+            assistantMode: 'off',
+            assistantPaused: false,
+            isLeader: true,
+            isAdmin: false,
+            memberCount: 2,
+            activityTitles: [],
+            peerId: 'u2',
+            openQuestionCount: 0,
+        },
+        group: null,
+        messages,
+        activities: [],
+        knowledge: [],
+        viewerStatuses: [],
+        viewer: { id: 'u1', name: 'Grace Lin' },
+    };
+}
+
+function makeLedGroup() {
+    return {
+        id: 'grp-1',
+        kind: 'group',
+        title: 'Campus Tech Meetup 2026',
+        subtitle: 'Campus Tech Club',
+        lastMessage: '',
+        lastMessageAt: null,
+        lastMessageSenderId: null,
+        unreadCount: 0,
+        assistantMode: 'off',
+        assistantPaused: false,
+        isLeader: true,
+        isAdmin: false,
+        memberCount: 0,
+        activityTitles: [],
+        activityIds: [101],
+        peerId: null,
+        openQuestionCount: 0,
+    };
+}
+
+function createFakeRepo({
+    rooms = { 'dm-1': makeRoom('dm-1', [makeMessage()]) },
+    ledGroups = [makeLedGroup()],
+    ledGroupsFailures = 0,
+} = {}) {
+    const state = {
+        ledGroups,
+        ledGroupsFailures,
+        listLedGroupsCalls: 0,
+        drafts: [],
+        sends: [],
+        knowledgeCalls: [],
+    };
+    const repo = {
+        source: 'api',
+        async getRoom(conversationId) {
+            const room = rooms[conversationId];
+            if (!room) throw new Error('Conversation not found.');
+            return room;
+        },
+        async listLedGroups() {
+            state.listLedGroupsCalls += 1;
+            if (state.ledGroupsFailures > 0) {
+                state.ledGroupsFailures -= 1;
+                throw new Error('Network request failed');
+            }
+            return state.ledGroups;
+        },
+        subscribe() {
+            return () => {};
+        },
+        async enterRoom() {},
+        async exitRoom() {},
+        async markRead() {},
+        draftReply(conversationId, messageId) {
+            let resolve;
+            let reject;
+            const promise = new Promise((res, rej) => {
+                resolve = res;
+                reject = rej;
+            });
+            state.drafts.push({ conversationId, messageId, resolve, reject, promise });
+            return promise;
+        },
+        async sendMessage(input) {
+            state.sends.push(input);
+            return makeMessage({
+                id: 'sent-1',
+                senderId: 'u1',
+                senderName: 'Grace Lin',
+                text: input.text,
+                seq: 3,
+            });
+        },
+        async addKnowledge(conversationId, input) {
+            state.knowledgeCalls.push({ conversationId, input });
+        },
+    };
+    return { repo, state, rooms };
+}
+
+function setupRoom(repo, source = 'api') {
+    const h = harness({
+        '../data/chat.repository': { getChatRepository: () => repo },
+        '../data/chat.session': {
+            useChatSession: () => ({
+                viewer: { value: { id: 'u1', name: 'Grace Lin' } },
+                role: { value: 'leader' },
+            }),
+        },
+        '../data/chat.config': {
+            CHAT_DATA_SOURCE: source,
+            CHAT_HINTS_DISMISSED_KEY: 'chat-hints',
+        },
+    });
+    const scope = Vue.effectScope();
+    const s = scope.run(() => h.setup('modules/chat/pages/room.vue'));
+    return { h, s, scope };
+}
+
+async function flush(times = 4) {
+    for (let i = 0; i < times; i += 1) {
+        await Promise.resolve();
+        await Vue.nextTick();
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+}
+
+async function waitFor(predicate, timeoutMs = 1500) {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+        if (predicate()) return true;
+        await flush(1);
+    }
+    return false;
+}
+
+async function openRoom(h, cid = 'dm-1') {
+    h.hooks.onLoad[0]({ conversationId: cid });
+    await flush(10);
+}
+
+test('stale Draft reply response is ignored after the leader sends a manual answer', async () => {
+    toasts.length = 0;
+    const { repo, state, rooms } = createFakeRepo();
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        assert.equal(await waitFor(() => s.canDraftReply.value), true);
+        const msg = rooms['dm-1'].messages[0];
+
+        void s.createDraftReply(msg);
+        await waitFor(() => state.drafts.length === 1 && s.draftState.value === 'drafting');
+        assert.equal(s.draftLoading.value, true);
+
+        s.draft.value = 'Manual answer from the leader';
+        s.send();
+        await flush();
+        assert.equal(state.sends.length, 1);
+        assert.equal(s.draft.value, '');
+        assert.equal(s.draftState.value, 'idle');
+
+        state.drafts[0].resolve({
+            outcome: 'answer',
+            text: 'Late assistant draft',
+            sourceLabel: 'Campus Tech Meetup 2026',
+            canSaveToKnowledge: false,
+            saveTargets: [],
+        });
+        await flush();
+        assert.equal(s.draft.value, '');
+        assert.equal(s.draftState.value, 'idle');
+        assert.equal(s.draftSource.value, '');
+        assert.equal(s.draftNote.value, '');
+        assert.equal(s.replyTo.value, null);
+    } finally {
+        scope.stop();
+    }
+});
+
+test('stale Draft reply responses and errors are ignored after selecting Reply', async () => {
+    toasts.length = 0;
+    const { repo, state, rooms } = createFakeRepo({
+        rooms: {
+            'dm-1': makeRoom('dm-1', [
+                makeMessage({ id: 'm-1', seq: 1, text: 'First question' }),
+                makeMessage({ id: 'm-2', seq: 2, text: 'Second question' }),
+            ]),
+        },
+    });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        assert.equal(await waitFor(() => s.canDraftReply.value), true);
+        const [first, second] = rooms['dm-1'].messages;
+
+        void s.createDraftReply(first);
+        await waitFor(() => state.drafts.length === 1 && s.draftState.value === 'drafting');
+        s.actionMessage.value = second;
+        s.selectAction('reply');
+        assert.equal(s.draftState.value, 'idle');
+        assert.equal(s.replyTo.value.id, 'm-2');
+
+        state.drafts[0].resolve({
+            outcome: 'answer',
+            text: 'Stale reply draft',
+            sourceLabel: 'Campus Tech Meetup 2026',
+            canSaveToKnowledge: false,
+            saveTargets: [],
+        });
+        await flush();
+        assert.equal(s.draft.value, '');
+        assert.equal(s.draftState.value, 'idle');
+        assert.equal(s.draftSource.value, '');
+        assert.equal(s.replyTo.value.id, 'm-2');
+
+        void s.createDraftReply(second);
+        await waitFor(() => state.drafts.length === 2 && s.draftState.value === 'drafting');
+        s.actionMessage.value = first;
+        s.selectAction('reply');
+        state.drafts[1].reject(new Error('Upstream timeout'));
+        await flush();
+        assert.equal(toasts.length, 0);
+        assert.equal(s.draftState.value, 'idle');
+        assert.equal(s.replyTo.value.id, 'm-1');
+    } finally {
+        scope.stop();
+    }
+});
+
+test('stale Draft reply response is ignored after switching rooms', async () => {
+    const { repo, state, rooms } = createFakeRepo({
+        rooms: {
+            'dm-1': makeRoom('dm-1', [makeMessage()]),
+            'dm-2': makeRoom('dm-2', [
+                makeMessage({ id: 'm-other', conversationId: 'dm-2', text: 'Other room' }),
+            ]),
+        },
+    });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        assert.equal(await waitFor(() => s.canDraftReply.value), true);
+        const firstRoomMessage = rooms['dm-1'].messages[0];
+        void s.createDraftReply(firstRoomMessage);
+        await waitFor(() => state.drafts.length === 1 && s.draftState.value === 'drafting');
+
+        s.conversationId.value = 'dm-2';
+        await flush(10);
+        assert.equal(s.room.value.conversation.id, 'dm-2');
+        assert.equal(s.draftState.value, 'idle');
+
+        state.drafts[0].resolve({
+            outcome: 'answer',
+            text: 'Draft from the previous room',
+            sourceLabel: 'Campus Tech Meetup 2026',
+            canSaveToKnowledge: false,
+            saveTargets: [],
+        });
+        await flush();
+        assert.equal(s.draft.value, '');
+        assert.equal(s.draftState.value, 'idle');
+        assert.equal(s.draftSource.value, '');
+        assert.equal(s.draftNote.value, '');
+        assert.equal(s.room.value.conversation.id, 'dm-2');
+    } finally {
+        scope.stop();
+    }
+});
+
+test('Draft reply result is discarded if its target message is recalled while in flight', async () => {
+    const { repo, state, rooms } = createFakeRepo();
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        assert.equal(await waitFor(() => s.canDraftReply.value), true);
+        const msg = rooms['dm-1'].messages[0];
+        void s.createDraftReply(msg);
+        await waitFor(() => state.drafts.length === 1 && s.draftState.value === 'drafting');
+
+        s.applyRecall({
+            ...msg,
+            text: '',
+            recalled: true,
+            redactedAt: '2026-12-23T01:00:02Z',
+        });
+        assert.equal(s.draftState.value, 'idle');
+        assert.equal(s.replyTo.value, null);
+
+        state.drafts[0].resolve({
+            outcome: 'answer',
+            text: 'Draft for a recalled message',
+            sourceLabel: 'Campus Tech Meetup 2026',
+            canSaveToKnowledge: false,
+            saveTargets: [],
+        });
+        await flush();
+        assert.equal(s.draft.value, '');
+        assert.equal(s.draftState.value, 'idle');
+        assert.equal(s.draftNote.value, '');
+    } finally {
+        scope.stop();
+    }
+});
+
+test('led-groups discovery retries after a transient failure on a later onShow', async () => {
+    const { repo, state } = createFakeRepo({ ledGroupsFailures: 1 });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        assert.equal(state.listLedGroupsCalls, 1);
+        assert.equal(s.ledGroups.value.length, 0);
+        assert.equal(s.canDraftReply.value, false);
+
+        h.hooks.onShow[0]();
+        assert.equal(await waitFor(() => state.listLedGroupsCalls === 2), true);
+        await flush();
+        assert.equal(s.ledGroups.value.length, 1);
+        assert.equal(s.canDraftReply.value, true);
+    } finally {
+        scope.stop();
+    }
+});
+
+test('save-to-knowledge forwards an explicit null activity for the General selection', async () => {
+    toasts.length = 0;
+    const { repo, state } = createFakeRepo();
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        s.postSendPrompt.value = {
+            text: 'This answer applies to the whole group.',
+            topic: 'general',
+            activityId: null,
+            targets: [],
+        };
+        s.saveTargets.value = [
+            {
+                groupId: 'grp-1',
+                conversationId: 'grp-1',
+                name: 'Campus Tech Meetup 2026',
+                orgId: 1,
+                orgName: 'Campus Tech Club',
+                activityIds: [101],
+            },
+        ];
+        s.selectedSaveTargetId.value = 'grp-1';
+        s.saveActivityId.value = null;
+        s.saveTopic.value = 'general';
+
+        await s.saveToGroup();
+        assert.equal(state.knowledgeCalls.length, 1);
+        assert.equal(state.knowledgeCalls[0].conversationId, 'grp-1');
+        assert.equal('activityId' in state.knowledgeCalls[0].input, true);
+        assert.equal(state.knowledgeCalls[0].input.activityId, null);
+        assert.equal(state.knowledgeCalls[0].input.statement, 'This answer applies to the whole group.');
+        assert.equal(s.postSendPrompt.value, null);
+    } finally {
+        scope.stop();
+    }
+});

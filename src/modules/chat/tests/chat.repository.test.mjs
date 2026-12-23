@@ -675,6 +675,23 @@ test('Resetting the demo restores the seeded state and modes', async () => {
   assert.ok(detail.conflicts.some((item) => item.id === 'q-deadline'));
 });
 
+test('saving a General answer in mock mode omits the linked activity', async () => {
+  const repo = makeRepo();
+  await repo.setViewerRole('leader');
+  await repo.addKnowledge('g-code-sprint', {
+    topic: 'general',
+    statement: 'This answer applies to the whole group.',
+    status: 'answer',
+    activityId: null,
+  });
+  const detail = await repo.getGroupDetail('g-code-sprint');
+  const general = detail.knowledge.find(
+    (item) => item.statement === 'This answer applies to the whole group.',
+  );
+  assert.ok(general);
+  assert.equal(general.activityId, undefined);
+});
+
 test('students never receive the leader panel data', async () => {
   const repo = makeRepo();
   const detail = await repo.getGroupDetail('g-code-sprint');

@@ -152,6 +152,8 @@ export interface ChatConversation {
     isAdmin: boolean;
     memberCount: number;
     activityTitles: string[];
+    /** Linked activity ids when the source provides them (e.g. led-group discovery). */
+    activityIds?: number[];
     /** The other participant's user id for direct conversations (avatar seed). */
     peerId: string | null;
     /** Open escalations waiting on this viewer, leaders only. */
@@ -351,10 +353,34 @@ export interface ResolveConflictResult {
     closedRelatedConflictIds: string[];
 }
 
+export type DraftReplyOutcome =
+    | 'answer'
+    | 'undecided'
+    | 'confirming'
+    | 'public-only'
+    | 'ambiguous'
+    | 'unanswered'
+    | 'decline';
+
+export interface DraftReplySaveTarget {
+    groupId: string;
+    conversationId: string;
+    name: string;
+    orgId: number;
+    orgName: string;
+    activityIds: number[];
+}
+
 /** A private DM draft plus the source it was grounded in. */
 export interface DraftReply {
+    outcome?: DraftReplyOutcome;
     text: string;
+    note?: string | null;
     sourceLabel: string;
+    topic?: string;
+    activityId?: number | null;
+    canSaveToKnowledge?: boolean;
+    saveTargets?: DraftReplySaveTarget[];
 }
 
 export interface ChatInviteSummary {

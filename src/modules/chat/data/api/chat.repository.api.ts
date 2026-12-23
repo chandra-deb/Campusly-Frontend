@@ -43,8 +43,10 @@ import type {
     AssistantSettingsResponse,
     CreateAssistantKnowledgeRequest,
     CreateMessagingGroupInput,
+    DraftReplyRequest,
     EligibleActivityResponse,
     EnableAssistantRequest,
+    LedGroupItemResponse,
     LinkedActivitySummaryResponse,
     MessagingGroupDetailResponse,
     MessagingPrincipalProfile,
@@ -78,6 +80,7 @@ import type {
     ConflictOption,
     CreateGroupInput,
     DraftReply,
+    DraftReplySaveTarget,
     EnableAssistantInput,
     KnowledgeInput,
     KnowledgeItem,
@@ -222,6 +225,39 @@ function mapViewerActivityStatus(raw: ViewerActivityStatusResponse): ViewerActiv
         kind: raw.kind,
         label: raw.label,
         detail: raw.detail,
+    };
+}
+
+function mapLedGroupSaveTarget(raw: LedGroupItemResponse): DraftReplySaveTarget {
+    return {
+        groupId: raw.group_id,
+        conversationId: raw.conversation_id,
+        name: raw.name,
+        orgId: raw.org_id,
+        orgName: raw.org_name,
+        activityIds: Array.isArray(raw.activity_ids) ? [...raw.activity_ids] : [],
+    };
+}
+
+function mapLedGroupConversation(raw: LedGroupItemResponse): ChatConversation {
+    return {
+        id: raw.conversation_id,
+        kind: 'group',
+        title: raw.name,
+        subtitle: raw.org_name || 'Group',
+        lastMessage: '',
+        lastMessageAt: null,
+        lastMessageSenderId: null,
+        unreadCount: 0,
+        assistantMode: 'off',
+        assistantPaused: false,
+        isLeader: true,
+        isAdmin: false,
+        memberCount: 0,
+        activityTitles: [],
+        activityIds: Array.isArray(raw.activity_ids) ? [...raw.activity_ids] : [],
+        peerId: null,
+        openQuestionCount: 0,
     };
 }
 
@@ -3104,8 +3140,19 @@ export class ApiChatRepository implements ChatRepository {
     }
 
     async listLedGroups(): Promise<ChatConversation[]> {
-        // TODO(F8): Wire leader knowledge saving targets once AI assistant APIs exist.
-        return [];
+        try {
+            const res = await this.coreApi.listAssistantLedGroups();
+            return (res.groups ?? []).map(mapLedGroupConversation);
+        } catch (error) {
+            if (
+                isHttpStatus(error, 404) ||
+                isHttpStatus(error, 501) ||
+                isHttpStatus(error, 503)
+            ) {
+                return [];
+            }
+            throw error;
+        }
     }
 
     async updateAssistantSettings(
@@ -3175,7 +3222,7 @@ export class ApiChatRepository implements ChatRepository {
             statement,
             status: input.status,
         };
-        if (input.activityId !== undefined) {
+        if (input.activityId !== undefined && input.activityId !== null) {
             payload.activity_id = input.activityId;
         }
         await this.coreApi.createAssistantKnowledge(conversationId, payload);
@@ -3275,9 +3322,65 @@ export class ApiChatRepository implements ChatRepository {
         // TODO(F8): Leader escalation notifications remain mock-only until F8.
     }
 
-    async draftReply(_conversationId: string, _messageId: string): Promise<DraftReply> {
-        // TODO(F8): Assistant draft replies remain mock-only until F8.
-        return { text: '', sourceLabel: '' };
+    async draftReply(conversationId: string, messageId: string): Promise<DraftReply> {
+        const ctx = this.requireActiveContext();
+        const roomMessages = ctx.roomMessagesByRoom.get(conversationId);
+        const sorted = roomMessages ? [...roomMessages.values()] : [];
+        sorted.sort((a, b) => {
+            if (
+                typeof a.seq === 'number' &&
+                typeof b.seq === 'number' &&
+                a.seq !== b.seq
+            ) {
+                return a.seq - b.seq;
+            }
+            const delta = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+            if (Number.isFinite(delta) && delta !== 0) return delta;
+            return a.id.localeCompare(b.id);
+        });
+        const targetIndex = sorted.findIndex((message) => message.id === messageId);
+        const target = targetIndex >= 0 ? sorted[targetIndex] : undefined;
+        if (!target) {
+            throw new Error('Message not found.');
+        }
+        if (target.recalled || !target.text.trim()) {
+            throw new Error('That message is no longer available.');
+        }
+
+        const recentMessages = sorted
+            .slice(0, targetIndex)
+            .filter(
+                (message) =>
+                    !message.recalled &&
+                    message.senderKind === 'human' &&
+                    message.text.trim().length > 0,
+            )
+            .slice(-10)
+            .map((message) => ({
+                sender_role: (message.senderId === ctx.userId
+                    ? 'leader'
+                    : 'student') as 'student' | 'leader',
+                text: message.text.trim().slice(0, 1000),
+            }));
+
+        const payload: DraftReplyRequest = {
+            message_text: target.text.trim().slice(0, 2000),
+        };
+        if (recentMessages.length > 0) {
+            payload.recent_messages = recentMessages;
+        }
+
+        const res = await this.coreApi.draftAssistantReply(payload);
+        return {
+            outcome: res.outcome,
+            text: res.draft_text ?? '',
+            note: res.note ?? null,
+            sourceLabel: res.source_label ?? '',
+            topic: res.topic,
+            activityId: res.activity_id ?? null,
+            canSaveToKnowledge: res.can_save_to_knowledge === true,
+            saveTargets: (res.save_targets ?? []).map(mapLedGroupSaveTarget),
+        };
     }
 
     private async fetchActivityGroups(activityId: number) {
