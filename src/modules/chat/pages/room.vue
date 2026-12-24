@@ -21,6 +21,7 @@ import { getChatRepository } from '../data/chat.repository';
 import { useChatSession } from '../data/chat.session';
 import { CHAT_DATA_SOURCE, CHAT_HINTS_DISMISSED_KEY } from '../data/chat.config';
 import { dayKey, formatDayLabel, formatPauseUntil } from '../utils/chat-time';
+import { buildVoicePromptHint, mergeTranscriptWithDraft } from '../utils/voice-input';
 import ChatAvatar from '../components/chat-avatar.vue';
 import MessageBubble from '../components/message-bubble.vue';
 import AssistantReply from '../components/assistant-reply.vue';
@@ -170,6 +171,19 @@ const composerPlaceholder = computed(() => {
   if (isPersonalAssistant.value) return 'Message your Personal Assistant…';
   return isDirect.value ? 'Message this person…' : 'Message the group…';
 });
+const voicePrompt = computed(() =>
+  buildVoicePromptHint({
+    isPersonalAssistant: isPersonalAssistant.value,
+    isDirect: isDirect.value,
+    activityTitles: coveredActivities.value.map((activity) => activity.title),
+    assistantEnabled:
+      !isDirect.value &&
+      !isPersonalAssistant.value &&
+      (isMock
+        ? assistantActive.value
+        : hasAgentMember.value && !room.value?.assistantUnavailable && assistantActive.value),
+  }),
+);
 const draftLoading = computed(() => draftState.value === 'drafting');
 const selectedSaveTarget = computed(
   () =>
@@ -1106,10 +1120,24 @@ function useHint(question: string) {
 
 function onVoiceTranscript(value: string) {
   cancelPendingDraftRequest();
-  draft.value = draft.value.trim() ? `${draft.value.trim()} ${value}` : value;
+  draft.value = mergeTranscriptWithDraft(draft.value, value);
   draftState.value = 'idle';
   draftSource.value = '';
   resetDraftMeta();
+}
+
+function onVoiceSend(value: string) {
+  if (sending.value || draftLoading.value) return;
+  const merged = mergeTranscriptWithDraft(draft.value, value).trim();
+  if (!merged) return;
+  cancelPendingDraftRequest();
+  draft.value = merged;
+  draftState.value = 'idle';
+  draftSource.value = '';
+  resetDraftMeta();
+  void dispatchMessage(merged, replyTo.value?.id, {
+    manual: canDraftReply.value,
+  });
 }
 
 function onCancelRecording() {
@@ -2417,6 +2445,7 @@ onUnmounted(() => {
 
     <Composer
       v-if="room && !errorMessage"
+      :key="conversationId"
       v-model="draft"
       :placeholder="composerPlaceholder"
       :disabled="draftLoading"
@@ -2435,11 +2464,14 @@ onUnmounted(() => {
       :show-assistant="isPersonalAssistant ? false : isMock || hasAgentMember"
       :is-direct="isDirect"
       :allow-mentions="!isDirect"
+      :voice-mode="isMock ? 'mock' : 'live'"
+      :voice-prompt="voicePrompt"
       @send="send"
       @cancel-reply="cancelReply"
       @dismiss-draft="discardDraft"
       @cancel-recording="onCancelRecording"
       @voice-transcript="onVoiceTranscript"
+      @voice-send="onVoiceSend"
     />
 
     <ChatActionSheet
