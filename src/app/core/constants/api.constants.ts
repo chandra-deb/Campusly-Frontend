@@ -76,6 +76,7 @@ export const VOLUNTEER_ENDPOINTS = {
 
 export const MESSAGING_ENDPOINTS = {
     TOKEN: '/messaging/token',
+    TRANSCRIBE: '/messaging/transcribe',
     DMS: '/messaging/dms',
     GROUPS: '/messaging/groups',
     GROUPS_RESOLVE: '/messaging/groups/resolve',
