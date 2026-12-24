@@ -10,11 +10,12 @@ function loadJsonWithBlockComments(relativePath) {
   return JSON.parse(raw.replace(/\/\*[\s\S]*?\*\//g, ''));
 }
 
-test('Android manifest enables Barcode and Camera modules, INTERNET permission, and edge-to-edge safearea', () => {
+test('Android manifest enables Barcode, Camera, and Record modules, INTERNET/CAMERA/RECORD_AUDIO permissions, and edge-to-edge safearea', () => {
   const manifest = loadJsonWithBlockComments('src/manifest.json');
   const appPlus = manifest['app-plus'];
   assert.ok(appPlus?.modules?.Barcode, 'app-plus.modules.Barcode must be enabled for uni.scanCode');
   assert.ok(appPlus?.modules?.Camera, 'app-plus.modules.Camera must be enabled for native scanning');
+  assert.ok(appPlus?.modules?.Record, 'app-plus.modules.Record must be enabled for native voice input');
   assert.equal(appPlus?.safearea?.bottom?.offset, 'none');
 
   const permissions = appPlus?.distribute?.android?.permissions ?? [];
@@ -25,6 +26,10 @@ test('Android manifest enables Barcode and Camera modules, INTERNET permission, 
   assert.ok(
     permissions.some((entry) => entry.includes('android.permission.CAMERA')),
     'CAMERA permission must be declared for Android',
+  );
+  assert.ok(
+    permissions.some((entry) => entry.includes('android.permission.RECORD_AUDIO')),
+    'RECORD_AUDIO permission must be declared for Android voice input',
   );
 });
 
