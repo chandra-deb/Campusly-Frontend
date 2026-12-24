@@ -43,3 +43,8 @@ test('public web base URL defaults to https://ncams.tech for Android builds and 
     'https://alt.ncams.tech',
   );
 });
+
+test('messaging endpoints expose the backend voice transcription route', () => {
+  const { MESSAGING_ENDPOINTS } = loadApiConstants({});
+  assert.equal(MESSAGING_ENDPOINTS.TRANSCRIBE, '/messaging/transcribe');
+});
