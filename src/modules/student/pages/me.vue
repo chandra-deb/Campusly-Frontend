@@ -22,7 +22,8 @@ import {
   hasCurrentAttendanceWindow,
 } from '@/app/data/models/volunteer-current-assignment.models';
 import { meRequest, updateProfileNameRequest, updateProfileRequest } from '@/app/data/api/auth.api';
-import { getActivePresidentRole, type OrgRoleSummary } from '@/app/data/models/president.models';
+import { getManageableOrgRoles, type ManageableOrgSummary } from '@/app/data/models/president.models';
+import { rememberPresidentShortcut, removePresidentShortcut } from '@/app/core/services/president-shortcut.service';
 import { usePresidentShortcutTab } from '../composables/use-president-shortcut-tab';
 import { startPendingVerification } from '@/app/core/services/pending-verification.service';
 import type { AuthMeResponse } from '@/app/data/models/auth.models';
@@ -40,14 +41,14 @@ const {
   syncedAtMs,
   load: loadCurrentAssignment,
 } = useCurrentAssignment();
-const presidentRole = ref<OrgRoleSummary | null>(null);
+const manageableOrgs = ref<ManageableOrgSummary[]>([]);
 const { isVisible: showPresidentTab, refresh: refreshPresidentShortcut } = usePresidentShortcutTab();
 const account = ref<AuthMeResponse | null>(null);
 const writingEnabled = ref(false);
 const unregisterWritingReset = registerWritingStateReset(() => {
   writingEnabled.value = false;
   account.value = null;
-  presidentRole.value = null;
+  manageableOrgs.value = [];
 });
 onUnmounted(unregisterWritingReset);
 const isLoadingAccount = ref(false);
@@ -59,7 +60,22 @@ const showPhoneModal = ref(false);
 const phoneInput = ref('');
 const phoneError = ref('');
 const isUpdatingPhone = ref(false);
-const showPresidentCard = computed(() => presidentRole.value !== null);
+const primaryOrg = computed<ManageableOrgSummary | null>(() => manageableOrgs.value[0] ?? null);
+const showPresidentCard = computed(() => manageableOrgs.value.length > 0);
+const manageCardKicker = computed(() => {
+  const org = primaryOrg.value;
+  if (!org) return '';
+  if (org.isRealPresident) return 'Manage organization · President';
+  if (org.isActing) return 'Manage organization · Acting President';
+  return org.displayTitle || 'Organization helper';
+});
+const manageCardHint = computed(() => {
+  const org = primaryOrg.value;
+  if (!org) return '';
+  if (org.isRealPresident) return 'Manage organization';
+  if (org.isActing) return 'Acting President · You have temporary president access for this organization.';
+  return org.displayTitle || 'Organization helper';
+});
 
 const needsEmailVerification = computed(() => account.value?.email_verified === false);
 const accountName = computed(() => {
@@ -104,11 +120,18 @@ async function loadAccount() {
     account.value = response;
     authStore.user.value = response;
     authStore.sessionHydrationError.value = null;
-    presidentRole.value = getActivePresidentRole(response.organization_roles);
+    const manageable = getManageableOrgRoles(response.organization_roles);
+    manageableOrgs.value = manageable;
+    if (manageable.length > 0) {
+      rememberPresidentShortcut();
+    } else {
+      removePresidentShortcut();
+    }
+    refreshPresidentShortcut();
   } catch {
     if (!isWritingStateCurrent(generation)) return;
     account.value = null;
-    presidentRole.value = null;
+    manageableOrgs.value = [];
   } finally {
     if (isWritingStateCurrent(generation)) isLoadingAccount.value = false;
   }
@@ -644,11 +667,9 @@ onShow(() => {
 
     <view v-if="showPresidentCard" class="volunteer-card president-card">
       <view class="volunteer-info">
-        <text class="volunteer-kicker">{{ presidentRole?.is_acting ? 'Manage organization · Acting President' : 'Manage organization · President' }}</text>
-        <text class="volunteer-title">{{ presidentRole?.org_name }}</text>
-        <text class="volunteer-hint">
-          {{ presidentRole?.is_acting ? 'You have temporary president access for this organization.' : 'Manage activities, sessions, attendance, and registrations.' }}
-        </text>
+        <text class="volunteer-kicker">{{ manageCardKicker }}</text>
+        <text class="volunteer-title">{{ primaryOrg?.orgName }}</text>
+        <text class="volunteer-hint">{{ manageCardHint }}</text>
       </view>
       <button class="volunteer-open-btn" @click="openPresidentArea">Manage</button>
     </view>

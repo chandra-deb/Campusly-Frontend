@@ -8,10 +8,20 @@
 
 import type { ProposalDecisionRequest, ProposalDetailResponse } from './chat.models';
 
+export interface ProposalDetail extends ProposalDetailResponse {
+    missingPowers: string[];
+}
+
 export type ChatDataSource = 'mock' | 'api';
 
 /** The identity the demo is currently browsing as. */
-export type ChatViewerRole = 'student' | 'leader' | 'president';
+export type ChatViewerRole =
+    | 'student'
+    | 'leader'
+    | 'president'
+    | 'member_drafter'
+    | 'member_ops'
+    | 'group_assistant';
 
 export type ConversationKind = 'group' | 'direct';
 export type SenderKind = 'human' | 'agent';
@@ -177,8 +187,10 @@ export interface PersonalAssistantDmInfo {
     organizations: Array<{
         orgId: number;
         name: string;
-        role: 'PRESIDENT';
+        role: 'PRESIDENT' | 'MEMBER' | 'ADMIN';
         isActing: boolean;
+        displayTitle: string | null;
+        powers: string[];
     }>;
 }
 
@@ -211,6 +223,8 @@ export interface ChatConversation {
     openQuestionCount: number;
     /** The organizer's private V2 Personal Assistant DM. */
     isPersonalAssistant?: boolean;
+    /** Core-authoritative ability to manage this group's assistant (manager or group_assistant.manage). */
+    canManageAssistant?: boolean;
 }
 
 /** A viewer's own, private status for a covered activity. */
@@ -523,11 +537,11 @@ export interface ChatRepository {
     dismissLeaderNotification(notificationId: string): Promise<void>;
     draftReply(conversationId: string, messageId: string): Promise<DraftReply>;
     openPersonalAssistantDm(): Promise<PersonalAssistantDmInfo>;
-    getProposal(proposalId: string): Promise<ProposalDetailResponse | null>;
+    getProposal(proposalId: string): Promise<ProposalDetail | null>;
     decideProposal(
         proposalId: string,
         input: ProposalDecisionRequest,
-    ): Promise<ProposalDetailResponse>;
+    ): Promise<ProposalDetail>;
     openActivityGroup(activityId: number): Promise<ChatConversation | null>;
     getActivityGroupPreview(activityId: number): Promise<ActivityGroupPreview | null>;
     createGroupForActivity(

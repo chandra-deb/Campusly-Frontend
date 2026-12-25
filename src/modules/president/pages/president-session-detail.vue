@@ -29,7 +29,10 @@ import {
     type WindowSchedule,
 } from '../utils/attendance-window';
 
-const { load } = usePresidentOrg();
+const { load, hasPower } = usePresidentOrg();
+const canManageWindows = computed(() => hasPower('attendance.manage'));
+const canReadStats = computed(() => hasPower('attendance.read_stats'));
+const canOpenRoster = computed(() => canReadStats.value && hasPower('registration.read'));
 const windows = ref<AttendanceWindow[]>([]);
 const session = ref<PresidentActivitySession | null>(null);
 const windowsLoading = ref(true);
@@ -149,7 +152,7 @@ async function refresh() {
     try {
         windows.value = await getSessionWindows(sessionId);
     } catch (error) {
-        if (!handlePresidentApiError(error)) {
+        if (!await handlePresidentApiError(error)) {
             uni.showToast({ title: 'Failed to load windows', icon: 'none' });
         }
     } finally {
@@ -166,7 +169,7 @@ async function loadSession() {
             uni.showToast({ title: 'Session details not found', icon: 'none' });
         }
     } catch (error) {
-        if (!handlePresidentApiError(error)) {
+        if (!await handlePresidentApiError(error)) {
             uni.showToast({ title: 'Failed to load session', icon: 'none' });
         }
     } finally {
@@ -175,11 +178,12 @@ async function loadSession() {
 }
 
 async function mutate(action: () => Promise<void>) {
+    if (!canManageWindows.value) return;
     try {
         await action();
         await refresh();
     } catch (error) {
-        if (!handlePresidentApiError(error)) {
+        if (!await handlePresidentApiError(error)) {
             uni.showToast({ title: 'Action failed', icon: 'none' });
         }
     }
@@ -190,6 +194,7 @@ function pickDuration(minutes: number) {
 }
 
 function openWindowForm() {
+    if (!canManageWindows.value) return;
     if (!session.value) {
         uni.showToast({ title: 'Session details are unavailable', icon: 'none' });
         return;
@@ -242,7 +247,7 @@ async function createWindow() {
         await refresh();
         uni.showToast({ title: 'Attendance window created', icon: 'success' });
     } catch (error) {
-        if (!handlePresidentApiError(error)) {
+        if (!await handlePresidentApiError(error)) {
             uni.showToast({ title: 'Could not create window', icon: 'none' });
         }
     } finally {
@@ -251,6 +256,7 @@ async function createWindow() {
 }
 
 function extendWindow(windowItem: AttendanceWindow) {
+    if (!canManageWindows.value) return;
     uni.showModal({
         title: 'Extend window',
         editable: true,
@@ -269,6 +275,7 @@ function extendWindow(windowItem: AttendanceWindow) {
 }
 
 function confirmDelete(windowItem: AttendanceWindow) {
+    if (!canManageWindows.value) return;
     uni.showModal({
         title: 'Delete window?',
         content: 'This cannot be undone.',
@@ -281,12 +288,14 @@ function confirmDelete(windowItem: AttendanceWindow) {
 }
 
 function goRoster() {
+    if (!canOpenRoster.value) return;
     uni.navigateTo({
         url: `${toPageUrl(APP_ROUTES.PRESIDENT_ROSTER)}?activityId=${activityId}`,
     });
 }
 
 function goStats() {
+    if (!canReadStats.value) return;
     uni.navigateTo({
         url: `${toPageUrl(APP_ROUTES.PRESIDENT_SESSION_STATS)}?activityId=${activityId}&sessionId=${sessionId}`,
     });
@@ -324,9 +333,9 @@ onUnload(() => {
         </view>
 
         <view class="links">
-            <up-button size="small" type="primary" :disabled="!session || phase === 'past' || windowsLoading" @click="openWindowForm">Add window</up-button>
-            <up-button size="small" :plain="true" @click="goRoster">Roster</up-button>
-            <up-button size="small" :plain="true" @click="goStats">Stats</up-button>
+            <up-button v-if="canManageWindows" size="small" type="primary" :disabled="!session || phase === 'past' || windowsLoading" @click="openWindowForm">Add window</up-button>
+            <up-button v-if="canOpenRoster" size="small" :plain="true" @click="goRoster">Roster</up-button>
+            <up-button v-if="canReadStats" size="small" :plain="true" @click="goStats">Stats</up-button>
         </view>
 
         <view v-if="sessionLoading" class="card inline-loading">Loading session…</view>
@@ -361,7 +370,7 @@ onUnload(() => {
                 <text class="tag" :class="`tag-${windowStatus(windowItem).className}`">{{ windowStatus(windowItem).label }}</text>
             </view>
             <text class="muted">{{ formatWindowRange(windowItem) }}</text>
-            <view class="actions">
+            <view v-if="canManageWindows" class="actions">
                 <up-button
                     size="small"
                     type="primary"

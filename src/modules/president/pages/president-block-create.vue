@@ -240,7 +240,7 @@ async function fetchActivities(reset = false) {
     }
   } catch (error) {
     if (sequence !== activitiesSequence) return;
-    if (!handlePresidentApiError(error)) activitiesError.value = true;
+    if (!await handlePresidentApiError(error)) activitiesError.value = true;
   } finally {
     if (sequence === activitiesSequence) activitiesLoading.value = false;
   }
@@ -294,7 +294,7 @@ async function loadCandidates(force = false) {
     candidateQuery.value = '';
   } catch (error) {
     if (sequence !== candidatesSequence) return;
-    if (!handlePresidentApiError(error)) candidatesError.value = parseBlockApiError(error, 'Could not load the students for these activities.');
+    if (!await handlePresidentApiError(error)) candidatesError.value = parseBlockApiError(error, 'Could not load the students for these activities.');
   } finally {
     if (sequence === candidatesSequence) candidatesLoading.value = false;
   }
@@ -362,7 +362,7 @@ async function runStudentSearch(term: string) {
   } catch (error) {
     if (sequence !== studentSequence) return;
     studentResults.value = [];
-    if (!handlePresidentApiError(error)) studentSearchError.value = 'Could not search students. Please try again.';
+    if (!await handlePresidentApiError(error)) studentSearchError.value = 'Could not search students. Please try again.';
   } finally {
     if (sequence === studentSequence) studentSearching.value = false;
   }
@@ -509,7 +509,7 @@ async function submit() {
     showAllBlocked.value = false;
     goToStep('done');
   } catch (error) {
-    if (handlePresidentApiError(error)) return;
+    if (await handlePresidentApiError(error)) return;
     submitError.value = parseBlockApiError(error, 'Could not create the block. Please try again.');
     uni.showToast({ title: submitError.value, icon: 'none', duration: 3200 });
     scrollTop();
@@ -565,7 +565,7 @@ async function preselectActivity(activityId: number) {
     activityIndex.value = { ...activityIndex.value, [pick.id]: pick };
     if (!selectedActivityIds.value.includes(pick.id)) selectedActivityIds.value = [...selectedActivityIds.value, pick.id];
   } catch (error) {
-    handlePresidentApiError(error);
+    await handlePresidentApiError(error);
   }
 }
 

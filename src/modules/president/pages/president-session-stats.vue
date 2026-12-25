@@ -59,7 +59,7 @@ async function loadStats() {
   try {
     stats.value = await getSessionAttendanceStats(activityId.value, sessionId.value);
   } catch (error) {
-    if (!handlePresidentApiError(error)) {
+    if (!await handlePresidentApiError(error)) {
       errorMessage.value = error instanceof Error ? error.message : 'Failed to load session stats';
     }
   } finally {
@@ -117,7 +117,7 @@ async function loadCompletionRoster() {
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   } catch (error) {
-    if (!handlePresidentApiError(error)) {
+    if (!await handlePresidentApiError(error)) {
       completionRosterError.value = error instanceof Error ? error.message : 'Failed to load students';
     }
   } finally {

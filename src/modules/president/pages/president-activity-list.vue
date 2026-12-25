@@ -4,10 +4,9 @@ import { computed, ref, watch } from 'vue';
 import { getActivities } from '@/app/data/api/activities.api';
 import { activateAttendanceWindow, createAttendanceWindow, deleteAttendanceWindow, extendAttendanceWindow, getActivityDetailForPresident, getSessionWindows } from '@/app/data/api/president.api';
 import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.models';
-import type { ActivityDetailWithSessions, AttendanceWindow, PresidentActivitySession } from '@/app/data/models/president.models';
+import { canViewTeam, type ActivityDetailWithSessions, type AttendanceWindow, type PresidentActivitySession } from '@/app/data/models/president.models';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
-import { useActingPresident } from '../composables/use-acting-president';
 import PresidentVolunteerManager from '../components/president-volunteer-manager.vue';
 import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
 
@@ -32,40 +31,19 @@ const ACTIVITY_TYPE_META: Record<ActivityType, { icon: string; tint: string; col
   VOLUNTEER: { icon: 'heart', tint: '#e8f5e9', color: '#2e7d32' },
 };
 
-const { org, load } = usePresidentOrg();
-const actingOrgId = computed(() => org.value?.orgId ?? null);
-const canManageActingPresident = computed(() => Boolean(org.value) && org.value?.isActing !== true);
-const {
-  showSheet: actingSheetOpen,
-  actingPresidents,
-  loading: actingLoading,
-  loadError: actingLoadError,
-  feedback: actingFeedback,
-  assignPanelOpen: actingAssignOpen,
-  query: actingQuery,
-  searchResults: actingSearchResults,
-  searching: actingSearching,
-  searchError: actingSearchError,
-  hasSearched: actingHasSearched,
-  selectedStudent: actingSelectedStudent,
-  selectedAlreadyActing: actingSelectedAlreadyActing,
-  assigning: actingAssigning,
-  revokingStudentId: actingRevokingStudentId,
-  revokingAll: actingRevokingAll,
-  revoking: actingRevoking,
-  load: loadActingPresident,
-  open: openActingPresidentSheet,
-  close: closeActingPresidentSheet,
-  openAssign: openActingAssignPanel,
-  closeAssign: closeActingAssignPanel,
-  searchNow: searchActingStudentsNow,
-  selectStudent: selectActingStudent,
-  clearSelectedStudent: clearActingSelectedStudent,
-  assign: assignActingPresident,
-  confirmRemove: confirmRemoveActingPresident,
-  confirmRemoveAll: confirmRemoveAllActingPresidents,
-  dispose: disposeActingPresidentSearch,
-} = useActingPresident(actingOrgId, canManageActingPresident);
+const { org, orgs, load, selectOrg, hasPower } = usePresidentOrg();
+const canCreateActivity = computed(() => hasPower('activity.create'));
+const canFindStudent = computed(() => hasPower('attendance.read_stats'));
+const canViewBlocks = computed(() => org.value?.role === 'PRESIDENT');
+const canViewOrgTeam = computed(() => canViewTeam(org.value));
+const canReadAttendance = computed(() => hasPower('attendance.manage') || hasPower('attendance.read_stats'));
+const canManageWindows = computed(() => hasPower('attendance.manage'));
+const canManageVolunteers = computed(() => hasPower('volunteer.manage'));
+const dashboardTitle = computed(() => {
+  if (org.value?.isRealPresident) return 'President dashboard';
+  if (org.value?.isActing) return 'Acting President dashboard';
+  return org.value?.displayTitle || 'Organization helper';
+});
 const activities = ref<ActivitySummary[]>([]);
 const tab = ref<ActivityTab>('ALL');
 const loading = ref(false);
@@ -282,24 +260,26 @@ async function fetchPriorityDetail() {
   createFormOpen.value = false;
   try {
     priorityDetail.value = await getActivityDetailForPresident(priorityActivity.value.id);
-    if (prioritySession.value) priorityWindows.value = await getSessionWindows(prioritySession.value.id);
+    if (prioritySession.value && canReadAttendance.value) {
+      priorityWindows.value = await getSessionWindows(prioritySession.value.id);
+    }
     now.value = Date.now();
   } catch (error) {
     detailError.value = true;
-    handlePresidentApiError(error);
+    await handlePresidentApiError(error);
   } finally {
     detailLoading.value = false;
   }
 }
 
 async function refreshPriorityWindows() {
-  if (!prioritySession.value) return;
+  if (!prioritySession.value || !canManageWindows.value) return;
   priorityWindows.value = await getSessionWindows(prioritySession.value.id);
   now.value = Date.now();
 }
 
 async function createPriorityWindow() {
-  if (!prioritySession.value) return;
+  if (!prioritySession.value || !canManageWindows.value) return;
   const duration = Number(attendanceDuration.value);
   if (!Number.isInteger(duration) || duration < 1 || duration > 60) {
     uni.showToast({ title: 'Enter a duration from 1 to 60 minutes', icon: 'none' });
@@ -332,38 +312,41 @@ async function createPriorityWindow() {
     createFormOpen.value = false;
     uni.showToast({ title: 'Attendance window created', icon: 'success' });
   } catch (error) {
-    if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not create window', icon: 'none' });
+    if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Could not create window', icon: 'none' });
   } finally {
     windowAction.value = null;
   }
 }
 
 async function activatePriorityWindow(windowItem: AttendanceWindow) {
+  if (!canManageWindows.value) return;
   windowAction.value = 'activate';
   try {
     await activateAttendanceWindow(windowItem.id);
     await refreshPriorityWindows();
   } catch (error) {
-    if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not update window', icon: 'none' });
+    if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Could not update window', icon: 'none' });
   } finally {
     windowAction.value = null;
   }
 }
 
 async function extendPriorityWindow(windowItem: AttendanceWindow, minutes: 5 | 10) {
+  if (!canManageWindows.value) return;
   windowAction.value = `extend-${minutes}`;
   try {
     await extendAttendanceWindow(windowItem.id, minutes);
     await refreshPriorityWindows();
     uni.showToast({ title: `Added ${minutes} minutes`, icon: 'success' });
   } catch (error) {
-    if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not extend window', icon: 'none' });
+    if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Could not extend window', icon: 'none' });
   } finally {
     windowAction.value = null;
   }
 }
 
 function confirmDeletePriorityWindow(windowItem: AttendanceWindow) {
+  if (!canManageWindows.value) return;
   uni.showModal({
     title: 'Delete window?',
     content: 'This cannot be undone. All record of this window will get deleted too.',
@@ -375,8 +358,8 @@ function confirmDeletePriorityWindow(windowItem: AttendanceWindow) {
           await refreshPriorityWindows();
           uni.showToast({ title: 'Window deleted', icon: 'success' });
         })
-        .catch((error) => {
-          if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not delete window', icon: 'none' });
+        .catch(async (error) => {
+          if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Could not delete window', icon: 'none' });
         })
         .finally(() => { windowAction.value = null; });
     },
@@ -397,7 +380,7 @@ async function fetchActivities(reset = false) {
     await fetchPriorityDetail();
   } catch (error) {
     if (!activities.value.length) activitiesError.value = true;
-    if (!handlePresidentApiError(error)) uni.showToast({ title: 'Failed to load activities', icon: 'none' });
+    if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Failed to load activities', icon: 'none' });
   } finally {
     activitiesLoaded.value = true;
     loading.value = false;
@@ -414,6 +397,14 @@ function openPrioritySession() {
 function createActivity() { uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_CREATE_ACTIVITY) }); }
 function findStudent() { uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_STUDENT_LOOKUP) }); }
 function openBlocks() { uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_BLOCKS) }); }
+function openOrgTeam() { uni.navigateTo({ url: toPageUrl(APP_ROUTES.PRESIDENT_ORG_TEAM) }); }
+async function switchOrg(orgId: number) {
+  if (!selectOrg(orgId)) return;
+  createFormOpen.value = false;
+  priorityDetail.value = null;
+  priorityWindows.value = [];
+  await fetchActivities(true);
+}
 function showShiftQr() {
   if (!prioritySession.value || !priorityActivity.value) return;
   uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.VOLUNTEER_SHIFT)}?sessionId=${prioritySession.value.id}&activityId=${priorityActivity.value.id}` });
@@ -452,7 +443,6 @@ onPullDownRefresh(() => fetchActivities(true));
 onReachBottom(() => fetchActivities());
 onUnload(() => {
   if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
-  disposeActingPresidentSearch();
 });
 </script>
 
@@ -461,28 +451,39 @@ onUnload(() => {
     <view class="head">
       <view class="head-copy">
         <text class="eyebrow">{{ org?.orgName || 'Organization' }}</text>
-        <text class="title">{{ org?.isActing ? 'Acting President dashboard' : 'President dashboard' }}</text>
+        <text class="title">{{ dashboardTitle }}</text>
         <view class="head-meta">
           <text class="head-date">{{ todayLabel }}</text>
           <view
-            v-if="org"
-            class="acting-trigger"
+            v-if="canViewOrgTeam"
+            class="acting-trigger org-team-trigger"
             hover-class="acting-trigger-hover"
             role="button"
-            aria-label="Manage acting president"
-            @click="openActingPresidentSheet"
+            aria-label="Org Team"
+            @click="openOrgTeam"
           >
-            <up-icon name="man-add" size="13" color="#E63946" />
-            <text>Acting president</text>
+            <up-icon name="account" size="13" color="#E63946" />
+            <text>Org Team</text>
           </view>
         </view>
       </view>
       <view class="head-actions">
-        <up-button class="head-action-button" size="small" :plain="true" shape="circle" icon="search" aria-label="Find student" title="Find student" @click="findStudent" />
-        <up-button class="head-action-button" size="small" :plain="true" shape="circle" icon="lock" aria-label="Blocks" title="Blocks" @click="openBlocks" />
-        <up-button class="head-action-button" type="primary" size="small" shape="circle" icon="plus" aria-label="Create activity" title="Create activity" @click="createActivity" />
+        <up-button v-if="canFindStudent" class="head-action-button" size="small" :plain="true" shape="circle" icon="search" aria-label="Find student" title="Find student" @click="findStudent" />
+        <up-button v-if="canViewBlocks" class="head-action-button" size="small" :plain="true" shape="circle" icon="lock" aria-label="Blocks" title="Blocks" @click="openBlocks" />
+        <up-button v-if="canCreateActivity" class="head-action-button" type="primary" size="small" shape="circle" icon="plus" aria-label="Create activity" title="Create activity" @click="createActivity" />
       </view>
     </view>
+    <scroll-view v-if="orgs.length > 1" scroll-x class="org-switcher">
+      <view
+        v-for="item in orgs"
+        :key="item.orgId"
+        class="org-pill"
+        :class="{ active: org?.orgId === item.orgId }"
+        @click="switchOrg(item.orgId)"
+      >
+        <text>{{ item.orgName }}</text>
+      </view>
+    </scroll-view>
 
     <template v-if="!activitiesLoaded || (loading && !activities.length)">
       <view class="skeleton hero-skeleton"><view class="skeleton-shine" /></view>
@@ -529,7 +530,7 @@ onUnload(() => {
                 <text class="session-time">{{ formatSessionTime(prioritySession) }}</text>
                 <text class="session-location">{{ prioritySession.location || 'Location to be announced' }}</text>
               </view>
-              <PresidentVolunteerManager :session-id="prioritySession.id" :org-id="org?.orgId" />
+              <PresidentVolunteerManager v-if="canManageVolunteers" :session-id="prioritySession.id" :org-id="org?.orgId" />
             </view>
 
             <view v-if="livePriorityWindow" class="live-window-card">
@@ -544,7 +545,7 @@ onUnload(() => {
                 <text class="window-number">Window {{ livePriorityWindow.window_number }}</text>
                 <text class="window-time">{{ formatWindowRange(livePriorityWindow) }}</text>
               </view>
-              <view class="window-actions">
+              <view v-if="canManageWindows" class="window-actions">
                 <up-button size="small" type="primary" @click="showShiftQr">Show QR</up-button>
                 <up-button size="small" :plain="true" @click="copyVolunteerShiftLink">Copy QR link</up-button>
                 <up-button size="small" :plain="true" :loading="windowActionLoading('extend-5')" :disabled="windowActionBlocked('extend-5')" @click="extendPriorityWindow(livePriorityWindow, 5)">＋5 min</up-button>
@@ -566,10 +567,10 @@ onUnload(() => {
                   <text class="window-number">Window {{ queuedPriorityWindow.window_number }}</text>
                   <text class="window-time">{{ formatWindowRange(queuedPriorityWindow) }}</text>
                 </view>
-                <view v-if="queuedWindowPhase === 'stopped'" class="window-actions">
+                <view v-if="queuedWindowPhase === 'stopped' && canManageWindows" class="window-actions">
                   <up-button type="primary" size="small" :loading="windowActionLoading('activate')" :disabled="windowActionBlocked('activate')" @click="activatePriorityWindow(queuedPriorityWindow)">Activate to resume</up-button>
                 </view>
-                <view class="create-toggle" hover-class="create-toggle-hover" @click="createFormOpen = !createFormOpen">{{ createFormOpen ? 'Cancel new window' : '＋ Create another window' }}</view>
+                <view v-if="canManageWindows" class="create-toggle" hover-class="create-toggle-hover" @click="createFormOpen = !createFormOpen">{{ createFormOpen ? 'Cancel new window' : '＋ Create another window' }}</view>
               </template>
 
                 <view v-if="recentCompletedPriorityWindow" class="recent-window live-window-card">
@@ -585,14 +586,14 @@ onUnload(() => {
                     <text class="window-number">Window {{ recentCompletedPriorityWindow.window_number }}</text>
                     <text class="window-time">{{ formatWindowRange(recentCompletedPriorityWindow) }}</text>
                   </view>
-                  <view class="window-actions">
+                  <view v-if="canManageWindows" class="window-actions">
                       <up-button size="small" :plain="true" :loading="windowActionLoading('extend-5')" :disabled="windowActionBlocked('extend-5')" @click="extendPriorityWindow(recentCompletedPriorityWindow, 5)">＋5 min</up-button>
                       <up-button size="small" :plain="true" :loading="windowActionLoading('extend-10')" :disabled="windowActionBlocked('extend-10')" @click="extendPriorityWindow(recentCompletedPriorityWindow, 10)">＋10 min</up-button>
                       <up-button size="small" type="error" :plain="true" :loading="windowActionLoading('delete')" :disabled="windowActionBlocked('delete')" @click="confirmDeletePriorityWindow(recentCompletedPriorityWindow)">Delete window</up-button>
                   </view>
                 </view>
 
-              <template v-if="!queuedPriorityWindow || createFormOpen">
+              <template v-if="canManageWindows && (!queuedPriorityWindow || createFormOpen)">
                   <view class="new-window-panel">
                     <text class="new-window-title">Start a new window</text>
                     <text class="new-window-hint">Creates a fresh QR code and attendance period.</text>
@@ -642,8 +643,8 @@ onUnload(() => {
           <template v-else-if="tab === 'ALL'">
             <text class="empty-emoji">📋</text>
             <text class="empty-title">No activities yet</text>
-            <text class="empty-hint">Create your first activity and manage its attendance from here.</text>
-            <up-button type="primary" size="small" icon="plus" @click="createActivity">Create activity</up-button>
+            <text class="empty-hint">{{ canCreateActivity ? 'Create your first activity and manage its attendance from here.' : 'No activities to show for this organization yet.' }}</text>
+            <up-button v-if="canCreateActivity" type="primary" size="small" icon="plus" @click="createActivity">Create activity</up-button>
           </template>
           <template v-else>
             <text class="empty-emoji">🔍</text>
@@ -690,122 +691,6 @@ onUnload(() => {
       </view>
     </template>
 
-    <up-popup :show="actingSheetOpen" :z-index="900" mode="bottom" round="24" @close="closeActingPresidentSheet">
-      <view class="acting-sheet">
-        <view class="acting-sheet-head">
-          <view>
-            <text class="acting-sheet-title">Acting president</text>
-            <text class="acting-sheet-subtitle">Temporarily grant president access to this organization.</text>
-          </view>
-          <up-icon name="close" size="20" color="#666666" @click="closeActingPresidentSheet" />
-        </view>
-
-        <view v-if="actingFeedback" class="acting-feedback" :class="actingFeedback.type">
-          <up-icon :name="actingFeedback.type === 'success' ? 'checkmark-circle' : 'error-circle'" size="16" :color="actingFeedback.type === 'success' ? '#2e7d32' : '#c1121f'" />
-          <text>{{ actingFeedback.message }}</text>
-        </view>
-
-        <view v-if="actingLoading" class="acting-state">
-          <up-loading-icon mode="circle" />
-          <text>Loading acting presidents…</text>
-        </view>
-        <view v-else-if="actingLoadError" class="acting-state">
-          <text class="acting-state-title">Couldn’t load acting presidents</text>
-          <text class="acting-state-copy">{{ actingLoadError }}</text>
-          <up-button size="mini" type="primary" @click="loadActingPresident">Retry</up-button>
-        </view>
-        <template v-else>
-          <view v-if="actingPresidents.length" class="acting-list">
-            <view v-for="person in actingPresidents" :key="person.student_id" class="acting-person">
-              <view class="acting-avatar">{{ (person.name || '').trim().slice(0, 1).toUpperCase() || '?' }}</view>
-              <view class="acting-copy">
-                <text class="acting-name">{{ person.name }}</text>
-                <text class="acting-meta">{{ person.university_id }}</text>
-                <text class="acting-meta">{{ formatActingAssignedAt(person.assigned_at) }}</text>
-              </view>
-              <view class="acting-card-side">
-                <text class="acting-badge">Acting</text>
-                <up-button
-                  v-if="canManageActingPresident"
-                  size="mini"
-                  type="error"
-                  :plain="true"
-                  :loading="actingRevokingStudentId === person.student_id"
-                  :disabled="actingRevoking || actingAssigning"
-                  @click="confirmRemoveActingPresident(person)"
-                >Remove</up-button>
-              </view>
-            </view>
-          </view>
-          <view v-else class="acting-state compact">
-            <text class="acting-state-title">No acting president assigned</text>
-            <text class="acting-state-copy">Assign a student to temporarily manage this organization when the president is unavailable.</text>
-          </view>
-
-          <view v-if="!canManageActingPresident" class="acting-readonly">
-            <text>Only the organization’s real president can change the acting president.</text>
-          </view>
-
-          <view v-else-if="!actingAssignOpen" class="acting-actions">
-            <up-button size="small" type="primary" :disabled="actingRevoking" @click="openActingAssignPanel">Assign acting president</up-button>
-            <up-button v-if="actingPresidents.length" size="small" type="error" :plain="true" :loading="actingRevokingAll" :disabled="actingRevoking || actingAssigning" @click="confirmRemoveAllActingPresidents">Remove all</up-button>
-          </view>
-
-          <view v-if="canManageActingPresident && actingAssignOpen" class="acting-assign-panel">
-            <view class="acting-assign-head">
-              <text class="acting-assign-title">Assign acting president</text>
-              <text class="acting-cancel-link" @click="closeActingAssignPanel">Cancel</text>
-            </view>
-
-            <template v-if="!actingSelectedStudent">
-              <view class="acting-search-box">
-                <up-input v-model="actingQuery" placeholder="Search by name or university student ID" border="surround" clearable @confirm="searchActingStudentsNow" />
-              </view>
-              <view v-if="actingSearching" class="acting-state compact">
-                <up-loading-icon mode="circle" />
-                <text>Searching students…</text>
-              </view>
-              <view v-else-if="actingSearchError" class="acting-state compact">
-                <text class="acting-state-copy">{{ actingSearchError }}</text>
-                <up-button size="mini" type="primary" @click="searchActingStudentsNow">Try again</up-button>
-              </view>
-              <view v-else-if="actingQuery.trim().length < 2" class="acting-state compact">
-                <text class="acting-state-copy">Enter at least 2 characters to search students.</text>
-              </view>
-              <view v-else-if="actingHasSearched && !actingSearchResults.length" class="acting-state compact">
-                <text class="acting-state-copy">No students found. Try another name or student ID.</text>
-              </view>
-              <view v-else-if="actingSearchResults.length" class="acting-results">
-                <text class="acting-results-label">{{ actingSearchResults.length }} matching student{{ actingSearchResults.length === 1 ? '' : 's' }}</text>
-                <view v-for="student in actingSearchResults" :key="student.student_id" class="acting-result" hover-class="acting-result-hover" @click="selectActingStudent(student)">
-                  <view class="acting-avatar small">{{ student.name.slice(0, 1).toUpperCase() || '?' }}</view>
-                  <view class="acting-copy">
-                    <text class="acting-name">{{ student.name }}</text>
-                    <text class="acting-meta">{{ student.university_id }}<template v-if="student.department"> · {{ student.department }}</template><template v-if="student.year"> · Year {{ student.year }}</template></text>
-                  </view>
-                  <up-icon name="arrow-right" color="#c8c9cc" size="16" />
-                </view>
-              </view>
-            </template>
-            <template v-else>
-              <view class="acting-selected-card">
-                <view class="acting-avatar">{{ actingSelectedStudent.name.slice(0, 1).toUpperCase() || '?' }}</view>
-                <view class="acting-copy">
-                  <text class="acting-name">{{ actingSelectedStudent.name }}</text>
-                  <text class="acting-meta">{{ actingSelectedStudent.university_id }}<template v-if="actingSelectedStudent.department"> · {{ actingSelectedStudent.department }}</template><template v-if="actingSelectedStudent.year"> · Year {{ actingSelectedStudent.year }}</template></text>
-                </view>
-              </view>
-              <text v-if="actingSelectedAlreadyActing" class="acting-replace-note">This student is already an acting president.</text>
-              <view class="acting-actions">
-                <up-button size="small" :plain="true" :disabled="actingAssigning" @click="clearActingSelectedStudent">Back</up-button>
-                <up-button size="small" type="primary" :loading="actingAssigning" :disabled="actingAssigning || actingSelectedAlreadyActing" @click="assignActingPresident">Confirm assignment</up-button>
-              </view>
-            </template>
-          </view>
-        </template>
-      </view>
-    </up-popup>
-
     <up-tabbar
       :value="3"
       :fixed="true"
@@ -839,6 +724,9 @@ onUnload(() => {
 .head-date { color: $text-hint; font-size: 22rpx; }
 .acting-trigger { display: inline-flex; align-items: center; gap: 6rpx; padding: 6rpx 14rpx; border-radius: 999rpx; background: #fff; border: 1rpx solid rgba($primary, .22); color: $primary-dark; font-size: 20rpx; font-weight: 700; }
 .acting-trigger-hover { opacity: .7; }
+.org-switcher { width: 100%; white-space: nowrap; }
+.org-pill { display: inline-flex; align-items: center; margin-right: 12rpx; padding: 10rpx 22rpx; border-radius: 999rpx; background: #fff; border: 1rpx solid rgba($primary, .18); color: $text-secondary; font-size: 21rpx; font-weight: 700; }
+.org-pill.active { background: $primary-gradient; border-color: transparent; color: $text-on-primary; }
 .muted { color: $text-secondary; font-size: 22rpx; }
 
 /* Skeletons */

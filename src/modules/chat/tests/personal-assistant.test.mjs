@@ -17,10 +17,10 @@ function makeRepo() {
     });
 }
 
-async function send(repo, text) {
-    await repo.sendMessage({ conversationId: PA_ID, text });
+async function send(repo, text, conversationId = PA_ID) {
+    await repo.sendMessage({ conversationId, text });
     await repo.settle();
-    const room = await repo.getRoom(PA_ID);
+    const room = await repo.getRoom(conversationId);
     return room.messages[room.messages.length - 1];
 }
 
@@ -63,7 +63,26 @@ test('Personal Assistant DM is gated to the president role and starts empty', as
         assistantName: 'Campusly Assistant',
         defaultTimezone: 'Asia/Shanghai',
         organizations: [
-            { orgId: 12, name: 'CESS', role: 'PRESIDENT', isActing: false },
+            {
+                orgId: 12,
+                name: 'CESS',
+                role: 'PRESIDENT',
+                isActing: false,
+                displayTitle: null,
+                powers: [
+                    'activity.create',
+                    'activity.edit',
+                    'activity.publish',
+                    'activity.read_internal',
+                    'attendance.manage',
+                    'attendance.read_stats',
+                    'group_assistant.manage',
+                    'personal_assistant.use',
+                    'registration.read',
+                    'registration.review',
+                    'volunteer.manage',
+                ],
+            },
         ],
     });
 
@@ -931,4 +950,163 @@ test('clone proposal card shows Based on pill and highlighted overrides; report/
     assert.match(replyHtml, /Which student\?/);
     assert.match(replyHtml, /Rahim Ahmed · STU-2023-0012 · CST/);
     assert.match(replyHtml, /Rahim Khan · STU-2022-0104 · AI/);
+});
+
+test('proposal card shows partial power revocation banner with disabled approval but Cancel enabled', async () => {
+    const partial = {
+        ...assistant.buildPersonalWorkshopProposal(new Date(NOW)),
+        missing_powers: ['activity.publish'],
+    };
+    const message = baseMessage({
+        kind: 'proposal',
+        headline: 'Review proposal',
+        body: 'Ready.',
+        proposalId: partial.proposal_id,
+        revision: partial.revision,
+        proposalKind: partial.kind,
+        summary: partial.summary,
+        suggestions: [],
+    });
+    const html = await renderCard({
+        message,
+        proposal: partial,
+        loading: false,
+        error: '',
+        submitting: false,
+        decisionError: '',
+        forbidden: false,
+    });
+    assert.match(html, /Permission removed/);
+    assert.match(html, /You no longer have permission to approve this action \(activity\.publish\)\. Ask your organization President to update your access\./);
+    assert.doesNotMatch(html, /Organizer access is no longer active/);
+    assert.equal((html.match(/pa-btn--locked/g) ?? []).length, 2, 'Create & Publish and Save as Draft are locked; Cancel stays enabled');
+    assert.match(html, /Cancel/);
+    assert.match(html, /pa-btn--ghost/);
+});
+
+test('proposal card full DM revocation keeps all buttons disabled', async () => {
+    const full = assistant.buildPersonalWorkshopProposal(new Date(NOW));
+    const message = baseMessage({
+        kind: 'proposal',
+        headline: 'Review proposal',
+        body: 'Ready.',
+        proposalId: full.proposal_id,
+        revision: full.revision,
+        proposalKind: full.kind,
+        summary: full.summary,
+        suggestions: [],
+    });
+    const html = await renderCard({
+        message,
+        proposal: full,
+        loading: false,
+        error: '',
+        submitting: false,
+        decisionError: '',
+        forbidden: true,
+    });
+    assert.match(html, /Organizer access is no longer active/);
+    assert.equal((html.match(/pa-btn--locked/g) ?? []).length, 3);
+    assert.match(html, /Buttons are disabled for this proposal\./);
+});
+
+test('member_drafter persona gets a scoped Personal Assistant DM with draft-only and partial-revocation fixtures', async () => {
+    const repo = makeRepo();
+    await repo.setViewerRole('member_drafter');
+    const info = await repo.openPersonalAssistantDm();
+    assert.equal(info.eligible, true);
+    assert.equal(info.conversationId, seed.PERSONAL_ASSISTANT_DRAFTER_CONVERSATION_ID);
+    assert.equal(info.agentSub, 'pa-u-rahim');
+    assert.equal(info.organizations.length, 1);
+    assert.equal(info.organizations[0].role, 'MEMBER');
+    assert.equal(info.organizations[0].displayTitle, 'Activity Drafter');
+    assert.ok(info.organizations[0].powers.includes('activity.create'));
+    assert.equal(info.organizations[0].powers.includes('activity.publish'), false);
+
+    const conversations = await repo.listConversations();
+    assert.ok(conversations.some((item) => item.id === info.conversationId && item.isPersonalAssistant));
+
+    const emptyRoom = await repo.getRoom(info.conversationId);
+    assert.equal(emptyRoom.messages.length, 0, 'starter chips render on the empty Personal Assistant DM');
+
+    await send(repo, 'partial revocation', info.conversationId);
+    const partialRoom = await repo.getRoom(info.conversationId);
+    assert.equal(partialRoom.messages.at(-1)?.personalAssistant?.proposalId, 'mock-prop-partial-revoked');
+
+    const draftOnly = await repo.getProposal('mock-prop-drafter-draft');
+    assert.deepEqual(draftOnly.allowed_variants, ['draft']);
+    assert.equal(draftOnly.preferred_variant, 'draft');
+    assert.ok(draftOnly.publish_blockers.includes('Missing activity.publish permission.'));
+
+    const partial = await repo.getProposal('mock-prop-partial-revoked');
+    assert.deepEqual(partial.missing_powers, ['activity.publish']);
+    await assert.rejects(
+        () => repo.decideProposal('mock-prop-partial-revoked', { revision: 1, decision: 'approve', variant: 'execute' }),
+        (error) => error.statusCode === 403 && error.code === 'permission_denied',
+    );
+    const cancelledPartial = await repo.decideProposal('mock-prop-partial-revoked', { revision: 1, decision: 'cancel' });
+    assert.equal(cancelledPartial.status, 'cancelled');
+
+    const createMessage = await send(repo, 'Create a workshop for next week', info.conversationId);
+    assert.equal(createMessage.personalAssistant?.kind, 'proposal');
+    const scopedProposal = await repo.getProposal(createMessage.personalAssistant.proposalId);
+    assert.deepEqual(scopedProposal.allowed_variants, ['draft']);
+    assert.equal(scopedProposal.preferred_variant, 'draft');
+    assert.ok(scopedProposal.publish_blockers.includes('Missing activity.publish permission.'));
+
+    const attendanceReply = await send(repo, "Today's attendance report", info.conversationId);
+    assert.equal(attendanceReply.personalAssistant?.kind, 'reply');
+    assert.match(attendanceReply.personalAssistant.body, /attendance\.read_stats/i);
+});
+
+test('member_ops persona gets attendance and volunteer starter data and cannot draft activities', async () => {
+    const repo = makeRepo();
+    await repo.setViewerRole('member_ops');
+    const info = await repo.openPersonalAssistantDm();
+    assert.equal(info.eligible, true);
+    assert.equal(info.conversationId, seed.PERSONAL_ASSISTANT_OPS_CONVERSATION_ID);
+    assert.equal(info.organizations[0].role, 'MEMBER');
+    assert.equal(info.organizations[0].displayTitle, 'Event Ops');
+    assert.ok(info.organizations[0].powers.includes('attendance.manage'));
+    assert.ok(info.organizations[0].powers.includes('volunteer.manage'));
+    assert.ok(info.organizations[0].powers.includes('attendance.read_stats'));
+    assert.equal(info.organizations[0].powers.includes('activity.create'), false);
+
+    const reply = await send(repo, 'Create a workshop', info.conversationId);
+    assert.equal(reply.personalAssistant?.kind, 'reply');
+    assert.match(reply.personalAssistant.body, /activity\.create/i);
+
+    const attendance = await send(repo, "Today's attendance report", info.conversationId);
+    assert.equal(attendance.personalAssistant?.kind, 'report');
+    const report = attendance.personalAssistant;
+    assert.equal(report.reportType, 'attendance');
+});
+
+test('group_assistant persona manages the Assistant tab data without Messaging manager powers', async () => {
+    const repo = makeRepo();
+    await repo.setViewerRole('group_assistant');
+    const info = await repo.openPersonalAssistantDm();
+    assert.equal(info.eligible, true);
+    assert.equal(info.organizations[0].role, 'MEMBER');
+    assert.ok(info.organizations[0].powers.includes('group_assistant.manage'));
+
+    const detail = await repo.getGroupDetail('g-code-sprint');
+    assert.equal(detail.conversation.isLeader, false);
+    assert.equal(detail.conversation.isAdmin, false);
+    assert.equal(detail.conversation.canManageAssistant, true);
+    assert.ok(detail.knowledge.length > 0);
+    assert.ok(detail.openQuestions.length > 0);
+    assert.ok(detail.linkableActivities.length > 0);
+
+    await repo.updateAssistantSettings('g-code-sprint', { mode: 'mention_only' });
+    const afterSettings = await repo.getRoom('g-code-sprint');
+    assert.equal(afterSettings.group?.assistant.mode, 'mention_only');
+
+    await repo.addKnowledge('g-code-sprint', { topic: 'venue', statement: 'Hall B201', status: 'answer' });
+    await repo.enableAssistant('g-tech', { activityIds: [101], mode: 'auto' });
+    const tech = await repo.getGroupDetail('g-tech');
+    assert.deepEqual(tech.group.activityIds, [101]);
+
+    await assert.rejects(() => repo.regenerateInvite('g-code-sprint'), /Only group leaders/);
+    await assert.rejects(() => repo.deleteGroup('g-code-sprint'), /Only group leaders/);
 });

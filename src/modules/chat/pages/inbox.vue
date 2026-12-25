@@ -55,10 +55,7 @@ let personalDmLoading = false;
 const roleLabel = computed(() => session.meta.value?.label ?? 'Student');
 const viewer = computed(() => (isMock ? session.viewer.value : repo.getViewer()));
 const latestNotification = computed(() => notifications.value[0] ?? null);
-const showPersonalAssistant = computed(() => {
-  if (isMock) return session.role.value === 'president';
-  return personalDm.value?.eligible === true;
-});
+const showPersonalAssistant = computed(() => personalDm.value?.eligible === true);
 
 const visibleConversations = computed(() =>
   conversations.value.filter((conversation) => conversation.isPersonalAssistant !== true),

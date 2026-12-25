@@ -12,9 +12,12 @@ import type {
 } from '../../models/chat.types';
 import type { ProposalDetailResponse } from '../../models/chat.models';
 
-export const DEMO_STATE_VERSION = 6;
+export const DEMO_STATE_VERSION = 7;
 
 export const PERSONAL_ASSISTANT_CONVERSATION_ID = 'dm-personal-assistant';
+export const PERSONAL_ASSISTANT_DRAFTER_CONVERSATION_ID = 'dm-personal-assistant-drafter';
+export const PERSONAL_ASSISTANT_OPS_CONVERSATION_ID = 'dm-personal-assistant-ops';
+export const PERSONAL_ASSISTANT_GA_CONVERSATION_ID = 'dm-personal-assistant-ga';
 export const PERSONAL_ASSISTANT_AGENT_ID = 'pa-u-lin';
 export const PERSONAL_ASSISTANT_AGENT_NAME = 'Campusly Assistant';
 export const PERSONAL_ASSISTANT_ORGANIZATION = {
@@ -23,6 +26,97 @@ export const PERSONAL_ASSISTANT_ORGANIZATION = {
     role: 'PRESIDENT' as const,
     isActing: false,
 };
+
+const ALL_V3_POWERS = [
+    'activity.create',
+    'activity.edit',
+    'activity.publish',
+    'activity.read_internal',
+    'attendance.manage',
+    'attendance.read_stats',
+    'group_assistant.manage',
+    'personal_assistant.use',
+    'registration.read',
+    'registration.review',
+    'volunteer.manage',
+];
+
+export interface MockPersonaOrganization {
+    orgId: number;
+    name: string;
+    role: 'PRESIDENT' | 'MEMBER' | 'ADMIN';
+    isActing: boolean;
+    displayTitle: string | null;
+    powers: string[];
+}
+
+export const MOCK_PERSONA_ORGANIZATIONS: Record<ChatViewerRole, MockPersonaOrganization[]> = {
+    student: [],
+    leader: [],
+    president: [
+        {
+            orgId: 12,
+            name: 'CESS',
+            role: 'PRESIDENT',
+            isActing: false,
+            displayTitle: null,
+            powers: ALL_V3_POWERS,
+        },
+    ],
+    member_drafter: [
+        {
+            orgId: 12,
+            name: 'CESS',
+            role: 'MEMBER',
+            isActing: false,
+            displayTitle: 'Activity Drafter',
+            powers: ['activity.create', 'activity.edit', 'activity.read_internal', 'personal_assistant.use'],
+        },
+    ],
+    member_ops: [
+        {
+            orgId: 12,
+            name: 'CESS',
+            role: 'MEMBER',
+            isActing: false,
+            displayTitle: 'Event Ops',
+            powers: [
+                'activity.read_internal',
+                'attendance.manage',
+                'attendance.read_stats',
+                'personal_assistant.use',
+                'registration.read',
+                'volunteer.manage',
+            ],
+        },
+    ],
+    group_assistant: [
+        {
+            orgId: 12,
+            name: 'CESS',
+            role: 'MEMBER',
+            isActing: false,
+            displayTitle: 'Group Assistant Manager',
+            powers: ['activity.read_internal', 'group_assistant.manage', 'personal_assistant.use'],
+        },
+    ],
+};
+
+export function personalAssistantConversationIdForRole(role: ChatViewerRole): string {
+    if (role === 'member_drafter') return PERSONAL_ASSISTANT_DRAFTER_CONVERSATION_ID;
+    if (role === 'member_ops') return PERSONAL_ASSISTANT_OPS_CONVERSATION_ID;
+    if (role === 'group_assistant') return PERSONAL_ASSISTANT_GA_CONVERSATION_ID;
+    return PERSONAL_ASSISTANT_CONVERSATION_ID;
+}
+
+export function personalAssistantAgentIdForUser(userId: string): string {
+    return `pa-${userId}`;
+}
+
+export function mockPersonaOrganizations(role: ChatViewerRole): MockPersonaOrganization[] {
+    const list = MOCK_PERSONA_ORGANIZATIONS[role] ?? [];
+    return list.map((org) => ({ ...org, powers: [...org.powers] }));
+}
 
 export interface DirectChat {
     id: string;
@@ -60,9 +154,9 @@ export const DEMO_USERS: Record<string, ChatUser> = {
     'u-ayesha': { id: 'u-ayesha', name: 'Ayesha Rahman', headline: 'CESS member' },
     'u-chandra': { id: 'u-chandra', name: 'Chandra Deb', headline: 'Group leader' },
     'u-lin': { id: 'u-lin', name: 'Lin Wei', headline: 'CESS president' },
-    'u-rahim': { id: 'u-rahim', name: 'Rahim Uddin', headline: 'CESS member' },
-    'u-fatima': { id: 'u-fatima', name: 'Fatima Noor', headline: 'CESS member' },
-    'u-tom': { id: 'u-tom', name: 'Tom Chen', headline: 'CESS member' },
+    'u-rahim': { id: 'u-rahim', name: 'Rahim Uddin', headline: 'Activity Drafter · CESS' },
+    'u-fatima': { id: 'u-fatima', name: 'Fatima Noor', headline: 'Event Ops · CESS' },
+    'u-tom': { id: 'u-tom', name: 'Tom Chen', headline: 'Group Assistant Manager · CESS' },
     'u-mei': { id: 'u-mei', name: 'Mei Zhang', headline: 'CESS member' },
     'u-arjun': { id: 'u-arjun', name: 'Arjun Patel', headline: 'CESS member' },
     'u-sara': { id: 'u-sara', name: 'Sara Khan', headline: 'CESS member' },
@@ -87,12 +181,33 @@ export const DEMO_USERS: Record<string, ChatUser> = {
         headline: 'Personal Assistant',
         isAgent: true,
     },
+    'pa-u-rahim': {
+        id: 'pa-u-rahim',
+        name: PERSONAL_ASSISTANT_AGENT_NAME,
+        headline: 'Personal Assistant',
+        isAgent: true,
+    },
+    'pa-u-fatima': {
+        id: 'pa-u-fatima',
+        name: PERSONAL_ASSISTANT_AGENT_NAME,
+        headline: 'Personal Assistant',
+        isAgent: true,
+    },
+    'pa-u-tom': {
+        id: 'pa-u-tom',
+        name: PERSONAL_ASSISTANT_AGENT_NAME,
+        headline: 'Personal Assistant',
+        isAgent: true,
+    },
 };
 
 export const VIEWER_BY_ROLE: Record<ChatViewerRole, string> = {
     student: 'u-ayesha',
     leader: 'u-chandra',
     president: 'u-lin',
+    member_drafter: 'u-rahim',
+    member_ops: 'u-fatima',
+    group_assistant: 'u-tom',
 };
 
 /** Organizations. Knowledge may be shared inside one org, never across orgs. */
@@ -337,6 +452,24 @@ function seedDirectChats(now: Date): Record<string, DirectChat> {
             id: PERSONAL_ASSISTANT_CONVERSATION_ID,
             participantIds: ['u-lin', PERSONAL_ASSISTANT_AGENT_ID],
             createdAt: dayAt(now, 6, 9, 0),
+            isPersonalAssistant: true,
+        },
+        [PERSONAL_ASSISTANT_DRAFTER_CONVERSATION_ID]: {
+            id: PERSONAL_ASSISTANT_DRAFTER_CONVERSATION_ID,
+            participantIds: ['u-rahim', 'pa-u-rahim'],
+            createdAt: dayAt(now, 5, 9, 0),
+            isPersonalAssistant: true,
+        },
+        [PERSONAL_ASSISTANT_OPS_CONVERSATION_ID]: {
+            id: PERSONAL_ASSISTANT_OPS_CONVERSATION_ID,
+            participantIds: ['u-fatima', 'pa-u-fatima'],
+            createdAt: dayAt(now, 5, 9, 0),
+            isPersonalAssistant: true,
+        },
+        [PERSONAL_ASSISTANT_GA_CONVERSATION_ID]: {
+            id: PERSONAL_ASSISTANT_GA_CONVERSATION_ID,
+            participantIds: ['u-tom', 'pa-u-tom'],
+            createdAt: dayAt(now, 5, 9, 0),
             isPersonalAssistant: true,
         },
     };
@@ -1020,7 +1153,7 @@ function proposalFixture(
     const created = input.created_at ?? isoOffset(now, -3_600_000);
     return {
         proposal_id: input.proposal_id,
-        conversation_id: PERSONAL_ASSISTANT_CONVERSATION_ID,
+        conversation_id: input.conversation_id ?? PERSONAL_ASSISTANT_CONVERSATION_ID,
         org_id: PERSONAL_ASSISTANT_ORGANIZATION.orgId,
         org_name: PERSONAL_ASSISTANT_ORGANIZATION.name,
         revision: input.revision,
@@ -1046,6 +1179,7 @@ function proposalFixture(
         decision: input.decision ?? null,
         execution_result: input.execution_result ?? null,
         error: input.error ?? null,
+        missing_powers: input.missing_powers ?? [],
     };
 }
 
@@ -1204,6 +1338,60 @@ function seedProposals(now: Date): Record<string, ProposalDetailResponse> {
                     activity_id: 101,
                     window_id: 701,
                     additional_minutes: 15,
+                },
+            ],
+        }),
+        proposalFixture(now, {
+            proposal_id: 'mock-prop-drafter-draft',
+            conversation_id: PERSONAL_ASSISTANT_DRAFTER_CONVERSATION_ID,
+            revision: 1,
+            status: 'pending_approval',
+            kind: 'create_activity_bundle',
+            title: 'Create Design Thinking Workshop',
+            summary: 'Draft · 1 session · 30 seats',
+            allowed_variants: ['draft'],
+            preferred_variant: 'draft',
+            publish_blockers: ['Missing activity.publish permission.'],
+            warnings: [],
+            actions: [
+                {
+                    type: 'create_activity_bundle',
+                    title: 'Design Thinking Workshop',
+                    activity_type: 'WORKSHOP',
+                    category: 'Design',
+                    entry_mode: 'REGISTERED',
+                    description: 'Hands-on design thinking session.',
+                    max_participants: 30,
+                    has_waitlist: false,
+                    questionnaire_questions: [],
+                    reviewer_emails: [],
+                    create_group: true,
+                    sessions: [futureSession],
+                },
+            ],
+        }),
+        proposalFixture(now, {
+            proposal_id: 'mock-prop-partial-revoked',
+            conversation_id: PERSONAL_ASSISTANT_DRAFTER_CONVERSATION_ID,
+            revision: 1,
+            status: 'pending_approval',
+            kind: 'publish_activity',
+            title: 'Publish Photography Walk',
+            summary: 'Open Photography Walk to students',
+            allowed_variants: ['execute'],
+            preferred_variant: 'execute',
+            missing_powers: ['activity.publish'],
+            hydrated_entities: {
+                activities: [
+                    { id: 104, title: 'Photography Walk', status: 'DRAFT' },
+                ],
+                sessions: [],
+                students: [],
+            },
+            actions: [
+                {
+                    type: 'publish_activity',
+                    activity_id: 104,
                 },
             ],
         }),

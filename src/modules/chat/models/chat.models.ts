@@ -146,6 +146,7 @@ export interface MessagingGroupDetailResponse extends MessagingGroupSummary {
     assistant_enabled?: boolean;
     agent_sub?: string | null;
     linked_activities?: LinkedActivitySummaryResponse[];
+    can_manage_assistant?: boolean;
 }
 
 export interface MessagingInvitePreviewResponse {
@@ -394,8 +395,10 @@ export interface DraftReplyResponse {
 export interface PersonalDmOrgResponse {
     org_id: number;
     name: string;
-    role: 'PRESIDENT';
+    role: 'PRESIDENT' | 'MEMBER' | 'ADMIN';
     is_acting: boolean;
+    display_title?: string | null;
+    powers?: string[];
 }
 
 export interface PersonalDmResponse {
@@ -497,6 +500,25 @@ export interface ProposalDetailResponse {
     } | null;
     execution_result?: ProposalExecutionResultResponse | null;
     error?: ProposalErrorResponse | null;
+    missing_powers?: string[];
+}
+
+export type ProposalDetailWithPermissions = ProposalDetailResponse & { missingPowers: string[] };
+
+export function normalizeProposalDetail(raw: ProposalDetailResponse): ProposalDetailWithPermissions {
+    const record = raw as ProposalDetailResponse & { missingPowers?: unknown };
+    const rawList = Array.isArray(raw.missing_powers)
+        ? raw.missing_powers
+        : Array.isArray(record.missingPowers)
+          ? record.missingPowers
+          : [];
+    const missingPowers: string[] = [];
+    for (const item of rawList) {
+        if (typeof item !== 'string') continue;
+        const trimmed = item.trim();
+        if (trimmed && !missingPowers.includes(trimmed)) missingPowers.push(trimmed);
+    }
+    return { ...raw, missing_powers: missingPowers, missingPowers };
 }
 
 export type ChatSocketState = 'connecting' | 'live' | 'offline' | 'denied';

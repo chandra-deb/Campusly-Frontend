@@ -68,7 +68,7 @@ async function runSearch(term: string) {
     } catch (error) {
         if (sequence !== searchSequence) return;
         results.value = [];
-        if (!handlePresidentApiError(error)) searchError.value = 'Could not search students. Please try again.';
+        if (!await handlePresidentApiError(error)) searchError.value = 'Could not search students. Please try again.';
     } finally {
         if (sequence === searchSequence) searching.value = false;
     }
@@ -91,7 +91,7 @@ async function chooseStudent(student: StudentSearchResult) {
         }
     } catch (error) {
         if (sequence === activitiesSequence && selectedStudent.value?.student_id === student.student_id) {
-            if (!handlePresidentApiError(error)) activitiesError.value = true;
+            if (!await handlePresidentApiError(error)) activitiesError.value = true;
         }
     } finally {
         if (sequence === activitiesSequence) loadingActivities.value = false;

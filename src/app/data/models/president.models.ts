@@ -1,6 +1,30 @@
 import { type AcademicLevel, type ActivityEntryMode, unwrapApiPayload } from '@/app/data/models/activity.models';
+import type { MeOrganizationRole } from '@/app/data/models/auth.models';
 
-export interface OrgRoleSummary { org_id: number; org_name: string; role: string; is_active: boolean; is_acting: boolean }
+export type OrganizerRoleKind = 'PRESIDENT' | 'MEMBER' | 'ADMIN';
+
+export interface ManageableOrgSummary {
+    orgId: number;
+    orgName: string;
+    role: 'PRESIDENT' | 'MEMBER';
+    isActing: boolean;
+    isRealPresident: boolean;
+    displayTitle: string | null;
+    powers: string[];
+    canManageMembers: boolean;
+}
+
+/**
+ * @deprecated Pre-V3 alias kept for any callers that still type legacy org
+ * roles. New code should use `ManageableOrgSummary`.
+ */
+export type OrgRoleSummary = {
+    org_id: number;
+    org_name: string;
+    role: string;
+    is_active: boolean;
+    is_acting: boolean;
+};
 export interface StudentSearchResult {
     student_id: number;
     university_id: string;
@@ -67,15 +91,82 @@ export function mapStudentOrganizationActivities(raw: unknown): StudentOrganizat
         total: Number(source.total ?? items.length),
     };
 }
-export function getActivePresidentRole(rawRoles: unknown): OrgRoleSummary | null {
-    if (!Array.isArray(rawRoles)) return null;
-    const role = rawRoles.find((item) => {
-        const r = item as Record<string, unknown>;
-        return r?.role === 'PRESIDENT' && r?.is_active === true;
-    }) as Partial<OrgRoleSummary> | undefined;
-    return role && Number.isFinite(Number(role.org_id)) ? {
-        org_id: Number(role.org_id), org_name: String(role.org_name ?? ''), role: 'PRESIDENT', is_active: true, is_acting: role.is_acting === true,
-    } : null;
+function normalizePowerList(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set<string>();
+    for (const item of value) {
+        if (typeof item !== 'string') continue;
+        const trimmed = item.trim();
+        if (trimmed) seen.add(trimmed);
+    }
+    return [...seen].sort();
+}
+
+/**
+ * Derive the organizations a student can manage from `GET /api/auth/me`.
+ *
+ * Core V3 filters inactive organizations and always populates `powers[]` for
+ * student roles. Legacy pre-V3 servers omit `powers` and `can_manage_members`
+ * on PRESIDENT rows; those remain manageable so upgrades never lock out a
+ * sitting president.
+ */
+export function getManageableOrgRoles(rawRoles: unknown): ManageableOrgSummary[] {
+    if (!Array.isArray(rawRoles)) return [];
+    const summaries: ManageableOrgSummary[] = [];
+    for (const item of rawRoles) {
+        if (!item || typeof item !== 'object') continue;
+        const raw = item as Record<string, unknown> & Partial<MeOrganizationRole>;
+        const orgId = Number(raw.org_id);
+        if (!Number.isFinite(orgId)) continue;
+        if (raw.is_active !== true) continue;
+        if (raw.role !== 'PRESIDENT' && raw.role !== 'MEMBER') continue;
+        const role = raw.role;
+        const hasExplicitPowers = Array.isArray(raw.powers);
+        const powers = normalizePowerList(raw.powers);
+        const legacyPresident = role === 'PRESIDENT' && !hasExplicitPowers;
+        if (!legacyPresident && powers.length === 0) continue;
+        const isActing = raw.is_acting === true;
+        const isRealPresident = role === 'PRESIDENT' && !isActing;
+        const rawTitle = typeof raw.display_title === 'string' ? raw.display_title.trim() : '';
+        const canManageMembers =
+            typeof raw.can_manage_members === 'boolean'
+                ? raw.can_manage_members === true
+                : isRealPresident;
+        summaries.push({
+            orgId,
+            orgName: String(raw.org_name ?? ''),
+            role,
+            isActing,
+            isRealPresident,
+            displayTitle: rawTitle || null,
+            powers,
+            canManageMembers,
+        });
+    }
+    const rank = (org: ManageableOrgSummary): number => {
+        if (org.isRealPresident) return 0;
+        if (org.role === 'PRESIDENT') return 1;
+        return 2;
+    };
+    return summaries.sort((first, second) => {
+        const rankDelta = rank(first) - rank(second);
+        return rankDelta !== 0 ? rankDelta : first.orgId - second.orgId;
+    });
+}
+
+export function hasPower(org: ManageableOrgSummary | null | undefined, power: string): boolean {
+    if (!org) return false;
+    if (Array.isArray(org.powers) && org.powers.includes(power)) return true;
+    // Legacy pre-V3 PRESIDENT rows have no powers[] and implicitly hold every power.
+    return org.role === 'PRESIDENT' && (!Array.isArray(org.powers) || org.powers.length === 0);
+}
+
+export function canManageTeam(org: ManageableOrgSummary | null | undefined): boolean {
+    return org?.canManageMembers === true;
+}
+
+export function canViewTeam(org: ManageableOrgSummary | null | undefined): boolean {
+    return org?.role === 'PRESIDENT';
 }
 export type ActivityStatusFilter = 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
 export interface PresidentActivitySession { id: number; activity_id: number; session_number: number; session_date: string; start_time: string; end_time: string; location?: string; status: string }

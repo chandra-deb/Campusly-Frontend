@@ -86,7 +86,7 @@ async function loadVolunteers() {
       isOnShift: volunteer.isOnShift,
     }));
   } catch (error) {
-    if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not load current volunteers', icon: 'none' });
+    if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Could not load current volunteers', icon: 'none' });
   } finally {
     loadingVolunteers.value = false;
   }
@@ -124,7 +124,7 @@ async function searchVolunteers(value: string) {
       const results = await searchStudents(value.trim());
       if (requestSequence === searchSequence) searchResults.value = results;
     } catch (error) {
-      if (requestSequence === searchSequence && !handlePresidentApiError(error)) searchError.value = 'Search failed. Try again.';
+      if (requestSequence === searchSequence && !await handlePresidentApiError(error)) searchError.value = 'Search failed. Try again.';
     } finally {
       if (requestSequence === searchSequence) searching.value = false;
     }
@@ -162,7 +162,7 @@ async function toggleVolunteer(student: StudentSearchResult) {
     } else if (!assigned && statusCode === 409) {
       feedback.value = `${student.name} is already a volunteer`;
       void loadVolunteers();
-    } else if (!handlePresidentApiError(error)) {
+    } else if (!await handlePresidentApiError(error)) {
       uni.showToast({ title: assigned ? 'Could not remove volunteer' : 'Could not add volunteer', icon: 'none' });
     }
   } finally {

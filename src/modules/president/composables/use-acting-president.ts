@@ -1,13 +1,15 @@
 import { computed, ref, watch, type Ref } from 'vue';
-import {
-    assignActingPresident,
-    getActingPresident,
-    revokeActingPresident,
-    searchStudents,
-    unassignActingPresident,
-} from '@/app/data/api/president.api';
-import type { ActingPresident, StudentSearchResult } from '@/app/data/models/president.models';
+import * as presidentApi from '@/app/data/api/president.api';
+import type { ActingPresident, ActingPresidentResponse, StudentSearchResult } from '@/app/data/models/president.models';
 import { handlePresidentApiError } from './use-president-org';
+
+export interface ActingPresidentApi {
+    getActingPresident(orgId: number): Promise<ActingPresidentResponse>;
+    assignActingPresident(orgId: number, studentId: number): Promise<ActingPresidentResponse>;
+    unassignActingPresident(orgId: number, studentId: number): Promise<ActingPresidentResponse>;
+    revokeActingPresident(orgId: number): Promise<ActingPresidentResponse>;
+    searchStudents(query: string, limit?: number): Promise<StudentSearchResult[]>;
+}
 
 export interface ActingPresidentFeedback {
     type: 'success' | 'error';
@@ -21,16 +23,20 @@ function errorMessage(error: unknown, fallback: string): string {
     return message && message !== 'Request failed' ? message : fallback;
 }
 
-function permissionErrorMessage(error: unknown, fallback: string): string {
+async function permissionErrorMessage(error: unknown, fallback: string): Promise<string> {
     const status = (error as { statusCode?: number })?.statusCode;
     if (status === 403) {
-        handlePresidentApiError(error);
+        await handlePresidentApiError(error);
         return 'Only the organization’s real president can change acting presidents.';
     }
     return errorMessage(error, fallback);
 }
 
-export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boolean>) {
+export function useActingPresident(
+    orgId: Ref<number | null>,
+    canManage: Ref<boolean>,
+    api: ActingPresidentApi = presidentApi,
+) {
     const showSheet = ref(false);
     const actingPresidents = ref<ActingPresident[]>([]);
     const loading = ref(false);
@@ -85,12 +91,12 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
         loading.value = true;
         loadError.value = '';
         try {
-            const response = await getActingPresident(id);
+            const response = await api.getActingPresident(id);
             if (sequence !== loadSequence) return;
             actingPresidents.value = response.acting_presidents;
         } catch (error) {
             if (sequence !== loadSequence) return;
-            if (!handlePresidentApiError(error)) {
+            if (!await handlePresidentApiError(error)) {
                 loadError.value = errorMessage(error, 'Could not load acting presidents. Please try again.');
             }
         } finally {
@@ -130,13 +136,13 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
         searchError.value = '';
         hasSearched.value = true;
         try {
-            const found = await searchStudents(term, 20);
+            const found = await api.searchStudents(term, 20);
             if (sequence !== searchSequence) return;
             searchResults.value = found;
         } catch (error) {
             if (sequence !== searchSequence) return;
             searchResults.value = [];
-            if (!handlePresidentApiError(error)) {
+            if (!await handlePresidentApiError(error)) {
                 searchError.value = errorMessage(error, 'Could not search students. Please try again.');
             }
         } finally {
@@ -200,7 +206,7 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
         assigning.value = true;
         feedback.value = null;
         try {
-            const response = await assignActingPresident(id, student.student_id);
+            const response = await api.assignActingPresident(id, student.student_id);
             if (response.acting_presidents.length) {
                 actingPresidents.value = response.acting_presidents;
             } else if (!actingPresidents.value.some((item) => item.student_id === student.student_id)) {
@@ -225,7 +231,7 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
                 ? 'Student not found. Choose another student.'
                 : status === 400
                     ? 'The organization’s real president can’t be assigned as acting president.'
-                    : permissionErrorMessage(error, 'Could not assign acting president. Please try again.');
+                    : await permissionErrorMessage(error, 'Could not assign acting president. Please try again.');
             feedback.value = { type: 'error', message };
         } finally {
             assigning.value = false;
@@ -240,7 +246,7 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
         revokingStudentId.value = student.student_id;
         feedback.value = null;
         try {
-            const response = await unassignActingPresident(id, student.student_id);
+            const response = await api.unassignActingPresident(id, student.student_id);
             actingPresidents.value = response.acting_presidents.length
                 ? response.acting_presidents
                 : actingPresidents.value.filter((item) => item.student_id !== student.student_id);
@@ -249,7 +255,7 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
         } catch (error) {
             feedback.value = {
                 type: 'error',
-                message: permissionErrorMessage(error, 'Could not remove acting president. Please try again.'),
+                message: await permissionErrorMessage(error, 'Could not remove acting president. Please try again.'),
             };
         } finally {
             revokingStudentId.value = null;
@@ -278,14 +284,14 @@ export function useActingPresident(orgId: Ref<number | null>, canManage: Ref<boo
         revokingAll.value = true;
         feedback.value = null;
         try {
-            await revokeActingPresident(id);
+            await api.revokeActingPresident(id);
             actingPresidents.value = [];
             feedback.value = { type: 'success', message: 'All acting presidents were removed.' };
             if (assignPanelOpen.value) resetAssignFlow();
         } catch (error) {
             feedback.value = {
                 type: 'error',
-                message: permissionErrorMessage(error, 'Could not remove acting presidents. Please try again.'),
+                message: await permissionErrorMessage(error, 'Could not remove acting presidents. Please try again.'),
             };
         } finally {
             revokingAll.value = false;

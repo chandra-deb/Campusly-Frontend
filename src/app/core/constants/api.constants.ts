@@ -159,6 +159,17 @@ export const PRESIDENT_ENDPOINTS = {
         `/organizations/${orgId}/acting-president/${studentId}`,
 } as const;
 
+export const ORG_TEAM_ENDPOINTS = {
+    POWER_CATALOG: '/organizations/power-catalog',
+    MEMBERS: (orgId: number | string) => `/organizations/${orgId}/members`,
+    MEMBER: (orgId: number | string, studentId: number | string) =>
+        `/organizations/${orgId}/members/${studentId}`,
+    MEMBER_POWERS: (orgId: number | string, studentId: number | string) =>
+        `/organizations/${orgId}/members/${studentId}/powers`,
+    POWER_AUDIT: (orgId: number | string, limit = 50) =>
+        `/organizations/${orgId}/power-audit?limit=${limit}`,
+} as const;
+
 export const SPECIAL_CHECK_ENDPOINTS = {
     WINDOW_OPEN: (activityId: number | string) => `/activities/${activityId}/special-checks/window/open`,
     WINDOW_CLOSE: (activityId: number | string) => `/activities/${activityId}/special-checks/window/close`,

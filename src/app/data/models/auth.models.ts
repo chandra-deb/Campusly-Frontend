@@ -25,6 +25,17 @@ export interface RefreshTokenRequest {
     refresh_token: string;
 }
 
+export interface MeOrganizationRole {
+    org_id: number;
+    org_name: string;
+    role: string;
+    is_active: boolean;
+    is_acting: boolean;
+    display_title?: string | null;
+    powers?: string[];
+    can_manage_members?: boolean;
+}
+
 export interface AuthMeResponse {
     /** CAMS User.id — a UUID string (matches `student.user_id` in the backend). */
     id?: string;
@@ -35,6 +46,7 @@ export interface AuthMeResponse {
     student_id?: string;
     department?: string;
     academic_level?: AcademicLevel | null;
+    organization_roles?: MeOrganizationRole[];
     student_profile?: {
         student_id?: string;
         department?: string;

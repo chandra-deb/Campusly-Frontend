@@ -51,7 +51,8 @@ const previousRegistrantsByActivity = ref<Record<string, Set<number>>>({});
 const previousRegistrationLoading = ref(false);
 const previousRegistrationError = ref('');
 let previousRegistrationRequestSequence = 0;
-const { load: loadPresidentOrg, org: presidentOrg } = usePresidentOrg();
+const { load: loadPresidentOrg, org: presidentOrg, hasPower } = usePresidentOrg();
+const canReview = computed(() => !presidentContext.value || hasPower('registration.review'));
 
 const isPriorityAllocation = computed(() => Boolean(data.value?.final_position_at));
 const tabs = computed<{ key: TabKey; label: string }[]>(() => [
@@ -235,7 +236,7 @@ async function loadRegistrations() {
       initialTabSelected = true;
     }
   } catch (error) {
-    if (presidentContext.value && handlePresidentApiError(error)) return;
+    if (presidentContext.value && await handlePresidentApiError(error)) return;
     errorMessage.value = error instanceof Error ? error.message : 'Failed to load registrations';
   } finally {
     isLoading.value = false;
@@ -257,7 +258,7 @@ async function loadPreviousActivities() {
       .sort((a, b) => String(b.start_date ?? '').localeCompare(String(a.start_date ?? '')))
       .slice(0, 10);
   } catch (error) {
-    if (presidentContext.value && handlePresidentApiError(error)) return;
+    if (presidentContext.value && await handlePresidentApiError(error)) return;
     previousRegistrationError.value = error instanceof Error
       ? error.message
       : 'Failed to load previous activities';
@@ -290,7 +291,7 @@ async function loadPreviousRegistrations() {
   } catch (error) {
     if (requestSequence !== previousRegistrationRequestSequence) return;
     previousRegistrantsByActivity.value = {};
-    if (presidentContext.value && handlePresidentApiError(error)) return;
+    if (presidentContext.value && await handlePresidentApiError(error)) return;
     previousRegistrationError.value = error instanceof Error
       ? error.message
       : 'Failed to load previous registrations';
@@ -338,6 +339,7 @@ function applyFilters() {
 }
 
 function openReview(regId: number) {
+  if (!canReview.value) return;
   const registration = allRegistrations.value.find(reg => reg.id === regId);
   if (isPriorityAllocation.value || !registration || ['PENDING_PRIORITY', 'NOT_SELECTED'].includes(registration.status)) return;
   selectedRegistrationId.value = regId;
@@ -353,10 +355,12 @@ function closeReview() {
 }
 
 function handleApprove() {
+  if (!canReview.value) return;
   void handleReview(true, reviewNote.value || undefined);
 }
 
 function handleReject() {
+  if (!canReview.value) return;
   uni.showModal({
     title: 'Confirm Rejection',
     content: 'Are you sure you want to reject this application?',
@@ -369,7 +373,7 @@ function handleReject() {
 }
 
 async function handleReview(isApproved: boolean, reviewNote?: string) {
-  if (!activityId.value || selectedRegistrationId.value === null) return;
+  if (!canReview.value || !activityId.value || selectedRegistrationId.value === null) return;
   reviewSubmitting.value = true;
   reviewError.value = '';
   try {
@@ -385,7 +389,7 @@ async function handleReview(isApproved: boolean, reviewNote?: string) {
     });
     void loadRegistrations();
   } catch (error) {
-    if (presidentContext.value && handlePresidentApiError(error)) return;
+    if (presidentContext.value && await handlePresidentApiError(error)) return;
     reviewError.value = error instanceof ApiError ? error.message : 'Failed to submit review';
   } finally {
     reviewSubmitting.value = false;
@@ -607,7 +611,7 @@ onPullDownRefresh(handleRefresh);
           :key="`${row.kind}-${rowId(row)}`"
           class="reg-card"
           :class="{ 'reg-card-waitlist': row.kind === 'waitlist', 'reg-card-has-answers': rowHasAnswers(row) }"
-          @click="row.kind === 'registration' && openReview(rowId(row))"
+          @click="canReview && row.kind === 'registration' && openReview(rowId(row))"
         >
           <view
             class="avatar"
@@ -642,7 +646,7 @@ onPullDownRefresh(handleRefresh);
             </view>
           </view>
 
-          <view v-if="row.kind === 'registration' && row.data.status === 'PENDING_APPROVAL'" class="review-arrow">
+          <view v-if="canReview && row.kind === 'registration' && row.data.status === 'PENDING_APPROVAL'" class="review-arrow">
             <up-icon name="arrow-right" size="18" color="#999999" />
           </view>
         </view>
@@ -931,7 +935,7 @@ onPullDownRefresh(handleRefresh);
           </template>
         </scroll-view>
 
-        <view class="review-sticky-bar">
+        <view v-if="canReview" class="review-sticky-bar">
           <view v-if="reviewError" class="review-error">
             <text>{{ reviewError }}</text>
           </view>

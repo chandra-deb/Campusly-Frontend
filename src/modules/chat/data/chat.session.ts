@@ -7,7 +7,14 @@ function readStoredRole(): ChatViewerRole {
     if (typeof uni !== 'undefined') {
         try {
             const stored = uni.getStorageSync(CHAT_ROLE_STORAGE_KEY);
-            if (stored === 'student' || stored === 'leader' || stored === 'president') {
+            if (
+                stored === 'student' ||
+                stored === 'leader' ||
+                stored === 'president' ||
+                stored === 'member_drafter' ||
+                stored === 'member_ops' ||
+                stored === 'group_assistant'
+            ) {
                 return stored;
             }
         } catch {

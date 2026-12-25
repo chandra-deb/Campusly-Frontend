@@ -122,7 +122,7 @@ async function loadBlocks(silent = false) {
     selectedIds.value = selectedIds.value.filter((id) => stillBlocked.has(id));
     if (!stillBlocked.size) exitSelectMode();
   } catch (error) {
-    if (!handlePresidentApiError(error)) {
+    if (!await handlePresidentApiError(error)) {
       if (!data.value) errorMessage.value = parseBlockApiError(error, 'Could not load student blocks.');
       else uni.showToast({ title: 'Could not refresh blocks', icon: 'none' });
     }
@@ -145,7 +145,7 @@ async function runUnblock(action: () => Promise<UnblockResponse>) {
     selectedIds.value = [];
     await loadBlocks(true);
   } catch (error) {
-    if (handlePresidentApiError(error)) return;
+    if (await handlePresidentApiError(error)) return;
     uni.showToast({ title: parseBlockApiError(error, 'Could not unblock. Please try again.'), icon: 'none', duration: 3000 });
     // A 404 usually means the batch has already been cleared — resync.
     if ((error as { statusCode?: number })?.statusCode === 404) await loadBlocks(true);
