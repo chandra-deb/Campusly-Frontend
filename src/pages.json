@@ -193,6 +193,10 @@
 			"path": "modules/president/pages/president-special-checks",
 			"style": { "navigationBarTitleText": "Special Checks", "enablePullDownRefresh": true }
 		},
+		{
+			"path": "modules/president/pages/org-team",
+			"style": { "navigationBarTitleText": "Org Team", "enablePullDownRefresh": true }
+		},
 		{ "path": "modules/writing/pages/feed", "style": { "navigationBarTitleText": "Campus Writing", "enablePullDownRefresh": true } },
 		{ "path": "modules/writing/pages/post-detail", "style": { "navigationBarTitleText": "Writing", "enablePullDownRefresh": true } },
 		{ "path": "modules/writing/pages/profile", "style": { "navigationBarTitleText": "Writing profile", "enablePullDownRefresh": true } },
