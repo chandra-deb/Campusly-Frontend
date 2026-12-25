@@ -424,12 +424,20 @@ export interface DraftReplySaveTarget {
     activityIds: number[];
 }
 
+export interface DraftReplySource {
+    kind: 'activity' | 'knowledge';
+    label: string;
+    activityId?: number | null;
+    groupId?: string | null;
+}
+
 /** A private DM draft plus the source it was grounded in. */
 export interface DraftReply {
     outcome?: DraftReplyOutcome;
     text: string;
     note?: string | null;
     sourceLabel: string;
+    sources?: DraftReplySource[];
     topic?: string;
     activityId?: number | null;
     canSaveToKnowledge?: boolean;

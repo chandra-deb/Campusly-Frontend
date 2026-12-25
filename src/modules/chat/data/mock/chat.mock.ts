@@ -1725,35 +1725,71 @@ export class MockChatRepository implements ChatRepository {
             return {
                 text: 'No — you don’t need to register again. Your Code Sprint registration covers the finals on 27 Dec at Innovation Hall B201.',
                 sourceLabel: 'Code Sprint Finals',
+                sources: [
+                    {
+                        kind: 'activity',
+                        label: 'Code Sprint Finals',
+                    },
+                ],
             };
         }
         if (/certificate/.test(text)) {
             return {
                 text: 'The certificate date is still with the teacher. I’ll post here as soon as it’s confirmed.',
                 sourceLabel: 'Code Sprint 2026',
+                sources: [
+                    {
+                        kind: 'knowledge',
+                        label: 'Chandra · 13 Dec · Code Sprint 2026',
+                    },
+                ],
             };
         }
         if (/debate cup|first year/.test(text)) {
             return {
                 text: 'Yes — Debate Cup is open to all students. Registration closes 20 Dec, 23:59.',
                 sourceLabel: 'Debate Cup',
+                sources: [
+                    {
+                        kind: 'activity',
+                        label: 'Debate Cup',
+                    },
+                ],
             };
         }
         if (/food|lunch|dinner/.test(text)) {
             return {
                 text: 'We don’t have the food details confirmed yet. I’ll post here when the organizers know.',
                 sourceLabel: 'Code Sprint Finals',
+                sources: [
+                    {
+                        kind: 'activity',
+                        label: 'Code Sprint Finals',
+                    },
+                ],
             };
         }
         if (/venue|where/.test(text)) {
             return {
                 text: 'Code Sprint is at Innovation Hall B201. For the finals, keep an eye on this chat — I’ll post the venue here.',
                 sourceLabel: 'Code Sprint 2026',
+                sources: [
+                    {
+                        kind: 'activity',
+                        label: 'Code Sprint 2026',
+                    },
+                ],
             };
         }
         return {
             text: 'Thanks for asking — let me check with the organizers and get back to you here.',
             sourceLabel: 'Your groups',
+            sources: [
+                {
+                    kind: 'knowledge',
+                    label: 'Your groups',
+                },
+            ],
         };
     }
 

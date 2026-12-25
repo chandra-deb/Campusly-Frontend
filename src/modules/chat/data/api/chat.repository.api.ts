@@ -3586,6 +3586,12 @@ export class ApiChatRepository implements ChatRepository {
             text: res.draft_text ?? '',
             note: res.note ?? null,
             sourceLabel: res.source_label ?? '',
+            sources: (res.sources ?? []).map((source) => ({
+                kind: source.kind === 'knowledge' ? ('knowledge' as const) : ('activity' as const),
+                label: source.label ?? '',
+                activityId: source.activity_id ?? null,
+                groupId: source.group_id ?? null,
+            })),
             topic: res.topic,
             activityId: res.activity_id ?? null,
             canSaveToKnowledge: res.can_save_to_knowledge === true,
