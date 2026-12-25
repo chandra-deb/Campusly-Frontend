@@ -28,9 +28,9 @@ This applies to **every** UI-affecting task/PR (pages, components, layouts, styl
 
 ## Cross-platform development (H5 + Android `app-plus`)
 
-This repository ships both the H5 web app (`npm run build:h5`) and the Android APK (`npm run build:android` + HBuilderX cloud build) from a single `main` branch. Keep ~98% of code shared and isolate platform differences to thin adapters:
+This repository ships both the H5 web app (`npm run build:h5`) and the Android APK (`npm run build:android` + HBuilderX cloud build) from a single `development` integration branch (`main` remains the production deployment branch). Keep ~98% of code shared and isolate platform differences to thin adapters:
 
-- **Single trunk, no platform branches:** Land features and fixes on `main` for both H5 and Android together.
+- **Single trunk, no platform branches:** Land features and fixes on `development` for both H5 and Android together.
 - **No business logic in `#ifdef` or native code:** Keep API calls, state, validation, and routing in shared `.ts`/`.vue` files. Only wrap raw OS/browser APIs (`window.open`, file download, camera capture, push, `window.location.origin`) behind thin adapters in `src/app/core/` or `src/uni_modules/`.
 - **Safe-area insets on every page:** Use `var(--app-safe-top, env(safe-area-inset-top, 0px))` (or `<AuthShell>` / `social-writing.scss`) for top headers and `var(--app-safe-bottom, env(safe-area-inset-bottom, 0px))` for fixed bottom bars. `--app-safe-top`/`--app-safe-bottom` are defined once in `src/App.vue`.
 - **Pull-to-refresh config:** Any page that calls `onPullDownRefresh()` must declare `"enablePullDownRefresh": true` in `src/pages.json`.
