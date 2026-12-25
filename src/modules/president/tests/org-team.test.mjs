@@ -137,6 +137,14 @@ test('Acting President sees a read-only Team banner and cannot open edit/add con
   assert.equal(h.state.showEditSheet.value, false);
 });
 
+test('Acting president stays read-only even when the member payload reports can_manage_members true', async () => {
+  const h = makeHarness({ role: actingRole, canManage: true });
+  await boot(h);
+  const html = await h.html();
+  assert.match(html, /Only the organization President can add, remove, or change member permissions\./);
+  assert.doesNotMatch(html, /\+ Add Member/);
+});
+
 test('Add Member creates a preset member with title and preset payload', async () => {
   const h = makeHarness();
   await boot(h);

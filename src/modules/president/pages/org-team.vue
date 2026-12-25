@@ -62,7 +62,9 @@ let catalogLoaded = false;
 
 const members = computed(() => membersData.value?.members ?? []);
 const president = computed(() => membersData.value?.president ?? null);
-const canManageMembers = computed(() => membersData.value?.can_manage_members === true);
+const canManageMembers = computed(
+  () => membersData.value?.can_manage_members === true && org.value?.canManageMembers === true,
+);
 const canViewTeam = computed(() => org.value?.role === 'PRESIDENT');
 const categoryGroups = computed(() => {
   const groups: Array<{ category: string; label: string; items: PowerCatalogItem[] }> = [];

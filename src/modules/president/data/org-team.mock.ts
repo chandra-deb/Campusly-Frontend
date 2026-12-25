@@ -232,7 +232,7 @@ function seedState(): MockOrgTeamState {
             name: 'Tom Chen',
             department: 'CST',
             year: 2,
-            display_title: 'Activity Drafter',
+            display_title: 'Workshop Coordinator',
             is_also_acting_president: false,
             assigned_at: '2026-12-24T11:00:00Z',
             direct_powers: grantsFromPowers(presetDirect('activity_drafter'), null, '2026-12-24T11:00:00Z'),
