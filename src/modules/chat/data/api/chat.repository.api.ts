@@ -59,6 +59,7 @@ import type {
     UpdateAssistantSettingsRequest,
     ViewerActivityStatusResponse,
 } from '../../models/chat.models';
+import { normalizeProposalDetail } from '../../models/chat.models';
 import type {
     ActivityGroupPreview,
     AssistantOutcome,
@@ -669,7 +670,7 @@ export function parsePersonalAssistantMetadata(
     return reply;
 }
 
-function mapPersonalDmResponse(raw: PersonalDmResponse): PersonalAssistantDmInfo {
+export function mapPersonalDmResponse(raw: PersonalDmResponse): PersonalAssistantDmInfo {
     const organizations = Array.isArray(raw.organizations) ? raw.organizations : [];
     return {
         eligible: raw.eligible === true,
@@ -680,8 +681,10 @@ function mapPersonalDmResponse(raw: PersonalDmResponse): PersonalAssistantDmInfo
         organizations: organizations.map((org) => ({
             orgId: org.org_id,
             name: org.name,
-            role: 'PRESIDENT' as const,
+            role: org.role,
             isActing: org.is_acting === true,
+            displayTitle: org.display_title ?? null,
+            powers: Array.isArray(org.powers) ? org.powers : [],
         })),
     };
 }
@@ -2227,6 +2230,8 @@ export class ApiChatRepository implements ChatRepository {
         const viewerIsManager =
             !personalAssistant &&
             (leaderIds.includes(ctx.userId) || inbox?.role === 'manager');
+        const canManageAssistant =
+            kind === 'group' ? (coreDetail?.can_manage_assistant ?? viewerIsManager) : false;
 
         const conversation: ChatConversation = {
             id: conversationId,
@@ -2260,6 +2265,7 @@ export class ApiChatRepository implements ChatRepository {
             peerId,
             openQuestionCount: 0,
             ...(personalAssistant ? { isPersonalAssistant: true } : {}),
+            ...(kind === 'group' ? { canManageAssistant } : {}),
         };
 
         const group: ChatGroup | null =
@@ -3004,6 +3010,8 @@ export class ApiChatRepository implements ChatRepository {
             coreDetail !== null
                 ? coreDetail.caller_role === 'manager'
                 : leaderIds.includes(ctx.userId);
+        const canManageAssistant = coreDetail?.can_manage_assistant ?? isManager;
+        const canManageAssistantData = isManager || canManageAssistant;
 
         const group: ChatGroup = {
             id: conversationId,
@@ -3051,6 +3059,7 @@ export class ApiChatRepository implements ChatRepository {
             activityTitles: coveredActivities.map((activity) => activity.title),
             peerId: null,
             openQuestionCount: 0,
+            canManageAssistant,
         };
 
         let assistantUnavailable = coreDetailResult.unavailable;
@@ -3065,20 +3074,20 @@ export class ApiChatRepository implements ChatRepository {
               )
             : Promise.resolve(null);
         const knowledgePromise: Promise<AssistantKnowledgeItemResponse[] | null> =
-            assistantEnabled && isManager
+            assistantEnabled && canManageAssistantData
                 ? this.withAssistantReadTimeout(
                       this.fetchAllAssistantKnowledge(ctx, conversationId, deadlineMs),
                       'knowledge',
                   )
                 : Promise.resolve(null);
         const escalationsPromise: Promise<AssistantEscalationsResponse | null> =
-            assistantEnabled && isManager
+            assistantEnabled && canManageAssistantData
                 ? this.withAssistantReadTimeout(
                       this.coreApi.listAssistantEscalations(conversationId, { status: 'open' }),
                       'escalations',
                   )
                 : Promise.resolve(null);
-        const linkablePromise: Promise<ChatActivity[]> = isManager
+        const linkablePromise: Promise<ChatActivity[]> = canManageAssistantData
             ? this.withAssistantReadTimeout(
                   this.listEditableActivities(),
                   'eligible-activities',
@@ -3100,7 +3109,7 @@ export class ApiChatRepository implements ChatRepository {
         } else if (settingsResult.status === 'rejected') {
             assistantUnavailable = true;
         }
-        if (isManager && assistantEnabled) {
+        if (canManageAssistantData && assistantEnabled) {
             if (knowledgeResult.status === 'fulfilled' && knowledgeResult.value !== null) {
                 knowledgeRaw = knowledgeResult.value;
             } else if (knowledgeResult.status === 'rejected') {
@@ -3618,7 +3627,7 @@ export class ApiChatRepository implements ChatRepository {
         }
     }
 
-    async getProposal(proposalId: string): Promise<ProposalDetailResponse | null> {
+    async getProposal(proposalId: string): Promise<ReturnType<typeof normalizeProposalDetail> | null> {
         const ctx = this.requireActiveContext();
         const trimmed = proposalId.trim();
         if (!trimmed) return null;
@@ -3627,7 +3636,7 @@ export class ApiChatRepository implements ChatRepository {
             if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
                 throw new DisposedError('Chat session was reset');
             }
-            return res;
+            return normalizeProposalDetail(res);
         } catch (error) {
             if (isHttpStatus(error, 404)) return null;
             throw error;
@@ -3637,7 +3646,7 @@ export class ApiChatRepository implements ChatRepository {
     async decideProposal(
         proposalId: string,
         input: ProposalDecisionRequest,
-    ): Promise<ProposalDetailResponse> {
+    ): Promise<ReturnType<typeof normalizeProposalDetail>> {
         const ctx = this.requireActiveContext();
         const payload: ProposalDecisionRequest = {
             revision: input.revision,
@@ -3654,7 +3663,7 @@ export class ApiChatRepository implements ChatRepository {
         if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
             throw new DisposedError('Chat session was reset');
         }
-        return res;
+        return normalizeProposalDetail(res);
     }
 
     private async fetchActivityGroups(activityId: number) {

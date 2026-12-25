@@ -17,6 +17,7 @@ import type {
   DraftReplySource,
   KnowledgeItem,
   LeaderNotification,
+  PersonalAssistantDmInfo,
 } from '../models/chat.types';
 import { getChatRepository } from '../data/chat.repository';
 import { useChatSession } from '../data/chat.session';
@@ -129,6 +130,7 @@ const proposalErrors = ref<Record<string, string>>({});
 const proposalDecidingKeys = ref<Record<string, boolean>>({});
 const proposalDecisionErrors = ref<Record<string, string>>({});
 const proposalForbidden = ref<Record<string, boolean>>({});
+const personalDm = ref<PersonalAssistantDmInfo | null>(null);
 
 const PERSONAL_STARTER_CHIPS = [
   'Create a workshop',
@@ -136,6 +138,67 @@ const PERSONAL_STARTER_CHIPS = [
   "Today's attendance report",
   "Assign volunteers for today's session",
 ];
+
+const personalStarterChips = computed<string[]>(() => {
+  const dm = personalDm.value;
+  if (!dm) return PERSONAL_STARTER_CHIPS;
+  const organizations = Array.isArray(dm.organizations) ? dm.organizations : [];
+  if (organizations.length === 0) return [];
+  const powers = new Set<string>();
+  for (const org of organizations) {
+    for (const power of Array.isArray(org.powers) ? org.powers : []) {
+      if (typeof power === 'string' && power) powers.add(power);
+    }
+  }
+  const chips: string[] = [];
+  if (powers.has('activity.create')) {
+    chips.push('Create a workshop', 'Clone a past activity');
+  }
+  if (powers.has('attendance.read_stats')) {
+    chips.push("Today's attendance report");
+  }
+  if (powers.has('attendance.manage')) {
+    chips.push('Open a check-in window');
+  }
+  if (powers.has('volunteer.manage')) {
+    chips.push("Assign volunteers for today's session");
+  }
+  if (
+    chips.length === 0 &&
+    (powers.has('activity.read_internal') ||
+      powers.has('registration.read') ||
+      powers.has('group_assistant.manage'))
+  ) {
+    chips.push('Show our upcoming activities', "Check this week's schedule");
+  }
+  return chips.slice(0, 4);
+});
+
+function proposalMissingPowers(proposal: ProposalDetailResponse | null | undefined): string[] {
+  if (!proposal) return [];
+  const record = proposal as ProposalDetailResponse & { missingPowers?: unknown };
+  const raw = Array.isArray(proposal.missing_powers)
+    ? proposal.missing_powers
+    : Array.isArray(record.missingPowers)
+      ? record.missingPowers
+      : [];
+  const missing: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (trimmed && !missing.includes(trimmed)) missing.push(trimmed);
+  }
+  return missing;
+}
+
+async function refreshPersonalDmInfo(): Promise<void> {
+  if (typeof repo.openPersonalAssistantDm !== 'function') return;
+  try {
+    personalDm.value = await repo.openPersonalAssistantDm();
+  } catch {
+    // Eligibility refresh is best-effort; keep the current view.
+  }
+}
 
 const TERMINAL_PROPOSAL_STATUSES: ReadonlySet<ProposalStatus> = new Set([
   'executed',
@@ -980,6 +1043,7 @@ async function load(silent = false) {
     room.value = data;
     messages.value = [...data.messages].sort(compareMessages);
     hydrateProposalsFromMessages(messages.value);
+    if (isPersonalAssistant.value) void refreshPersonalDmInfo();
     if (isDirect.value) void refreshLedGroups();
     await ensureRoomEntered();
     if (generation !== loadGeneration) return;
@@ -1234,10 +1298,24 @@ async function refreshProposal(proposalId: string, force = false): Promise<void>
     } catch (error) {
       if (proposalRequestSeq.get(proposalId) !== seq) return;
       const info = readProposalError(error);
-      proposalErrors.value = {
-        ...proposalErrors.value,
-        [proposalId]: info.message || 'Could not load live proposal details.',
-      };
+      if (info.status === 403 || info.code === 'permission_denied') {
+        proposalForbidden.value = {
+          ...proposalForbidden.value,
+          [proposalId]: true,
+        };
+        if (!proposalCache.value[proposalId]) {
+          proposalErrors.value = {
+            ...proposalErrors.value,
+            [proposalId]: info.message || 'Organizer access is no longer active',
+          };
+        }
+        void refreshPersonalDmInfo();
+      } else {
+        proposalErrors.value = {
+          ...proposalErrors.value,
+          [proposalId]: info.message || 'Could not load live proposal details.',
+        };
+      }
     } finally {
       if (proposalRequestSeq.get(proposalId) === seq) {
         if (proposalLoading.value[proposalId]) {
@@ -1362,11 +1440,41 @@ async function onProposalDecision(
   } catch (error) {
     const info = readProposalError(error);
     if (info.status === 403 || info.code === 'permission_denied') {
-      proposalForbidden.value = {
-        ...proposalForbidden.value,
-        [pointer.proposalId]: true,
-      };
-      uni.showToast({ title: 'Organizer access is no longer active', icon: 'none' });
+      let refreshed: ProposalDetailResponse | null = null;
+      let fullRevoked = false;
+      try {
+        refreshed = await repo.getProposal(pointer.proposalId);
+      } catch (refreshError) {
+        const refreshInfo = readProposalError(refreshError);
+        if (refreshInfo.status === 403 || refreshInfo.code === 'permission_denied') {
+          fullRevoked = true;
+        }
+      }
+      if (refreshed) {
+        proposalCache.value = {
+          ...proposalCache.value,
+          [pointer.proposalId]: refreshed,
+        };
+        const missing = proposalMissingPowers(refreshed);
+        const title =
+          info.message ||
+          (missing.length > 0
+            ? `You no longer have permission to approve this action (${missing.join(', ')}).`
+            : 'This proposal changed and was refreshed.');
+        uni.showToast({ title, icon: 'none' });
+      } else if (fullRevoked) {
+        proposalForbidden.value = {
+          ...proposalForbidden.value,
+          [pointer.proposalId]: true,
+        };
+        uni.showToast({ title: 'Organizer access is no longer active', icon: 'none' });
+        void refreshPersonalDmInfo();
+      } else {
+        uni.showToast({
+          title: info.message || 'Could not update this proposal',
+          icon: 'none',
+        });
+      }
     } else if (info.status === 503 || info.code === 'assistant_unavailable') {
       uni.showToast({
         title: 'Assistant temporarily unavailable — please try again',
@@ -2139,6 +2247,7 @@ watch(conversationId, (next, previous) => {
   proposalDecidingKeys.value = {};
   proposalDecisionErrors.value = {};
   proposalForbidden.value = {};
+  personalDm.value = null;
   proposalRequestSeq.clear();
   proposalInFlight.clear();
   replyTo.value = null;
@@ -2326,7 +2435,7 @@ onUnmounted(() => {
             </text>
             <view class="pa-starter-grid">
               <view
-                v-for="chip in PERSONAL_STARTER_CHIPS"
+                v-for="chip in personalStarterChips"
                 :key="chip"
                 class="pa-starter-chip"
                 @click="useStarterPrompt(chip)"

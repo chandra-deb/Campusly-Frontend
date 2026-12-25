@@ -244,7 +244,7 @@ test('ApiChatRepository maps personal DM responses, returns null on proposal 404
         assistantName: 'Campusly Assistant',
         defaultTimezone: 'Asia/Shanghai',
         organizations: [
-            { orgId: 12, name: 'CESS', role: 'PRESIDENT', isActing: false },
+            { orgId: 12, name: 'CESS', role: 'PRESIDENT', isActing: false, displayTitle: null, powers: [] },
         ],
     });
 
@@ -286,5 +286,82 @@ test('ApiChatRepository maps personal DM responses, returns null on proposal 404
         { revision: 2, decision: 'approve', variant: 'draft' },
     ]);
 
+    await repo.dispose();
+});
+
+test('mapPersonalDmResponse widens roles and preserves display title and powers for scoped members', () => {
+    const { mapPersonalDmResponse } = harness().load(
+        'modules/chat/data/api/chat.repository.api.ts',
+    );
+    const mapped = mapPersonalDmResponse({
+        eligible: true,
+        conversation_id: 'dm-pa',
+        agent_sub: 'pa-u-rahim',
+        assistant_name: 'Campusly Assistant',
+        default_timezone: 'Asia/Shanghai',
+        organizations: [
+            {
+                org_id: 12,
+                name: 'CESS',
+                role: 'MEMBER',
+                is_acting: false,
+                display_title: 'Event Ops Lead',
+                powers: ['activity.read_internal', 'attendance.manage', 'personal_assistant.use'],
+            },
+            {
+                org_id: 19,
+                name: 'Admin Org',
+                role: 'ADMIN',
+                is_acting: false,
+                powers: ['activity.read_internal'],
+            },
+        ],
+    });
+    assert.deepEqual(mapped.organizations, [
+        {
+            orgId: 12,
+            name: 'CESS',
+            role: 'MEMBER',
+            isActing: false,
+            displayTitle: 'Event Ops Lead',
+            powers: ['activity.read_internal', 'attendance.manage', 'personal_assistant.use'],
+        },
+        {
+            orgId: 19,
+            name: 'Admin Org',
+            role: 'ADMIN',
+            isActing: false,
+            displayTitle: null,
+            powers: ['activity.read_internal'],
+        },
+    ]);
+});
+
+test('getProposal and decideProposal expose missing_powers and missingPowers defaults', async () => {
+    const { ApiChatRepository } = harness().load(
+        'modules/chat/data/api/chat.repository.api.ts',
+    );
+    const coreApi = {
+        async getProposal() {
+            return { ...PROPOSAL, missing_powers: ['activity.publish'] };
+        },
+        async decideProposal() {
+            return { ...PROPOSAL, status: 'pending_approval', missing_powers: ['activity.publish'] };
+        },
+    };
+    const repo = new ApiChatRepository({
+        coreApi,
+        getViewer: () => ({ id: 'u-pres-1', name: 'Lin Wei' }),
+        getAccessToken: () => 'core-token',
+        refreshCoreAccessToken: async () => 'core-token',
+        onSessionInvalid: () => {},
+        subscribeAuthSessionChange: () => () => {},
+        getCurrentAuthEpoch: () => 1,
+    });
+    const proposal = await repo.getProposal('prop-1');
+    assert.deepEqual(proposal.missing_powers, ['activity.publish']);
+    assert.deepEqual(proposal.missingPowers, ['activity.publish']);
+    const decided = await repo.decideProposal('prop-1', { revision: 2, decision: 'cancel' });
+    assert.deepEqual(decided.missingPowers, ['activity.publish']);
     await repo.dispose();
 });

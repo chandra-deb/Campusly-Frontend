@@ -481,7 +481,7 @@ test('proposal decision error mapping handles 403, 409 superseded, stale current
         return { ...fake, ...ctx };
     };
 
-    // 403 permission_denied disables the card.
+    // 403 permission_denied with a 403 proposal refresh (full DM revocation) disables the card.
     {
         toasts.length = 0;
         const { repo, s, h, scope } = makeSetup([
@@ -489,6 +489,9 @@ test('proposal decision error mapping handles 403, 409 superseded, stale current
         ]);
         try {
             await openRoom(h);
+            repo.getProposal = async () => {
+                throw apiError(403, 'permission_denied', 'Organizer access is no longer active');
+            };
             await s.onProposalDecision(s.messages.value[0], {
                 decision: 'approve',
                 variant: 'publish',
@@ -782,6 +785,156 @@ test('Personal Assistant typing indicator clears if no reply arrives', async (t)
 
         t.mock.timers.tick(20000);
         assert.equal(s.assistantTyping.value, false);
+    } finally {
+        scope.stop();
+    }
+});
+
+function personalDmFixture(organizations) {
+    return {
+        eligible: organizations.length > 0,
+        conversationId: organizations.length > 0 ? PA_ID : null,
+        agentSub: organizations.length > 0 ? 'pa-u-rahim' : null,
+        assistantName: 'Campusly Assistant',
+        defaultTimezone: 'Asia/Shanghai',
+        organizations,
+    };
+}
+
+function attachPersonalDm(repo, organizations) {
+    const state = { calls: 0, info: personalDmFixture(organizations) };
+    repo.openPersonalAssistantDm = async () => {
+        state.calls += 1;
+        return { ...state.info };
+    };
+    return state;
+}
+
+test('Personal Assistant starter chips are power-aware and capped at four', async () => {
+    const cases = [
+        {
+            name: 'drafter',
+            powers: ['activity.create', 'activity.edit', 'activity.read_internal', 'personal_assistant.use'],
+            expected: ['Create a workshop', 'Clone a past activity'],
+        },
+        {
+            name: 'ops',
+            powers: ['activity.read_internal', 'attendance.manage', 'attendance.read_stats', 'personal_assistant.use', 'registration.read', 'volunteer.manage'],
+            expected: ["Today's attendance report", 'Open a check-in window', "Assign volunteers for today's session"],
+        },
+        {
+            name: 'fallback read-only',
+            powers: ['activity.read_internal', 'registration.read', 'group_assistant.manage', 'personal_assistant.use'],
+            expected: ['Show our upcoming activities', "Check this week's schedule"],
+        },
+        {
+            name: 'president capped at four',
+            powers: ['activity.create', 'activity.edit', 'activity.publish', 'activity.read_internal', 'attendance.manage', 'attendance.read_stats', 'group_assistant.manage', 'personal_assistant.use', 'registration.read', 'registration.review', 'volunteer.manage'],
+            expected: ['Create a workshop', 'Clone a past activity', "Today's attendance report", 'Open a check-in window'],
+        },
+    ];
+    for (const testCase of cases) {
+        const { repo } = createFakeRepo();
+        attachPersonalDm(repo, [
+            { orgId: 12, name: 'CESS', role: 'MEMBER', isActing: false, displayTitle: 'Role', powers: testCase.powers },
+        ]);
+        const { h, s, scope } = setupRoom(repo);
+        try {
+            await openRoom(h);
+            assert.deepEqual(s.personalStarterChips.value, testCase.expected, testCase.name);
+            assert.ok(s.personalStarterChips.value.length <= 4);
+        } finally {
+            scope.stop();
+        }
+    }
+});
+
+test('Personal Assistant starter chips union powers across organizations', async () => {
+    const { repo } = createFakeRepo();
+    attachPersonalDm(repo, [
+        { orgId: 12, name: 'CESS', role: 'MEMBER', isActing: false, displayTitle: null, powers: ['activity.create', 'activity.read_internal'] },
+        { orgId: 19, name: 'Robotics', role: 'MEMBER', isActing: false, displayTitle: null, powers: ['attendance.manage', 'attendance.read_stats'] },
+    ]);
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        assert.deepEqual(s.personalStarterChips.value, [
+            'Create a workshop',
+            'Clone a past activity',
+            "Today's attendance report",
+            'Open a check-in window',
+        ]);
+    } finally {
+        scope.stop();
+    }
+});
+
+test('decision 403 with a 200 proposal refresh handles partial revocation in place without sticky forbidden', async () => {
+    const p1 = makeProposal();
+    const { repo, state } = createFakeRepo({
+        messages: [makeProposalMessage(1)],
+        proposals: { 'prop-1': p1 },
+        decideQueue: [apiError(403, 'permission_denied', 'Missing activity.publish permission.')],
+    });
+    const dm = attachPersonalDm(repo, []);
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        dm.calls = 0;
+        toasts.length = 0;
+        state.proposals['prop-1'] = makeProposal({ missing_powers: ['activity.publish'] });
+        await s.onProposalDecision(s.messages.value[0], { decision: 'approve', variant: 'publish' });
+        await flush(4);
+        assert.equal(s.proposalForbidden.value['prop-1'], undefined);
+        assert.deepEqual(s.proposalCache.value['prop-1'].missing_powers, ['activity.publish']);
+        assert.equal(toasts.at(-1).title, 'Missing activity.publish permission.');
+        assert.equal(dm.calls, 0);
+    } finally {
+        scope.stop();
+    }
+});
+
+test('decision 403 followed by a 403 proposal refresh sets sticky forbidden and refreshes personal DM eligibility', async () => {
+    const p1 = makeProposal();
+    const { repo } = createFakeRepo({
+        messages: [makeProposalMessage(1)],
+        proposals: { 'prop-1': p1 },
+        decideQueue: [apiError(403, 'permission_denied', 'Organizer access is no longer active')],
+    });
+    const dm = attachPersonalDm(repo, []);
+    const originalGet = repo.getProposal.bind(repo);
+    let getCalls = 0;
+    repo.getProposal = async (proposalId) => {
+        getCalls += 1;
+        if (getCalls > 1) throw apiError(403, 'permission_denied', 'Organizer access is no longer active');
+        return originalGet(proposalId);
+    };
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        dm.calls = 0;
+        toasts.length = 0;
+        await s.onProposalDecision(s.messages.value[0], { decision: 'approve', variant: 'publish' });
+        await flush(4);
+        assert.equal(s.proposalForbidden.value['prop-1'], true);
+        assert.equal(toasts.at(-1).title, 'Organizer access is no longer active');
+        assert.ok(dm.calls >= 1);
+    } finally {
+        scope.stop();
+    }
+});
+
+test('initial proposal GET 403 sets forbidden and refreshes personal DM eligibility', async () => {
+    const { repo } = createFakeRepo({ messages: [makeProposalMessage(1)] });
+    repo.getProposal = async () => {
+        throw apiError(403, 'permission_denied', 'Organizer access is no longer active');
+    };
+    const dm = attachPersonalDm(repo, []);
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        assert.equal(s.proposalForbidden.value['prop-1'], true);
+        assert.ok(dm.calls >= 1);
     } finally {
         scope.stop();
     }

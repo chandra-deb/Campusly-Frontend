@@ -120,6 +120,27 @@ const actionable = computed(
         detail.value?.status === 'pending_approval' &&
         detail.value.revision === pointerRevision.value,
 );
+const missingPowers = computed<string[]>(() => {
+    const current = detail.value as (ProposalDetailResponse & { missingPowers?: unknown }) | null;
+    if (!current) return [];
+    const raw = Array.isArray(current.missing_powers)
+        ? current.missing_powers
+        : Array.isArray(current.missingPowers)
+          ? current.missingPowers
+          : [];
+    const out: string[] = [];
+    for (const item of raw) {
+        if (typeof item !== 'string') continue;
+        const trimmed = item.trim();
+        if (trimmed && !out.includes(trimmed)) out.push(trimmed);
+    }
+    return out;
+});
+const hasMissingPowers = computed(() => missingPowers.value.length > 0);
+const permissionRemovedMessage = computed(
+    () =>
+        `You no longer have permission to approve this action (${missingPowers.value.join(', ')}). Ask your organization President to update your access.`,
+);
 
 const supersededLabel = computed(() => {
     const revision = detail.value?.revision ?? pointerRevision.value + 1;
@@ -139,7 +160,9 @@ const executedLabel = computed(() => {
 const statusLabel = computed(() => {
     switch (effectiveStatus.value) {
         case 'pending_approval':
-            return props.forbidden ? 'Organizer access inactive' : 'Needs approval';
+            if (props.forbidden) return 'Organizer access inactive';
+            if (hasMissingPowers.value) return 'Permission removed';
+            return 'Needs approval';
         case 'executing':
             return 'Applying changes…';
         case 'executed':
@@ -159,7 +182,9 @@ const statusLabel = computed(() => {
 
 const statusTone = computed(() => {
     if (effectiveStatus.value === 'superseded') return 'muted';
-    if (effectiveStatus.value === 'pending_approval') return props.forbidden ? 'danger' : 'pending';
+    if (effectiveStatus.value === 'pending_approval') {
+        return props.forbidden || hasMissingPowers.value ? 'danger' : 'pending';
+    }
     if (effectiveStatus.value === 'executed') return 'success';
     if (effectiveStatus.value === 'failed') return 'danger';
     if (effectiveStatus.value === 'expired' || effectiveStatus.value === 'cancelled') return 'muted';
@@ -888,6 +913,7 @@ const proposalError = computed(() => detail.value?.error ?? null);
 
 function choose(button: ActionButton) {
     if (props.submitting || props.forbidden) return;
+    if (button.decision === 'approve' && hasMissingPowers.value) return;
     if (button.decision === 'cancel') {
         emit('decision', { decision: 'cancel' });
         return;
@@ -982,6 +1008,10 @@ function sendSuggestion(message: string) {
           </view>
 
           <template v-if="effectiveStatus === 'pending_approval' && !oldRevision">
+            <view v-if="hasMissingPowers && !forbidden" class="pa-permission-banner" role="alert">
+              <text class="pa-permission-banner-title">Permission removed</text>
+              <text class="pa-permission-banner-text">{{ permissionRemovedMessage }}</text>
+            </view>
             <view v-if="showDiff" class="pa-diff">
               <text class="pa-diff-title">{{ diffTitle }}</text>
               <view v-for="(change, index) in detail.changes_from_previous" :key="`diff-${index}`" class="pa-bullet-row">
@@ -1158,7 +1188,7 @@ function sendSuggestion(message: string) {
                   `pa-btn--${button.tone}`,
                   {
                     'pa-btn--emphasis': button.emphasis,
-                    'pa-btn--locked': submitting || forbidden,
+                    'pa-btn--locked': submitting || forbidden || (button.decision === 'approve' && hasMissingPowers),
                   },
                 ]"
                 @click="choose(button)"
@@ -1167,7 +1197,7 @@ function sendSuggestion(message: string) {
                 <text>{{ button.label }}</text>
               </view>
             </view>
-            <text class="pa-lock-note">{{ submitting ? 'Submitting your decision…' : forbidden ? 'Buttons are disabled for this proposal.' : '' }}</text>
+            <text class="pa-lock-note">{{ submitting ? 'Submitting your decision…' : forbidden ? 'Buttons are disabled for this proposal.' : hasMissingPowers ? 'Approval is disabled; you can still cancel this proposal.' : '' }}</text>
           </view>
 
           <view v-if="pointer?.suggestions?.length && effectiveStatus === 'pending_approval' && !oldRevision" class="pa-suggestion-row">
@@ -1850,6 +1880,32 @@ function sendSuggestion(message: string) {
   color: #5b4bd6;
   border: 1rpx solid #ddd6fe;
   box-shadow: none;
+}
+
+.pa-permission-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  margin-top: 12rpx;
+  padding: 14rpx 16rpx;
+  border-radius: 16rpx;
+  background: #fff7ed;
+  border: 1rpx solid #fdba74;
+  box-sizing: border-box;
+}
+
+.pa-permission-banner-title {
+  font-size: 21rpx;
+  font-weight: 800;
+  color: #b42318;
+}
+
+.pa-permission-banner-text {
+  font-size: 20rpx;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #9a3412;
+  word-break: break-word;
 }
 
 .pa-inline-error {

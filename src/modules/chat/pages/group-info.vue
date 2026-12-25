@@ -57,6 +57,7 @@ const conversation = computed(() => detail.value?.conversation ?? null);
 const viewer = computed(() => detail.value?.viewer ?? { id: '', name: 'You' });
 const isLeader = computed(() => conversation.value?.isLeader === true);
 const isAdmin = computed(() => conversation.value?.isAdmin === true);
+const canManageAssistant = computed(() => conversation.value?.canManageAssistant === true || isLeader.value);
 const assistantEnabled = computed(() => group.value?.assistantEnabled !== false);
 const assistantMode = computed<AssistantMode>(
   () => conversation.value?.assistantMode ?? 'off',
@@ -89,12 +90,12 @@ const enableSelectionReady = computed(
 );
 const canEnableAssistant = computed(
   () =>
-    isLeader.value &&
+    canManageAssistant.value &&
     !assistantEnabled.value &&
     (linkableActivities.value.length > 0 || group.value?.orgNumericId != null),
 );
 const assistantEnableMuted = computed(
-  () => isLeader.value && !assistantEnabled.value && !canEnableAssistant.value,
+  () => canManageAssistant.value && !assistantEnabled.value && !canEnableAssistant.value,
 );
 const conflicts = computed(() => detail.value?.conflicts ?? []);
 const openQuestions = computed(() => detail.value?.openQuestions ?? []);
@@ -154,7 +155,7 @@ const displayedMembersNote = computed(() => {
   return `Showing ${group.value.members.length} of ${group.value.memberCount} members`;
 });
 
-const canViewInvite = computed(() => isMock || isLeader.value);
+const canViewInvite = computed(() => isLeader.value);
 const inviteToken = computed(() => group.value?.inviteToken?.trim() ?? '');
 const inviteLink = computed(() => {
   if (!inviteToken.value) return '';
@@ -292,11 +293,11 @@ function mapAssistantError(error: unknown): AssistantErrorMapping | null {
   if (status === 403 || code === 'Authorization Error' || code === 'forbidden') {
     if (/president|creator|edit rights/i.test(message)) {
       return {
-        message: 'Only an organization president or activity creator can change linked activities',
+        message: 'Only an organization president, authorized member, or activity creator can change linked activities',
         refresh: true,
       };
     }
-    return { message: 'Only group leaders can change assistant settings', refresh: true };
+    return { message: 'Only group leaders or authorized organization members can change assistant settings', refresh: true };
   }
   if (status === 404 || code === 'Not Found') {
     return { message: 'That group or activity is no longer available', refresh: true };
@@ -874,7 +875,7 @@ onShow(() => {
     </view>
 
     <view v-else-if="detail && group" class="info-content">
-      <view v-if="isLeader" class="tab-bar">
+      <view v-if="isLeader || canManageAssistant" class="tab-bar">
         <view
           :class="['tab', { 'tab--active': activeTab === 'group' }]"
           @click="switchTab('group')"
@@ -890,7 +891,7 @@ onShow(() => {
         </view>
       </view>
 
-      <template v-if="!isLeader || activeTab === 'group'">
+      <template v-if="!(isLeader || canManageAssistant) || activeTab === 'group'">
         <view class="hero-card">
           <view class="hero-top">
             <ChatAvatar :name="group.name" :seed="group.id" :size="120" group ring />
@@ -919,7 +920,7 @@ onShow(() => {
         </view>
 
         <view
-          v-if="(isMock || isLeader) && !assistantUnavailable"
+          v-if="(isMock || isLeader || canManageAssistant) && !assistantUnavailable"
           class="assistant-card"
           :class="{ 'assistant-card--paused': assistantPaused || assistantMode === 'off' }"
         >
@@ -952,7 +953,7 @@ onShow(() => {
             </text>
           </view>
           <text
-            v-if="isLeader"
+            v-if="canManageAssistant"
             class="assistant-manage"
             @click="switchTab('assistant')"
           >Manage</text>
@@ -976,7 +977,7 @@ onShow(() => {
             <text class="section-empty-title">No activities linked</text>
             <text class="section-empty-text">
               {{
-                isLeader
+                canManageAssistant
                   ? 'Open the Assistant tab to link one so the assistant can answer from its details.'
                   : 'The organizers can link activities here.'
               }}
@@ -1042,7 +1043,7 @@ onShow(() => {
             <up-icon name="arrow-right" color="#71717a" size="15" />
           </view>
           <view
-            v-if="isAdmin || (!isMock && isLeader)"
+            v-if="isLeader"
             class="danger-row"
             @click="deleteGroup"
           >
@@ -1060,7 +1061,7 @@ onShow(() => {
           <view class="assistant-panel-mark">L</view>
           <view class="assistant-panel-copy">
             <text class="assistant-panel-title">Assistant</text>
-            <text class="assistant-panel-subtitle">Only leaders of this group can see this.</text>
+            <text class="assistant-panel-subtitle">Only group leaders and authorized organization members can see this.</text>
           </view>
         </view>
 
@@ -1171,15 +1172,15 @@ onShow(() => {
 
           <view v-else-if="assistantEnableMuted" class="enable-assistant-muted">
             <text class="enable-assistant-muted-text">
-              Only an organization president or activity creator can enable the assistant for a group.
+              Only an organization president, authorized member, or activity creator can enable the assistant for a group.
             </text>
           </view>
 
           <LinkedActivities
-            v-if="isLeader && (coveredActivities.length || linkableActivities.length)"
+            v-if="canManageAssistant && (coveredActivities.length || linkableActivities.length)"
             :covered="coveredActivities"
             :linkable="linkableActivities"
-            :can-manage="isLeader"
+            :can-manage="canManageAssistant"
             @link="linkActivity"
             @unlink="unlinkActivity"
           />

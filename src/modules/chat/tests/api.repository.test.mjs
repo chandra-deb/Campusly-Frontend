@@ -3552,3 +3552,75 @@ test('M4 post-send save uses manual knowledge endpoint with edited answer, topic
     assert.equal('activity_id' in general.arg.input, false);
     await repo.dispose();
 });
+
+test('canManageAssistant non-managers fetch knowledge, escalations and eligible activities while staying non-leaders', async () => {
+    const { core, engine, repo } = createApiRepoFixture();
+    const CONV_GA = '99999999-9999-4999-8999-999999999999';
+    engine.membersByRoom.set(CONV_GA, [
+        { principal: 'human:user-alice', role: 'member', joined_at: '2026-12-15T09:00:00.000000Z' },
+        { principal: 'human:user-bob', role: 'member', joined_at: '2026-12-15T09:00:00.000000Z' },
+    ]);
+    engine.messagesByRoom.set(CONV_GA, []);
+    core.assistantKnowledge.push(makeWireKnowledgeItem({ id: 501, group_id: CONV_GA, topic: 'venue', statement: 'Hall B201' }));
+    core.assistantEscalationsByGroup.set(CONV_GA, {
+        questions: [{ id: 1, group_id: CONV_GA, kind: 'question', status: 'open', message_id: 'm1', message_seq: 1, asker_sub: 'user-bob', activity_id: null, topic: 'venue', closed_reason: null, closed_by: null, created_at: '2026-12-22T10:00:00Z', closed_at: null }],
+        conflicts: [],
+    });
+    core.groups.set(CONV_GA, {
+        conversation_id: CONV_GA,
+        name: 'Activity Group',
+        description: 'Managed assistant group',
+        created_at: '2026-12-15T09:00:00.000000Z',
+        caller_role: 'member',
+        member_count: 2,
+        active_invite: null,
+        org_id: 12,
+        org_name: 'CESS',
+        assistant_enabled: true,
+        agent_sub: 'org-12-assistant',
+        linked_activities: [],
+        can_manage_assistant: true,
+    });
+
+    const detail = await repo.getGroupDetail(CONV_GA);
+    assert.equal(detail.conversation.isLeader, false);
+    assert.equal(detail.conversation.canManageAssistant, true);
+    assert.equal(detail.knowledge.length, 1);
+    assert.equal(detail.knowledge[0].statement, 'Hall B201');
+    assert.equal(detail.openQuestions.length, 1);
+    assert.ok(core.calls.some((c) => c.op === 'listAssistantKnowledge' && c.arg.conversationId === CONV_GA));
+    assert.ok(core.calls.some((c) => c.op === 'listAssistantEscalations' && c.arg.conversationId === CONV_GA));
+    assert.ok(core.calls.some((c) => c.op === 'listAssistantEligibleActivities'));
+    assert.deepEqual(detail.linkableActivities.map((a) => a.id), [101]);
+
+    // Disabled assistant still fetches eligible activities so enablement works.
+    const CONV_DISABLED = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    engine.membersByRoom.set(CONV_DISABLED, [
+        { principal: 'human:user-alice', role: 'member', joined_at: '2026-12-15T09:00:00.000000Z' },
+    ]);
+    engine.messagesByRoom.set(CONV_DISABLED, []);
+    core.groups.set(CONV_DISABLED, {
+        conversation_id: CONV_DISABLED,
+        name: 'Disabled Assistant Group',
+        description: '',
+        created_at: '2026-12-15T09:00:00.000000Z',
+        caller_role: 'member',
+        member_count: 1,
+        active_invite: null,
+        org_id: 12,
+        org_name: 'CESS',
+        assistant_enabled: false,
+        can_manage_assistant: true,
+        linked_activities: [],
+    });
+    const beforeCalls = core.calls.length;
+    const disabledDetail = await repo.getGroupDetail(CONV_DISABLED);
+    assert.equal(disabledDetail.conversation.isLeader, false);
+    assert.equal(disabledDetail.conversation.canManageAssistant, true);
+    assert.ok(disabledDetail.linkableActivities.length > 0);
+    const newOps = core.calls.slice(beforeCalls).map((c) => c.op);
+    assert.ok(newOps.includes('listAssistantEligibleActivities'));
+    assert.equal(newOps.includes('listAssistantKnowledge'), false);
+    assert.equal(newOps.includes('listAssistantEscalations'), false);
+    await repo.dispose();
+});

@@ -26,7 +26,7 @@ const configuredWsUrl = (
 export const MESSAGING_HTTP_BASE_URL: string | undefined = configuredHttpUrl || undefined;
 export const MESSAGING_WS_URL: string | undefined = configuredWsUrl || undefined;
 
-export const CHAT_DATA_STORAGE_KEY = 'cams.chat.demo.v6';
+export const CHAT_DATA_STORAGE_KEY = 'cams.chat.demo.v7';
 export const CHAT_ROLE_STORAGE_KEY = 'cams.chat.viewerRole';
 export const CHAT_HINTS_DISMISSED_KEY = 'cams.chat.hintsDismissed';
 
@@ -47,6 +47,24 @@ export const CHAT_ROLE_META = [
         role: 'president' as const,
         label: 'President',
         name: 'Lin Wei',
-        hint: 'CESS president. Sees leader tools and can delete groups.',
+        hint: 'CESS president. Full Org Team management and Personal Assistant access.',
+    },
+    {
+        role: 'member_drafter' as const,
+        label: 'Activity Drafter',
+        name: 'Rahim Uddin',
+        hint: 'Delegated member with activity.create + activity.edit. Scoped Personal Assistant drafts only.',
+    },
+    {
+        role: 'member_ops' as const,
+        label: 'Event Ops',
+        name: 'Fatima Noor',
+        hint: 'Delegated member with attendance windows, roster stats and volunteer management.',
+    },
+    {
+        role: 'group_assistant' as const,
+        label: 'Group Assistant Member',
+        name: 'Tom Chen',
+        hint: 'Org member with group_assistant.manage but not a Messaging group manager.',
     },
 ];

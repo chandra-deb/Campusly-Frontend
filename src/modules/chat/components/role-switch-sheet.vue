@@ -79,6 +79,9 @@ const currentMeta = computed(
   display: flex;
   flex-direction: column;
   gap: 10rpx;
+  max-height: 54vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .role-row {

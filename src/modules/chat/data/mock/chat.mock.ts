@@ -3,6 +3,7 @@ import type {
     ProposalDetailResponse,
     ProposalVariant,
 } from '../../models/chat.models';
+import { normalizeProposalDetail } from '../../models/chat.models';
 import type {
     ActivityGroupPreview,
     AssistantMode,
@@ -47,6 +48,9 @@ import {
     VIEWER_BY_ROLE,
     activityById,
     createSeedState,
+    mockPersonaOrganizations,
+    personalAssistantAgentIdForUser,
+    personalAssistantConversationIdForRole,
     personalStatusFor,
     type MockChatState,
 } from './seed';
@@ -81,6 +85,7 @@ import { formatShortDate } from '../../utils/chat-time';
 import { extractMentions } from '../../utils/chat-text';
 import {
     CHAT_DATA_STORAGE_KEY,
+    CHAT_ROLE_META,
     CHAT_ROLE_STORAGE_KEY,
 } from '../chat.config';
 import { setSessionRole } from '../chat.session';
@@ -322,8 +327,8 @@ export class MockChatRepository implements ChatRepository {
         if (typeof uni !== 'undefined') {
             try {
                 const stored = uni.getStorageSync(CHAT_ROLE_STORAGE_KEY);
-                if (stored === 'student' || stored === 'leader' || stored === 'president') {
-                    return stored;
+                if (CHAT_ROLE_META.some((item) => item.role === stored)) {
+                    return stored as ChatViewerRole;
                 }
             } catch {
                 // Fall through to the seed role.
@@ -395,10 +400,11 @@ export class MockChatRepository implements ChatRepository {
     /** Monotonic timestamp inside the Personal Assistant DM, even with a fixed test clock. */
     private nextPersonalMessageTimestamp(): string {
         const base = this.now().getTime();
+        const conversationId = this.personalConversationId();
         let latest = base - 1;
         for (let i = 0; i < this.state.messages.length; i += 1) {
             const message = this.state.messages[i];
-            if (!message || message.conversationId !== PERSONAL_ASSISTANT_CONVERSATION_ID) {
+            if (!message || message.conversationId !== conversationId) {
                 continue;
             }
             const ms = Date.parse(message.createdAt);
@@ -466,6 +472,57 @@ export class MockChatRepository implements ChatRepository {
         return group.leaderIds.includes(userId);
     }
 
+    private isEligibleForPersonalAssistant(): boolean {
+        return mockPersonaOrganizations(this.getViewerRole()).length > 0;
+    }
+
+    private personalConversationId(): string {
+        return personalAssistantConversationIdForRole(this.getViewerRole());
+    }
+
+    private currentOperationalPowers(): Set<string> {
+        const powers = new Set<string>();
+        for (const org of mockPersonaOrganizations(this.getViewerRole())) {
+            for (const power of org.powers) powers.add(power);
+        }
+        return powers;
+    }
+
+    private groupOrgNumericId(group: ChatGroup): number | null {
+        if (group.orgNumericId !== null && group.orgNumericId !== undefined) {
+            return group.orgNumericId;
+        }
+        if (/^org-\d+$/.test(group.orgId)) {
+            return Number(group.orgId.replace('org-', ''));
+        }
+        if (group.orgId === 'org-cess') return 12;
+        if (group.orgId === 'org-debate') return 13;
+        return null;
+    }
+
+    private viewerHasPowerOnGroup(group: ChatGroup, power: string): boolean {
+        const orgId = this.groupOrgNumericId(group);
+        if (orgId === null) return false;
+        return mockPersonaOrganizations(this.getViewerRole()).some(
+            (org) => org.orgId === orgId && org.powers.includes(power),
+        );
+    }
+
+    private canUseGroupAssistant(group: ChatGroup): boolean {
+        return (
+            this.isLeaderOf(group, this.getViewer().id) ||
+            this.viewerHasPowerOnGroup(group, 'group_assistant.manage')
+        );
+    }
+
+    private requireAssistantManager(conversationId: string): ChatGroup {
+        const group = this.requireGroup(conversationId);
+        if (!this.canUseGroupAssistant(group)) {
+            throw new Error('Only group leaders or authorized organization members can do that.');
+        }
+        return group;
+    }
+
     private markReadMarker(conversationId: string, userId: string): void {
         const markers = this.state.readMarkers[conversationId] ?? {};
         markers[userId] = this.now().toISOString();
@@ -523,6 +580,7 @@ export class MockChatRepository implements ChatRepository {
                 activityIds: [...group.activityIds],
                 peerId: null,
                 openQuestionCount: this.openQuestionCount(group, viewer.id),
+                canManageAssistant: this.canUseGroupAssistant(group),
             };
         }
         const direct = this.directChatFor(conversationId);
@@ -620,13 +678,12 @@ export class MockChatRepository implements ChatRepository {
                 assistantUnavailable: false,
             };
         }
-        const viewer = this.getViewer();
-        const isLeader = this.isLeaderOf(group, viewer.id);
+        const canManage = this.canUseGroupAssistant(group);
         return {
             assistantMode: group.assistant.mode,
             assistantPaused: this.isPaused(group),
             pausedUntil: group.assistant.pausedUntil,
-            knowledge: isLeader
+            knowledge: canManage
                 ? clone(
                       this.state.knowledge.filter(
                           (item) => item.conversationId === conversationId,
@@ -801,7 +858,7 @@ export class MockChatRepository implements ChatRepository {
             senderKind: 'human',
             text,
             createdAt:
-                input.conversationId === PERSONAL_ASSISTANT_CONVERSATION_ID
+                input.conversationId === this.personalConversationId()
                     ? this.nextPersonalMessageTimestamp()
                     : this.now().toISOString(),
             replyToId: replyTo?.id,
@@ -818,8 +875,8 @@ export class MockChatRepository implements ChatRepository {
         } else if (group) {
             this.maybeAnswer(group, message);
         } else if (
-            input.conversationId === PERSONAL_ASSISTANT_CONVERSATION_ID &&
-            this.getViewerRole() === 'president'
+            input.conversationId === this.personalConversationId() &&
+            this.isEligibleForPersonalAssistant()
         ) {
             this.maybePersonalAssistantReply(message);
         }
@@ -1168,12 +1225,14 @@ export class MockChatRepository implements ChatRepository {
         const group = this.requireMembership(conversationId);
         if (!group) throw new Error('Group info is only available for groups.');
         const viewer = this.getViewer();
+        const canManage = this.canUseGroupAssistant(group);
+        const canManageByPower = this.viewerHasPowerOnGroup(group, 'group_assistant.manage');
         const linkable = DEMO_ACTIVITIES.filter(
             (activity) =>
-                activity.editableBy.includes(viewer.id) &&
-                (!group.orgId || activity.orgId === group.orgId),
+                (!group.orgId || activity.orgId === group.orgId) &&
+                (canManageByPower || activity.editableBy.includes(viewer.id)),
         );
-        const isLeader = group.leaderIds.includes(viewer.id);
+        const isLeader = canManage;
         const open = isLeader
             ? this.state.openQuestions.filter(
                   (item) => item.conversationId === conversationId && item.status === 'open',
@@ -1217,7 +1276,7 @@ export class MockChatRepository implements ChatRepository {
     async listLedGroups(): Promise<ChatConversation[]> {
         const viewer = this.getViewer();
         return Object.values(this.state.groups)
-            .filter((group) => group.leaderIds.includes(viewer.id))
+            .filter((group) => this.canUseGroupAssistant(group))
             .map((group) => this.conversationFor(group.id));
     }
 
@@ -1355,8 +1414,8 @@ export class MockChatRepository implements ChatRepository {
     async deleteGroup(conversationId: string): Promise<void> {
         const group = this.requireGroup(conversationId);
         const viewer = this.getViewer();
-        if (!group.adminIds.includes(viewer.id)) {
-            throw new Error('Only group admins can delete this group.');
+        if (!group.leaderIds.includes(viewer.id)) {
+            throw new Error('Only group leaders can delete this group.');
         }
         delete this.state.groups[conversationId];
         this.state.messages = this.state.messages.filter(
@@ -1400,7 +1459,7 @@ export class MockChatRepository implements ChatRepository {
         conversationId: string,
         input: AssistantSettingsInput,
     ): Promise<void> {
-        const group = this.requireLeader(conversationId);
+        const group = this.requireAssistantManager(conversationId);
         if (input.mode) {
             group.assistant.mode = input.mode;
         }
@@ -1421,8 +1480,9 @@ export class MockChatRepository implements ChatRepository {
         conversationId: string,
         input: EnableAssistantInput,
     ): Promise<void> {
-        const group = this.requireLeader(conversationId);
+        const group = this.requireAssistantManager(conversationId);
         const viewer = this.getViewer();
+        const canManageByPower = this.viewerHasPowerOnGroup(group, 'group_assistant.manage');
         const selectedIds = input.activityIds ?? [];
         let selectedOrgId: string | null = null;
         const chosen: ChatActivity[] = [];
@@ -1431,7 +1491,7 @@ export class MockChatRepository implements ChatRepository {
             if (activityId === undefined) continue;
             const activity = activityById(activityId);
             if (!activity) throw new Error('Activity not found.');
-            if (!activity.editableBy.includes(viewer.id)) {
+            if (!canManageByPower && !activity.editableBy.includes(viewer.id)) {
                 throw new Error('You need edit rights on that activity to link it.');
             }
             if (selectedOrgId === null) {
@@ -1471,11 +1531,12 @@ export class MockChatRepository implements ChatRepository {
     }
 
     async linkActivity(conversationId: string, activityId: number): Promise<void> {
-        const group = this.requireLeader(conversationId);
+        const group = this.requireAssistantManager(conversationId);
         const viewer = this.getViewer();
+        const canManageByPower = this.viewerHasPowerOnGroup(group, 'group_assistant.manage');
         const activity = activityById(activityId);
         if (!activity) throw new Error('Activity not found.');
-        if (!activity.editableBy.includes(viewer.id)) {
+        if (!canManageByPower && !activity.editableBy.includes(viewer.id)) {
             throw new Error('You need edit rights on that activity to link it.');
         }
         if (!group.activityIds.includes(activityId)) {
@@ -1489,14 +1550,14 @@ export class MockChatRepository implements ChatRepository {
     }
 
     async unlinkActivity(conversationId: string, activityId: number): Promise<void> {
-        const group = this.requireLeader(conversationId);
+        const group = this.requireAssistantManager(conversationId);
         group.activityIds = group.activityIds.filter((id) => id !== activityId);
         this.save();
         this.emit({ type: 'conversation-changed', conversationId });
     }
 
     async addKnowledge(conversationId: string, input: KnowledgeInput): Promise<void> {
-        const group = this.requireLeader(conversationId);
+        const group = this.requireAssistantManager(conversationId);
         const viewer = this.getViewer();
         const statement = input.statement.trim();
         if (!statement) throw new Error('Write what the assistant should remember.');
@@ -1526,7 +1587,7 @@ export class MockChatRepository implements ChatRepository {
         knowledgeId: string,
         input: KnowledgeInput,
     ): Promise<void> {
-        const group = this.requireLeader(conversationId);
+        const group = this.requireAssistantManager(conversationId);
         const viewer = this.getViewer();
         const item = this.state.knowledge.find(
             (entry) =>
@@ -1556,7 +1617,7 @@ export class MockChatRepository implements ChatRepository {
     }
 
     async removeKnowledge(conversationId: string, knowledgeId: string): Promise<void> {
-        this.requireLeader(conversationId);
+        this.requireAssistantManager(conversationId);
         this.state.knowledge = this.state.knowledge.filter(
             (item) =>
                 item.id !== knowledgeId || item.conversationId !== conversationId,
@@ -1570,7 +1631,7 @@ export class MockChatRepository implements ChatRepository {
         questionId: string,
         input: ResolveConflictInput,
     ): Promise<ResolveConflictResult> {
-        const group = this.requireLeader(conversationId);
+        const group = this.requireAssistantManager(conversationId);
         const viewer = this.getViewer();
         const emptyResult = (suggestion: string): ResolveConflictResult => ({
             conflictId: questionId,
@@ -1662,7 +1723,7 @@ export class MockChatRepository implements ChatRepository {
     }
 
     async dismissOpenQuestion(conversationId: string, questionId: string): Promise<void> {
-        this.requireLeader(conversationId);
+        this.requireAssistantManager(conversationId);
         const question = this.state.openQuestions.find(
             (item) => item.id === questionId && item.conversationId === conversationId,
         );
@@ -1713,7 +1774,12 @@ export class MockChatRepository implements ChatRepository {
         if (!direct.participantIds.includes(viewer.id)) {
             throw new Error('This conversation is private.');
         }
-        if (!this.leadsAnyGroup(viewer.id)) {
+        const canDraftReply =
+            this.leadsAnyGroup(viewer.id) ||
+            mockPersonaOrganizations(this.getViewerRole()).some((org) =>
+                org.powers.includes('group_assistant.manage'),
+            );
+        if (!canDraftReply) {
             throw new Error('Draft reply is available to group leaders.');
         }
         const message = this.state.messages.find(
@@ -1794,7 +1860,9 @@ export class MockChatRepository implements ChatRepository {
     }
 
     async openPersonalAssistantDm(): Promise<PersonalAssistantDmInfo> {
-        if (this.getViewerRole() !== 'president') {
+        const viewer = this.getViewer();
+        const organizations = mockPersonaOrganizations(this.getViewerRole());
+        if (organizations.length === 0) {
             return {
                 eligible: false,
                 conversationId: null,
@@ -1806,18 +1874,18 @@ export class MockChatRepository implements ChatRepository {
         }
         return {
             eligible: true,
-            conversationId: PERSONAL_ASSISTANT_CONVERSATION_ID,
-            agentSub: PERSONAL_ASSISTANT_AGENT_ID,
+            conversationId: this.personalConversationId(),
+            agentSub: personalAssistantAgentIdForUser(viewer.id),
             assistantName: PERSONAL_ASSISTANT_AGENT_NAME,
             defaultTimezone: 'Asia/Shanghai',
-            organizations: [
-                {
-                    orgId: PERSONAL_ASSISTANT_ORGANIZATION.orgId,
-                    name: PERSONAL_ASSISTANT_ORGANIZATION.name,
-                    role: 'PRESIDENT',
-                    isActing: false,
-                },
-            ],
+            organizations: organizations.map((org) => ({
+                orgId: org.orgId,
+                name: org.name,
+                role: org.role,
+                isActing: org.isActing,
+                displayTitle: org.displayTitle,
+                powers: org.powers,
+            })),
         };
     }
 
@@ -1831,17 +1899,24 @@ export class MockChatRepository implements ChatRepository {
         return true;
     }
 
-    async getProposal(proposalId: string): Promise<ProposalDetailResponse | null> {
+    async getProposal(proposalId: string): Promise<ReturnType<typeof normalizeProposalDetail> | null> {
+        if (proposalId === 'mock-prop-forbidden') {
+            throw personalAssistantError(
+                403,
+                'permission_denied',
+                'Organizer access is no longer active',
+            );
+        }
         const proposal = this.state.proposals[proposalId];
         if (!proposal) return null;
         this.expirePersonalProposalIfNeeded(proposal);
-        return clone(proposal);
+        return normalizeProposalDetail(clone(proposal));
     }
 
     async decideProposal(
         proposalId: string,
         input: ProposalDecisionRequest,
-    ): Promise<ProposalDetailResponse> {
+    ): Promise<ReturnType<typeof normalizeProposalDetail>> {
         const proposal = this.state.proposals[proposalId];
         if (!proposal) {
             throw personalAssistantError(404, 'proposal_not_found', 'Proposal not found.');
@@ -1852,6 +1927,17 @@ export class MockChatRepository implements ChatRepository {
                 403,
                 'permission_denied',
                 'Organizer access is no longer active',
+            );
+        }
+        if (
+            input.decision === 'approve' &&
+            Array.isArray(proposal.missing_powers) &&
+            proposal.missing_powers.length > 0
+        ) {
+            throw personalAssistantError(
+                403,
+                'permission_denied',
+                `You no longer have permission to approve this action (${proposal.missing_powers.join(', ')}).`,
             );
         }
         if (proposal.status === 'expired') {
@@ -1907,7 +1993,7 @@ export class MockChatRepository implements ChatRepository {
                 conversationId: proposal.conversation_id,
                 reason: 'metadata',
             });
-            return clone(proposal);
+            return normalizeProposalDetail(clone(proposal));
         }
         if (input.decision !== 'approve') {
             throw personalAssistantError(
@@ -1940,7 +2026,7 @@ export class MockChatRepository implements ChatRepository {
         const doneMessage = this.pushPersonalAgentMessage(donePayload);
         this.save();
         this.emitPersonalMessage(doneMessage);
-        return clone(proposal);
+        return normalizeProposalDetail(clone(proposal));
     }
 
     private nextPersonalProposalId(base: string): string {
@@ -1979,10 +2065,11 @@ export class MockChatRepository implements ChatRepository {
             payload.kind === 'proposal'
                 ? `${payload.headline}: ${payload.summary}`
                 : payload.body;
+        const viewer = this.getViewer();
         const message: ChatMessage = {
             id: this.nextMessageId('pa'),
-            conversationId: PERSONAL_ASSISTANT_CONVERSATION_ID,
-            senderId: PERSONAL_ASSISTANT_AGENT_ID,
+            conversationId: this.personalConversationId(),
+            senderId: personalAssistantAgentIdForUser(viewer.id),
             senderName: PERSONAL_ASSISTANT_AGENT_NAME,
             senderKind: 'agent',
             text,
@@ -2082,11 +2169,11 @@ export class MockChatRepository implements ChatRepository {
         students: ReturnType<typeof collectVolunteerStudents>,
     ): void {
         const proposalId = this.nextPersonalProposalId('mock-prop-volunteer-1');
-        const proposal = buildPersonalVolunteerBundleProposal(
+        const proposal = this.applyPersonalPowerScope(buildPersonalVolunteerBundleProposal(
             this.now(),
             students,
             proposalId,
-        );
+        ));
         const names = students.map((student) => student.name).join(' and ');
         this.publishPersonalProposal(
             proposal,
@@ -2159,13 +2246,44 @@ export class MockChatRepository implements ChatRepository {
         if (!text.trim()) return;
         const delay = this.assistantDelayMs;
         this.schedule(() => {
-            if (this.getViewerRole() !== 'president') return;
+            if (!this.isEligibleForPersonalAssistant()) return;
             this.handlePersonalAssistantPrompt(text);
         }, delay);
     }
 
+    private applyPersonalPowerScope(proposal: ProposalDetailResponse): ProposalDetailResponse {
+        const powers = this.currentOperationalPowers();
+        if (proposal.kind === 'create_activity_bundle' && !powers.has('activity.publish')) {
+            proposal.allowed_variants = (proposal.allowed_variants ?? []).filter(
+                (variant) => variant !== 'publish',
+            );
+            if (proposal.allowed_variants.length === 0) {
+                proposal.allowed_variants = ['draft'];
+            }
+            proposal.preferred_variant = 'draft';
+            const blockers = Array.isArray(proposal.publish_blockers)
+                ? [...proposal.publish_blockers]
+                : [];
+            if (!blockers.includes('Missing activity.publish permission.')) {
+                blockers.unshift('Missing activity.publish permission.');
+            }
+            proposal.publish_blockers = blockers;
+        }
+        return proposal;
+    }
+
+    private replyPersonalPermissionNeeded(headline: string, message: string, suggestionLabel: string, suggestionMessage: string): void {
+        this.replyPersonal({
+            kind: 'reply',
+            headline,
+            body: message,
+            suggestions: [{ label: suggestionLabel, message: suggestionMessage }],
+        });
+    }
+
     private handlePersonalAssistantPrompt(text: string): void {
         const lower = text.toLowerCase();
+        const powers = this.currentOperationalPowers();
 
         if (/\b(edge cases?|edge states?|show fixtures|show edges)\b/i.test(lower)) {
             this.postPersonalEdgeFixtures();
@@ -2173,6 +2291,71 @@ export class MockChatRepository implements ChatRepository {
         }
         if (/\b(permission denied|403|forbidden|revoke access)\b/i.test(lower)) {
             this.postPersonalForbiddenFixture();
+            return;
+        }
+        if (/\b(partial revocation|partial revoke|missing_powers)\b/i.test(lower)) {
+            const proposal = this.state.proposals['mock-prop-partial-revoked'];
+            if (proposal) {
+                const message = this.pushPersonalProposalMessage(proposal, proposal.revision, {
+                    body: 'Your activity.publish permission was removed while this card was open.',
+                });
+                this.save();
+                this.emitPersonalMessage(message);
+            }
+            return;
+        }
+        if (isPersonalAssistantCreatePrompt(text) && !powers.has('activity.create')) {
+            this.replyPersonalPermissionNeeded(
+                'Permission needed',
+                'You do not have activity.create in this organization, so I can’t draft a new activity. Ask your organization President to update your access.',
+                'Show our upcoming activities',
+                'Show our upcoming activities',
+            );
+            return;
+        }
+        if (isPersonalAssistantClonePrompt(text) && !powers.has('activity.create')) {
+            this.replyPersonalPermissionNeeded(
+                'Permission needed',
+                'You do not have activity.create in this organization, so I can’t clone an activity. Ask your organization President to update your access.',
+                'Show our upcoming activities',
+                'Show our upcoming activities',
+            );
+            return;
+        }
+        if (isPersonalAssistantAttendanceReportPrompt(text) && !powers.has('attendance.read_stats')) {
+            this.replyPersonalPermissionNeeded(
+                'Permission needed',
+                'You do not have attendance.read_stats in this organization, so I can’t run an attendance report.',
+                'Show our upcoming activities',
+                'Show our upcoming activities',
+            );
+            return;
+        }
+        if (/extend window/i.test(lower) && !powers.has('attendance.manage')) {
+            this.replyPersonalPermissionNeeded(
+                'Permission needed',
+                'You do not have attendance.manage in this organization, so I can’t extend an attendance window.',
+                'Show our upcoming activities',
+                'Show our upcoming activities',
+            );
+            return;
+        }
+        if (/who hasn'?t checked in|not checked in/i.test(lower) && !powers.has('attendance.read_stats')) {
+            this.replyPersonalPermissionNeeded(
+                'Permission needed',
+                'You do not have attendance.read_stats in this organization, so I can’t check who hasn’t checked in.',
+                'Show our upcoming activities',
+                'Show our upcoming activities',
+            );
+            return;
+        }
+        if (isPersonalAssistantVolunteerPrompt(text) && (!powers.has('volunteer.manage') || !powers.has('attendance.manage'))) {
+            this.replyPersonalPermissionNeeded(
+                'Permission needed',
+                'You need attendance.manage and volunteer.manage in this organization to set up a volunteer attendance window.',
+                'Show our upcoming activities',
+                'Show our upcoming activities',
+            );
             return;
         }
 
@@ -2208,7 +2391,7 @@ export class MockChatRepository implements ChatRepository {
             active.proposal_id.startsWith('mock-prop-create')
         ) {
             if (isPersonalAssistantTweakPrompt(text)) {
-                const next = buildPersonalWorkshopRevision(this.now(), active, text);
+                const next = this.applyPersonalPowerScope(buildPersonalWorkshopRevision(this.now(), active, text));
                 active.status = 'superseded';
                 active.updated_at = this.now().toISOString();
                 this.state.proposals[active.proposal_id] = next;
@@ -2256,7 +2439,7 @@ export class MockChatRepository implements ChatRepository {
 
         if (isPersonalAssistantClonePrompt(text)) {
             const proposalId = this.nextPersonalProposalId('mock-prop-clone-1');
-            const proposal = buildPersonalCloneProposal(this.now(), proposalId);
+            const proposal = this.applyPersonalPowerScope(buildPersonalCloneProposal(this.now(), proposalId));
             this.publishPersonalProposal(
                 proposal,
                 'Cloned Code Sprint 2025 with your overrides — review the highlighted fields before approving.',
@@ -2266,7 +2449,7 @@ export class MockChatRepository implements ChatRepository {
 
         if (isPersonalAssistantCreatePrompt(text)) {
             const proposalId = this.nextPersonalProposalId('mock-prop-create-1');
-            const proposal = buildPersonalWorkshopProposal(this.now(), proposalId);
+            const proposal = this.applyPersonalPowerScope(buildPersonalWorkshopProposal(this.now(), proposalId));
             this.publishPersonalProposal(
                 proposal,
                 'Ready to create Python Workshop. Review the details or ask for changes before approving.',
