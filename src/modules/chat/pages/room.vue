@@ -14,6 +14,7 @@ import type {
   ChatRoom,
   DraftReplyOutcome,
   DraftReplySaveTarget,
+  DraftReplySource,
   KnowledgeItem,
   LeaderNotification,
 } from '../models/chat.types';
@@ -21,6 +22,7 @@ import { getChatRepository } from '../data/chat.repository';
 import { useChatSession } from '../data/chat.session';
 import { CHAT_DATA_SOURCE, CHAT_HINTS_DISMISSED_KEY } from '../data/chat.config';
 import { dayKey, formatDayLabel, formatPauseUntil } from '../utils/chat-time';
+import { normalizeDraftSources } from '../utils/draft-sources';
 import ChatAvatar from '../components/chat-avatar.vue';
 import MessageBubble from '../components/message-bubble.vue';
 import AssistantReply from '../components/assistant-reply.vue';
@@ -52,6 +54,20 @@ interface PendingSavePrompt {
   targets: DraftReplySaveTarget[];
 }
 
+interface DiscardedDraftSnapshot {
+  draft: string;
+  replyTo: ChatMessage | null;
+  draftSource: string;
+  draftSources: DraftReplySource[];
+  draftOutcome: DraftReplyOutcome | null;
+  draftNote: string;
+  draftCanSave: boolean;
+  draftSaveTargets: DraftReplySaveTarget[];
+  draftTopic: string;
+  draftActivityId: number | null;
+  draftPrefill: string;
+}
+
 const repo = getChatRepository();
 const session = useChatSession();
 const isMock = CHAT_DATA_SOURCE === 'mock';
@@ -69,6 +85,11 @@ const showActions = ref(false);
 const draftState = ref<'idle' | 'drafting' | 'ready'>('idle');
 const assistantTyping = ref(false);
 const draftSource = ref('');
+const draftSources = ref<DraftReplySource[]>([]);
+const showDraftSources = ref(false);
+const draftSourceChips = computed(() =>
+  normalizeDraftSources(draftSources.value, draftSource.value),
+);
 const draftOutcome = ref<DraftReplyOutcome | null>(null);
 const draftNote = ref('');
 const draftCanSave = ref(false);
@@ -87,6 +108,8 @@ const activityLookup = ref<ChatActivity | null>(null);
 const showQueue = ref(false);
 const queueBusy = ref(false);
 const postSendPrompt = ref<PendingSavePrompt | null>(null);
+const discardedDraft = ref<DiscardedDraftSnapshot | null>(null);
+let draftUndoTimer: ReturnType<typeof setTimeout> | null = null;
 const showSaveSheet = ref(false);
 const saveTargets = ref<DraftReplySaveTarget[]>([]);
 const selectedSaveTargetId = ref('');
@@ -997,6 +1020,7 @@ async function load(silent = false) {
 async function dispatchMessage(text: string, replyToId?: string, options: { manual?: boolean } = {}) {
   const trimmed = text.trim();
   if (!trimmed || sending.value) return;
+  clearDiscardedDraft();
   sending.value = true;
   errorMessage.value = '';
   const usedDraft = draftState.value === 'ready';
@@ -1036,6 +1060,7 @@ async function dispatchMessage(text: string, replyToId?: string, options: { manu
     replyTo.value = null;
     draftState.value = 'idle';
     draftSource.value = '';
+    draftSources.value = [];
     draftOutcome.value = null;
     draftNote.value = '';
     draftPrefill.value = '';
@@ -1078,6 +1103,7 @@ function resetDraftMeta() {
   draftTopic.value = '';
   draftActivityId.value = null;
   draftPrefill.value = '';
+  showDraftSources.value = false;
 }
 
 function cancelPendingDraftRequest() {
@@ -1085,6 +1111,7 @@ function cancelPendingDraftRequest() {
   if (draftState.value === 'drafting') {
     draftState.value = 'idle';
     draftSource.value = '';
+    draftSources.value = [];
   }
 }
 
@@ -1095,10 +1122,12 @@ function clearDraftNote() {
 
 function useHint(question: string) {
   cancelPendingDraftRequest();
+  clearDiscardedDraft();
   draft.value = question;
   replyTo.value = null;
   draftState.value = 'idle';
   draftSource.value = '';
+  draftSources.value = [];
   resetDraftMeta();
   postSendPrompt.value = null;
   void nextTick(() => scrollToLatest());
@@ -1106,9 +1135,11 @@ function useHint(question: string) {
 
 function onVoiceTranscript(value: string) {
   cancelPendingDraftRequest();
+  clearDiscardedDraft();
   draft.value = draft.value.trim() ? `${draft.value.trim()} ${value}` : value;
   draftState.value = 'idle';
   draftSource.value = '';
+  draftSources.value = [];
   resetDraftMeta();
 }
 
@@ -1464,13 +1495,84 @@ function endMessagePress() {
   }, 50);
 }
 
+function clearDiscardedDraft() {
+  if (draftUndoTimer) {
+    clearTimeout(draftUndoTimer);
+    draftUndoTimer = null;
+  }
+  discardedDraft.value = null;
+}
+
 function discardDraft() {
+  const snapshot: DiscardedDraftSnapshot | null =
+    draftState.value === 'ready' && draft.value.trim()
+      ? {
+          draft: draft.value,
+          replyTo: replyTo.value,
+          draftSource: draftSource.value,
+          draftSources: [...draftSources.value],
+          draftOutcome: draftOutcome.value,
+          draftNote: draftNote.value,
+          draftCanSave: draftCanSave.value,
+          draftSaveTargets: [...draftSaveTargets.value],
+          draftTopic: draftTopic.value,
+          draftActivityId: draftActivityId.value,
+          draftPrefill: draftPrefill.value,
+        }
+      : null;
   cancelPendingDraftRequest();
   draft.value = '';
   draftSource.value = '';
+  draftSources.value = [];
   draftState.value = 'idle';
   replyTo.value = null;
   resetDraftMeta();
+  if (snapshot) {
+    clearDiscardedDraft();
+    discardedDraft.value = snapshot;
+    draftUndoTimer = setTimeout(() => {
+      draftUndoTimer = null;
+      discardedDraft.value = null;
+    }, 6000);
+  }
+}
+
+function restoreDiscardedDraft() {
+  const snapshot = discardedDraft.value;
+  if (!snapshot) return;
+  if (draftState.value !== 'idle' || draft.value.trim() || replyTo.value) {
+    uni.showToast({ title: 'Clear your current reply first', icon: 'none' });
+    return;
+  }
+  clearDiscardedDraft();
+  draft.value = snapshot.draft;
+  replyTo.value = snapshot.replyTo;
+  draftSource.value = snapshot.draftSource;
+  draftSources.value = snapshot.draftSources;
+  draftOutcome.value = snapshot.draftOutcome;
+  draftNote.value = snapshot.draftNote;
+  draftCanSave.value = snapshot.draftCanSave;
+  draftSaveTargets.value = snapshot.draftSaveTargets;
+  draftTopic.value = snapshot.draftTopic;
+  draftActivityId.value = snapshot.draftActivityId;
+  draftPrefill.value = snapshot.draftPrefill;
+  draftState.value = snapshot.draft.trim() ? 'ready' : 'idle';
+  const target = snapshot.replyTo;
+  if (target && messages.value.some((message) => message.id === target.id)) {
+    jumpToMessage(target.id);
+  }
+}
+
+function openDraftSources() {
+  if (draftSourceChips.value.length > 0) {
+    showDraftSources.value = true;
+  }
+}
+
+function jumpToDraftReply() {
+  if (replyTo.value) {
+    jumpToMessage(replyTo.value.id);
+  }
 }
 
 function cancelReply() {
@@ -1527,8 +1629,10 @@ async function createDraftReply(message: ChatMessage) {
   const requestConversationId = conversationId.value;
   const targetMessageId = message.id;
   const requestSeq = ++draftRequestSeq;
+  clearDiscardedDraft();
   draftState.value = 'drafting';
   draftSource.value = '';
+  draftSources.value = [];
   resetDraftMeta();
   replyTo.value = message;
   postSendPrompt.value = null;
@@ -1546,6 +1650,7 @@ async function createDraftReply(message: ChatMessage) {
     if (!currentTarget || currentTarget.recalled) {
       draftState.value = 'idle';
       draftSource.value = '';
+      draftSources.value = [];
       if (replyTo.value && replyTo.value.id === targetMessageId) {
         replyTo.value = null;
       }
@@ -1562,6 +1667,7 @@ async function createDraftReply(message: ChatMessage) {
       const text = result.text ?? '';
       draft.value = text;
       draftSource.value = result.sourceLabel;
+      draftSources.value = result.sources ?? [];
       draftPrefill.value = text;
       draftState.value = text.trim() ? 'ready' : 'idle';
       if (!text.trim()) {
@@ -1571,6 +1677,7 @@ async function createDraftReply(message: ChatMessage) {
     } else {
       draftState.value = 'idle';
       draftSource.value = '';
+      draftSources.value = [];
       draftPrefill.value = '';
       draftNote.value = result.note?.trim() || defaultDraftNote(outcome);
       if (outcome === 'decline') {
@@ -1607,9 +1714,11 @@ function selectAction(key: string) {
   if (message.recalled) return;
   if (key === 'reply') {
     cancelPendingDraftRequest();
+    clearDiscardedDraft();
     replyTo.value = message;
     draftState.value = 'idle';
     draftSource.value = '';
+    draftSources.value = [];
     return;
   }
   if (key === 'copy') {
@@ -1654,9 +1763,11 @@ function prefillReply(notification: LeaderNotification) {
   );
   if (target) {
     cancelPendingDraftRequest();
+    clearDiscardedDraft();
     replyTo.value = target;
     draftState.value = 'idle';
     draftSource.value = '';
+    draftSources.value = [];
   }
   showQueue.value = false;
   jumpToMessage(notification.questionMessageId);
@@ -2006,12 +2117,14 @@ watch(conversationId, (next, previous) => {
   assistantRefreshSeq += 1;
   stopAssistantTyping();
   cancelPendingDraftRequest();
+  clearDiscardedDraft();
   exitActiveRoom();
   ledGroupsLoadedFor = '';
   ledGroups.value = [];
   draft.value = '';
   draftState.value = 'idle';
   draftSource.value = '';
+  draftSources.value = [];
   postSendPrompt.value = null;
   showSaveSheet.value = false;
   saveTargets.value = [];
@@ -2073,6 +2186,7 @@ function cleanup() {
     clearTimeout(pressOpenTimer);
     pressOpenTimer = null;
   }
+  clearDiscardedDraft();
   stopAssistantTyping();
   cancelPendingReloads();
   undoingKnowledgeIds.clear();
@@ -2180,16 +2294,16 @@ onUnmounted(() => {
       </view>
     </view>
 
-    <scroll-view
-      v-if="!loading && !errorMessage"
-      class="message-scroll"
-      scroll-y
-      :scroll-into-view="scrollTarget"
-      :scroll-with-animation="true"
-      :show-scrollbar="false"
-      @scroll="onScroll"
-      @scrolltolower="onBottom"
-    >
+    <view v-if="!loading && !errorMessage" class="message-stage">
+      <scroll-view
+        class="message-scroll"
+        scroll-y
+        :scroll-into-view="scrollTarget"
+        :scroll-with-animation="true"
+        :show-scrollbar="false"
+        @scroll="onScroll"
+        @scrolltolower="onBottom"
+      >
       <view class="message-inner">
         <view v-if="canLoadEarlier" class="load-earlier-row">
           <view class="load-earlier-btn" @click="loadEarlier">
@@ -2336,7 +2450,13 @@ onUnmounted(() => {
 
         <view class="scroll-spacer" />
       </view>
-    </scroll-view>
+      </scroll-view>
+
+      <view v-if="showJump" class="jump-latest" @click="scrollToLatest">
+        <up-icon name="arrow-down" size="15" color="#ffffff" />
+        <text>{{ pendingNew ? `${pendingNew} new` : 'Latest' }}</text>
+      </view>
+    </view>
 
     <view v-else-if="errorMessage" class="room-state">
       <view class="room-state-icon">!</view>
@@ -2355,16 +2475,16 @@ onUnmounted(() => {
       </view>
     </view>
 
-    <view
-      v-if="showJump"
-      :class="[
-        'jump-latest',
-        { 'jump-latest--with-dock': hintsVisible && demoHints.length },
-      ]"
-      @click="scrollToLatest"
-    >
-      <up-icon name="arrow-down" size="15" color="#ffffff" />
-      <text>{{ pendingNew ? `${pendingNew} new` : 'Latest' }}</text>
+    <view v-if="discardedDraft" class="draft-undo" role="status">
+      <text class="draft-undo-text">Draft discarded</text>
+      <view
+        class="draft-undo-btn"
+        role="button"
+        aria-label="Undo discard draft"
+        @click="restoreDiscardedDraft"
+      >
+        <text>Undo</text>
+      </view>
     </view>
 
     <view
@@ -2423,7 +2543,8 @@ onUnmounted(() => {
       :sending="sending"
       :reply-to="replyTo"
       :draft-state="draftState"
-      :draft-source-label="draftSource"
+      :draft-sources="draftSourceChips"
+      :draft-prefill="draftPrefill"
       :members="members"
       :assistant-enabled="
         isPersonalAssistant
@@ -2438,6 +2559,8 @@ onUnmounted(() => {
       @send="send"
       @cancel-reply="cancelReply"
       @dismiss-draft="discardDraft"
+      @open-draft-sources="openDraftSources"
+      @jump-to-reply="jumpToDraftReply"
       @cancel-recording="onCancelRecording"
       @voice-transcript="onVoiceTranscript"
     />
@@ -2505,6 +2628,50 @@ onUnmounted(() => {
 
         <text class="activity-sheet-note">
           The assistant sees these public details too. Students never see each other’s status.
+        </text>
+      </scroll-view>
+    </ChatSheet>
+
+    <ChatSheet
+      :show="showDraftSources"
+      title="Draft sources"
+      subtitle="Why the assistant suggested this reply"
+      @close="showDraftSources = false"
+    >
+      <scroll-view scroll-y class="draft-source-sheet-scroll">
+        <view
+          v-for="(source, index) in draftSourceChips"
+          :key="`draft-source-${index}`"
+          class="draft-source-row"
+        >
+          <view class="draft-source-mark">
+            <text>{{ source.kind === 'activity' ? '◈' : '✦' }}</text>
+          </view>
+          <view class="draft-source-copy">
+            <text class="draft-source-row-kind">
+              {{
+                source.kind === 'activity'
+                  ? 'Activity page'
+                  : source.kind === 'knowledge'
+                    ? 'Group knowledge'
+                    : 'Assistant source'
+              }}
+            </text>
+            <text class="draft-source-row-label">{{ source.detail }}</text>
+          </view>
+          <view
+            v-if="source.kind === 'activity' && source.activityId"
+            class="draft-source-open"
+            role="button"
+            aria-label="Open activity"
+            @click="openPresidentActivity(source.activityId)"
+          >
+            <text>Open</text>
+          </view>
+        </view>
+        <text class="draft-sources-note">
+          The assistant used only activity details and group knowledge leaders can see.
+          It never sends the reply for you.
         </text>
       </scroll-view>
     </ChatSheet>
@@ -3003,9 +3170,18 @@ onUnmounted(() => {
   box-sizing: border-box;
 }
 
+.message-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
 .message-scroll {
   flex: 1;
   min-height: 0;
+  width: 100%;
   box-sizing: border-box;
 }
 
@@ -3121,6 +3297,39 @@ onUnmounted(() => {
   flex-shrink: 0;
   border-radius: 50%;
   background: #ffffff;
+}
+
+.draft-undo {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-shrink: 0;
+  margin: 0 20rpx 8rpx;
+  padding: 10rpx 14rpx 10rpx 18rpx;
+  border-radius: 16rpx;
+  background: #18181b;
+  color: #ffffff;
+}
+
+.draft-undo-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 20rpx;
+  font-weight: 600;
+}
+
+.draft-undo-btn {
+  flex-shrink: 0;
+  padding: 8rpx 16rpx;
+  border-radius: 999rpx;
+  background: #ffffff;
+  color: #18181b;
+  font-size: 20rpx;
+  font-weight: 800;
+}
+
+.draft-undo-btn:active {
+  background: #e4e4e7;
 }
 
 .try-dock {
@@ -3461,7 +3670,7 @@ onUnmounted(() => {
 .jump-latest {
   position: absolute;
   right: 24rpx;
-  bottom: calc(150rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  bottom: 16rpx;
   z-index: 12;
   display: flex;
   align-items: center;
@@ -3475,14 +3684,74 @@ onUnmounted(() => {
   font-weight: 700;
 }
 
-.jump-latest--with-dock {
-  bottom: calc(288rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
-}
-
 .activity-sheet-scroll,
 .queue-scroll,
-.save-scroll {
+.save-scroll,
+.draft-source-sheet-scroll {
   max-height: 56vh;
+}
+
+.draft-source-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid #f1f1f3;
+}
+
+.draft-source-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52rpx;
+  height: 52rpx;
+  flex-shrink: 0;
+  border-radius: 16rpx;
+  background: #f3f0ff;
+  color: #5b4bd6;
+  font-size: 24rpx;
+}
+
+.draft-source-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.draft-source-row-kind {
+  font-size: 19rpx;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6d5bd0;
+}
+
+.draft-source-row-label {
+  font-size: 24rpx;
+  line-height: 1.45;
+  color: #18181b;
+  word-break: break-word;
+}
+
+.draft-source-open {
+  flex-shrink: 0;
+  padding: 8rpx 16rpx;
+  border-radius: 999rpx;
+  background: #f5f3ff;
+  border: 1rpx solid #e2d9ff;
+  color: #5b4bd6;
+  font-size: 19rpx;
+  font-weight: 800;
+}
+
+.draft-sources-note {
+  display: block;
+  padding: 18rpx 0 6rpx;
+  font-size: 20rpx;
+  line-height: 1.5;
+  color: #71717a;
 }
 
 .sheet-activity-tabs {

@@ -408,6 +408,65 @@ test('save-to-knowledge forwards an explicit null activity for the General selec
     }
 });
 
+test('Draft reply stores structured sources and Discard can be undone', async () => {
+    const { repo, state, rooms } = createFakeRepo();
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        assert.equal(await waitFor(() => s.canDraftReply.value), true);
+        const msg = rooms['dm-1'].messages[0];
+        void s.createDraftReply(msg);
+        await waitFor(() => state.drafts.length === 1 && s.draftState.value === 'drafting');
+
+        state.drafts[0].resolve({
+            outcome: 'answer',
+            text: 'Bring a laptop with Python 3.12 installed.',
+            sourceLabel: 'From Campus Tech Meetup 2026 · Lin Wei · 25 Dec · Campus Tech Meetup 2026',
+            sources: [
+                {
+                    kind: 'activity',
+                    label: 'From Campus Tech Meetup 2026',
+                    activityId: 101,
+                },
+                {
+                    kind: 'knowledge',
+                    label: 'Lin Wei · 25 Dec · Campus Tech Meetup 2026',
+                    groupId: 'grp-1',
+                },
+            ],
+            canSaveToKnowledge: false,
+            saveTargets: [],
+        });
+        await flush();
+
+        assert.equal(s.draftState.value, 'ready');
+        assert.equal(s.draft.value, 'Bring a laptop with Python 3.12 installed.');
+        assert.deepEqual(
+            s.draftSourceChips.value.map((chip) => [chip.kindLabel, chip.label]),
+            [
+                ['Activity', 'Campus Tech Meetup 2026'],
+                ['Knowledge', 'Lin Wei · 25 Dec'],
+            ],
+        );
+
+        s.discardDraft();
+        assert.equal(s.draftState.value, 'idle');
+        assert.equal(s.draft.value, '');
+        assert.equal(s.replyTo.value, null);
+        assert.equal(s.draftSources.value.length, 0);
+        assert.equal(s.discardedDraft.value?.draft, 'Bring a laptop with Python 3.12 installed.');
+
+        s.restoreDiscardedDraft();
+        assert.equal(s.draftState.value, 'ready');
+        assert.equal(s.draft.value, 'Bring a laptop with Python 3.12 installed.');
+        assert.equal(s.replyTo.value.id, msg.id);
+        assert.equal(s.draftSources.value.length, 2);
+        s.clearDiscardedDraft();
+    } finally {
+        scope.stop();
+    }
+});
+
 test('group rooms never show the Personal Assistant typing indicator', async () => {
     const room = makeRoom('grp-1', [
         makeMessage({

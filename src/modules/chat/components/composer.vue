@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import type { ChatMember, ChatMessage } from '../models/chat.types';
+import type { DraftSourceChip } from '../utils/draft-sources';
 import { activeMentionQuery, applyMention } from '../utils/chat-text';
 import { formatDuration } from '../utils/chat-time';
 import MentionPicker from './mention-picker.vue';
@@ -13,7 +14,8 @@ const props = withDefaults(
     sending?: boolean;
     replyTo?: ChatMessage | null;
     draftState?: 'idle' | 'drafting' | 'ready';
-    draftSourceLabel?: string;
+    draftSources?: DraftSourceChip[];
+    draftPrefill?: string;
     members?: ChatMember[];
     assistantEnabled?: boolean;
     showAssistant?: boolean;
@@ -26,7 +28,8 @@ const props = withDefaults(
     sending: false,
     replyTo: null,
     draftState: 'idle',
-    draftSourceLabel: '',
+    draftSources: () => [],
+    draftPrefill: '',
     members: () => [],
     assistantEnabled: true,
     showAssistant: true,
@@ -40,6 +43,8 @@ const emit = defineEmits<{
   (event: 'send'): void;
   (event: 'cancel-reply'): void;
   (event: 'dismiss-draft'): void;
+  (event: 'open-draft-sources'): void;
+  (event: 'jump-to-reply'): void;
   (event: 'cancel-recording'): void;
   (event: 'voice-transcript', value: string): void;
 }>();
@@ -60,33 +65,54 @@ let recordTimer: ReturnType<typeof setInterval> | null = null;
 let transcribeTimer: ReturnType<typeof setTimeout> | null = null;
 
 const hasText = computed(() => props.modelValue.trim().length > 0);
+const estimatedLines = computed(() =>
+  props.modelValue.split('\n').reduce((sum, line) => {
+    return sum + Math.max(1, Math.ceil(line.length / 27));
+  }, 0),
+);
+const rawInputHeight = computed(() => estimatedLines.value * 42 + 12);
+const draftExpanded = ref(false);
+const draftOverflows = computed(
+  () => props.draftState === 'ready' && rawInputHeight.value > 180,
+);
 const inputHeight = computed(() => {
-  const lines = props.modelValue.split('\n').reduce((sum, line) => {
-    return sum + Math.max(1, Math.ceil(line.length / 34));
-  }, 0);
-  return Math.min(220, Math.max(84, lines * 42 + 12));
+  const maxHeight =
+    props.draftState === 'ready' ? (draftExpanded.value ? 600 : 180) : 220;
+  return Math.min(maxHeight, Math.max(84, rawInputHeight.value));
 });
 const canSend = computed(() => hasText.value && !props.disabled && !props.sending);
+const isDraftActive = computed(() => props.draftState !== 'idle');
+const isDraftEdited = computed(
+  () =>
+    props.draftState === 'ready' &&
+    props.draftPrefill.trim().length > 0 &&
+    props.modelValue.trim() !== props.draftPrefill.trim(),
+);
+const visibleDraftSources = computed(() => props.draftSources.slice(0, 2));
+const extraDraftSourceCount = computed(() =>
+  Math.max(0, props.draftSources.length - visibleDraftSources.value.length),
+);
+const draftBadgeLabel = computed(() =>
+  props.draftState === 'drafting' ? 'Drafting reply' : 'AI draft',
+);
 const mentionQuery = computed(() => activeMentionQuery(props.modelValue));
 const showMentionPicker = computed(
   () =>
     props.allowMentions &&
+    !isDraftActive.value &&
     mentionQuery.value !== null &&
     !recording.value &&
     !transcribing.value,
 );
-
-const draftLabel = computed(() => {
-  if (props.draftState === 'drafting') return 'Assistant is drafting a reply…';
-  const source = props.draftSourceLabel.trim() || 'the assistant';
-  return `Draft from ${source} · edit before sending`;
-});
 
 watch(
   () => props.draftState,
   (state) => {
     if (state === 'drafting') {
       stopRecording();
+    }
+    if (state !== 'ready') {
+      draftExpanded.value = false;
     }
   },
 );
@@ -189,27 +215,62 @@ onUnmounted(() => {
       @select="selectMention"
     />
 
-    <view v-if="draftState !== 'idle'" class="draft-banner" :class="{ 'draft-banner--busy': draftState === 'drafting' }">
-      <view class="draft-icon">
-        <text>{{ draftState === 'drafting' ? '✦' : '✎' }}</text>
+    <view v-if="isDraftActive" class="draft-head" aria-live="polite">
+      <view class="draft-head-row">
+        <view
+          class="draft-badge"
+          :class="{ 'draft-badge--busy': draftState === 'drafting' }"
+        >
+          <text class="draft-badge-icon">{{ draftState === 'drafting' ? '✦' : '✎' }}</text>
+          <text class="draft-badge-label">{{ draftBadgeLabel }}</text>
+          <view
+            v-if="draftState === 'drafting'"
+            class="draft-dots draft-dots--badge"
+            aria-hidden="true"
+          >
+            <view class="draft-dot" />
+            <view class="draft-dot" />
+            <view class="draft-dot" />
+          </view>
+        </view>
+        <view v-if="isDraftEdited" class="draft-edited-pill">
+          <text>Edited</text>
+        </view>
+        <text v-if="draftState === 'ready'" class="draft-hint">
+          {{ isDraftEdited ? 'Ready to send' : 'Review before sending' }}
+        </text>
+        <view
+          v-if="draftOverflows"
+          class="draft-expand-btn"
+          role="button"
+          :aria-label="draftExpanded ? 'Collapse draft' : 'Show full draft'"
+          @click="draftExpanded = !draftExpanded"
+        >
+          <text>{{ draftExpanded ? 'Collapse' : 'Expand' }}</text>
+        </view>
+        <view
+          class="draft-discard-btn"
+          role="button"
+          :aria-label="draftState === 'drafting' ? 'Cancel drafting' : 'Discard AI draft'"
+          @click="emit('dismiss-draft')"
+        >
+          <text>{{ draftState === 'drafting' ? 'Cancel' : 'Discard' }}</text>
+        </view>
       </view>
-      <text class="draft-text">{{ draftLabel }}</text>
-      <text
-        v-if="draftState === 'ready'"
-        class="draft-discard"
-        @click="emit('dismiss-draft')"
-      >Discard</text>
-      <view v-if="draftState === 'ready'" class="draft-close" @click="emit('dismiss-draft')">
-        <up-icon name="close" size="14" color="#6d5bd0" />
-      </view>
-      <view v-else class="draft-dots">
-        <view class="draft-dot" />
-        <view class="draft-dot" />
-        <view class="draft-dot" />
+      <view
+        v-if="replyTo"
+        class="draft-context"
+        role="button"
+        aria-label="Jump to the message this replies to"
+        @click="emit('jump-to-reply')"
+      >
+        <text class="draft-context-arrow">↳</text>
+        <text class="draft-context-name">{{ replyTo.senderName }}:</text>
+        <text class="draft-context-text">“{{ replyTo.text }}”</text>
       </view>
     </view>
 
-    <view v-if="replyTo" class="reply-bar">
+    <view v-if="replyTo && !isDraftActive" class="reply-bar">
       <view class="reply-stripe" />
       <view class="reply-copy">
         <text class="reply-kicker">Replying to {{ replyTo.senderName }}</text>
@@ -241,8 +302,14 @@ onUnmounted(() => {
       <text class="recording-hint">Mock voice input</text>
     </view>
 
-    <view class="composer">
-      <view class="composer-field" :class="{ 'composer-field--recording': recording }">
+    <view v-if="draftState !== 'drafting'" class="composer">
+      <view
+        class="composer-field"
+        :class="{
+          'composer-field--recording': recording,
+          'composer-field--draft': draftState === 'ready',
+        }"
+      >
         <textarea
           class="composer-input"
           :value="modelValue"
@@ -261,6 +328,8 @@ onUnmounted(() => {
         <view
           class="mic-btn"
           :class="{ 'mic-btn--recording': recording, 'mic-btn--busy': transcribing }"
+          role="button"
+          :aria-label="recording ? 'Stop recording' : 'Record voice message'"
           @click.stop="onMicTap"
         >
           <view v-if="transcribing" class="mic-spinner" />
@@ -274,12 +343,49 @@ onUnmounted(() => {
       </view>
       <view
         class="send-btn"
-        :class="{ 'send-btn--active': canSend }"
+        :class="{
+          'send-btn--active': canSend,
+          'send-btn--draft': draftState === 'ready',
+        }"
+        role="button"
+        :aria-label="draftState === 'ready' ? 'Send reply' : 'Send message'"
         @click.stop="submit"
       >
         <view v-if="sending" class="send-spinner" />
-        <up-icon v-else name="arrow-upward" :color="canSend ? '#ffffff' : '#a1a1aa'" size="22" />
+        <template v-else>
+          <text v-if="draftState === 'ready'" class="send-label">Send</text>
+          <up-icon name="arrow-upward" :color="canSend ? '#ffffff' : '#a1a1aa'" size="22" />
+        </template>
       </view>
+    </view>
+
+    <view v-if="draftState === 'ready' && draftSources.length" class="draft-sources">
+      <text class="draft-sources-label">Grounded in</text>
+      <scroll-view scroll-x class="draft-sources-scroll" :show-scrollbar="false">
+        <view class="draft-sources-row">
+          <view
+            v-for="(source, index) in visibleDraftSources"
+            :key="`${source.kind}-${index}`"
+            class="draft-source-chip"
+            role="button"
+            :aria-label="`View ${source.kindLabel} source: ${source.label}`"
+            @click="emit('open-draft-sources')"
+          >
+            <text class="draft-source-icon">{{ source.kind === 'activity' ? '◈' : '✦' }}</text>
+            <text class="draft-source-name">{{ source.label }}</text>
+            <text class="draft-source-arrow">›</text>
+          </view>
+          <view
+            v-if="extraDraftSourceCount > 0"
+            class="draft-source-chip draft-source-chip--more"
+            role="button"
+            :aria-label="`View all ${draftSources.length} draft sources`"
+            @click="emit('open-draft-sources')"
+          >
+            <text>+{{ extraDraftSourceCount }}</text>
+          </view>
+        </view>
+      </scroll-view>
     </view>
   </view>
 </template>
@@ -304,7 +410,7 @@ onUnmounted(() => {
   flex: 1;
   min-width: 0;
   min-height: 84rpx;
-  max-height: 220rpx;
+  max-height: 640rpx;
   display: flex;
   align-items: flex-end;
   gap: 8rpx;
@@ -324,6 +430,11 @@ onUnmounted(() => {
 .composer-field--recording {
   background: #fff5f5;
   border-color: #fecaca;
+}
+
+.composer-field--draft {
+  background: #f7f5ff;
+  border-color: #e7e2ff;
 }
 
 .composer-input {
@@ -387,6 +498,21 @@ onUnmounted(() => {
 
 .send-btn--active:active {
   transform: scale(0.94);
+}
+
+.send-btn--draft {
+  width: auto;
+  min-width: 132rpx;
+  padding: 0 20rpx;
+  gap: 6rpx;
+  border-radius: 999rpx;
+}
+
+.send-label {
+  font-size: 24rpx;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1;
 }
 
 .send-spinner {
@@ -453,62 +579,209 @@ onUnmounted(() => {
   background: #f0f0f2;
 }
 
-.draft-banner {
+.draft-head {
   display: flex;
-  align-items: center;
-  gap: 12rpx;
-  margin-bottom: 12rpx;
-  padding: 12rpx 16rpx;
-  border-radius: 16rpx;
-  background: #f7f5ff;
-  border: 1rpx solid #e7e2ff;
+  flex-direction: column;
+  gap: 6rpx;
+  margin-bottom: 10rpx;
+  padding: 0 4rpx;
 }
 
-.draft-banner--busy {
-  background: #fbfaff;
-}
-
-.draft-icon {
+.draft-head-row {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 40rpx;
-  height: 40rpx;
+  gap: 10rpx;
+  min-width: 0;
+}
+
+.draft-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
   flex-shrink: 0;
-  border-radius: 50%;
+  padding: 5rpx 12rpx;
+  border-radius: 999rpx;
   background: #ede9fe;
   color: #5b4bd6;
-  font-size: 22rpx;
 }
 
-.draft-text {
-  flex: 1;
-  font-size: 21rpx;
-  font-weight: 600;
-  color: #5b4bd6;
+.draft-badge--busy {
+  background: #f3f0ff;
 }
 
-.draft-discard {
+.draft-badge-icon {
+  font-size: 18rpx;
+  line-height: 1;
+}
+
+.draft-badge-label {
+  font-size: 20rpx;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.draft-edited-pill {
   flex-shrink: 0;
+  padding: 4rpx 10rpx;
+  border-radius: 999rpx;
+  background: #f4f4f5;
+  color: #52525b;
+  font-size: 18rpx;
+  font-weight: 700;
+}
+
+.draft-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 19rpx;
+  color: #71717a;
+}
+
+.draft-expand-btn {
+  flex-shrink: 0;
+  padding: 5rpx 12rpx;
+  border-radius: 999rpx;
+  background: #f3f0ff;
   font-size: 18rpx;
   font-weight: 800;
   color: #5b4bd6;
 }
 
-.draft-close {
+.draft-expand-btn:active {
+  background: #ede9fe;
+}
+
+.draft-discard-btn {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 8rpx 10rpx;
+  border-radius: 12rpx;
+  font-size: 20rpx;
+  font-weight: 800;
+  color: #5b4bd6;
+}
+
+.draft-discard-btn:active {
+  background: #f4f0ff;
+}
+
+.draft-context {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 40rpx;
-  height: 40rpx;
-  border-radius: 50%;
-  background: #ede9fe;
+  gap: 6rpx;
+  min-width: 0;
+  font-size: 20rpx;
+  line-height: 1.35;
+}
+
+.draft-context-arrow {
+  flex-shrink: 0;
+  color: #8b7cf6;
+  font-size: 20rpx;
+}
+
+.draft-context-name {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: #52525b;
+}
+
+.draft-context-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #71717a;
 }
 
 .draft-dots {
   display: flex;
   gap: 5rpx;
   align-items: center;
+}
+
+.draft-dots--badge {
+  gap: 4rpx;
+  margin-left: 2rpx;
+}
+
+.draft-dots--badge .draft-dot {
+  width: 6rpx;
+  height: 6rpx;
+  background: #7c6be6;
+}
+
+.draft-sources {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin-top: 10rpx;
+  min-width: 0;
+}
+
+.draft-sources-label {
+  flex-shrink: 0;
+  font-size: 18rpx;
+  font-weight: 700;
+  color: #71717a;
+  letter-spacing: 0.02em;
+}
+
+.draft-sources-scroll {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.draft-sources-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  padding-right: 4rpx;
+}
+
+.draft-source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5rpx;
+  flex-shrink: 0;
+  padding: 7rpx 12rpx;
+  border-radius: 999rpx;
+  background: #fbfaff;
+  border: 1rpx solid #e7e2ff;
+  color: #4c3fb3;
+  font-size: 19rpx;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.draft-source-chip:active {
+  background: #ede9fe;
+}
+
+.draft-source-icon {
+  font-size: 15rpx;
+  color: #6d5bd0;
+}
+
+.draft-source-name {
+  max-width: 230rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.draft-source-arrow {
+  font-size: 19rpx;
+  color: #8b7cf6;
+}
+
+.draft-source-chip--more {
+  color: #5b4bd6;
 }
 
 .draft-dot {

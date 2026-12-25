@@ -3412,6 +3412,14 @@ test('M4 DM draft reply: shapes cached history, filters recalled turns, caps at 
         text: 'Yes — Java submissions are fine for Code Sprint 2026.',
         note: null,
         sourceLabel: 'Chandra · 13 Dec · Code Sprint 2026',
+        sources: [
+            {
+                kind: 'knowledge',
+                label: 'Chandra · 13 Dec · Code Sprint 2026',
+                activityId: 101,
+                groupId: 'grp-algorithms',
+            },
+        ],
         topic: 'submission language',
         activityId: 101,
         canSaveToKnowledge: false,
