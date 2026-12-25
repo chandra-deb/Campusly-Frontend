@@ -10,6 +10,11 @@ git push origin <branch>
 
 Do not change the `origin` remote or switch its protocol.
 
+## Commits: contextual, file by file
+
+- **Stage and commit contextually, file by file.** Review each changed file and group related files that belong to the same logical change (implementation + its tests/docs/config) into one coherent commit. Keep unrelated changes in separate commits.
+- **Never blanket-stage** with `git add .` or `git add -A` when unrelated changes exist. Before committing, inspect `git status` and `git diff --cached --stat` to confirm only the intended files are staged, and keep each commit message scoped to that change.
+
 ## UI changes: before/after screenshots in every PR
 
 This applies to **every** UI-affecting task/PR (pages, components, layouts, styles, interactions, assistant/messaging UI, etc.), not only large features.
