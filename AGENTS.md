@@ -10,6 +10,22 @@ git push origin <branch>
 
 Do not change the `origin` remote or switch its protocol.
 
+## Commits: contextual, file by file
+
+- **Stage and commit contextually, file by file.** Review each changed file and group related files that belong to the same logical change (implementation + its tests/docs/config) into one coherent commit. Keep unrelated changes in separate commits.
+- **Never blanket-stage** with `git add .` or `git add -A` when unrelated changes exist. Before committing, inspect `git status` and `git diff --cached --stat` to confirm only the intended files are staged, and keep each commit message scoped to that change.
+
+## UI changes: before/after screenshots in every PR
+
+This applies to **every** UI-affecting task/PR (pages, components, layouts, styles, interactions, assistant/messaging UI, etc.), not only large features.
+
+- **Before and after screenshots are mandatory in the PR.** Capture the old UI before the change and the new UI after it, and attach both visibly in the PR description (comparison image or before/after table) so the requester can see the difference without running the app.
+- **Use Chrome headless for captures.** Drive the H5 app with headless Chrome (e.g. Puppeteer/Playwright with `/usr/bin/google-chrome`), primarily at a 430×932 mobile viewport plus a 360×800 narrow-width check when layout changes. Verify no horizontal overflow.
+- **Use mock/synthetic data by default.** Prefer mock mode (`CHAT_DATA_SOURCE=mock` / seeded fixtures) for UI work. If the task needs the live integration flow, use the seeded local demo stack with synthetic accounts only; never use real user data or production content in screenshots.
+- **Attach screenshots to the PR — never commit them to the repo.** Use `gh pr edit <number> --attach './shot.webp#Alt text'` (or `gh pr create --attach ...`), or drag/drop into the PR description/comments. GitHub stores these as user attachments outside git. Keep image files compressed locally (WebP/PNG) and do not add screenshots under `docs/screenshots/` for PR evidence unless the requester explicitly asks for repo documentation screenshots.
+- **For UI reviews, capture and share screenshots during the review** (not just findings in prose) so the requester can see the screens too.
+- **Always verify before requesting review** and report the results in the PR: `npm run type-check`, `npm test`, and `npm run test:push` (H5 build + push tests). Exercise the changed UI flow in headless Chrome and note the formats/states covered.
+
 ## Cross-platform development (H5 + Android `app-plus`)
 
 This repository ships both the H5 web app (`npm run build:h5`) and the Android APK (`npm run build:android` + HBuilderX cloud build) from a single `main` branch. Keep ~98% of code shared and isolate platform differences to thin adapters:
