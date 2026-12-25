@@ -4,26 +4,67 @@ import { harness } from '../../../modules/student/tests/social-harness.mjs';
 
 const M = harness().load('app/data/models/president.models.ts');
 
-test('getActivePresidentRole preserves the acting-president flag', () => {
-  const acting = M.getActivePresidentRole([
-    { org_id: 4, org_name: 'Robotics', role: 'PRESIDENT', is_active: true, is_acting: true },
+test('getManageableOrgRoles filters, normalizes and deterministically sorts manageable organizations', () => {
+  const roles = [
+    { org_id: 9, org_name: 'Debate', role: 'MEMBER', is_active: true, is_acting: false, powers: ['activity.read_internal', 'group_assistant.manage'], can_manage_members: false, display_title: 'Media Lead' },
+    { org_id: 4, org_name: 'Robotics', role: 'PRESIDENT', is_active: true, is_acting: true, powers: ['activity.read_internal'], can_manage_members: false },
+    { org_id: 2, org_name: 'Student Union', role: 'PRESIDENT', is_active: true, is_acting: false, powers: ['activity.read_internal', 'attendance.manage'], can_manage_members: true, display_title: '  President  ' },
+    { org_id: 7, org_name: 'Chess', role: 'MEMBER', is_active: true, is_acting: false, powers: [], can_manage_members: false },
+    { org_id: 8, org_name: 'Old Club', role: 'MEMBER', is_active: false, is_acting: false, powers: ['activity.create'] },
+    { org_id: 10, org_name: 'Art', role: 'MEMBER', is_active: true, is_acting: false, powers: ['attendance.read_stats'], can_manage_members: false, display_title: null },
+  ];
+  assert.deepEqual(M.getManageableOrgRoles(roles), [
+    { orgId: 2, orgName: 'Student Union', role: 'PRESIDENT', isActing: false, isRealPresident: true, displayTitle: 'President', powers: ['activity.read_internal', 'attendance.manage'], canManageMembers: true },
+    { orgId: 4, orgName: 'Robotics', role: 'PRESIDENT', isActing: true, isRealPresident: false, displayTitle: null, powers: ['activity.read_internal'], canManageMembers: false },
+    { orgId: 9, orgName: 'Debate', role: 'MEMBER', isActing: false, isRealPresident: false, displayTitle: 'Media Lead', powers: ['activity.read_internal', 'group_assistant.manage'], canManageMembers: false },
+    { orgId: 10, orgName: 'Art', role: 'MEMBER', isActing: false, isRealPresident: false, displayTitle: null, powers: ['attendance.read_stats'], canManageMembers: false },
   ]);
-  assert.equal(acting?.org_id, 4);
-  assert.equal(acting?.is_acting, true);
 
-  const real = M.getActivePresidentRole([
-    { org_id: 4, org_name: 'Robotics', role: 'PRESIDENT', is_active: true, is_acting: false },
+  // Within the same tier, order by orgId ascending.
+  const twoMembers = M.getManageableOrgRoles([
+    { org_id: 10, org_name: 'B', role: 'MEMBER', is_active: true, is_acting: false, powers: ['registration.read'] },
+    { org_id: 5, org_name: 'A', role: 'MEMBER', is_active: true, is_acting: false, powers: ['registration.read'] },
   ]);
-  assert.equal(real?.is_acting, false);
+  assert.deepEqual(twoMembers.map((org) => org.orgId), [5, 10]);
+  assert.deepEqual(M.getManageableOrgRoles(null), []);
+});
 
-  const legacy = M.getActivePresidentRole([
-    { org_id: 4, org_name: 'Robotics', role: 'PRESIDENT', is_active: true },
+test('getManageableOrgRoles supports legacy presidents without powers or can_manage_members', () => {
+  const [legacy] = M.getManageableOrgRoles([
+    { org_id: 1, org_name: 'Legacy Club', role: 'PRESIDENT', is_active: true },
   ]);
-  assert.equal(legacy?.is_acting, false);
+  assert.equal(legacy.isRealPresident, true);
+  assert.equal(legacy.isActing, false);
+  assert.deepEqual(legacy.powers, []);
+  assert.equal(legacy.canManageMembers, true);
+  assert.equal(M.hasPower(legacy, 'activity.publish'), true);
+  assert.equal(M.hasPower(legacy, 'attendance.manage'), true);
+  assert.equal(M.canManageTeam(legacy), true);
+  assert.equal(M.canViewTeam(legacy), true);
 
-  assert.equal(M.getActivePresidentRole([
-    { org_id: 4, org_name: 'Robotics', role: 'PRESIDENT', is_active: false, is_acting: true },
-  ]), null);
+  const [legacyActing] = M.getManageableOrgRoles([
+    { org_id: 1, org_name: 'Legacy Club', role: 'PRESIDENT', is_active: true, is_acting: true },
+  ]);
+  assert.equal(legacyActing.canManageMembers, false);
+  assert.equal(M.hasPower(legacyActing, 'registration.review'), true);
+  assert.equal(M.canViewTeam(legacyActing), true);
+});
+
+test('power helpers respect explicit Core powers and governance flags', () => {
+  const [member] = M.getManageableOrgRoles([
+    { org_id: 12, org_name: 'CESS', role: 'MEMBER', is_active: true, is_acting: false, powers: ['activity.create', 'personal_assistant.use'], can_manage_members: false, display_title: 'Drafter' },
+  ]);
+  assert.equal(M.hasPower(member, 'activity.create'), true);
+  assert.equal(M.hasPower(member, 'activity.publish'), false);
+  assert.equal(M.canManageTeam(member), false);
+  assert.equal(M.canViewTeam(member), false);
+
+  const [presidentWithExplicitFalse] = M.getManageableOrgRoles([
+    { org_id: 12, org_name: 'CESS', role: 'PRESIDENT', is_active: true, is_acting: false, powers: ['activity.read_internal'], can_manage_members: false },
+  ]);
+  assert.equal(M.hasPower(presidentWithExplicitFalse, 'activity.publish'), false);
+  assert.equal(M.canManageTeam(presidentWithExplicitFalse), false);
+  assert.equal(M.canViewTeam(presidentWithExplicitFalse), true);
 });
 
 test('mapActingPresidentResponse maps acting presidents list, nullable details, and empty state', () => {

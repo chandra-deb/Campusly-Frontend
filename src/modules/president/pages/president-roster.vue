@@ -51,7 +51,7 @@ const FILTERS: Array<{ value: AttendanceFilter; label: string }> = [
   { value: 'none', label: 'None' },
 ];
 
-const { load } = usePresidentOrg();
+const { load, org } = usePresidentOrg();
 const activityId = ref<number | null>(null);
 const activityTitle = ref('');
 const registrations = ref<RegisteredStudent[]>([]);
@@ -135,7 +135,7 @@ const hasUpcomingWork = computed(() => {
   const sample = Object.values(progressById.value).find((progress) => progress.sessions.length > 0);
   return hasUpcomingSessions(sample?.sessions ?? [], Date.now());
 });
-const canBlock = computed(() => !isLoadingProgress.value && missedCount.value > 0);
+const canBlock = computed(() => org.value?.role === 'PRESIDENT' && !isLoadingProgress.value && missedCount.value > 0);
 
 const activeFilterLabel = computed(() => FILTERS.find((filter) => filter.value === activeFilter.value)?.label ?? 'All');
 const defaultExportCount = computed(() => counts.value.full + counts.value.partial);
@@ -289,7 +289,7 @@ async function loadRegistrations(showPageLoading = false, refreshProgress = fals
     if (sequence !== registrationRequestSequence) return;
     if (apiStatusCode(error) === 404) {
       backToActivityList();
-    } else if (!handlePresidentApiError(error)) {
+    } else if (!await handlePresidentApiError(error)) {
       registrationsError.value = error instanceof Error ? error.message : 'Could not load registered students.';
     }
   } finally {
@@ -352,7 +352,7 @@ async function fetchSelectedProgress(student: RegisteredStudent) {
       progressError.value = 'You don’t have permission to view attendance detail for this activity.';
     } else if (statusCode === 404) {
       backToActivityList();
-    } else if (!handlePresidentApiError(error)) {
+    } else if (!await handlePresidentApiError(error)) {
       progressError.value = error instanceof Error ? error.message : 'Could not load attendance progress.';
     }
   } finally {
@@ -370,12 +370,13 @@ function openExportOptions() {
 }
 
 function openBlockOptions() {
-  if (!canBlock.value) return;
+  if (!canBlock.value || org.value?.role !== 'PRESIDENT') return;
   showBlockOptions.value = true;
 }
 
 // Passes the already-loaded attendance result to the block flow so the president only has to review and confirm.
 function startBlock(kind: AttendanceBlockKind) {
+  if (org.value?.role !== 'PRESIDENT') return;
   const id = activityId.value;
   showBlockOptions.value = false;
   if (!id) return;
@@ -447,7 +448,7 @@ async function exportAttendanceCsv(mode: ExportMode) {
     downloadCsv(`${activityTitle.value || 'activity'} ${fileSuffix}`, exportRows);
     uni.showToast({ title: 'Attendance CSV downloaded', icon: 'success' });
   } catch (error) {
-    if (!handlePresidentApiError(error)) {
+    if (!await handlePresidentApiError(error)) {
       uni.showToast({ title: 'Could not export attendance', icon: 'none' });
     }
   } finally {

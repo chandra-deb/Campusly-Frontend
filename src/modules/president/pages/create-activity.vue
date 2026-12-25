@@ -271,7 +271,7 @@ async function searchReviewers(query: string) {
         try {
             reviewerResults.value = await searchStudents(query.trim());
         } catch (error) {
-            if (!handlePresidentApiError(error)) reviewerSearchError.value = 'Search failed. Try again.';
+            if (!await handlePresidentApiError(error)) reviewerSearchError.value = 'Search failed. Try again.';
         } finally {
             reviewerSearching.value = false;
         }
@@ -396,7 +396,7 @@ async function submit() {
             url: `${toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL)}?activityId=${result.id}`,
         });
     } catch (error) {
-        if (!handlePresidentApiError(error)) {
+        if (!await handlePresidentApiError(error)) {
             uni.showToast({ title: 'Could not create activity', icon: 'none' });
         }
     } finally {

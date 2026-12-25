@@ -20,7 +20,8 @@ type DisplayRow =
   | { kind: 'registration'; data: ActivityRegistrationInfo }
   | { kind: 'waitlist'; data: ActivityWaitlistInfo };
 
-const { load } = usePresidentOrg();
+const { load, hasPower } = usePresidentOrg();
+const canReview = computed(() => hasPower('registration.review'));
 const activityId = ref<number | null>(null);
 const data = ref<ActivityRegistrationsResponse | null>(null);
 const isLoading = ref(true);
@@ -100,7 +101,7 @@ async function loadRegistrations(showLoading = true) {
   try {
     data.value = await getActivityRegistrations(activityId.value);
   } catch (error) {
-    if (!handlePresidentApiError(error)) {
+    if (!await handlePresidentApiError(error)) {
       errorMessage.value = error instanceof Error ? error.message : 'Failed to load registrations';
     }
   } finally {
@@ -115,7 +116,7 @@ function handleRefresh() {
 }
 
 function openReview() {
-  if (!activityId.value) return;
+  if (!canReview.value || !activityId.value) return;
   uni.navigateTo({
     url: `${toPageUrl(APP_ROUTES.ACTIVITY_REGISTRATIONS)}?activityId=${activityId.value}&context=president`,
   });
@@ -223,7 +224,7 @@ onPullDownRefresh(handleRefresh);
         </view>
         <view class="heading-actions">
           <up-button type="success" size="small" icon="download" @click="exportRegisteredCsv">Export Registered</up-button>
-          <up-button type="primary" size="small" @click="openReview">Review</up-button>
+          <up-button v-if="canReview" type="primary" size="small" @click="openReview">Review</up-button>
         </view>
       </view>
 

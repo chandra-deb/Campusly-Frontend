@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ref } from 'vue';
 import { flush, pageHarness } from '../../volunteer/tests/special-check-harness.mjs';
 
-function makeHarness(role) {
+function makeHarness(roles, shortcutCalls = { remembered: 0, removed: 0 }) {
   return pageHarness('src/modules/student/pages/me.vue', {
     '@/app/data/api/auth.api': {
       meRequest: async () => ({
@@ -11,7 +11,7 @@ function makeHarness(role) {
         name: 'Acting Student',
         email: 'acting@example.com',
         email_verified: true,
-        organization_roles: [role],
+        organization_roles: Array.isArray(roles) ? roles : [roles],
       }),
       updateProfileRequest: async () => ({}),
       updateProfileNameRequest: async () => ({}),
@@ -33,8 +33,8 @@ function makeHarness(role) {
     },
     '@/app/core/services/president-shortcut.service': {
       hasPresidentShortcut: () => true,
-      rememberPresidentShortcut() {},
-      removePresidentShortcut() {},
+      rememberPresidentShortcut() { shortcutCalls.remembered += 1; },
+      removePresidentShortcut() { shortcutCalls.removed += 1; },
     },
     '@/app/store/auth.store': { useAuthStore: () => ({ user: ref(null), sessionHydrationError: ref(null), logout() {} }) },
     uni: {
@@ -73,4 +73,47 @@ test('profile page keeps the regular president label for real presidents', async
   const html = await h.html();
   assert.match(html, /Manage organization · President/);
   assert.doesNotMatch(html, /Acting President/);
+});
+
+test('profile page shows the Manage card for a powered member and syncs the shortcut immediately', async () => {
+  const shortcut = { remembered: 0, removed: 0 };
+  const h = makeHarness([
+    {
+      org_id: 12,
+      org_name: 'CESS',
+      role: 'MEMBER',
+      is_active: true,
+      is_acting: false,
+      display_title: 'Event Ops Lead',
+      powers: ['activity.read_internal', 'attendance.manage', 'personal_assistant.use'],
+      can_manage_members: false,
+    },
+  ], shortcut);
+  await h.fire('mount');
+  await flush();
+  const html = await h.html();
+  assert.match(html, /Event Ops Lead/);
+  assert.match(html, /CESS/);
+  assert.equal(shortcut.remembered, 1);
+  assert.equal(shortcut.removed, 0);
+});
+
+test('profile page removes a stale shortcut when no organization is manageable', async () => {
+  const shortcut = { remembered: 0, removed: 0 };
+  const h = makeHarness([
+    {
+      org_id: 12,
+      org_name: 'CESS',
+      role: 'MEMBER',
+      is_active: true,
+      is_acting: false,
+      powers: [],
+    },
+  ], shortcut);
+  await h.fire('mount');
+  await flush();
+  const html = await h.html();
+  assert.doesNotMatch(html, /class="volunteer-card president-card"/);
+  assert.equal(shortcut.remembered, 0);
+  assert.equal(shortcut.removed, 1);
 });

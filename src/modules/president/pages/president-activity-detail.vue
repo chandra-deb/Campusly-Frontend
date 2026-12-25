@@ -36,7 +36,17 @@ interface SessionState {
   busy: boolean;
 }
 
-const { load, org } = usePresidentOrg();
+const { load, org, hasPower } = usePresidentOrg();
+const canPublish = computed(() => hasPower('activity.publish'));
+const canEditSessions = computed(() => hasPower('activity.edit'));
+const canReadRegistrations = computed(() => hasPower('registration.read'));
+const canAttendanceStats = computed(() => hasPower('attendance.read_stats'));
+const canManageAttendance = computed(() => hasPower('attendance.manage'));
+const canReadAttendance = computed(() => canAttendanceStats.value || canManageAttendance.value);
+const canRoster = computed(() => canAttendanceStats.value && hasPower('registration.read'));
+const canManageVolunteers = computed(() => hasPower('volunteer.manage'));
+const canViewSpecialChecks = computed(() => org.value?.role === 'PRESIDENT');
+const canViewBlocks = computed(() => org.value?.role === 'PRESIDENT');
 const activity = ref<ActivityDetailWithSessions | null>(null);
 const isInitialLoading = ref(true);
 const clockNow = ref(Date.now());
@@ -97,6 +107,11 @@ function formatSession(session: PresidentActivitySession): string {
 
 async function loadSessionData(session: PresidentActivitySession) {
   const state = stateFor(session);
+  if (!canReadAttendance.value) {
+    state.loading = false;
+    state.statsError = false;
+    return;
+  }
   if (state.loading) return;
   state.loading = true;
   state.statsError = false;
@@ -117,7 +132,7 @@ async function loadSessionData(session: PresidentActivitySession) {
     }
   } catch (error) {
     state.statsError = true;
-    if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not load session attendance', icon: 'none' });
+    if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Could not load session attendance', icon: 'none' });
   } finally {
     state.loading = false;
   }
@@ -127,9 +142,11 @@ async function refresh() {
   if (!activity.value) return;
   try {
     activity.value = await getActivityDetailForPresident(id);
-    await Promise.all(activity.value.sessions.map(loadSessionData));
+    if (canReadAttendance.value) {
+      await Promise.all(activity.value.sessions.map(loadSessionData));
+    }
   } catch (error) {
-    if (!handlePresidentApiError(error)) uni.showToast({ title: 'Failed to load activity', icon: 'none' });
+    if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Failed to load activity', icon: 'none' });
   }
 }
 
@@ -231,6 +248,7 @@ function pickerDateTimestamp(value?: string) {
 }
 
 function edit(session?: PresidentActivitySession) {
+  if (!canEditSessions.value) return;
   if (session && sessionPhase(session) !== 'upcoming') {
     uni.showToast({ title: 'Only upcoming sessions can be edited', icon: 'none' });
     return;
@@ -290,7 +308,7 @@ function confirmTimePicker(type: 'start' | 'end') {
 }
 
 async function save() {
-  if (!canSaveSession.value) return;
+  if (!canEditSessions.value || !canSaveSession.value) return;
   savingSession.value = true;
   try {
     const startDate = sessionStart.value;
@@ -305,13 +323,14 @@ async function save() {
     showForm.value = false;
     await refresh();
   } catch (error) {
-    if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not save session', icon: 'none' });
+    if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Could not save session', icon: 'none' });
   } finally {
     savingSession.value = false;
   }
 }
 
 function remove(session: PresidentActivitySession) {
+  if (!canEditSessions.value) return;
   if (sessionPhase(session) === 'past') {
     uni.showToast({ title: 'Past sessions cannot be deleted', icon: 'none' });
     return;
@@ -319,7 +338,7 @@ function remove(session: PresidentActivitySession) {
   uni.showModal({ title: 'Delete session?', content: 'This cannot be undone.', success: async (result) => {
     if (!result.confirm) return;
     try { await deleteSession(id, session.id); await refresh(); }
-    catch (error) { if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not delete session', icon: 'none' }); }
+    catch (error) { if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Could not delete session', icon: 'none' }); }
   } });
 }
 
@@ -345,18 +364,20 @@ function copyActivityLink() {
 }
 
 function openAttendanceRoster() {
+  if (!canRoster.value) return;
   const activityId = activity.value?.id;
   if (!activityId || !Number.isInteger(activityId)) return;
   go(APP_ROUTES.PRESIDENT_ROSTER, `activityId=${activityId}`);
 }
 
 async function publish() {
+  if (!canPublish.value) return;
   if (!activity.value || !activity.value.sessions.length) {
     uni.showToast({ title: 'Add at least one session before publishing', icon: 'none' });
     return;
   }
   try { await publishActivity(id); await refresh(); }
-  catch (error) { if (!handlePresidentApiError(error)) uni.showToast({ title: 'Could not publish', icon: 'none' }); }
+  catch (error) { if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Could not publish', icon: 'none' }); }
 }
 
 function windowPhase(windowItem: AttendanceWindow): 'live' | 'scheduled' | 'stopped' | 'closed' {
@@ -379,14 +400,16 @@ function liveWindowScanned(session: PresidentActivitySession): number | null {
 }
 
 function runWindowAction(session: PresidentActivitySession, action: () => Promise<unknown>) {
+  if (!canManageAttendance.value) return;
   const state = stateFor(session);
   state.busy = true;
-  void action().then(() => loadSessionData(session)).catch((error) => {
-    if (!handlePresidentApiError(error)) uni.showToast({ title: 'Attendance action failed', icon: 'none' });
+  void action().then(() => loadSessionData(session)).catch(async (error) => {
+    if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Attendance action failed', icon: 'none' });
   }).finally(() => { state.busy = false; });
 }
 
 function startAttendance(session: PresidentActivitySession) {
+  if (!canManageAttendance.value) return;
   if (sessionPhase(session) !== 'live') {
     uni.showToast({ title: 'Attendance windows can be opened during the session', icon: 'none' });
     return;
@@ -397,10 +420,12 @@ function startAttendance(session: PresidentActivitySession) {
 }
 
 function extendWindow(session: PresidentActivitySession, windowItem: AttendanceWindow) {
+  if (!canManageAttendance.value) return;
   runWindowAction(session, () => extendAttendanceWindow(windowItem.id, 10));
 }
 
 function toggleWindow(session: PresidentActivitySession, windowItem: AttendanceWindow) {
+  if (!canManageAttendance.value) return;
   runWindowAction(session, () => windowItem.is_active
     ? deactivateAttendanceWindow(windowItem.id)
     : activateAttendanceWindow(windowItem.id));
@@ -413,6 +438,7 @@ function showQr(session: PresidentActivitySession) {
 }
 
 function toggleDetails(session: PresidentActivitySession) {
+  if (!canReadAttendance.value) return;
   const state = stateFor(session);
   state.expanded = !state.expanded;
   if (state.expanded && !state.windows.length && !state.stats) void loadSessionData(session);
@@ -425,7 +451,7 @@ onLoad(async (query) => {
     if (!await load()) return bounceOutOfPresidentArea();
     activity.value = await getActivityDetailForPresident(id);
     await Promise.all(activity.value.sessions.map(loadSessionData));
-  } catch (error) { handlePresidentApiError(error); }
+  } catch (error) { await handlePresidentApiError(error); }
   finally { isInitialLoading.value = false; }
 });
 
@@ -490,25 +516,25 @@ onUnload(() => {
     <template v-else>
       <view class="head">
         <view class="heading-copy"><text class="title">{{ activity?.title || 'Manage activity' }}</text><text class="tag">{{ activity?.status }}</text><text v-if="activity?.entry_mode === 'WALK_IN'" class="walk-in-badge">Walk-in</text></view>
-        <up-button v-if="activity?.status === 'DRAFT'" type="primary" size="small" @click="publish">Publish</up-button>
+        <up-button v-if="activity?.status === 'DRAFT' && canPublish" type="primary" size="small" @click="publish">Publish</up-button>
       </view>
 
       <view class="links">
-        <up-button :plain="true" @click="go(APP_ROUTES.PRESIDENT_REGISTRATIONS, `activityId=${id}`)">Registrations</up-button>
-        <up-button :plain="true" :disabled="!activity" @click="openAttendanceRoster">Attendance roster</up-button>
-        <up-button :plain="true" :disabled="!id" @click="go(APP_ROUTES.PRESIDENT_SPECIAL_CHECKS, `activityId=${id}`)">Special Checks</up-button>
+        <up-button v-if="canReadRegistrations" :plain="true" @click="go(APP_ROUTES.PRESIDENT_REGISTRATIONS, `activityId=${id}`)">Registrations</up-button>
+        <up-button v-if="canRoster" :plain="true" :disabled="!activity" @click="openAttendanceRoster">Attendance roster</up-button>
+        <up-button v-if="canViewSpecialChecks" :plain="true" :disabled="!id" @click="go(APP_ROUTES.PRESIDENT_SPECIAL_CHECKS, `activityId=${id}`)">Special Checks</up-button>
         <up-button :plain="true" :disabled="activity?.status !== 'PUBLISHED'" @click="copyActivityLink">
           <view class="link-button-content"><up-icon name="share" size="16" /><text>Share activity</text></view>
         </up-button>
-        <up-button :plain="true" :disabled="!activity || activity.status === 'DRAFT'" @click="go(APP_ROUTES.PRESIDENT_BLOCK_CREATE, `activityId=${id}`)">
+        <up-button v-if="canViewBlocks" :plain="true" :disabled="!activity || activity.status === 'DRAFT'" @click="go(APP_ROUTES.PRESIDENT_BLOCK_CREATE, `activityId=${id}`)">
           <view class="link-button-content"><up-icon name="lock" size="16" /><text>Block students</text></view>
         </up-button>
       </view>
-      <text class="muted">Special Checks: an organizer-only flag for this activity</text>
+      <text v-if="canViewSpecialChecks" class="muted">Special Checks: an organizer-only flag for this activity</text>
 
       <ActivityGroupCard v-if="id" :activity-id="id" @open="openGroupChat" />
 
-      <view class="section-head"><view><text class="section">Sessions</text><text class="section-hint">Attendance and stats stay with each session</text></view><up-button size="small" type="primary" @click="edit()">+ Add</up-button></view>
+      <view class="section-head"><view><text class="section">Sessions</text><text class="section-hint">Attendance and stats stay with each session</text></view><up-button v-if="canEditSessions" size="small" type="primary" @click="edit()">+ Add</up-button></view>
       <up-empty v-if="activity && !sessions.length" mode="list" text="No sessions yet" />
 
       <view v-for="session in sessions" :key="session.id" class="session-card" :class="`session-${sessionPhase(session)}`">
@@ -519,26 +545,29 @@ onUnload(() => {
             <text v-if="session.location" class="muted">{{ session.location }}</text>
           </view>
           <view class="edit-actions">
-            <up-button v-if="sessionPhase(session) === 'upcoming'" size="mini" :plain="true" @click="edit(session)">Edit</up-button>
-            <up-button v-if="sessionPhase(session) !== 'past'" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
-            <PresidentVolunteerManager :session-id="session.id" :org-id="org?.orgId" trigger="button" />
+            <up-button v-if="sessionPhase(session) === 'upcoming' && canEditSessions" size="mini" :plain="true" @click="edit(session)">Edit</up-button>
+            <up-button v-if="sessionPhase(session) !== 'past' && canEditSessions" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
+            <PresidentVolunteerManager v-if="canManageVolunteers" :session-id="session.id" :org-id="org?.orgId" trigger="button" />
           </view>
         </view>
 
         <view v-if="sessionPhase(session) === 'past'" class="past-summary">
-          <view v-if="stateFor(session).loading" class="inline-loading">Loading attendance summary…</view>
-          <view v-else-if="stateFor(session).statsError" class="inline-loading">Could not load attendance summary.</view>
-          <template v-else-if="stateFor(session).stats">
-            <view class="attendance-line"><text class="attendance-label">Attendance completion</text><text class="attendance-value">{{ stateFor(session).stats!.completion_stats.completed_all }} / {{ stateFor(session).stats!.total_registered }}</text></view>
-            <view class="stats-strip">
-              <text class="completion-chip chip-complete">{{ stateFor(session).stats!.completion_stats.completed_all }} complete</text>
-              <text class="completion-chip chip-partial">{{ stateFor(session).stats!.completion_stats.completed_partial }} partial</text>
-              <text class="completion-chip chip-missed">{{ stateFor(session).stats!.completion_stats.completed_none }} missed</text>
-            </view>
-            <text class="window-summary">{{ stateFor(session).stats!.total_windows }} windows · {{ stateFor(session).stats!.windows.reduce((sum, window) => sum + window.total_scanned, 0) }} total scans</text>
+          <template v-if="canAttendanceStats">
+            <view v-if="stateFor(session).loading" class="inline-loading">Loading attendance summary…</view>
+            <view v-else-if="stateFor(session).statsError" class="inline-loading">Could not load attendance summary.</view>
+            <template v-else-if="stateFor(session).stats">
+              <view class="attendance-line"><text class="attendance-label">Attendance completion</text><text class="attendance-value">{{ stateFor(session).stats!.completion_stats.completed_all }} / {{ stateFor(session).stats!.total_registered }}</text></view>
+              <view class="stats-strip">
+                <text class="completion-chip chip-complete">{{ stateFor(session).stats!.completion_stats.completed_all }} complete</text>
+                <text class="completion-chip chip-partial">{{ stateFor(session).stats!.completion_stats.completed_partial }} partial</text>
+                <text class="completion-chip chip-missed">{{ stateFor(session).stats!.completion_stats.completed_none }} missed</text>
+              </view>
+              <text class="window-summary">{{ stateFor(session).stats!.total_windows }} windows · {{ stateFor(session).stats!.windows.reduce((sum, window) => sum + window.total_scanned, 0) }} total scans</text>
+            </template>
+            <up-button v-if="stateFor(session).stats" size="mini" :plain="true" @click="go(APP_ROUTES.PRESIDENT_SESSION_STATS, `activityId=${id}&sessionId=${session.id}`)">Detailed stats</up-button>
+            <up-button v-else-if="!stateFor(session).loading" size="mini" :plain="true" @click="loadSessionData(session)">{{ stateFor(session).statsError ? 'Retry stats' : 'Load stats' }}</up-button>
           </template>
-          <up-button v-if="stateFor(session).stats" size="mini" :plain="true" @click="go(APP_ROUTES.PRESIDENT_SESSION_STATS, `activityId=${id}&sessionId=${session.id}`)">Detailed stats</up-button>
-          <up-button v-else-if="!stateFor(session).loading" size="mini" :plain="true" @click="loadSessionData(session)">{{ stateFor(session).statsError ? 'Retry stats' : 'Load stats' }}</up-button>
+          <text v-else class="window-hint">Attendance stats aren’t available for your role.</text>
         </view>
 
         <view v-else class="attendance-panel">
@@ -550,31 +579,34 @@ onUnload(() => {
           </view>
 
           <view v-if="stateFor(session).loading" class="inline-loading">Loading session…</view>
-          <template v-else-if="liveWindow(session)">
-            <view class="window-live"><view class="live-dot" /><text>Window {{ liveWindow(session)!.window_number }} · Closes {{ liveWindow(session)!.closes_at ? new Date(liveWindow(session)!.closes_at!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'manually' }}</text></view>
-            <view class="attendance-actions">
-              <up-button size="small" type="primary" :disabled="stateFor(session).busy" @click="showQr(session)">Show QR</up-button>
-              <up-button size="small" :plain="true" :disabled="stateFor(session).busy" @click="extendWindow(session, liveWindow(session)!)">+10 min</up-button>
-              <up-button size="small" type="error" :plain="true" :disabled="stateFor(session).busy" @click="toggleWindow(session, liveWindow(session)!)">End</up-button>
-              <up-button size="small" :plain="true" @click="toggleDetails(session)">{{ stateFor(session).expanded ? 'Hide windows' : 'Windows' }}</up-button>
-            </view>
-          </template>
-          <template v-else>
-            <text class="window-hint">{{ sessionPhase(session) === 'live' ? 'Start a 30-minute check-in window.' : 'Window controls will be available when the session starts.' }}</text>
-            <view class="attendance-actions">
-              <up-button size="small" type="primary" :disabled="sessionPhase(session) !== 'live' || stateFor(session).busy" @click="startAttendance(session)">Start attendance</up-button>
-              <up-button size="small" :plain="true" @click="toggleDetails(session)">{{ stateFor(session).expanded ? 'Hide windows' : 'Windows' }}</up-button>
-            </view>
-          </template>
+          <template v-else-if="canReadAttendance">
+            <template v-if="liveWindow(session)">
+              <view class="window-live"><view class="live-dot" /><text>Window {{ liveWindow(session)!.window_number }} · Closes {{ liveWindow(session)!.closes_at ? new Date(liveWindow(session)!.closes_at!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'manually' }}</text></view>
+              <view class="attendance-actions">
+                <up-button v-if="canManageAttendance" size="small" type="primary" :disabled="stateFor(session).busy" @click="showQr(session)">Show QR</up-button>
+                <up-button v-if="canManageAttendance" size="small" :plain="true" :disabled="stateFor(session).busy" @click="extendWindow(session, liveWindow(session)!)">+10 min</up-button>
+                <up-button v-if="canManageAttendance" size="small" type="error" :plain="true" :disabled="stateFor(session).busy" @click="toggleWindow(session, liveWindow(session)!)">End</up-button>
+                <up-button size="small" :plain="true" @click="toggleDetails(session)">{{ stateFor(session).expanded ? 'Hide windows' : 'Windows' }}</up-button>
+              </view>
+            </template>
+            <template v-else>
+              <text class="window-hint">{{ canManageAttendance ? (sessionPhase(session) === 'live' ? 'Start a 30-minute check-in window.' : 'Window controls will be available when the session starts.') : 'Attendance windows are read-only for your role.' }}</text>
+              <view class="attendance-actions">
+                <up-button v-if="canManageAttendance" size="small" type="primary" :disabled="sessionPhase(session) !== 'live' || stateFor(session).busy" @click="startAttendance(session)">Start attendance</up-button>
+                <up-button size="small" :plain="true" @click="toggleDetails(session)">{{ stateFor(session).expanded ? 'Hide windows' : 'Windows' }}</up-button>
+              </view>
+            </template>
 
-          <view v-if="stateFor(session).expanded" class="window-list">
-            <view v-for="windowItem in stateFor(session).windows" :key="windowItem.id" class="window-row">
-              <view><text class="window-name">Window {{ windowItem.window_number }}</text><text class="window-time">{{ windowPhase(windowItem) === 'live' ? 'Active' : windowPhase(windowItem) === 'scheduled' ? 'Scheduled' : 'Closed' }} · {{ new Date(windowItem.opens_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}</text></view>
-              <up-button v-if="windowPhase(windowItem) === 'live'" size="mini" :plain="true" @click="showQr(session)">QR</up-button>
-              <up-button v-else-if="windowPhase(windowItem) === 'stopped'" size="mini" :plain="true" :disabled="stateFor(session).busy" @click="toggleWindow(session, windowItem)">Reactivate</up-button>
+            <view v-if="stateFor(session).expanded" class="window-list">
+              <view v-for="windowItem in stateFor(session).windows" :key="windowItem.id" class="window-row">
+                <view><text class="window-name">Window {{ windowItem.window_number }}</text><text class="window-time">{{ windowPhase(windowItem) === 'live' ? 'Active' : windowPhase(windowItem) === 'scheduled' ? 'Scheduled' : 'Closed' }} · {{ new Date(windowItem.opens_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}</text></view>
+                <up-button v-if="canManageAttendance && windowPhase(windowItem) === 'live'" size="mini" :plain="true" @click="showQr(session)">QR</up-button>
+                <up-button v-else-if="canManageAttendance && windowPhase(windowItem) === 'stopped'" size="mini" :plain="true" :disabled="stateFor(session).busy" @click="toggleWindow(session, windowItem)">Reactivate</up-button>
+              </view>
+              <text v-if="!stateFor(session).windows.length" class="window-hint">No attendance windows yet.</text>
             </view>
-            <text v-if="!stateFor(session).windows.length" class="window-hint">No attendance windows yet.</text>
-          </view>
+          </template>
+          <text v-else class="window-hint">Attendance isn’t available for your role.</text>
         </view>
       </view>
 
