@@ -53,6 +53,12 @@ export const ACTIVITY_ENDPOINTS = {
     REGISTRATIONS: (activityId: number | string) => `/activities/${activityId}/registrations`,
     REVIEW_REGISTRATION: (activityId: number | string, registrationId: number | string) =>
         `/activities/${activityId}/registrations/${registrationId}/review`,
+    ROLES: (activityId: number | string) => `/activities/${activityId}/roles`,
+    ROLE_LINK: (hostActivityId: number | string) => `/activities/${hostActivityId}/roles/link`,
+    ROLE_UNLINK: (hostActivityId: number | string, childActivityId: number | string) =>
+        `/activities/${hostActivityId}/roles/${childActivityId}/link`,
+    SESSION_ROLES: (hostActivityId: number | string, sessionId: number | string) =>
+        `/activities/${hostActivityId}/sessions/${sessionId}/roles`,
 } as const;
 
 export const COMPETITION_PROFILE_ENDPOINTS = {

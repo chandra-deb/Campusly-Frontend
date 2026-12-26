@@ -48,6 +48,8 @@ export interface VolunteerScan {
     /** ISO-8601 UTC. */
     scannedAt: string;
     windowNumber: number;
+    matchedActivityId: number | null;
+    roleLabel: string | null;
 }
 
 export type VolunteerWindowStatus = 'ready' | 'upcoming' | 'none';
@@ -99,6 +101,9 @@ export interface RegisteredStudent {
     name: string;
     department: string;
     year: number;
+    activityId: number | null;
+    roleLabel: string | null;
+    isWalkInCandidate: boolean;
 }
 
 export interface RegisteredStudentsResponse {
@@ -113,6 +118,8 @@ export interface ManualMarkResponse {
     message: string;
     /** Name of the volunteer who marked it, or null. */
     verifiedBy: string | null;
+    matchedActivityId: number | null;
+    roleLabel: string | null;
 }
 
 /** A volunteer assigned to a session (president management view). */
@@ -270,12 +277,19 @@ function asRecord(value: unknown): UnknownRecord {
  */
 export function extractErrorCode(data: unknown): string {
     const source = asRecord(data);
-    const nested = asRecord(source.details).error_code;
-    if (typeof nested === 'string' && nested) {
-        return nested;
+    const details = asRecord(source.details);
+    const candidates = [
+        details.error_code,
+        details.code,
+        source.error_code,
+        source.code,
+    ];
+    for (const candidate of candidates) {
+        if (typeof candidate === 'string' && candidate) {
+            return candidate;
+        }
     }
-    const flat = source.error_code;
-    return typeof flat === 'string' ? flat : '';
+    return '';
 }
 
 /** Error `details` object from an API error body, or an empty object. */
@@ -367,6 +381,8 @@ export function mapVolunteerScan(raw: unknown): VolunteerScan {
         universityStudentId: readString(source.university_student_id, 'N/A'),
         scannedAt: readString(source.scanned_at),
         windowNumber: readNumber(source.window_number),
+        matchedActivityId: readNullableNumber(source.matched_activity_id),
+        roleLabel: readNullableString(source.role_label)?.trim() || null,
     };
 }
 
@@ -420,6 +436,9 @@ export function mapRegisteredStudent(raw: unknown): RegisteredStudent {
         name: readString(source.name, 'Unknown'),
         department: readString(source.department),
         year: readNumber(source.year),
+        activityId: readNullableNumber(source.activity_id),
+        roleLabel: readNullableString(source.role_label)?.trim() || null,
+        isWalkInCandidate: source.is_walk_in_candidate === true,
     };
 }
 
@@ -477,5 +496,7 @@ export function mapManualMarkResponse(raw: unknown): ManualMarkResponse {
         markedAt: readString(source.marked_at),
         message: readString(source.message),
         verifiedBy: readNullableString(source.verified_by),
+        matchedActivityId: readNullableNumber(source.matched_activity_id),
+        roleLabel: readNullableString(source.role_label)?.trim() || null,
     };
 }
