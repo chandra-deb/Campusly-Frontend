@@ -84,6 +84,12 @@ export function resolveClusterRoles(activity: ClusterRoleSource): RelatedRoleSum
     return roles;
 }
 
+export function organizerHostRoles(activity: ClusterRoleSource): RelatedRoleSummary[] {
+    const roles = resolveClusterRoles(activity);
+    if (roles.length) return roles;
+    return [synthesizeRole(activity, activity.id)];
+}
+
 export function resolveSelectedRoleId(
     roles: RelatedRoleSummary[],
     requestedId: number | null | undefined,

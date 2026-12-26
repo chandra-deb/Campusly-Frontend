@@ -3,6 +3,7 @@ import { onLoad, onUnload } from '@dcloudio/uni-app';
 import { computed, reactive, ref } from 'vue';
 import {
   activateAttendanceWindow,
+  createActivityRole,
   createAttendanceWindow,
   createSession,
   deactivateAttendanceWindow,
@@ -11,9 +12,13 @@ import {
   getActivityDetailForPresident,
   getSessionAttendanceStats,
   getSessionWindows,
+  linkActivityRole,
   publishActivity,
+  setSessionRoles,
+  unlinkActivityRole,
   updateSession,
 } from '@/app/data/api/president.api';
+import { getActivities, getActivityRoles } from '@/app/data/api/activities.api';
 import type {
   ActivityDetailWithSessions,
   AttendanceWindow,
@@ -21,6 +26,26 @@ import type {
   PresidentActivitySession,
   SessionAttendanceStats,
 } from '@/app/data/models/president.models';
+import type {
+  ActivityEntryMode,
+  ActivityRegistrationMode,
+  ActivitySummary,
+  RelatedRoleSummary,
+} from '@/app/data/models/activity.models';
+import {
+  organizerHostRoles,
+  roleEligibleSessionsLabel,
+  roleModeLabel,
+  roleSeatsLabel,
+} from '@/app/data/models/activity-roles';
+import {
+  buildCreateActivityRolePayload,
+  buildLinkActivityRolePayload,
+  buildSetSessionRolesPayload,
+  filterLinkableActivities,
+  parseRoleActionError,
+  validateCreateRoleForm,
+} from '../utils/activity-roles';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
 import PresidentVolunteerManager from '../components/president-volunteer-manager.vue';
@@ -36,9 +61,18 @@ interface SessionState {
   busy: boolean;
 }
 
+interface SessionRoleState {
+  appliesToAll: boolean;
+  selectedActivityIds: number[];
+  saving: boolean;
+  error: string;
+}
+
 const { load, org, hasPower } = usePresidentOrg();
 const canPublish = computed(() => hasPower('activity.publish'));
 const canEditSessions = computed(() => hasPower('activity.edit'));
+const canManageRoles = computed(() => hasPower('activity.edit'));
+const canCreateRoles = computed(() => canManageRoles.value && hasPower('activity.create'));
 const canReadRegistrations = computed(() => hasPower('registration.read'));
 const canAttendanceStats = computed(() => hasPower('attendance.read_stats'));
 const canManageAttendance = computed(() => hasPower('attendance.manage'));
@@ -51,6 +85,44 @@ const activity = ref<ActivityDetailWithSessions | null>(null);
 const isInitialLoading = ref(true);
 const clockNow = ref(Date.now());
 const sessionStates = reactive<Record<number, SessionState>>({});
+const sessionRoleStates = reactive<Record<number, SessionRoleState>>({});
+const rolesOverride = ref<RelatedRoleSummary[] | null>(null);
+const roleActionError = ref('');
+const roleActionErrorCode = ref('');
+const showAddRole = ref(false);
+const savingRole = ref(false);
+const roleFormError = ref('');
+const roleFormErrorCode = ref('');
+const addRoleForm = reactive({
+  roleLabel: '',
+  hostRoleLabel: 'Participant',
+  title: '',
+  description: '',
+  entryMode: 'REGISTERED' as ActivityEntryMode,
+  registrationMode: 'INDIVIDUAL' as ActivityRegistrationMode,
+  teamSizeMin: '',
+  teamSizeMax: '',
+  maxTeams: '',
+  maxWaitlistedTeams: '',
+  maxParticipants: '',
+  hasWaitlist: false,
+  waitlistMax: '',
+  requiresApproval: false,
+  eligibleSessionIds: [] as number[],
+});
+const showLinkRole = ref(false);
+const savingLinkRole = ref(false);
+const linkRoleLoading = ref(false);
+const linkCandidates = ref<ActivitySummary[]>([]);
+const linkCandidatesError = ref('');
+const linkFormError = ref('');
+const linkFormErrorCode = ref('');
+const selectedLinkChildId = ref<number | null>(null);
+const linkRoleForm = reactive({
+  roleLabel: '',
+  hostRoleLabel: 'Participant',
+  eligibleSessionIds: [] as number[],
+});
 const sessionDate = ref('');
 const startTime = ref('');
 const endTime = ref('');
@@ -69,6 +141,25 @@ let clockTimer: ReturnType<typeof setInterval> | null = null;
 
 const sessions = computed(() => [...(activity.value?.sessions ?? [])].sort((a, b) =>
   new Date(a.start_time).getTime() - new Date(b.start_time).getTime()));
+
+const isChildActivity = computed(() =>
+  activity.value?.parent_activity_id != null || Boolean(activity.value?.parent_summary),
+);
+const hostActivityId = computed(() =>
+  activity.value?.parent_activity_id ?? activity.value?.parent_summary?.id ?? activity.value?.id ?? id,
+);
+const hasHostRoleLabel = computed(() => Boolean(activity.value?.role_label?.trim()));
+const clusterRoles = computed<RelatedRoleSummary[]>(() => {
+  if (!activity.value || isChildActivity.value) return [];
+  if (rolesOverride.value && rolesOverride.value.length) return rolesOverride.value;
+  return organizerHostRoles(activity.value);
+});
+const clusterHasWalkIn = computed(() =>
+  clusterRoles.value.some((role) => role.entry_mode === 'WALK_IN'),
+);
+const showSessionRoleControls = computed(() =>
+  !isChildActivity.value && clusterRoles.value.length > 1,
+);
 
 function stateFor(session: PresidentActivitySession): SessionState {
   const existing = sessionStates[session.id];
@@ -138,10 +229,353 @@ async function loadSessionData(session: PresidentActivitySession) {
   }
 }
 
+function syncSessionRoleStates() {
+  const list = activity.value?.sessions ?? [];
+  const roleIds = clusterRoles.value.map((role) => role.id);
+  for (const session of list) {
+    const existing = sessionRoleStates[session.id];
+    if (existing?.saving) continue;
+    const eligibleIds = Array.isArray(session.eligible_activity_ids) && session.eligible_activity_ids.length
+      ? session.eligible_activity_ids.filter((activityId) => roleIds.includes(activityId))
+      : roleIds;
+    sessionRoleStates[session.id] = {
+      appliesToAll: session.applies_to_all_roles !== false,
+      selectedActivityIds: eligibleIds.length ? eligibleIds : roleIds,
+      saving: false,
+      error: existing?.error ?? '',
+    };
+  }
+}
+
+function roleStateFor(session: PresidentActivitySession): SessionRoleState {
+  const existing = sessionRoleStates[session.id];
+  if (existing) return existing;
+  const roleIds = clusterRoles.value.map((role) => role.id);
+  const eligibleIds = Array.isArray(session.eligible_activity_ids) && session.eligible_activity_ids.length
+    ? session.eligible_activity_ids.filter((activityId) => roleIds.includes(activityId))
+    : roleIds;
+  sessionRoleStates[session.id] = {
+    appliesToAll: session.applies_to_all_roles !== false,
+    selectedActivityIds: eligibleIds.length ? eligibleIds : roleIds,
+    saving: false,
+    error: '',
+  };
+  return sessionRoleStates[session.id];
+}
+
+function sessionRoleChecked(session: PresidentActivitySession, roleId: number): boolean {
+  const state = roleStateFor(session);
+  return state.appliesToAll || state.selectedActivityIds.includes(roleId);
+}
+
+async function saveSessionRoles(
+  session: PresidentActivitySession,
+  next: { appliesToAll: boolean; selectedActivityIds: number[] },
+) {
+  if (!canEditSessions.value || !activity.value) return;
+  const state = roleStateFor(session);
+  if (state.saving) return;
+  const previous = {
+    appliesToAll: state.appliesToAll,
+    selectedActivityIds: [...state.selectedActivityIds],
+  };
+  state.appliesToAll = next.appliesToAll;
+  state.selectedActivityIds = next.appliesToAll ? [...state.selectedActivityIds] : [...next.selectedActivityIds];
+  if (next.appliesToAll) {
+    state.selectedActivityIds = clusterRoles.value.map((role) => role.id);
+  }
+  state.saving = true;
+  state.error = '';
+  try {
+    const updated = await setSessionRoles(
+      activity.value.id,
+      session.id,
+      buildSetSessionRolesPayload(next.appliesToAll, next.selectedActivityIds),
+    );
+    const index = activity.value.sessions.findIndex((item) => item.id === session.id);
+    if (index >= 0) {
+      activity.value.sessions[index] = { ...activity.value.sessions[index], ...updated };
+    }
+    state.appliesToAll = updated.applies_to_all_roles;
+    state.selectedActivityIds = updated.applies_to_all_roles
+      ? clusterRoles.value.map((role) => role.id)
+      : updated.eligible_activity_ids;
+  } catch (error) {
+    state.appliesToAll = previous.appliesToAll;
+    state.selectedActivityIds = previous.selectedActivityIds;
+    if (!await handlePresidentApiError(error)) {
+      const info = parseRoleActionError(error, 'Could not update session roles');
+      state.error = info.message;
+      uni.showToast({ title: info.message, icon: 'none' });
+    }
+  } finally {
+    state.saving = false;
+  }
+}
+
+function toggleSessionAllRoles(session: PresidentActivitySession) {
+  if (!canEditSessions.value) return;
+  const state = roleStateFor(session);
+  if (state.saving) return;
+  const roleIds = clusterRoles.value.map((role) => role.id);
+  if (state.appliesToAll) {
+    void saveSessionRoles(session, { appliesToAll: false, selectedActivityIds: roleIds });
+  } else {
+    void saveSessionRoles(session, { appliesToAll: true, selectedActivityIds: [] });
+  }
+}
+
+function toggleSessionRole(session: PresidentActivitySession, roleId: number) {
+  if (!canEditSessions.value) return;
+  const state = roleStateFor(session);
+  if (state.saving || state.appliesToAll) return;
+  const selected = new Set(state.selectedActivityIds);
+  if (selected.has(roleId)) selected.delete(roleId);
+  else selected.add(roleId);
+  if (!selected.size) {
+    state.error = 'Select at least one role for this session.';
+    uni.showToast({ title: 'Select at least one role', icon: 'none' });
+    return;
+  }
+  void saveSessionRoles(session, { appliesToAll: false, selectedActivityIds: [...selected] });
+}
+
+async function refreshRolesFromApi() {
+  if (isChildActivity.value || !activity.value) return;
+  if (typeof getActivityRoles !== 'function') return;
+  try {
+    const response = await getActivityRoles(activity.value.id);
+    if (Array.isArray(response.roles) && response.roles.length) {
+      rolesOverride.value = response.roles;
+      syncSessionRoleStates();
+    }
+  } catch {
+    // Keep the roles embedded on the activity detail response.
+  }
+}
+
+function openAddRole() {
+  if (!canCreateRoles.value) return;
+  roleFormError.value = '';
+  roleFormErrorCode.value = '';
+  Object.assign(addRoleForm, {
+    roleLabel: '',
+    hostRoleLabel: activity.value?.role_label?.trim() || 'Participant',
+    title: '',
+    description: '',
+    entryMode: 'REGISTERED',
+    registrationMode: 'INDIVIDUAL',
+    teamSizeMin: '',
+    teamSizeMax: '',
+    maxTeams: '',
+    maxWaitlistedTeams: '',
+    maxParticipants: '',
+    hasWaitlist: false,
+    waitlistMax: '',
+    requiresApproval: false,
+    eligibleSessionIds: sessions.value.map((session) => session.id),
+  });
+  showAddRole.value = true;
+}
+
+function setAddRoleEntryMode(mode: ActivityEntryMode) {
+  if (mode === 'WALK_IN' && clusterHasWalkIn.value) {
+    uni.showToast({ title: 'This event already has a walk-in role', icon: 'none' });
+    return;
+  }
+  addRoleForm.entryMode = mode;
+  if (mode === 'WALK_IN') {
+    addRoleForm.registrationMode = 'INDIVIDUAL';
+  }
+  roleFormError.value = '';
+  roleFormErrorCode.value = '';
+}
+
+function setAddRoleRegistrationMode(mode: ActivityRegistrationMode) {
+  if (addRoleForm.entryMode === 'WALK_IN') return;
+  addRoleForm.registrationMode = mode;
+  roleFormError.value = '';
+  roleFormErrorCode.value = '';
+}
+
+function toggleAddRoleSession(sessionId: number) {
+  const index = addRoleForm.eligibleSessionIds.indexOf(sessionId);
+  if (index >= 0) addRoleForm.eligibleSessionIds.splice(index, 1);
+  else addRoleForm.eligibleSessionIds.push(sessionId);
+}
+
+async function submitCreateRole() {
+  if (savingRole.value || !canCreateRoles.value || !activity.value) return;
+  roleFormError.value = '';
+  roleFormErrorCode.value = '';
+  const validation = validateCreateRoleForm({ ...addRoleForm, hostHasRoleLabel: false });
+  if (validation) {
+    roleFormError.value = validation;
+    return;
+  }
+  savingRole.value = true;
+  try {
+    const payload = buildCreateActivityRolePayload({
+      ...addRoleForm,
+      hostHasRoleLabel: false,
+      hostRoleLabel: activity.value.role_label?.trim() || addRoleForm.hostRoleLabel,
+      hostRegistrationOpen: activity.value.registration_open ?? null,
+      hostRegistrationClose: activity.value.registration_close ?? null,
+    });
+    await createActivityRole(activity.value.id, payload);
+    showAddRole.value = false;
+    uni.showToast({ title: 'Role added', icon: 'success' });
+    await refresh();
+    await refreshRolesFromApi();
+  } catch (error) {
+    if (!await handlePresidentApiError(error)) {
+      const info = parseRoleActionError(error, 'Could not add role');
+      roleFormError.value = info.message;
+      roleFormErrorCode.value = info.code;
+    }
+  } finally {
+    savingRole.value = false;
+  }
+}
+
+async function loadLinkCandidates() {
+  linkRoleLoading.value = true;
+  linkCandidatesError.value = '';
+  try {
+    if (typeof getActivities !== 'function') {
+      linkCandidates.value = [];
+      return;
+    }
+    const orgId = activity.value?.org_id || org.value?.orgId;
+    const items = await getActivities({
+      org_id: orgId,
+      limit: 100,
+      include_children: false,
+    });
+    linkCandidates.value = filterLinkableActivities(items, activity.value?.id ?? id, orgId);
+  } catch (error) {
+    const info = parseRoleActionError(error, 'Could not load activities');
+    linkCandidatesError.value = info.message;
+    linkCandidates.value = [];
+  } finally {
+    linkRoleLoading.value = false;
+  }
+}
+
+async function openLinkRole() {
+  if (!canManageRoles.value) return;
+  linkFormError.value = '';
+  linkFormErrorCode.value = '';
+  linkCandidatesError.value = '';
+  linkCandidates.value = [];
+  selectedLinkChildId.value = null;
+  linkRoleForm.roleLabel = '';
+  linkRoleForm.hostRoleLabel = activity.value?.role_label?.trim() || 'Participant';
+  linkRoleForm.eligibleSessionIds = sessions.value.map((session) => session.id);
+  showLinkRole.value = true;
+  await loadLinkCandidates();
+}
+
+function selectLinkCandidate(candidate: ActivitySummary) {
+  selectedLinkChildId.value = candidate.id;
+  linkFormError.value = '';
+  linkFormErrorCode.value = '';
+}
+
+function toggleLinkRoleSession(sessionId: number) {
+  const index = linkRoleForm.eligibleSessionIds.indexOf(sessionId);
+  if (index >= 0) linkRoleForm.eligibleSessionIds.splice(index, 1);
+  else linkRoleForm.eligibleSessionIds.push(sessionId);
+}
+
+async function submitLinkRole() {
+  if (savingLinkRole.value || !canManageRoles.value || !activity.value) return;
+  linkFormError.value = '';
+  linkFormErrorCode.value = '';
+  if (!selectedLinkChildId.value) {
+    linkFormError.value = 'Select an activity to link.';
+    return;
+  }
+  const roleLabel = linkRoleForm.roleLabel.trim();
+  if (!roleLabel) {
+    linkFormError.value = 'Role label is required.';
+    return;
+  }
+  if (roleLabel.length > 60) {
+    linkFormError.value = 'Role label must be 60 characters or fewer.';
+    return;
+  }
+  savingLinkRole.value = true;
+  try {
+    const payload = buildLinkActivityRolePayload({
+      childActivityId: selectedLinkChildId.value,
+      roleLabel,
+      hostRoleLabel: activity.value.role_label?.trim() || linkRoleForm.hostRoleLabel,
+      hostHasRoleLabel: false,
+      eligibleSessionIds: linkRoleForm.eligibleSessionIds,
+    });
+    await linkActivityRole(activity.value.id, payload);
+    showLinkRole.value = false;
+    uni.showToast({ title: 'Activity linked', icon: 'success' });
+    await refresh();
+    await refreshRolesFromApi();
+  } catch (error) {
+    if (!await handlePresidentApiError(error)) {
+      const info = parseRoleActionError(error, 'Could not link activity');
+      linkFormError.value = info.message;
+      linkFormErrorCode.value = info.code;
+    }
+  } finally {
+    savingLinkRole.value = false;
+  }
+}
+
+function confirmUnlinkRole(role: RelatedRoleSummary) {
+  if (!canManageRoles.value || isChildActivity.value || !activity.value) return;
+  if (role.id === activity.value.id || role.status !== 'DRAFT') return;
+  uni.showModal({
+    title: 'Unlink role?',
+    content: `Remove ${role.role_label} from this event? It will become a standalone draft activity.`,
+    confirmText: 'Unlink',
+    success: (result) => {
+      if (result?.confirm) void performUnlinkRole(role);
+    },
+  });
+}
+
+async function performUnlinkRole(role: RelatedRoleSummary) {
+  if (!activity.value) return;
+  roleActionError.value = '';
+  roleActionErrorCode.value = '';
+  try {
+    await unlinkActivityRole(activity.value.id, role.id);
+    uni.showToast({ title: 'Role unlinked', icon: 'success' });
+    await refresh();
+    await refreshRolesFromApi();
+  } catch (error) {
+    if (!await handlePresidentApiError(error)) {
+      const info = parseRoleActionError(error, 'Could not unlink role');
+      roleActionError.value = info.message;
+      roleActionErrorCode.value = info.code;
+      uni.showToast({ title: info.message, icon: 'none' });
+    }
+  }
+}
+
+function openHostActivity() {
+  const targetHostId = hostActivityId.value;
+  if (!targetHostId) return;
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL)}?activityId=${targetHostId}`,
+  });
+}
+
 async function refresh() {
   if (!activity.value) return;
   try {
     activity.value = await getActivityDetailForPresident(id);
+    rolesOverride.value = null;
+    syncSessionRoleStates();
     if (canReadAttendance.value) {
       await Promise.all(activity.value.sessions.map(loadSessionData));
     }
@@ -450,6 +884,7 @@ onLoad(async (query) => {
   try {
     if (!await load()) return bounceOutOfPresidentArea();
     activity.value = await getActivityDetailForPresident(id);
+    syncSessionRoleStates();
     await Promise.all(activity.value.sessions.map(loadSessionData));
   } catch (error) { await handlePresidentApiError(error); }
   finally { isInitialLoading.value = false; }
@@ -515,7 +950,12 @@ onUnload(() => {
 
     <template v-else>
       <view class="head">
-        <view class="heading-copy"><text class="title">{{ activity?.title || 'Manage activity' }}</text><text class="tag">{{ activity?.status }}</text><text v-if="activity?.entry_mode === 'WALK_IN'" class="walk-in-badge">Walk-in</text></view>
+        <view class="heading-copy">
+          <text class="title">{{ activity?.title || 'Manage activity' }}</text>
+          <text class="tag">{{ activity?.status }}</text>
+          <text v-if="isChildActivity && activity?.role_label" class="child-role-badge">{{ activity.role_label }}</text>
+          <text v-if="activity?.entry_mode === 'WALK_IN'" class="walk-in-badge">Walk-in</text>
+        </view>
         <up-button v-if="activity?.status === 'DRAFT' && canPublish" type="primary" size="small" @click="publish">Publish</up-button>
       </view>
 
@@ -532,9 +972,53 @@ onUnload(() => {
       </view>
       <text v-if="canViewSpecialChecks" class="muted">Special Checks: an organizer-only flag for this activity</text>
 
+      <view v-if="isChildActivity && activity" class="child-host-banner">
+        <view class="child-host-copy">
+          <text class="child-host-title">Linked role: {{ activity.role_label || 'Role' }}</text>
+          <text class="child-host-text">Sessions are managed on the Host activity: {{ activity.parent_summary?.title || 'Host activity' }}.</text>
+        </view>
+        <up-button size="small" type="primary" @click="openHostActivity">Open Host</up-button>
+      </view>
+
       <ActivityGroupCard v-if="id" :activity-id="id" @open="openGroupChat" />
 
-      <view class="section-head"><view><text class="section">Sessions</text><text class="section-hint">Attendance and stats stay with each session</text></view><up-button v-if="canEditSessions" size="small" type="primary" @click="edit()">+ Add</up-button></view>
+      <view v-if="activity && !isChildActivity" class="roles-section">
+        <view class="section-head roles-section-head">
+          <view>
+            <text class="section">Roles</text>
+            <text class="section-hint">Each role registers independently · Sessions and attendance stay on the Host</text>
+          </view>
+          <view v-if="canManageRoles" class="roles-head-actions">
+            <up-button v-if="canCreateRoles" size="mini" type="primary" @click="openAddRole">+ Add Role</up-button>
+            <up-button v-if="canManageRoles" size="mini" :plain="true" @click="openLinkRole">Link Existing Activity</up-button>
+          </view>
+        </view>
+        <view class="roles-list">
+          <view v-for="role in clusterRoles" :key="role.id" class="role-row">
+            <view class="role-row-copy">
+              <view class="role-row-head">
+                <text class="role-row-label">{{ role.role_label }}</text>
+                <text v-if="role.id === activity.id" class="role-host-badge">Host</text>
+                <text v-else class="role-child-badge">Linked role</text>
+                <text class="role-status-badge" :class="`role-status-${String(role.status).toLowerCase()}`">{{ role.status }}</text>
+              </view>
+              <text class="role-row-meta">
+                {{ roleModeLabel(role) }} · {{ roleSeatsLabel(role) }}<text v-if="role.id !== activity.id"> · {{ roleEligibleSessionsLabel(role, activity.sessions.length) }}</text>
+              </text>
+            </view>
+            <view class="role-row-actions">
+              <up-button v-if="role.id !== activity.id" size="mini" :plain="true" @click="go(APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL, `activityId=${role.id}`)">Open</up-button>
+              <up-button v-if="canManageRoles && role.id !== activity.id && role.status === 'DRAFT'" size="mini" type="error" :plain="true" @click="confirmUnlinkRole(role)">Unlink</up-button>
+            </view>
+          </view>
+        </view>
+        <view v-if="roleActionError" class="role-form-error-box">
+          <text v-if="roleActionErrorCode" class="role-form-error-code">{{ roleActionErrorCode }}</text>
+          <text class="role-form-error">{{ roleActionError }}</text>
+        </view>
+      </view>
+
+      <view class="section-head"><view><text class="section">Sessions</text><text class="section-hint">Attendance and stats stay with each session</text></view><up-button v-if="!isChildActivity && canEditSessions" size="small" type="primary" @click="edit()">+ Add</up-button></view>
       <up-empty v-if="activity && !sessions.length" mode="list" text="No sessions yet" />
 
       <view v-for="session in sessions" :key="session.id" class="session-card" :class="`session-${sessionPhase(session)}`">
@@ -545,10 +1029,39 @@ onUnload(() => {
             <text v-if="session.location" class="muted">{{ session.location }}</text>
           </view>
           <view class="edit-actions">
-            <up-button v-if="sessionPhase(session) === 'upcoming' && canEditSessions" size="mini" :plain="true" @click="edit(session)">Edit</up-button>
-            <up-button v-if="sessionPhase(session) !== 'past' && canEditSessions" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
+            <up-button v-if="!isChildActivity && sessionPhase(session) === 'upcoming' && canEditSessions" size="mini" :plain="true" @click="edit(session)">Edit</up-button>
+            <up-button v-if="!isChildActivity && sessionPhase(session) !== 'past' && canEditSessions" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
             <PresidentVolunteerManager v-if="canManageVolunteers" :session-id="session.id" :org-id="org?.orgId" trigger="button" />
           </view>
+        </view>
+
+        <view v-if="showSessionRoleControls" class="session-role-panel">
+          <text class="session-role-title">Session roles</text>
+          <view class="role-check-list">
+            <view
+              class="role-check-row"
+              role="checkbox"
+              :aria-checked="roleStateFor(session).appliesToAll ? 'true' : 'false'"
+              :class="{ checked: roleStateFor(session).appliesToAll, disabled: !canEditSessions || roleStateFor(session).saving }"
+              @click="toggleSessionAllRoles(session)"
+            >
+              <view class="role-check-box">{{ roleStateFor(session).appliesToAll ? '✓' : '' }}</view>
+              <text class="role-check-label">All roles</text>
+            </view>
+            <view
+              v-for="role in clusterRoles"
+              :key="`${session.id}-${role.id}`"
+              class="role-check-row"
+              role="checkbox"
+              :aria-checked="sessionRoleChecked(session, role.id) ? 'true' : 'false'"
+              :class="{ checked: sessionRoleChecked(session, role.id), disabled: !canEditSessions || roleStateFor(session).saving || roleStateFor(session).appliesToAll }"
+              @click="toggleSessionRole(session, role.id)"
+            >
+              <view class="role-check-box">{{ sessionRoleChecked(session, role.id) ? '✓' : '' }}</view>
+              <text class="role-check-label">{{ role.role_label }}</text>
+            </view>
+          </view>
+          <text v-if="roleStateFor(session).error" class="role-form-error">{{ roleStateFor(session).error }}</text>
         </view>
 
         <view v-if="sessionPhase(session) === 'past'" class="past-summary">
@@ -675,6 +1188,229 @@ onUnload(() => {
       />
       <up-datetime-picker v-model:show="showStartTimePicker" v-model="startTimePickerValue" mode="time" title="Session start time" @confirm="confirmTimePicker('start')" />
       <up-datetime-picker v-model:show="showEndTimePicker" v-model="endTimePickerValue" mode="time" title="Session end time" @confirm="confirmTimePicker('end')" />
+
+      <up-popup v-model:show="showAddRole" mode="bottom" round="16">
+        <view class="sheet role-form-sheet">
+          <view class="sheet-head">
+            <view>
+              <text class="section">Add Role</text>
+              <text class="section-hint">Create a linked child role under this Host activity.</text>
+            </view>
+            <up-icon name="close" color="#909193" size="20" @click="showAddRole = false" />
+          </view>
+
+          <view class="field-group">
+            <text class="field-caption">Role label</text>
+            <up-input v-model="addRoleForm.roleLabel" placeholder="e.g. Participant, Audience, Volunteer" border="surround" />
+          </view>
+
+          <view v-if="!hasHostRoleLabel" class="field-group">
+            <text class="field-caption">Host role label</text>
+            <up-input v-model="addRoleForm.hostRoleLabel" placeholder="Participant" border="surround" />
+          </view>
+          <view v-else class="field-group">
+            <text class="field-caption">Host role</text>
+            <text class="role-form-hint">{{ activity?.role_label }}</text>
+          </view>
+
+          <view class="field-group">
+            <text class="field-caption">Title (optional)</text>
+            <up-input v-model="addRoleForm.title" :placeholder="activity?.title || 'Defaults to Host title'" border="surround" />
+          </view>
+          <view class="field-group">
+            <text class="field-caption">Description (optional)</text>
+            <up-input v-model="addRoleForm.description" placeholder="Optional role description" border="surround" />
+          </view>
+
+          <view class="field-group">
+            <text class="field-caption">Entry mode</text>
+            <view class="mode-toggle">
+              <view class="mode-option" :class="{ active: addRoleForm.entryMode === 'REGISTERED' }" @click="setAddRoleEntryMode('REGISTERED')">
+                <text class="mode-title">Registration</text>
+                <text class="mode-hint">Students register for this role</text>
+              </view>
+              <view class="mode-option" :class="{ active: addRoleForm.entryMode === 'WALK_IN', disabled: clusterHasWalkIn }" @click="setAddRoleEntryMode('WALK_IN')">
+                <text class="mode-title">Walk-in</text>
+                <text class="mode-hint">{{ clusterHasWalkIn ? 'Walk-in role already exists' : 'Check in on the Host window' }}</text>
+              </view>
+            </view>
+          </view>
+
+          <view v-if="addRoleForm.entryMode === 'REGISTERED'" class="field-group">
+            <text class="field-caption">Registration mode</text>
+            <view class="mode-toggle">
+              <view class="mode-option" :class="{ active: addRoleForm.registrationMode === 'INDIVIDUAL' }" @click="setAddRoleRegistrationMode('INDIVIDUAL')">
+                <text class="mode-title">Individual</text>
+                <text class="mode-hint">One student per spot</text>
+              </view>
+              <view class="mode-option" :class="{ active: addRoleForm.registrationMode === 'TEAM' }" @click="setAddRoleRegistrationMode('TEAM')">
+                <text class="mode-title">Team</text>
+                <text class="mode-hint">Students register as teams</text>
+              </view>
+            </view>
+          </view>
+
+          <template v-if="addRoleForm.entryMode === 'REGISTERED' && addRoleForm.registrationMode === 'INDIVIDUAL'">
+            <view class="field-group">
+              <text class="field-caption">Maximum participants (optional)</text>
+              <up-input v-model="addRoleForm.maxParticipants" type="number" placeholder="Leave empty for unlimited" border="surround" />
+            </view>
+            <view class="toggle-line">
+              <view>
+                <text class="field-caption">Enable waitlist</text>
+                <text class="role-form-hint">Allow a waitlist when this role is full</text>
+              </view>
+              <up-switch v-model="addRoleForm.hasWaitlist" activeColor="#E63946" />
+            </view>
+            <view v-if="addRoleForm.hasWaitlist" class="field-group">
+              <text class="field-caption">Waitlist size (optional)</text>
+              <up-input v-model="addRoleForm.waitlistMax" type="number" placeholder="Optional" border="surround" />
+            </view>
+          </template>
+
+          <template v-if="addRoleForm.entryMode === 'REGISTERED' && addRoleForm.registrationMode === 'TEAM'">
+            <view class="field-row">
+              <view class="field-group">
+                <text class="field-caption">Minimum team size</text>
+                <up-input v-model="addRoleForm.teamSizeMin" type="number" placeholder="e.g. 2" border="surround" />
+              </view>
+              <view class="field-group">
+                <text class="field-caption">Maximum team size</text>
+                <up-input v-model="addRoleForm.teamSizeMax" type="number" placeholder="e.g. 4" border="surround" />
+              </view>
+            </view>
+            <view class="field-row">
+              <view class="field-group">
+                <text class="field-caption">Maximum teams</text>
+                <up-input v-model="addRoleForm.maxTeams" type="number" placeholder="e.g. 12" border="surround" />
+              </view>
+              <view class="field-group">
+                <text class="field-caption">Max waitlisted teams</text>
+                <up-input v-model="addRoleForm.maxWaitlistedTeams" type="number" placeholder="Optional" border="surround" />
+              </view>
+            </view>
+          </template>
+
+          <view v-if="addRoleForm.entryMode === 'REGISTERED'" class="toggle-line">
+            <view>
+              <text class="field-caption">Requires approval</text>
+              <text class="role-form-hint">Organizers review applications before confirming</text>
+            </view>
+            <up-switch v-model="addRoleForm.requiresApproval" activeColor="#E63946" />
+          </view>
+          <view v-else class="registration-card">
+            <text class="registration-title">Walk-in check-in</text>
+            <text class="registration-note">Students check in on the Host attendance window. No registration window or capacity is needed.</text>
+          </view>
+
+          <view class="field-group">
+            <text class="field-caption">Eligible Host sessions</text>
+            <text class="role-form-hint">All Host sessions are selected by default.</text>
+            <view class="role-check-list">
+              <view
+                v-for="session in sessions"
+                :key="session.id"
+                class="role-check-row add-role-session-checkbox"
+                role="checkbox"
+                :aria-checked="addRoleForm.eligibleSessionIds.includes(session.id) ? 'true' : 'false'"
+                :class="{ checked: addRoleForm.eligibleSessionIds.includes(session.id) }"
+                @click="toggleAddRoleSession(session.id)"
+              >
+                <view class="role-check-box">{{ addRoleForm.eligibleSessionIds.includes(session.id) ? '✓' : '' }}</view>
+                <view class="role-check-copy">
+                  <text class="role-check-label">Session {{ session.session_number }}</text>
+                  <text class="role-check-meta">{{ formatSession(session) }}</text>
+                </view>
+              </view>
+            </view>
+            <text v-if="!sessions.length" class="role-form-hint">No Host sessions yet. The role will use all eligible sessions once added.</text>
+          </view>
+
+          <view v-if="roleFormError" class="role-form-error-box">
+            <text v-if="roleFormErrorCode" class="role-form-error-code">{{ roleFormErrorCode }}</text>
+            <text class="role-form-error">{{ roleFormError }}</text>
+          </view>
+
+          <view class="form-actions">
+            <up-button :plain="true" :disabled="savingRole" @click="showAddRole = false">Cancel</up-button>
+            <up-button type="primary" :disabled="savingRole" :loading="savingRole" @click="submitCreateRole">Create Role</up-button>
+          </view>
+        </view>
+      </up-popup>
+
+      <up-popup v-model:show="showLinkRole" mode="bottom" round="16">
+        <view class="sheet role-form-sheet">
+          <view class="sheet-head">
+            <view>
+              <text class="section">Link Existing Activity</text>
+              <text class="section-hint">Choose a standalone DRAFT or PUBLISHED activity from this organization.</text>
+            </view>
+            <up-icon name="close" color="#909193" size="20" @click="showLinkRole = false" />
+          </view>
+
+          <view v-if="linkRoleLoading" class="role-form-hint">Loading activities…</view>
+          <view v-else-if="linkCandidatesError" class="role-form-error-box">
+            <text class="role-form-error">{{ linkCandidatesError }}</text>
+          </view>
+          <view v-else-if="!linkCandidates.length" class="role-form-hint">No standalone draft or published activities found in this organization.</view>
+          <view v-else class="link-candidate-list">
+            <button
+              v-for="candidate in linkCandidates"
+              :key="candidate.id"
+              class="link-candidate"
+              :class="{ selected: selectedLinkChildId === candidate.id }"
+              :aria-pressed="selectedLinkChildId === candidate.id"
+              @click="selectLinkCandidate(candidate)"
+            >
+              <view class="link-candidate-copy">
+                <text class="link-candidate-title">{{ candidate.title }}</text>
+                <text class="link-candidate-meta">{{ candidate.status }} · {{ roleModeLabel(candidate) }} · {{ candidate.current_participants }} joined</text>
+              </view>
+            </button>
+          </view>
+
+          <view class="field-group">
+            <text class="field-caption">Role label</text>
+            <up-input v-model="linkRoleForm.roleLabel" placeholder="e.g. Audience, Volunteer" border="surround" />
+          </view>
+          <view v-if="!hasHostRoleLabel" class="field-group">
+            <text class="field-caption">Host role label</text>
+            <up-input v-model="linkRoleForm.hostRoleLabel" placeholder="Participant" border="surround" />
+          </view>
+
+          <view class="field-group">
+            <text class="field-caption">Eligible Host sessions</text>
+            <text class="role-form-hint">All Host sessions are selected by default.</text>
+            <view class="role-check-list">
+              <view
+                v-for="session in sessions"
+                :key="`link-${session.id}`"
+                class="role-check-row link-role-session-checkbox"
+                role="checkbox"
+                :aria-checked="linkRoleForm.eligibleSessionIds.includes(session.id) ? 'true' : 'false'"
+                :class="{ checked: linkRoleForm.eligibleSessionIds.includes(session.id) }"
+                @click="toggleLinkRoleSession(session.id)"
+              >
+                <view class="role-check-box">{{ linkRoleForm.eligibleSessionIds.includes(session.id) ? '✓' : '' }}</view>
+                <view class="role-check-copy">
+                  <text class="role-check-label">Session {{ session.session_number }}</text>
+                  <text class="role-check-meta">{{ formatSession(session) }}</text>
+                </view>
+              </view>
+            </view>
+          </view>
+
+          <view v-if="linkFormError" class="role-form-error-box">
+            <text v-if="linkFormErrorCode" class="role-form-error-code">{{ linkFormErrorCode }}</text>
+            <text class="role-form-error">{{ linkFormError }}</text>
+          </view>
+
+          <view class="form-actions">
+            <up-button :plain="true" :disabled="savingLinkRole" @click="showLinkRole = false">Cancel</up-button>
+            <up-button type="primary" :disabled="savingLinkRole || !selectedLinkChildId" :loading="savingLinkRole" @click="submitLinkRole">Link Activity</up-button>
+          </view>
+        </view>
+      </up-popup>
     </template>
   </view>
 </template>
@@ -868,5 +1604,385 @@ onUnload(() => {
 .form-actions :deep(.u-button) {
   flex: 1;
   margin: 0;
+}
+
+.child-role-badge {
+  font-size: 19rpx;
+  padding: 6rpx 12rpx;
+  border-radius: 20rpx;
+  background: #fff1e9;
+  color: #a34418;
+  font-weight: 700;
+}
+
+.child-host-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 20rpx;
+  border-radius: $radius-md;
+  border: 1px solid rgba($info, 0.25);
+  background: linear-gradient(144deg, rgba($info, 0.08) 0%, #fff 100%);
+  box-shadow: $shadow-ambient;
+}
+
+.child-host-copy {
+  flex: 1;
+  min-width: 220rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.child-host-title {
+  font-size: 26rpx;
+  font-weight: 750;
+  color: $text-primary;
+}
+
+.child-host-text {
+  font-size: 22rpx;
+  line-height: 1.5;
+  color: $text-secondary;
+}
+
+.roles-section {
+  background: #fff;
+  border-radius: $radius-md;
+  padding: 24rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  box-shadow: $shadow-ambient;
+}
+
+.roles-section-head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.roles-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+
+.roles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.role-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  padding: 16rpx;
+  border: 1rpx solid #edf0f3;
+  border-radius: 16rpx;
+  background: #fafbfc;
+}
+
+.role-row-copy {
+  flex: 1;
+  min-width: 220rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.role-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.role-row-label {
+  font-size: 26rpx;
+  font-weight: 750;
+  color: $text-primary;
+  overflow-wrap: anywhere;
+}
+
+.role-host-badge,
+.role-child-badge,
+.role-status-badge {
+  font-size: 19rpx;
+  font-weight: 700;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  line-height: 1.4;
+}
+
+.role-host-badge {
+  background: rgba($primary, 0.1);
+  color: $primary;
+}
+
+.role-child-badge {
+  background: #eef4ff;
+  color: #1d4ed8;
+}
+
+.role-status-badge {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.role-status-draft {
+  background: #fff7ed;
+  color: #a45309;
+}
+
+.role-status-published,
+.role-status-active {
+  background: #ecfdf3;
+  color: #166534;
+}
+
+.role-row-meta {
+  font-size: 21rpx;
+  color: $text-secondary;
+  line-height: 1.4;
+}
+
+.role-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  flex-shrink: 0;
+}
+
+.session-role-panel {
+  border-top: 1rpx solid #edf0f3;
+  padding-top: 14rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.session-role-title {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: $text-primary;
+}
+
+.role-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.role-check-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 12rpx 14rpx;
+  border: 1rpx solid #e5e7eb;
+  border-radius: 14rpx;
+  background: #fff;
+  min-height: 56rpx;
+  box-sizing: border-box;
+}
+
+.role-check-row.checked {
+  border-color: rgba($primary, 0.45);
+  background: rgba($primary, 0.05);
+}
+
+.role-check-row.disabled {
+  opacity: 0.55;
+}
+
+.role-check-box {
+  width: 34rpx;
+  height: 34rpx;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8rpx;
+  border: 2rpx solid #cbd5e1;
+  background: #fff;
+  color: #fff;
+  font-size: 20rpx;
+  font-weight: 800;
+}
+
+.role-check-row.checked .role-check-box {
+  border-color: $primary;
+  background: $primary;
+}
+
+.role-check-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  min-width: 0;
+}
+
+.role-check-label {
+  font-size: 23rpx;
+  font-weight: 650;
+  color: $text-primary;
+}
+
+.role-check-meta {
+  font-size: 20rpx;
+  color: $text-secondary;
+}
+
+.role-form-sheet {
+  max-height: 90vh;
+  overflow-y: auto;
+  padding-bottom: calc(24rpx + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.role-form-hint {
+  font-size: 21rpx;
+  line-height: 1.45;
+  color: $text-secondary;
+}
+
+.field-row {
+  display: flex;
+  gap: 12rpx;
+}
+
+.field-row .field-group {
+  flex: 1;
+  min-width: 0;
+}
+
+.toggle-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 16rpx 18rpx;
+  border-radius: 16rpx;
+  background: #f4f7fb;
+}
+
+.toggle-line > view:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  min-width: 0;
+}
+
+.role-form-error-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  padding: 14rpx 18rpx;
+  border-radius: 14rpx;
+  background: #fff4f2;
+  border: 1rpx solid rgba($error, 0.25);
+}
+
+.role-form-error-code {
+  font-size: 19rpx;
+  font-weight: 800;
+  letter-spacing: 0.5rpx;
+  color: #b42318;
+  overflow-wrap: anywhere;
+}
+
+.role-form-error {
+  display: block;
+  font-size: 21rpx;
+  line-height: 1.45;
+  color: #b42318;
+}
+
+.mode-toggle {
+  display: flex;
+  gap: 12rpx;
+}
+
+.mode-option {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  padding: 18rpx 20rpx;
+  border: 2rpx solid #e5e7eb;
+  border-radius: 16rpx;
+  background: #fff;
+}
+
+.mode-option.active {
+  border-color: $primary;
+  background: rgba($primary, 0.06);
+}
+
+.mode-option.disabled {
+  opacity: 0.5;
+}
+
+.mode-title {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #344054;
+}
+
+.mode-hint {
+  font-size: 20rpx;
+  color: $text-secondary;
+}
+
+.link-candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.link-candidate {
+  width: 100%;
+  margin: 0;
+  padding: 16rpx 18rpx;
+  text-align: left;
+  line-height: 1.45;
+  border: 2rpx solid #e5e7eb;
+  border-radius: 16rpx;
+  background: #fff;
+}
+
+.link-candidate::after {
+  border: 0;
+}
+
+.link-candidate.selected {
+  border-color: $primary;
+  background: rgba($primary, 0.06);
+}
+
+.link-candidate-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  min-width: 0;
+}
+
+.link-candidate-title {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: $text-primary;
+  overflow-wrap: anywhere;
+}
+
+.link-candidate-meta {
+  font-size: 20rpx;
+  color: $text-secondary;
 }
 </style>
