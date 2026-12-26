@@ -279,7 +279,9 @@ test('host detail renders a role switcher that swaps sessions, CTA and active-ro
     assert.match(html, /Audience · Walk-in/);
     assert.match(html, /You have an active role in Participant|active role/i);
     assert.match(html, /Go to Participant/);
-    assert.match(html, /Register Now/);
+    assert.match(html, /Walk-in Check-In/);
+    assert.match(html, /No advance registration needed/i);
+    assert.doesNotMatch(html, /Register Now/);
     assert.match(html, />1 Session</);
     assert.doesNotMatch(html, /Lab 1/);
 
@@ -332,6 +334,32 @@ test('detail shows inline CANCELLED_FROM_EVENT and ALREADY_IN_OTHER_ROLE notices
     html = await renderDetailHarness(conflict.h);
     assert.match(html, /Participant/);
     assert.match(html, /Go to Participant/);
+});
+
+test('walk-in roles show check-in guidance instead of a misleading registration-closed action', async () => {
+    const walkIn = audienceDetail({
+        id: 2,
+        registration_status: registrationStatus({
+            user_state: 'NOT_REGISTERED',
+            activity_state: 'REGISTRATION_CLOSED',
+            actions: {
+                can_register: false,
+                can_apply: false,
+                can_withdraw: false,
+                can_join_waitlist: false,
+                can_leave_waitlist: false,
+            },
+            other_active_role: null,
+        }),
+    });
+    const { h } = mountDetail({ first: walkIn, byId: { 1: hostDetail(), 2: walkIn } });
+    await h.fire('onLoad', { id: '2' });
+    await flush();
+    const html = await renderDetailHarness(h);
+    assert.match(html, /Walk-in Check-In/);
+    assert.match(html, /No registration needed/i);
+    assert.match(html, /No advance registration needed/i);
+    assert.doesNotMatch(html, />Registration Closed</);
 });
 
 test('student progress history maps and displays the role_label pill alongside the activity title', async () => {
