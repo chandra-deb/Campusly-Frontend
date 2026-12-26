@@ -108,6 +108,9 @@ const sharedEventHeader = computed(() => {
 const isTeamRole = computed(() =>
   activeRole.value?.registration_mode === 'TEAM' || detail.value?.registration_mode === 'TEAM',
 );
+const isWalkInRole = computed(() =>
+  activeRole.value?.entry_mode === 'WALK_IN' || detail.value?.entry_mode === 'WALK_IN',
+);
 const teamCapacityLimit = computed(() =>
   detail.value?.max_teams ?? activeRole.value?.max_teams ?? null,
 );
@@ -368,6 +371,22 @@ const ctaConfig = computed<CtaConfig>(() => {
     };
   }
 
+  if (isWalkInRole.value && registrationStatus.value.user_state === 'NOT_REGISTERED') {
+    return {
+      text: 'Walk-in Check-In',
+      icon: 'info-circle',
+      tone: 'blue',
+      action: 'none',
+      disabled: true,
+      info: {
+        tone: 'blue',
+        icon: 'info-circle',
+        line1: 'No advance registration needed',
+        line2: 'Check in at the attendance window during the session.',
+      },
+    };
+  }
+
   if (isBeforeRegistrationOpen.value && !canApply.value) {
     return {
       text: 'Registration Opens Soon',
@@ -595,6 +614,14 @@ const statusCard = computed(() => {
 
   const userState: UserRegistrationState = status.user_state;
   const activityState: ActivityRegistrationState = status.activity_state;
+
+  if (isWalkInRole.value && userState === 'NOT_REGISTERED') {
+    return {
+      title: 'Walk-in Check-In',
+      message: 'No registration needed. Check in at the attendance window during the session.',
+      tone: 'info',
+    };
+  }
 
   if (userState === 'REGISTERED' && activityState === 'ACTIVITY_ENDED') {
     return {
