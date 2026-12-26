@@ -99,16 +99,12 @@ const activeRoleMode = computed(() => {
   if (detail.value?.registration_mode === 'TEAM') return 'Team';
   return 'Individual';
 });
-const showActiveRoleBadge = computed(() =>
-  hasActiveRole.value && (
-    Boolean(detail.value?.role_label?.trim()) ||
-    isMultiRoleEvent.value ||
-    detail.value?.parent_activity_id != null
-  ),
-);
-const activeRoleBadgeText = computed(() =>
-  showActiveRoleBadge.value ? `${activeRoleLabel.value || 'Participant'} · ${activeRoleMode.value}` : '',
-);
+const roleChoiceSubtext = computed(() => {
+  if (hasActiveRole.value) return '';
+  const total = clusterRoles.value.length;
+  const hasWalkIn = clusterRoles.value.some((role) => role.entry_mode === 'WALK_IN');
+  return `${total} role${total === 1 ? '' : 's'} available${hasWalkIn ? ' · Walk-in available' : ''}`;
+});
 const hasInviteToken = computed(() =>
   hasActiveRole.value &&
   Boolean(inviteToken.value) &&
@@ -156,36 +152,12 @@ const inferredActiveRoleId = computed<number | null>(() => {
   if (ACTIVE_ROLE_USER_STATES.has(status.user_state)) return detail.value?.id ?? null;
   return null;
 });
-const rolePickerSelectedRole = computed<RelatedRoleSummary | null>(() =>
-  clusterRoles.value.find((role) => role.id === rolePickerSelectedId.value) ?? null,
-);
-const rolePickerConfirmText = computed(() => {
-  const role = rolePickerSelectedRole.value;
-  if (!role) return 'Select a role above to see how to continue.';
-  if (role.id === inferredActiveRoleId.value) {
-    return 'You already have an active participation in this role. Open it to view or manage your status.';
-  }
-  if (role.entry_mode === 'WALK_IN') {
-    return 'Walk-in check-in: no advance registration needed. You will check in at the Host attendance window during the session.';
-  }
-  if (role.requires_approval) {
-    return 'This role requires an application and organizer approval.';
-  }
-  if (role.max_participants && role.current_participants >= role.max_participants) {
-    return 'This role is currently full. A waitlist may still be available.';
-  }
-  return 'Continue to see seats, schedule, and registration options for this role.';
+const otherActiveRole = computed<OtherActiveRoleInfo | null>(() => {
+  const role = errorOtherActiveRole.value ?? registrationStatus.value?.other_active_role ?? null;
+  if (!role) return null;
+  if (detail.value && role.activity_id === detail.value.id) return null;
+  return role;
 });
-const rolePickerConfirmLabel = computed(() => {
-  const role = rolePickerSelectedRole.value;
-  if (!role) return 'Select a Role';
-  if (role.id === inferredActiveRoleId.value) return `Open ${role.role_label}`;
-  if (role.entry_mode === 'WALK_IN') return 'View Walk-in Details';
-  return `Continue with ${role.role_label}`;
-});
-const otherActiveRole = computed<OtherActiveRoleInfo | null>(() =>
-  errorOtherActiveRole.value ?? registrationStatus.value?.other_active_role ?? null,
-);
 const showCancelledFromEventNotice = computed(() => cancelledFromEvent.value);
 
 const isRegistrationOpen = computed(() =>
@@ -827,6 +799,7 @@ const showStatusCard = computed(
   () =>
     hasActiveRole.value &&
     isActivityActive.value &&
+    !isWalkInCheckInState.value &&
     !blockReason.value &&
     statusCard.value.title !== 'Not Available',
 );
@@ -868,16 +841,43 @@ async function loadActivityDetail(targetId: number, options?: { silent?: boolean
   }
 
   try {
-    const nextDetail = await getActivityDetailForStudent(targetId);
-    detail.value = nextDetail;
+    let nextDetail = await getActivityDetailForStudent(targetId);
+    let nextSelectedRoleId: number | null;
     const roles = resolveClusterRoles(nextDetail);
     if (initial) {
-      selectedRoleId.value = roles.length > 1 && nextDetail.parent_activity_id == null
-        ? null
-        : nextDetail.id;
+      if (nextDetail.parent_activity_id != null) {
+        nextSelectedRoleId = nextDetail.id;
+      } else if (roles.length > 1) {
+        const status = nextDetail.registration_status;
+        const activeSiblingId = status?.other_active_role?.activity_id;
+        if (activeSiblingId && activeSiblingId !== nextDetail.id) {
+          try {
+            const siblingDetail = await getActivityDetailForStudent(activeSiblingId);
+            if (resolveClusterRoles(siblingDetail).length > 1) {
+              nextDetail = siblingDetail;
+              nextSelectedRoleId = siblingDetail.id;
+              activityId.value = siblingDetail.id;
+            } else {
+              nextSelectedRoleId = null;
+            }
+          } catch {
+            nextSelectedRoleId = null;
+          }
+        } else if (status && ACTIVE_ROLE_USER_STATES.has(status.user_state)) {
+          nextSelectedRoleId = nextDetail.id;
+        } else {
+          nextSelectedRoleId = null;
+        }
+      } else {
+        nextSelectedRoleId = nextDetail.id;
+      }
     } else if (selectedRoleId.value !== null) {
-      selectedRoleId.value = nextDetail.id;
+      nextSelectedRoleId = nextDetail.id;
+    } else {
+      nextSelectedRoleId = null;
     }
+    detail.value = nextDetail;
+    selectedRoleId.value = nextSelectedRoleId;
     errorOtherActiveRole.value = null;
     cancelledFromEvent.value = false;
     roleSwitchError.value = '';
@@ -909,10 +909,15 @@ function openRolePicker() {
   showRolePicker.value = true;
 }
 
-function chooseRole(role: RelatedRoleSummary) {
-  if (role.status === 'DRAFT') return;
+async function chooseRole(role: RelatedRoleSummary) {
+  if (role.status === 'DRAFT' || isRoleSwitching.value) return;
   rolePickerSelectedId.value = role.id;
   roleSwitchError.value = '';
+  const selected = await selectRole(role.id);
+  rolePickerSelectedId.value = null;
+  if (selected) {
+    showRolePicker.value = false;
+  }
 }
 
 async function selectRole(target: number | RelatedRoleSummary): Promise<boolean> {
@@ -948,15 +953,6 @@ async function selectRole(target: number | RelatedRoleSummary): Promise<boolean>
     return false;
   } finally {
     isRoleSwitching.value = false;
-  }
-}
-
-async function confirmRoleSelection() {
-  if (!rolePickerSelectedId.value || isRoleSwitching.value) return;
-  const selected = await selectRole(rolePickerSelectedId.value);
-  if (selected) {
-    showRolePicker.value = false;
-    rolePickerSelectedId.value = null;
   }
 }
 
@@ -1782,7 +1778,6 @@ onLoad((query = {}) => {
         <view class="hero-row">
           <view class="hero-badges">
             <view class="hero-badge">{{ formatTypeLabel(detail.type) }}</view>
-            <view v-if="showActiveRoleBadge" class="hero-badge hero-badge-role">{{ activeRoleBadgeText }}</view>
             <view v-if="detail.status !== 'PUBLISHED'" class="hero-badge hero-badge-status">{{ formatStatusLabel(detail.status) }}</view>
           </view>
           <view class="hero-actions">
@@ -1799,22 +1794,10 @@ onLoad((query = {}) => {
         <text class="hero-title">{{ sharedEventHeader.title }}</text>
       </view>
 
-      <view v-if="!hasActiveRole" class="section-card event-roles-hint">
-        <view class="event-roles-hint-icon">
-          <up-icon name="grid" size="20" color="#E63946"></up-icon>
-        </view>
-        <view class="event-roles-hint-copy">
-          <text class="event-roles-hint-title">Multiple roles available</text>
-          <text class="event-roles-hint-text">This event has {{ clusterRoles.length }} roles. Tap Choose Role below to compare modes, seats, and schedules, then confirm your role.</text>
-        </view>
-      </view>
-
-      <view v-if="isMultiRoleEvent && hasActiveRole" class="section-card selected-role-bar">
-        <view class="selected-role-copy">
-          <text class="selected-role-caption">Selected role</text>
-          <text class="selected-role-name">{{ activeRoleLabel }} · {{ activeRoleMode }}</text>
-        </view>
-        <button class="selected-role-change" @click="openRolePicker">Change role</button>
+      <view v-if="isMultiRoleEvent && hasActiveRole" class="role-chip-row">
+        <text class="role-chip-caption">Role:</text>
+        <text class="role-chip-name">{{ activeRoleLabel }} · {{ activeRoleMode }}</text>
+        <button class="role-chip-change" aria-label="Change role" @click="openRolePicker">Change</button>
       </view>
 
       <view v-if="otherActiveRole" class="section-card role-notice role-notice-info" role="status">
@@ -1955,6 +1938,27 @@ onLoad((query = {}) => {
         <text class="blocked-help">Contact the organization's president if you think this is a mistake.</text>
       </view>
 
+      <view v-if="hasActiveRole && isWalkInCheckInState && isActivityActive" class="section-card walk-in-card">
+        <view class="section-head">
+          <text class="section-title">Walk-in Check-In</text>
+        </view>
+        <view class="walk-in-info">
+          <view class="walk-in-info-icon">
+            <up-icon name="info-circle" size="20" color="#2196F3"></up-icon>
+          </view>
+          <view class="walk-in-info-copy">
+            <text class="walk-in-info-title">No advance registration needed</text>
+            <text class="walk-in-info-text">At an eligible session, scan the volunteer's QR code to check in.</text>
+          </view>
+        </view>
+        <view v-if="nextSession" class="walk-in-session-box">
+          <text class="walk-in-session-label">Next eligible session</text>
+          <text class="walk-in-session-date">{{ formatDateShort(nextSession.start_time) }} · {{ formatTimeOnly(nextSession.start_time) }} - {{ formatTimeOnly(nextSession.end_time) }}</text>
+          <text class="walk-in-session-location">{{ nextSession.location || 'Location TBD' }}</text>
+        </view>
+        <text v-else class="walk-in-info-text">Check the session schedule for check-in times.</text>
+      </view>
+
       <view v-if="showStatusCard" class="section-card">
         <view class="section-head">
           <text class="section-title">Registration Status</text>
@@ -2036,11 +2040,12 @@ onLoad((query = {}) => {
         <up-icon name="arrow-right" size="20" color="#94a3b8"></up-icon>
       </view>
 
-      <view v-if="hasActiveRole && sortedSessions.length" class="section-card">
+      <view v-if="sortedSessions.length" class="section-card">
         <view class="section-head section-head-sessions">
-          <text class="section-title">Sessions</text>
+          <text class="section-title">{{ hasActiveRole ? 'Sessions' : 'Event Schedule' }}</text>
           <text class="session-count">{{ sortedSessions.length }} {{ sortedSessions.length === 1 ? 'Session' : 'Sessions' }}</text>
         </view>
+        <text v-if="!hasActiveRole" class="session-eligibility-hint">Choose a role to see its eligible sessions.</text>
         <view class="timeline-list">
           <view v-for="(session, index) in sortedSessions" :key="session.id" class="timeline-item">
             <view class="timeline-rail">
@@ -2079,20 +2084,20 @@ onLoad((query = {}) => {
         <view class="role-picker-head">
           <view class="role-picker-heading">
             <text class="role-picker-title">Choose Your Role</text>
-            <text class="role-picker-subtitle">{{ sharedEventHeader.title }} · One active role per event</text>
+            <text class="role-picker-subtitle">Choose a role to view details — selecting does not register you yet.</text>
           </view>
-          <up-icon name="close" size="20" color="#909193" @click="showRolePicker = false" />
+          <button class="role-picker-close" aria-label="Close role picker" @click="showRolePicker = false">
+            <up-icon name="close" size="20" color="#909193" />
+          </button>
         </view>
-        <view class="role-picker-list" role="radiogroup" aria-label="Event roles">
+        <view class="role-picker-list" role="group" aria-label="Event roles">
             <button
               v-for="role in clusterRoles"
               :key="role.id"
               class="role-picker-card"
-              :class="{ selected: rolePickerSelectedId === role.id, disabled: role.status === 'DRAFT' }"
-              role="radio"
-              :aria-checked="rolePickerSelectedId === role.id"
-              :aria-label="`${role.role_label} role`"
-              :disabled="role.status === 'DRAFT'"
+              :class="{ selected: rolePickerSelectedId === role.id, disabled: role.status === 'DRAFT' || isRoleSwitching }"
+              :aria-label="`View ${role.role_label} role details`"
+              :disabled="role.status === 'DRAFT' || isRoleSwitching"
               @click="chooseRole(role)"
             >
               <view class="role-picker-card-head">
@@ -2101,9 +2106,7 @@ onLoad((query = {}) => {
                   <text v-if="role.id === inferredActiveRoleId" class="role-picker-badge active-badge">Your active role</text>
                   <text v-if="role.id === selectedRoleId" class="role-picker-badge current-badge">Current</text>
                 </view>
-                <view class="role-picker-radio" :class="{ checked: rolePickerSelectedId === role.id }">
-                  <text v-if="rolePickerSelectedId === role.id">✓</text>
-                </view>
+                <up-icon name="arrow-right" size="16" color="#94a3b8" />
               </view>
               <view class="role-picker-meta-row">
                 <text class="role-picker-mode">{{ roleModeLabel(role) }}</text>
@@ -2111,27 +2114,18 @@ onLoad((query = {}) => {
                 <text class="role-picker-sessions">{{ roleEligibleSessionsLabel(role, detail?.sessions.length) }}</text>
               </view>
               <text v-if="role.id === inferredActiveRoleId" class="role-picker-note role-picker-active-note">Your active role · open to view or manage it.</text>
-              <text v-else-if="role.entry_mode === 'WALK_IN'" class="role-picker-note">Walk-in · no advance registration needed; check in at the attendance window.</text>
+              <text v-else-if="role.entry_mode === 'WALK_IN'" class="role-picker-note">Walk-in · No registration needed · Check in with volunteer QR</text>
               <text v-else-if="role.requires_approval" class="role-picker-note">Requires application approval.</text>
               <text v-else-if="role.has_waitlist" class="role-picker-note">Waitlist available when full.</text>
             </button>
         </view>
-        <view v-if="rolePickerSelectedRole" class="role-picker-confirm-box">
-          <text class="role-picker-confirm-title">Selected: {{ rolePickerSelectedRole.role_label }}</text>
-          <text class="role-picker-confirm-text">{{ rolePickerConfirmText }}</text>
-        </view>
         <view v-if="roleSwitchError" class="role-switch-error role-picker-error">{{ roleSwitchError }}</view>
-        <view class="role-picker-actions">
-          <up-button :plain="true" :disabled="isRoleSwitching" @click="showRolePicker = false">Cancel</up-button>
-          <up-button type="primary" :disabled="!rolePickerSelectedRole || isRoleSwitching" :loading="isRoleSwitching" @click="confirmRoleSelection">
-            {{ rolePickerConfirmLabel }}
-          </up-button>
-        </view>
       </view>
     </up-popup>
 
     <view v-if="!isLoading && detail && showStickyCta" class="cta-sticky-wrap">
       <view class="cta-panel">
+        <text v-if="!hasActiveRole && roleChoiceSubtext" class="cta-choice-subtext">{{ roleChoiceSubtext }}</text>
         <view v-if="ctaConfig.info" class="cta-info" :class="`cta-info-${ctaConfig.info.tone}`">
           <up-icon :name="ctaConfig.info.icon" size="18" color="#ffffff" />
           <view class="cta-info-copy">
@@ -2274,100 +2268,50 @@ onLoad((query = {}) => {
   border-color: rgba(255, 196, 150, 0.6);
 }
 
-.hero-badge-role {
-  background: rgba(255, 255, 255, 0.22);
-}
-
-.event-roles-hint {
+.role-chip-row {
+  align-self: flex-start;
+  max-width: 100%;
+  box-sizing: border-box;
   display: flex;
-  align-items: flex-start;
-  gap: 16rpx;
-  border: 1px solid rgba($primary, 0.18);
-  background: linear-gradient(160deg, rgba($primary, 0.05) 0%, $surface 100%);
-}
-
-.event-roles-hint-icon {
-  width: 58rpx;
-  height: 58rpx;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: rgba($primary, 0.1);
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
+  gap: 8rpx;
+  padding: 10rpx 18rpx;
+  border-radius: 999rpx;
+  background: $surface;
+  box-shadow: $shadow-ambient;
 }
 
-.event-roles-hint-copy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6rpx;
-}
-
-.event-roles-hint-title {
+.role-chip-caption {
   font-family: $font-family;
-  font-size: 26rpx;
+  font-size: 20rpx;
   font-weight: 700;
-  color: $text-primary;
-}
-
-.event-roles-hint-text {
-  font-family: $font-family;
-  font-size: 22rpx;
-  line-height: 1.5;
-  color: $text-secondary;
-}
-
-.selected-role-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16rpx;
-  padding: 16rpx 20rpx;
-}
-
-.selected-role-copy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4rpx;
-}
-
-.selected-role-caption {
-  font-family: $font-family;
-  font-size: 19rpx;
-  font-weight: 700;
-  letter-spacing: 0.5rpx;
+  letter-spacing: 0.4rpx;
   text-transform: uppercase;
   color: $text-hint;
 }
 
-.selected-role-name {
+.role-chip-name {
   font-family: $font-family;
-  font-size: 26rpx;
+  font-size: 24rpx;
   font-weight: 700;
   color: $text-primary;
   overflow-wrap: anywhere;
 }
 
-.selected-role-change {
-  flex-shrink: 0;
-  margin: 0;
-  min-height: 60rpx;
-  padding: 0 22rpx;
-  border: 1px solid rgba($primary, 0.35);
-  border-radius: 999rpx;
-  background: $surface;
+.role-chip-change {
+  margin: 0 0 0 4rpx;
+  padding: 0 8rpx;
+  min-height: 0;
+  background: transparent;
   color: $primary;
   font-family: $font-family;
   font-size: 22rpx;
   font-weight: 700;
-  line-height: 60rpx;
+  line-height: 1.4;
 }
 
-.selected-role-change::after {
+.role-chip-change::after {
   border: 0;
 }
 
@@ -2411,6 +2355,23 @@ onLoad((query = {}) => {
   font-size: 21rpx;
   line-height: 1.35;
   color: $text-secondary;
+}
+
+.role-picker-close {
+  flex-shrink: 0;
+  width: 56rpx;
+  height: 56rpx;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.role-picker-close::after {
+  border: 0;
 }
 
 .role-picker-list {
@@ -2493,26 +2454,6 @@ onLoad((query = {}) => {
   color: $primary;
 }
 
-.role-picker-radio {
-  width: 38rpx;
-  height: 38rpx;
-  flex-shrink: 0;
-  border-radius: 50%;
-  border: 2rpx solid #cbd5e1;
-  background: #fff;
-  color: #fff;
-  font-size: 20rpx;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.role-picker-radio.checked {
-  border-color: $primary;
-  background: $primary;
-}
-
 .role-picker-meta-row {
   display: flex;
   flex-wrap: wrap;
@@ -2558,39 +2499,6 @@ onLoad((query = {}) => {
   font-weight: 600;
 }
 
-.role-picker-confirm-box {
-  padding: 16rpx 18rpx;
-  border-radius: 16rpx;
-  background: #f4f7fb;
-  display: flex;
-  flex-direction: column;
-  gap: 4rpx;
-}
-
-.role-picker-confirm-title {
-  font-family: $font-family;
-  font-size: 22rpx;
-  font-weight: 700;
-  color: #344054;
-}
-
-.role-picker-confirm-text {
-  font-family: $font-family;
-  font-size: 21rpx;
-  line-height: 1.45;
-  color: $text-secondary;
-}
-
-.role-picker-actions {
-  display: flex;
-  gap: 12rpx;
-}
-
-.role-picker-actions :deep(.u-button) {
-  flex: 1;
-  margin: 0;
-}
-
 .role-switch-error {
   font-family: $font-family;
   font-size: 22rpx;
@@ -2599,6 +2507,93 @@ onLoad((query = {}) => {
 
 .role-picker-error {
   line-height: 1.45;
+}
+
+.walk-in-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.walk-in-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 16rpx;
+  background: #eff6ff;
+  border: 1px solid rgba($info, 0.22);
+}
+
+.walk-in-info-icon {
+  width: 44rpx;
+  height: 44rpx;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.walk-in-info-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.walk-in-info-title {
+  font-family: $font-family;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #1558a8;
+}
+
+.walk-in-info-text {
+  font-family: $font-family;
+  font-size: 22rpx;
+  line-height: 1.5;
+  color: $text-secondary;
+}
+
+.walk-in-session-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  padding: 16rpx 18rpx;
+  border-radius: 16rpx;
+  background: $surface-container-low;
+}
+
+.walk-in-session-label {
+  font-family: $font-family;
+  font-size: 19rpx;
+  font-weight: 700;
+  letter-spacing: 0.4rpx;
+  text-transform: uppercase;
+  color: $text-hint;
+}
+
+.walk-in-session-date {
+  font-family: $font-family;
+  font-size: 24rpx;
+  font-weight: 700;
+  color: $text-primary;
+}
+
+.walk-in-session-location {
+  font-family: $font-family;
+  font-size: 22rpx;
+  color: $text-secondary;
+}
+
+.session-eligibility-hint {
+  display: block;
+  margin-bottom: 12rpx;
+  font-family: $font-family;
+  font-size: 21rpx;
+  line-height: 1.45;
+  color: $text-secondary;
 }
 
 .role-notice {
@@ -3166,6 +3161,16 @@ onLoad((query = {}) => {
   border-radius: $radius-md;
   padding: $spacing-sm;
   box-shadow: $shadow-elevated;
+}
+
+.cta-choice-subtext {
+  display: block;
+  margin: 0 0 12rpx;
+  text-align: center;
+  font-family: $font-family;
+  font-size: 21rpx;
+  line-height: 1.4;
+  color: $text-secondary;
 }
 
 .cta-info {
