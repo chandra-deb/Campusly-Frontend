@@ -145,12 +145,25 @@ const personalStarterChips = computed<string[]>(() => {
   const organizations = Array.isArray(dm.organizations) ? dm.organizations : [];
   if (organizations.length === 0) return [];
   const powers = new Set<string>();
+  let canManageMembers = false;
   for (const org of organizations) {
     for (const power of Array.isArray(org.powers) ? org.powers : []) {
       if (typeof power === 'string' && power) powers.add(power);
     }
+    if (org.canManageMembers === true || org.can_manage_members === true) {
+      canManageMembers = true;
+    }
   }
   const chips: string[] = [];
+  if (powers.has('group_notice.send')) {
+    chips.push('Publish a group notice');
+  }
+  if (powers.has('group_assistant.manage')) {
+    chips.push('Check open group questions & conflicts');
+  }
+  if (canManageMembers) {
+    chips.push('Show my org team & powers');
+  }
   if (powers.has('activity.create')) {
     chips.push('Create a workshop', 'Clone a past activity');
   }

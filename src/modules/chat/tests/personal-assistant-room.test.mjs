@@ -824,19 +824,39 @@ test('Personal Assistant starter chips are power-aware and capped at four', asyn
         },
         {
             name: 'fallback read-only',
-            powers: ['activity.read_internal', 'registration.read', 'group_assistant.manage', 'personal_assistant.use'],
+            powers: ['activity.read_internal', 'registration.read', 'personal_assistant.use'],
             expected: ['Show our upcoming activities', "Check this week's schedule"],
         },
         {
+            name: 'group assistant',
+            powers: ['activity.read_internal', 'group_assistant.manage', 'personal_assistant.use'],
+            expected: ['Check open group questions & conflicts'],
+        },
+        {
+            name: 'notice and org team manager',
+            powers: ['activity.read_internal', 'group_notice.send', 'personal_assistant.use'],
+            canManageMembers: true,
+            expected: ['Publish a group notice', 'Show my org team & powers'],
+        },
+        {
             name: 'president capped at four',
-            powers: ['activity.create', 'activity.edit', 'activity.publish', 'activity.read_internal', 'attendance.manage', 'attendance.read_stats', 'group_assistant.manage', 'personal_assistant.use', 'registration.read', 'registration.review', 'volunteer.manage'],
-            expected: ['Create a workshop', 'Clone a past activity', "Today's attendance report", 'Open a check-in window'],
+            powers: ['activity.create', 'activity.edit', 'activity.publish', 'activity.read_internal', 'attendance.manage', 'attendance.read_stats', 'group_assistant.manage', 'group_notice.send', 'personal_assistant.use', 'registration.read', 'registration.review', 'volunteer.manage'],
+            canManageMembers: true,
+            expected: ['Publish a group notice', 'Check open group questions & conflicts', 'Show my org team & powers', 'Create a workshop'],
         },
     ];
     for (const testCase of cases) {
         const { repo } = createFakeRepo();
         attachPersonalDm(repo, [
-            { orgId: 12, name: 'CESS', role: 'MEMBER', isActing: false, displayTitle: 'Role', powers: testCase.powers },
+            {
+                orgId: 12,
+                name: 'CESS',
+                role: 'MEMBER',
+                isActing: false,
+                displayTitle: 'Role',
+                powers: testCase.powers,
+                ...(testCase.canManageMembers ? { canManageMembers: true } : {}),
+            },
         ]);
         const { h, s, scope } = setupRoom(repo);
         try {

@@ -92,6 +92,7 @@ import type {
     LeaderNotification,
     MemberRole,
     OpenQuestion,
+    OrgNoticeMeta,
     PersonalAssistantDmInfo,
     PersonalAssistantMessage,
     PersonalReportMetric,
@@ -614,7 +615,7 @@ export function parsePersonalAssistantMetadata(
                 ? record.revision
                 : 0;
         if (!proposalId || revision <= 0) return undefined;
-        return {
+        const proposal: Extract<PersonalAssistantMessage, { kind: 'proposal' }> = {
             kind: 'proposal',
             headline,
             body,
@@ -625,6 +626,13 @@ export function parsePersonalAssistantMetadata(
             summary: typeof record.summary === 'string' ? record.summary.trim() : '',
             suggestions,
         };
+        if (record.origin === 'member_request' || record.origin === 'self') {
+            proposal.origin = record.origin;
+        }
+        if (typeof record.requestedByName === 'string' && record.requestedByName.trim()) {
+            proposal.requestedByName = record.requestedByName.trim();
+        }
+        return proposal;
     }
 
     if (kind === 'report') {
@@ -670,6 +678,33 @@ export function parsePersonalAssistantMetadata(
     return reply;
 }
 
+export function parseOrgNoticeMetadata(metadata: unknown): OrgNoticeMeta | undefined {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+        return undefined;
+    }
+    const record = metadata as Record<string, unknown>;
+    if (record.kind !== 'org_notice') return undefined;
+    const orgId = record.orgId;
+    if (
+        typeof orgId !== 'number' ||
+        !Number.isFinite(orgId) ||
+        !Number.isInteger(orgId) ||
+        orgId <= 0
+    ) {
+        return undefined;
+    }
+    const orgName = typeof record.orgName === 'string' ? record.orgName.trim() : '';
+    if (!orgName) return undefined;
+    const notice: OrgNoticeMeta = { orgId, orgName };
+    if (typeof record.title === 'string' && record.title.trim()) {
+        notice.title = record.title.trim();
+    }
+    if (typeof record.proposalId === 'string' && record.proposalId.trim()) {
+        notice.proposalId = record.proposalId.trim();
+    }
+    return notice;
+}
+
 export function mapPersonalDmResponse(raw: PersonalDmResponse): PersonalAssistantDmInfo {
     const organizations = Array.isArray(raw.organizations) ? raw.organizations : [];
     return {
@@ -678,14 +713,25 @@ export function mapPersonalDmResponse(raw: PersonalDmResponse): PersonalAssistan
         agentSub: raw.agent_sub ?? null,
         assistantName: raw.assistant_name ?? null,
         defaultTimezone: raw.default_timezone || 'Asia/Shanghai',
-        organizations: organizations.map((org) => ({
-            orgId: org.org_id,
-            name: org.name,
-            role: org.role,
-            isActing: org.is_acting === true,
-            displayTitle: org.display_title ?? null,
-            powers: Array.isArray(org.powers) ? org.powers : [],
-        })),
+        organizations: organizations.map((org) => {
+            const mapped: PersonalAssistantDmInfo['organizations'][number] = {
+                orgId: org.org_id,
+                name: org.name,
+                role: org.role,
+                isActing: org.is_acting === true,
+                displayTitle: org.display_title ?? null,
+                powers: Array.isArray(org.powers) ? org.powers : [],
+            };
+            if (typeof org.can_manage_members === 'boolean') {
+                mapped.can_manage_members = org.can_manage_members;
+                mapped.canManageMembers = org.can_manage_members;
+            }
+            if (typeof org.can_manage_acting_presidents === 'boolean') {
+                mapped.can_manage_acting_presidents = org.can_manage_acting_presidents;
+                mapped.canManageActingPresidents = org.can_manage_acting_presidents;
+            }
+            return mapped;
+        }),
     };
 }
 
@@ -1866,6 +1912,8 @@ export class ApiChatRepository implements ChatRepository {
             kind === 'agent' && personalAssistant === undefined
                 ? parseAssistantMetadata(message.metadata, message.text)
                 : undefined;
+        const orgNotice =
+            kind === 'human' ? parseOrgNoticeMetadata(message.metadata) : undefined;
 
         return {
             id: message.id,
@@ -1881,6 +1929,7 @@ export class ApiChatRepository implements ChatRepository {
             mentions,
             ...(assistant !== undefined ? { assistant } : {}),
             ...(personalAssistant !== undefined ? { personalAssistant } : {}),
+            ...(orgNotice !== undefined ? { orgNotice } : {}),
         };
     }
 

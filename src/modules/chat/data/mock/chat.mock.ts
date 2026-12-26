@@ -84,6 +84,14 @@ import {
 import { formatShortDate } from '../../utils/chat-time';
 import { extractMentions } from '../../utils/chat-text';
 import {
+    buildGroupNoticePartialPendingProposal,
+    buildGroupNoticeProposal,
+    buildInboundMemberRequestFromSubmit,
+    buildMemberSubmitPresidentRequestProposal,
+    buildV3M2EscalationsReport,
+    buildV3M2ExecutionResult,
+} from './v3-m2-fixtures';
+import {
     CHAT_DATA_STORAGE_KEY,
     CHAT_ROLE_META,
     CHAT_ROLE_STORAGE_KEY,
@@ -184,6 +192,8 @@ function buildPersonalExecutionResult(
 ) {
     const firstAction = (proposal.actions[0] ?? {}) as Record<string, unknown>;
     const actionType = typeof firstAction.type === 'string' ? firstAction.type : '';
+    const v3Result = buildV3M2ExecutionResult(proposal, variant);
+    if (v3Result) return v3Result;
     if (actionType === 'create_activity_bundle') {
         const title =
             typeof firstAction.title === 'string' && firstAction.title.trim()
@@ -245,6 +255,20 @@ function buildPersonalExecutionResult(
             summary: `Extended the attendance window by ${minutes} minutes.`,
             activity_id: activityId,
             activity_status: 'ACTIVE',
+            created_session_ids: [],
+            created_window_ids: [],
+            assigned_volunteer_student_ids: [],
+            group_conversation_id: null,
+        };
+    }
+    if (actionType === 'publish_activity') {
+        const activityId =
+            typeof firstAction.activity_id === 'number' ? firstAction.activity_id : 104;
+        const title = proposal.title.replace(/^Publish\s+/i, '').trim() || 'activity';
+        return {
+            summary: `Published ${title}.`,
+            activity_id: activityId,
+            activity_status: 'PUBLISHED',
             created_session_ids: [],
             created_window_ids: [],
             assigned_volunteer_student_ids: [],
@@ -397,10 +421,11 @@ export class MockChatRepository implements ChatRepository {
         return `${prefix}-${this.now().getTime()}-${this.messageCounter}`;
     }
 
-    /** Monotonic timestamp inside the Personal Assistant DM, even with a fixed test clock. */
-    private nextPersonalMessageTimestamp(): string {
+    /** Monotonic timestamp inside a Personal Assistant DM, even with a fixed test clock. */
+    private nextPersonalMessageTimestamp(
+        conversationId = this.personalConversationId(),
+    ): string {
         const base = this.now().getTime();
-        const conversationId = this.personalConversationId();
         let latest = base - 1;
         for (let i = 0; i < this.state.messages.length; i += 1) {
             const message = this.state.messages[i];
@@ -1885,6 +1910,10 @@ export class MockChatRepository implements ChatRepository {
                 isActing: org.isActing,
                 displayTitle: org.displayTitle,
                 powers: org.powers,
+                can_manage_members: org.canManageMembers,
+                can_manage_acting_presidents: org.canManageActingPresidents,
+                canManageMembers: org.canManageMembers,
+                canManageActingPresidents: org.canManageActingPresidents,
             })),
         };
     }
@@ -2022,6 +2051,10 @@ export class MockChatRepository implements ChatRepository {
         if (this.state.personalAssistant.activeProposalId === proposal.proposal_id) {
             this.state.personalAssistant.activeProposalId = null;
         }
+        const firstApprovedAction = (proposal.actions[0] ?? {}) as Record<string, unknown>;
+        if (firstApprovedAction.type === 'submit_president_request') {
+            this.createInboundMemberRequest(proposal);
+        }
         const donePayload = personalAssistantProposalReply(proposal, variant);
         const doneMessage = this.pushPersonalAgentMessage(donePayload);
         this.save();
@@ -2043,17 +2076,21 @@ export class MockChatRepository implements ChatRepository {
     }
 
     private storePersonalProposal(proposal: ProposalDetailResponse): void {
-        const active = this.activePersonalProposal();
-        if (
-            active &&
-            active.status === 'pending_approval' &&
-            active.proposal_id !== proposal.proposal_id
-        ) {
-            active.status = 'superseded';
-            active.updated_at = this.now().toISOString();
+        const origin = proposal.origin ?? 'self';
+        if (origin === 'self') {
+            const active = this.activePersonalProposal();
+            if (
+                active &&
+                (active.origin ?? 'self') === 'self' &&
+                active.status === 'pending_approval' &&
+                active.proposal_id !== proposal.proposal_id
+            ) {
+                active.status = 'superseded';
+                active.updated_at = this.now().toISOString();
+            }
+            this.state.personalAssistant.activeProposalId = proposal.proposal_id;
         }
         this.state.proposals[proposal.proposal_id] = proposal;
-        this.state.personalAssistant.activeProposalId = proposal.proposal_id;
         this.save();
     }
 
@@ -2127,6 +2164,12 @@ export class MockChatRepository implements ChatRepository {
             proposalKind: proposal.kind,
             summary: options.summary ?? proposal.summary,
             suggestions: options.suggestions ?? [],
+            ...(proposal.origin === 'member_request'
+                ? { origin: 'member_request' as const }
+                : {}),
+            ...(proposal.origin === 'member_request' && proposal.requested_by_name
+                ? { requestedByName: proposal.requested_by_name }
+                : {}),
         };
         return this.pushPersonalAgentMessage(payload, options.createdAt);
     }
@@ -2241,6 +2284,183 @@ export class MockChatRepository implements ChatRepository {
         this.emitPersonalMessage(message);
     }
 
+    private viewerCanManageMembers(): boolean {
+        return mockPersonaOrganizations(this.getViewerRole()).some(
+            (org) => org.canManageMembers === true,
+        );
+    }
+
+    private pushProposalToConversation(
+        conversationId: string,
+        agentUserId: string,
+        proposal: ProposalDetailResponse,
+        body: string,
+    ): ChatMessage {
+        const payload: Extract<PersonalAssistantMessage, { kind: 'proposal' }> = {
+            kind: 'proposal',
+            headline: 'Review proposal',
+            body,
+            proposalId: proposal.proposal_id,
+            revision: proposal.revision,
+            proposalKind: proposal.kind,
+            summary: proposal.summary,
+            suggestions: [],
+            ...(proposal.origin === 'member_request'
+                ? { origin: 'member_request' as const }
+                : {}),
+            ...(proposal.origin === 'member_request' && proposal.requested_by_name
+                ? { requestedByName: proposal.requested_by_name }
+                : {}),
+        };
+        const message: ChatMessage = {
+            id: this.nextMessageId('pa'),
+            conversationId,
+            senderId: personalAssistantAgentIdForUser(agentUserId),
+            senderName: PERSONAL_ASSISTANT_AGENT_NAME,
+            senderKind: 'agent',
+            text: `Review proposal: ${payload.summary}`,
+            createdAt: this.nextPersonalMessageTimestamp(conversationId),
+            mentions: [],
+            personalAssistant: payload,
+        };
+        this.state.messages.push(message);
+        return message;
+    }
+
+    private emitSeededProposalCards(
+        entries: Array<{ id: string; body: string }>,
+    ): void {
+        const messages: ChatMessage[] = [];
+        for (const entry of entries) {
+            const proposal = this.state.proposals[entry.id];
+            if (!proposal) continue;
+            messages.push(
+                this.pushPersonalProposalMessage(proposal, proposal.revision, {
+                    body: entry.body,
+                }),
+            );
+        }
+        if (messages.length === 0) return;
+        this.save();
+        for (const message of messages) this.emitPersonalMessage(message);
+    }
+
+    private postGroupNoticeScenario(): void {
+        const proposal = buildGroupNoticeProposal(this.now());
+        this.publishPersonalProposal(
+            proposal,
+            'Ready to publish your venue update to 3 groups. Review the target groups and knowledge toggle before approving.',
+        );
+    }
+
+    private postGroupNoticePartialScenario(): void {
+        const proposal = buildGroupNoticePartialPendingProposal(this.now());
+        this.publishPersonalProposal(
+            proposal,
+            'Partial-delivery scenario: approving this notice will fail on the last target group.',
+        );
+    }
+
+    private postNoticeReceiptsScenario(): void {
+        this.emitSeededProposalCards([
+            {
+                id: 'mock-prop-notice-receipt-full',
+                body: 'Full delivery receipt: 3 of 3 groups received the notice.',
+            },
+            {
+                id: 'mock-prop-notice-receipt-partial',
+                body: 'Partial delivery receipt: 2 of 3 groups received the notice and 1 failed.',
+            },
+        ]);
+    }
+
+    private postGroupOpsScenario(includeKnowledgeOps = false): void {
+        const messages: ChatMessage[] = [
+            this.pushPersonalAgentMessage(buildV3M2EscalationsReport()),
+        ];
+        const ids = includeKnowledgeOps
+            ? [
+                  'mock-prop-escalation-dismiss-1',
+                  'mock-prop-knowledge-add-1',
+                  'mock-prop-knowledge-update-1',
+                  'mock-prop-knowledge-remove-1',
+              ]
+            : ['mock-prop-escalation-answer-1', 'mock-prop-conflict-resolve-1'];
+        for (const id of ids) {
+            const proposal = this.state.proposals[id];
+            if (!proposal) continue;
+            messages.push(
+                this.pushPersonalProposalMessage(proposal, proposal.revision, {
+                    body: `Ready to apply ${proposal.title}.`,
+                }),
+            );
+        }
+        this.save();
+        for (const message of messages) this.emitPersonalMessage(message);
+    }
+
+    private postOrgDelegationScenario(): void {
+        this.emitSeededProposalCards([
+            {
+                id: 'mock-prop-org-powers-1',
+                body: 'Review the power diff for Rahim Ahmed before granting Event Ops.',
+            },
+            {
+                id: 'mock-prop-org-acting-1',
+                body: 'High-risk change: assign Mei Zhang as acting president.',
+            },
+        ]);
+    }
+
+    private postMemberRequestScenario(): void {
+        this.emitSeededProposalCards([
+            {
+                id: 'mock-prop-member-req-publish-pending',
+                body: 'Rahim Ahmed asked you to approve publishing Photography Walk.',
+            },
+            {
+                id: 'mock-prop-member-req-leader-pending',
+                body: 'Rahim Ahmed asked for Messaging group leader access to Robotics Group.',
+            },
+            {
+                id: 'mock-prop-member-req-declined-1',
+                body: 'Previously declined member request from Rahim Ahmed.',
+            },
+        ]);
+    }
+
+    private postMemberRequestPublishScenario(executed = false): void {
+        if (executed) {
+            this.emitSeededProposalCards([
+                {
+                    id: 'mock-prop-member-request-sent-1',
+                    body: 'Request sent to the Organization President for approval.',
+                },
+            ]);
+            return;
+        }
+        const proposal = buildMemberSubmitPresidentRequestProposal(this.now());
+        this.publishPersonalProposal(
+            proposal,
+            'Ready to ask the Organization President to publish Photography Walk.',
+        );
+    }
+
+    private createInboundMemberRequest(source: ProposalDetailResponse): void {
+        const p2Id =
+            source.execution_result?.handed_off_proposal_id ||
+            `mock-prop-member-req-from-${source.proposal_id}`;
+        if (this.state.proposals[p2Id]) return;
+        const p2 = buildInboundMemberRequestFromSubmit(this.now(), source, p2Id);
+        this.state.proposals[p2.proposal_id] = p2;
+        this.pushProposalToConversation(
+            PERSONAL_ASSISTANT_CONVERSATION_ID,
+            'u-lin',
+            p2,
+            'Request from Rahim Ahmed — review and approve or decline.',
+        );
+    }
+
     private maybePersonalAssistantReply(message: ChatMessage): void {
         const text = message.text;
         if (!text.trim()) return;
@@ -2302,6 +2522,91 @@ export class MockChatRepository implements ChatRepository {
                 this.save();
                 this.emitPersonalMessage(message);
             }
+            return;
+        }
+        if (/\b(notice receipts?|delivery receipts?|partial delivery)\b/i.test(lower)) {
+            this.postNoticeReceiptsScenario();
+            return;
+        }
+        if (/\b(partial group notice|simulate partial notice)\b/i.test(lower)) {
+            if (!powers.has('group_notice.send')) {
+                this.replyPersonalPermissionNeeded(
+                    'Permission needed',
+                    'You do not have group_notice.send in this organization, so you can’t publish a group notice. Ask your organization President to update your access.',
+                    'Show our upcoming activities',
+                    'Show our upcoming activities',
+                );
+                return;
+            }
+            this.postGroupNoticePartialScenario();
+            return;
+        }
+        if (/\b(publish a group notice|group notice)\b/i.test(lower)) {
+            if (!powers.has('group_notice.send')) {
+                this.replyPersonalPermissionNeeded(
+                    'Permission needed',
+                    'You do not have group_notice.send in this organization, so you can’t publish a group notice. Ask your organization President to update your access.',
+                    'Show our upcoming activities',
+                    'Show our upcoming activities',
+                );
+                return;
+            }
+            this.postGroupNoticeScenario();
+            return;
+        }
+        if (
+            /\b(check open group questions|open group questions|group questions & conflicts|show escalations)\b/i.test(
+                lower,
+            )
+        ) {
+            if (!powers.has('group_assistant.manage')) {
+                this.replyPersonalPermissionNeeded(
+                    'Permission needed',
+                    'You do not have group_assistant.manage in this organization, so you can’t review group questions and conflicts.',
+                    'Show our upcoming activities',
+                    'Show our upcoming activities',
+                );
+                return;
+            }
+            this.postGroupOpsScenario();
+            return;
+        }
+        if (/\b(group knowledge ops|knowledge operations|show knowledge ops)\b/i.test(lower)) {
+            if (!powers.has('group_assistant.manage')) {
+                this.replyPersonalPermissionNeeded(
+                    'Permission needed',
+                    'You do not have group_assistant.manage in this organization, so you can’t manage group knowledge.',
+                    'Show our upcoming activities',
+                    'Show our upcoming activities',
+                );
+                return;
+            }
+            this.postGroupOpsScenario(true);
+            return;
+        }
+        if (/\b(show my org team|org team & powers|org delegation|acting president)\b/i.test(lower)) {
+            if (!this.viewerCanManageMembers()) {
+                this.replyPersonalPermissionNeeded(
+                    'Permission needed',
+                    'Only a Real Organization President or org-owning Admin can manage the organization team.',
+                    'Show our upcoming activities',
+                    'Show our upcoming activities',
+                );
+                return;
+            }
+            this.postOrgDelegationScenario();
+            return;
+        }
+        if (/\b(show member requests|inbound member requests|member requests)\b/i.test(lower)) {
+            this.postMemberRequestScenario();
+            return;
+        }
+        if (/\b(show sent request|sent request)\b/i.test(lower)) {
+            this.postMemberRequestPublishScenario(true);
+            return;
+        }
+        if (/\b(ask president|request publish|publish my photography walk)\b/i.test(lower)) {
+            this.postMemberRequestPublishScenario(false);
             return;
         }
         if (isPersonalAssistantCreatePrompt(text) && !powers.has('activity.create')) {

@@ -1,0 +1,400 @@
+import type {
+    GroupDeliveryErrorResponse,
+    GroupDeliveryItemResponse,
+    ProposalHydratedEscalationResponse,
+    ProposalHydratedGroupResponse,
+    ProposalHydratedKnowledgeResponse,
+    ProposalHydratedOrgMemberResponse,
+    ProposalHydratedPowerPresetResponse,
+} from '../models/chat.models';
+
+const FRIENDLY_POWER_LABELS: Record<string, string> = {
+    'activity.read_internal': 'View internal activities',
+    'activity.create': 'Create draft activities',
+    'activity.edit': 'Edit activities & sessions',
+    'activity.publish': 'Publish activities',
+    'attendance.read_stats': 'View attendance stats',
+    'attendance.manage': 'Manage attendance windows',
+    'volunteer.manage': 'Manage session volunteers',
+    'registration.read': 'View applications & roster',
+    'registration.review': 'Review applications',
+    'group_assistant.manage': 'Manage group assistant',
+    'group_notice.send': 'Publish group notices',
+    'personal_assistant.use': 'Use Personal Assistant',
+    'org.manage_members': 'Organization team management access',
+    'org.real_president': 'Real Organization President role',
+};
+
+/** Human-friendly power chip label; unknown IDs fall back to a readable form. */
+export function friendlyPowerLabel(power: string): string {
+    const trimmed = power.trim();
+    if (!trimmed) return '';
+    const known = FRIENDLY_POWER_LABELS[trimmed];
+    if (known) return known;
+    const words = trimmed.replace(/[._]/g, ' ').trim();
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) : trimmed;
+}
+
+/**
+ * Missing-power banners keep operational power IDs unchanged (matching V2)
+ * while translating Core's governance sentinels into plain English.
+ */
+export function missingPowerLabel(power: string): string {
+    if (power === 'org.manage_members') return 'Organization team management access';
+    if (power === 'org.real_president') return 'Real Organization President role';
+    return power;
+}
+
+function asString(value: unknown): string {
+    return typeof value === 'string' ? value.trim() : '';
+}
+
+function asPositiveInt(value: unknown): number | null {
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return value;
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+        const parsed = Number(value.trim());
+        return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+    }
+    return null;
+}
+
+function asStringList(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    const out: string[] = [];
+    for (let i = 0; i < value.length; i += 1) {
+        const item = value[i];
+        if (typeof item !== 'string') continue;
+        const trimmed = item.trim();
+        if (trimmed && !out.includes(trimmed)) out.push(trimmed);
+    }
+    return out;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+    return value && typeof value === 'object' && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : null;
+}
+
+export function parseHydratedGroups(raw: unknown): ProposalHydratedGroupResponse[] {
+    if (!Array.isArray(raw)) return [];
+    const out: ProposalHydratedGroupResponse[] = [];
+    for (let i = 0; i < raw.length; i += 1) {
+        const item = asRecord(raw[i]);
+        if (!item) continue;
+        const groupId = asString(item.group_id);
+        const conversationId = asString(item.conversation_id);
+        const name = asString(item.name);
+        if (!groupId && !conversationId) continue;
+        const activityId = asPositiveInt(item.activity_id);
+        const memberCount =
+            typeof item.member_count === 'number' &&
+            Number.isFinite(item.member_count) &&
+            item.member_count >= 0
+                ? item.member_count
+                : null;
+        out.push({
+            group_id: groupId,
+            conversation_id: conversationId,
+            name: name || 'Group',
+            activity_id: activityId,
+            assistant_enabled: item.assistant_enabled === true,
+            member_count: memberCount,
+        });
+    }
+    return out;
+}
+
+export function parseHydratedEscalations(raw: unknown): ProposalHydratedEscalationResponse[] {
+    if (!Array.isArray(raw)) return [];
+    const out: ProposalHydratedEscalationResponse[] = [];
+    for (let i = 0; i < raw.length; i += 1) {
+        const item = asRecord(raw[i]);
+        if (!item) continue;
+        const id = asPositiveInt(item.id);
+        if (id === null) continue;
+        out.push({
+            id,
+            group_id: asString(item.group_id),
+            conversation_id: asString(item.conversation_id),
+            kind: item.kind === 'conflict' ? 'conflict' : 'question',
+            topic: asString(item.topic),
+            summary: asString(item.summary),
+            message_seq: asPositiveInt(item.message_seq),
+        });
+    }
+    return out;
+}
+
+export function parseHydratedKnowledge(raw: unknown): ProposalHydratedKnowledgeResponse[] {
+    if (!Array.isArray(raw)) return [];
+    const out: ProposalHydratedKnowledgeResponse[] = [];
+    for (let i = 0; i < raw.length; i += 1) {
+        const item = asRecord(raw[i]);
+        if (!item) continue;
+        const id = asPositiveInt(item.id);
+        if (id === null) continue;
+        out.push({
+            id,
+            group_id: asString(item.group_id),
+            conversation_id: asString(item.conversation_id),
+            topic: asString(item.topic),
+            statement: asString(item.statement),
+        });
+    }
+    return out;
+}
+
+export function parseHydratedOrgMembers(raw: unknown): ProposalHydratedOrgMemberResponse[] {
+    if (!Array.isArray(raw)) return [];
+    const out: ProposalHydratedOrgMemberResponse[] = [];
+    for (let i = 0; i < raw.length; i += 1) {
+        const item = asRecord(raw[i]);
+        if (!item) continue;
+        const studentId = asPositiveInt(item.student_id);
+        if (studentId === null) continue;
+        const title = asString(item.display_title);
+        out.push({
+            student_id: studentId,
+            display_title: title || null,
+            is_acting_president: item.is_acting_president === true,
+            direct_powers: asStringList(item.direct_powers),
+            effective_powers: asStringList(item.effective_powers),
+        });
+    }
+    return out;
+}
+
+export function parseHydratedPresets(raw: unknown): ProposalHydratedPowerPresetResponse[] {
+    if (!Array.isArray(raw)) return [];
+    const out: ProposalHydratedPowerPresetResponse[] = [];
+    for (let i = 0; i < raw.length; i += 1) {
+        const item = asRecord(raw[i]);
+        if (!item) continue;
+        const id = asString(item.id);
+        if (!id) continue;
+        out.push({
+            id,
+            label: asString(item.label) || friendlyPowerLabel(id),
+            direct_powers: asStringList(item.direct_powers),
+            effective_powers: asStringList(item.effective_powers),
+        });
+    }
+    return out;
+}
+
+/** Parse an already-hydrated group lookup by either canonical ID. */
+export function findHydratedGroup(
+    groups: ProposalHydratedGroupResponse[],
+    id: string,
+): ProposalHydratedGroupResponse | null {
+    const trimmed = id.trim();
+    if (!trimmed) return null;
+    for (const group of groups) {
+        if (group.conversation_id === trimmed || group.group_id === trimmed) return group;
+    }
+    return null;
+}
+
+export function hydratedGroupNameFor(
+    groups: ProposalHydratedGroupResponse[],
+    id: string,
+): string {
+    const trimmed = id.trim();
+    if (!trimmed) return 'Group';
+    const group = findHydratedGroup(groups, trimmed);
+    if (group) return group.name;
+    const short = trimmed.length > 8 ? `${trimmed.slice(0, 8)}…` : trimmed;
+    return `Group ${short}`;
+}
+
+export type PowerDiffMode = 'replace' | 'add' | 'revoke';
+
+export interface PowerDiffBaseline {
+    directPowers: string[];
+    effectivePowers: string[];
+}
+
+export interface PowerDiffResult {
+    mode: PowerDiffMode;
+    modeLabel: string;
+    hasBaseline: boolean;
+    added: string[];
+    removed: string[];
+    /** Powers shown directly when no baseline member was hydrated. */
+    direct: string[];
+    presetLabel: string;
+    presetId: string;
+}
+
+export function normalizePowerMode(value: unknown): PowerDiffMode {
+    if (value === 'add' || value === 'revoke' || value === 'replace') return value;
+    return 'replace';
+}
+
+export function powerModeLabel(mode: PowerDiffMode): string {
+    if (mode === 'add') return 'Add powers';
+    if (mode === 'revoke') return 'Revoke powers';
+    return 'Replace powers';
+}
+
+/**
+ * Deterministic power diff for `update_org_member_powers`.
+ *
+ * - `replace` / `add` expand `preset_id` through hydrated presets (falling
+ *   back to raw explicit `powers`) and compare effective powers against the
+ *   member's hydrated baseline effective powers.
+ * - `revoke` lists the requested powers that the member currently holds.
+ * - Legacy payloads without a hydrated baseline display the target powers.
+ */
+export function computePowerDiff(input: {
+    mode?: unknown;
+    presetId?: unknown;
+    powers?: unknown;
+    presets: ProposalHydratedPowerPresetResponse[];
+    baseline?: PowerDiffBaseline | null;
+}): PowerDiffResult {
+    const mode = normalizePowerMode(input.mode);
+    const presetId = typeof input.presetId === 'string' ? input.presetId.trim() : '';
+    const explicitPowers = asStringList(input.powers);
+    const preset = presetId ? input.presets.find((item) => item.id === presetId) ?? null : null;
+
+    let targetDirect: string[];
+    let targetEffective: string[];
+    if (preset) {
+        targetDirect = [...preset.direct_powers];
+        targetEffective =
+            preset.effective_powers.length > 0
+                ? [...preset.effective_powers]
+                : [...preset.direct_powers];
+    } else if (explicitPowers.length > 0) {
+        targetDirect = [...explicitPowers];
+        targetEffective = [...explicitPowers];
+    } else {
+        targetDirect = [];
+        targetEffective = [];
+    }
+    const presetLabel = preset?.label ?? (presetId || '');
+
+    if (mode === 'revoke') {
+        const revokeTargets = explicitPowers.length > 0 ? explicitPowers : targetDirect;
+        if (!input.baseline) {
+            return {
+                mode,
+                modeLabel: powerModeLabel(mode),
+                hasBaseline: false,
+                added: [],
+                removed: [...revokeTargets],
+                direct: [...revokeTargets],
+                presetLabel,
+                presetId,
+            };
+        }
+        const baseDirect = input.baseline.directPowers;
+        const baseEffective =
+            input.baseline.effectivePowers.length > 0
+                ? input.baseline.effectivePowers
+                : input.baseline.directPowers;
+        const held = revokeTargets.filter(
+            (power) => baseDirect.includes(power) || baseEffective.includes(power),
+        );
+        return {
+            mode,
+            modeLabel: powerModeLabel(mode),
+            hasBaseline: true,
+            added: [],
+            removed: held.length > 0 ? held : [...revokeTargets],
+            direct: [],
+            presetLabel,
+            presetId,
+        };
+    }
+
+    const desired = targetEffective.length > 0 ? targetEffective : targetDirect;
+    if (!input.baseline) {
+        return {
+            mode,
+            modeLabel: powerModeLabel(mode),
+            hasBaseline: false,
+            added: mode === 'add' || mode === 'replace' ? [...desired] : [],
+            removed: [],
+            direct: [...desired],
+            presetLabel,
+            presetId,
+        };
+    }
+
+    const baseDirect = input.baseline.directPowers;
+    const baseEffective =
+        input.baseline.effectivePowers.length > 0
+            ? input.baseline.effectivePowers
+            : input.baseline.directPowers;
+    const baseHeld = baseEffective.length > 0 ? baseEffective : baseDirect;
+    const added = desired.filter((power) => !baseHeld.includes(power));
+    const removed =
+        mode === 'replace' ? baseHeld.filter((power) => !desired.includes(power)) : [];
+    return {
+        mode,
+        modeLabel: powerModeLabel(mode),
+        hasBaseline: true,
+        added,
+        removed,
+        direct: [],
+        presetLabel,
+        presetId,
+    };
+}
+
+export function parseDeliveredGroups(raw: unknown): GroupDeliveryItemResponse[] {
+    if (!Array.isArray(raw)) return [];
+    const out: GroupDeliveryItemResponse[] = [];
+    for (let i = 0; i < raw.length; i += 1) {
+        const item = asRecord(raw[i]);
+        if (!item) continue;
+        const groupId = asString(item.group_id);
+        const conversationId = asString(item.conversation_id);
+        const name = asString(item.name);
+        if (!name && !conversationId && !groupId) continue;
+        const messageId = asString(item.message_id);
+        const knowledgeError = asString(item.knowledge_error);
+        const knowledgeSaved =
+            item.knowledge_saved === true
+                ? true
+                : item.knowledge_saved === false
+                  ? false
+                  : null;
+        out.push({
+            group_id: groupId,
+            conversation_id: conversationId,
+            name: name || 'Group',
+            message_id: messageId || null,
+            seq: asPositiveInt(item.seq),
+            knowledge_saved: knowledgeSaved,
+            knowledge_item_id: asPositiveInt(item.knowledge_item_id),
+            knowledge_error: knowledgeError || null,
+        });
+    }
+    return out;
+}
+
+export function parseFailedGroups(raw: unknown): GroupDeliveryErrorResponse[] {
+    if (!Array.isArray(raw)) return [];
+    const out: GroupDeliveryErrorResponse[] = [];
+    for (let i = 0; i < raw.length; i += 1) {
+        const item = asRecord(raw[i]);
+        if (!item) continue;
+        const name = asString(item.name);
+        const error = asString(item.error);
+        const groupId = asString(item.group_id);
+        const conversationId = asString(item.conversation_id);
+        if (!name && !conversationId && !groupId) continue;
+        out.push({
+            group_id: groupId,
+            conversation_id: conversationId,
+            name: name || 'Group',
+            error_code: asString(item.error_code),
+            error: error || 'Delivery failed',
+        });
+    }
+    return out;
+}

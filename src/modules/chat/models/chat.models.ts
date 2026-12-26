@@ -399,6 +399,8 @@ export interface PersonalDmOrgResponse {
     is_acting: boolean;
     display_title?: string | null;
     powers?: string[];
+    can_manage_members?: boolean;
+    can_manage_acting_presidents?: boolean;
 }
 
 export interface PersonalDmResponse {
@@ -427,6 +429,25 @@ export interface ProposalDecisionRequest {
     variant?: ProposalVariant | null;
 }
 
+export interface GroupDeliveryItemResponse {
+    group_id: string;
+    conversation_id: string;
+    name: string;
+    message_id?: string | null;
+    seq?: number | null;
+    knowledge_saved?: boolean | null;
+    knowledge_item_id?: number | null;
+    knowledge_error?: string | null;
+}
+
+export interface GroupDeliveryErrorResponse {
+    group_id: string;
+    conversation_id: string;
+    name: string;
+    error_code: string;
+    error: string;
+}
+
 export interface ProposalExecutionResultResponse {
     summary: string;
     activity_id?: number | null;
@@ -435,6 +456,14 @@ export interface ProposalExecutionResultResponse {
     created_window_ids: number[];
     assigned_volunteer_student_ids: number[];
     group_conversation_id?: string | null;
+    delivered_groups?: GroupDeliveryItemResponse[];
+    failed_groups?: GroupDeliveryErrorResponse[];
+    affected_student_ids?: number[];
+    closed_escalation_ids?: number[];
+    closed_conflict_ids?: number[];
+    knowledge_item_ids?: number[];
+    handed_off_proposal_id?: string | null;
+    follow_up_suggestions?: string[];
 }
 
 export interface ProposalErrorResponse {
@@ -466,10 +495,57 @@ export interface ProposalHydratedStudentResponse {
     year?: number | null;
 }
 
+export interface ProposalHydratedGroupResponse {
+    group_id: string;
+    conversation_id: string;
+    name: string;
+    activity_id?: number | null;
+    assistant_enabled: boolean;
+    member_count: number | null;
+}
+
+export interface ProposalHydratedEscalationResponse {
+    id: number;
+    group_id: string;
+    conversation_id: string;
+    kind: 'question' | 'conflict';
+    topic: string;
+    summary: string;
+    message_seq?: number | null;
+}
+
+export interface ProposalHydratedKnowledgeResponse {
+    id: number;
+    group_id: string;
+    conversation_id: string;
+    topic: string;
+    statement: string;
+}
+
+export interface ProposalHydratedOrgMemberResponse {
+    student_id: number;
+    display_title?: string | null;
+    is_acting_president: boolean;
+    direct_powers: string[];
+    effective_powers: string[];
+}
+
+export interface ProposalHydratedPowerPresetResponse {
+    id: string;
+    label: string;
+    direct_powers: string[];
+    effective_powers: string[];
+}
+
 export interface ProposalHydratedEntitiesResponse {
     activities?: ProposalHydratedActivityResponse[];
     sessions?: ProposalHydratedSessionResponse[];
     students?: ProposalHydratedStudentResponse[];
+    groups?: ProposalHydratedGroupResponse[];
+    escalations?: ProposalHydratedEscalationResponse[];
+    knowledge_items?: ProposalHydratedKnowledgeResponse[];
+    org_members?: ProposalHydratedOrgMemberResponse[];
+    presets?: ProposalHydratedPowerPresetResponse[];
 }
 
 export interface ProposalDetailResponse {
@@ -501,6 +577,10 @@ export interface ProposalDetailResponse {
     execution_result?: ProposalExecutionResultResponse | null;
     error?: ProposalErrorResponse | null;
     missing_powers?: string[];
+    origin?: 'self' | 'member_request';
+    requested_by_user_id?: string | null;
+    requested_by_name?: string | null;
+    request_reason?: string | null;
 }
 
 export type ProposalDetailWithPermissions = ProposalDetailResponse & { missingPowers: string[] };

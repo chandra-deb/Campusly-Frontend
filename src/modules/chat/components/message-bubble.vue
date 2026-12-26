@@ -69,6 +69,11 @@ function onLongPress() {
             <text class="quoted-name">{{ replyTo.senderName }}</text>
             <text class="quoted-text">{{ replyTo.text }}</text>
           </view>
+          <view v-if="message.orgNotice" class="notice-badge-row">
+            <view class="notice-badge">
+              <text class="notice-badge-text">✦ Official Notice · {{ message.orgNotice.orgName }}</text>
+            </view>
+          </view>
           <view class="bubble-text">
             <MarkdownBody :content="message.text" :mentions="message.mentions" />
           </view>
@@ -173,6 +178,39 @@ function onLongPress() {
   line-height: 1.48;
   color: #18181b;
   word-break: break-word;
+}
+
+.notice-badge-row {
+  display: flex;
+  margin-bottom: 10rpx;
+}
+
+.notice-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  background: #eff6ff;
+  border: 1rpx solid #bfdbfe;
+  box-sizing: border-box;
+}
+
+.notice-badge-text {
+  font-size: 18rpx;
+  font-weight: 800;
+  letter-spacing: 0.2rpx;
+  color: #1d4ed8;
+  word-break: break-word;
+}
+
+.bubble--mine .notice-badge {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.bubble--mine .notice-badge-text {
+  color: #ffffff;
 }
 
 .bubble--mine .bubble-text {

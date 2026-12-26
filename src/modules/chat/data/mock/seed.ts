@@ -11,8 +11,9 @@ import type {
     ViewerActivityStatus,
 } from '../../models/chat.types';
 import type { ProposalDetailResponse } from '../../models/chat.models';
+import { v3M2SeedProposals } from './v3-m2-fixtures';
 
-export const DEMO_STATE_VERSION = 7;
+export const DEMO_STATE_VERSION = 8;
 
 export const PERSONAL_ASSISTANT_CONVERSATION_ID = 'dm-personal-assistant';
 export const PERSONAL_ASSISTANT_DRAFTER_CONVERSATION_ID = 'dm-personal-assistant-drafter';
@@ -35,6 +36,7 @@ const ALL_V3_POWERS = [
     'attendance.manage',
     'attendance.read_stats',
     'group_assistant.manage',
+    'group_notice.send',
     'personal_assistant.use',
     'registration.read',
     'registration.review',
@@ -48,6 +50,8 @@ export interface MockPersonaOrganization {
     isActing: boolean;
     displayTitle: string | null;
     powers: string[];
+    canManageMembers: boolean;
+    canManageActingPresidents: boolean;
 }
 
 export const MOCK_PERSONA_ORGANIZATIONS: Record<ChatViewerRole, MockPersonaOrganization[]> = {
@@ -61,6 +65,8 @@ export const MOCK_PERSONA_ORGANIZATIONS: Record<ChatViewerRole, MockPersonaOrgan
             isActing: false,
             displayTitle: null,
             powers: ALL_V3_POWERS,
+            canManageMembers: true,
+            canManageActingPresidents: true,
         },
     ],
     member_drafter: [
@@ -71,6 +77,8 @@ export const MOCK_PERSONA_ORGANIZATIONS: Record<ChatViewerRole, MockPersonaOrgan
             isActing: false,
             displayTitle: 'Activity Drafter',
             powers: ['activity.create', 'activity.edit', 'activity.read_internal', 'personal_assistant.use'],
+            canManageMembers: false,
+            canManageActingPresidents: false,
         },
     ],
     member_ops: [
@@ -88,6 +96,8 @@ export const MOCK_PERSONA_ORGANIZATIONS: Record<ChatViewerRole, MockPersonaOrgan
                 'registration.read',
                 'volunteer.manage',
             ],
+            canManageMembers: false,
+            canManageActingPresidents: false,
         },
     ],
     group_assistant: [
@@ -98,6 +108,8 @@ export const MOCK_PERSONA_ORGANIZATIONS: Record<ChatViewerRole, MockPersonaOrgan
             isActing: false,
             displayTitle: 'Group Assistant Manager',
             powers: ['activity.read_internal', 'group_assistant.manage', 'personal_assistant.use'],
+            canManageMembers: false,
+            canManageActingPresidents: false,
         },
     ],
 };
@@ -494,6 +506,21 @@ function seedMessages(now: Date): ChatMessage[] {
             senderKind: 'human',
             text: 'Welcome to Code Sprint 2026! This is the group for questions about the sprint. 🎉',
             createdAt: dayAt(now, 2, 9, 14),
+        }),
+        message({
+            id: 'm-cs-notice',
+            conversationId: 'g-code-sprint',
+            senderId: 'u-lin',
+            senderName: 'Lin Wei',
+            senderKind: 'human',
+            text: '**Venue Change for Code Sprint 2026**\n\nCode Sprint 2026 will now meet in **Innovation Hall B201** instead of the Sports Hall. Please arrive 15 minutes early with your student ID and a laptop.',
+            createdAt: dayAt(now, 1, 12, 0),
+            orgNotice: {
+                orgId: 12,
+                orgName: 'CESS',
+                title: 'Venue Change for Code Sprint 2026',
+                proposalId: 'mock-prop-notice-1',
+            },
         }),
         message({
             id: 'm-cs-2',
@@ -1396,7 +1423,9 @@ function seedProposals(now: Date): Record<string, ProposalDetailResponse> {
             ],
         }),
     ];
-    const out: Record<string, ProposalDetailResponse> = {};
+    const out: Record<string, ProposalDetailResponse> = {
+        ...v3M2SeedProposals(now),
+    };
     for (const fixture of fixtures) {
         out[fixture.proposal_id] = fixture;
     }

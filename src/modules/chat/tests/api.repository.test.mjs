@@ -1987,6 +1987,71 @@ test('parses AI engine message.metadata into AssistantReply and emits @assistant
     await repo.dispose();
 });
 
+test('maps human org_notice metadata to orgNotice and ignores agent or redacted messages', async () => {
+    const { engine, repo } = createApiRepoFixture();
+    engine.membersByRoom.set(CONV_GROUP, [
+        { principal: 'human:user-alice', role: 'manager', joined_at: '2026-12-26T09:00:00.000000Z' },
+    ]);
+    engine.messagesByRoom.set(CONV_GROUP, [
+        {
+            id: 'msg-notice',
+            seq: 1,
+            sender: 'human:user-alice',
+            created_at: '2026-12-26T09:01:00.000000Z',
+            text: '**Venue Change**\n\nMeet in Innovation Hall B201.',
+            metadata: {
+                v: 1,
+                kind: 'org_notice',
+                skipKnowledgeExtraction: true,
+                orgId: 12,
+                orgName: 'CESS',
+                title: 'Venue Change',
+                proposalId: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+            },
+        },
+        {
+            id: 'msg-plain',
+            seq: 2,
+            sender: 'human:user-alice',
+            created_at: '2026-12-26T09:02:00.000000Z',
+            text: 'Plain update',
+            metadata: { v: 1, kind: 'other', orgId: 12, orgName: 'CESS' },
+        },
+        {
+            id: 'msg-agent-notice',
+            seq: 3,
+            sender: 'agent:org-cess-assistant',
+            created_at: '2026-12-26T09:03:00.000000Z',
+            text: 'Agent text',
+            metadata: { v: 1, kind: 'org_notice', orgId: 12, orgName: 'CESS' },
+        },
+        {
+            id: 'msg-redacted-notice',
+            seq: 4,
+            sender: 'human:user-alice',
+            created_at: '2026-12-26T09:04:00.000000Z',
+            redacted_at: '2026-12-26T09:05:00.000000Z',
+            text: '',
+            metadata: { v: 1, kind: 'org_notice', orgId: 12, orgName: 'CESS' },
+        },
+    ]);
+
+    const room = await repo.getRoom(CONV_GROUP);
+    assert.equal(room.messages.length, 4);
+    assert.deepEqual(room.messages[0].orgNotice, {
+        orgId: 12,
+        orgName: 'CESS',
+        title: 'Venue Change',
+        proposalId: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+    });
+    assert.equal(room.messages[1].orgNotice, undefined);
+    assert.equal(room.messages[2].orgNotice, undefined, 'agent messages never get human org_notice badges');
+    assert.equal(room.messages[3].recalled, true);
+    assert.equal(room.messages[3].orgNotice, undefined, 'redacted messages drop org_notice metadata');
+
+    await repo.dispose();
+});
+
 function createApiRepoFixture(options = {}) {
     const clock = new FakeClock();
     const storage = createFakeUniStorage();
