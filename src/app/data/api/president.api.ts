@@ -14,7 +14,7 @@ export async function publishActivity(id: number, options?: PublishActivityOptio
     if (typeof options?.publishChildren === 'boolean') query.set('publish_children', String(options.publishChildren));
     if (typeof options?.notifyStudents === 'boolean') query.set('notify_students', String(options.notifyStudents));
     const queryString = query.toString();
-    await payload(`${PRESIDENT_ENDPOINTS.PUBLISH(id)}${queryString ? `?${queryString}` : ''}`, 'PATCH');
+    await payload(`${PRESIDENT_ENDPOINTS.PUBLISH(id)}${queryString ? `?${queryString}` : ''}`, 'POST');
 }
 export async function createActivityRole(hostActivityId: number, data: CreateActivityRoleRequest): Promise<ActivityDetailWithSessions> {
     return mapActivityDetailWithSessions(await payload(ACTIVITY_ENDPOINTS.ROLES(hostActivityId), 'POST', data));
