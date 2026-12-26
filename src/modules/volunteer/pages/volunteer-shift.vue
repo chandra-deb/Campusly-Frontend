@@ -199,6 +199,13 @@ function scanKey(scan: VolunteerScan): string {
     return `${scan.universityStudentId}|${scan.scannedAt}`;
 }
 
+/** Some H5 uni APIs return rejected promises for unsupported device features. */
+function ignorePromiseRejection(result: unknown): void {
+    if (result && typeof (result as { catch?: unknown }).catch === 'function') {
+        (result as { catch: (onRejected: () => void) => unknown }).catch(() => undefined);
+    }
+}
+
 function readErrorCode(error: unknown): string {
     return error instanceof ApiError ? extractErrorCode(error.data) : '';
 }
@@ -241,6 +248,21 @@ function studentSubtitle(student: RegisteredStudent): string {
         parts.push(`Year ${student.year}`);
     }
     return parts.join(' · ');
+}
+
+function checkedInRoleLabel(roleLabel: string | null | undefined): string {
+    const label = typeof roleLabel === 'string' ? roleLabel.trim() : '';
+    return label ? `Checked in · ${label}` : '';
+}
+
+function studentRoleBadge(student: RegisteredStudent): string {
+    const label = typeof student.roleLabel === 'string' ? student.roleLabel.trim() : '';
+    if (!label) return '';
+    return student.isWalkInCandidate ? `Walk-in · ${label}` : label;
+}
+
+function scanRoleText(scan: VolunteerScan): string {
+    return checkedInRoleLabel(scan.roleLabel);
 }
 
 function formatMarkedAt(value: string): string {
@@ -360,7 +382,8 @@ function applyMarkSuccess(result: ManualMarkResponse): void {
     showMarkConfirm.value = false;
     manualTarget.value = null;
     closeManualSearch();
-    uni.showToast({ title: result.message || 'Attendance marked', icon: 'success' });
+    const roleText = checkedInRoleLabel(result.roleLabel);
+    uni.showToast({ title: roleText || result.message || 'Attendance marked', icon: 'success' });
     // Manual entries are stored like a QR scan; refresh so it can appear.
     void fetchScans();
 }
@@ -548,7 +571,7 @@ async function fetchScans(): Promise<void> {
             scans.value.sort((a, b) => (a.scannedAt < b.scannedAt ? 1 : -1));
             if (added > 0) {
                 try {
-                    uni.vibrateShort({});
+                    ignorePromiseRejection(uni.vibrateShort({}));
                 } catch {
                     // Vibration unsupported — feed update is feedback enough.
                 }
@@ -582,7 +605,7 @@ function handleUniNetworkChange(res: { isConnected?: boolean }): void {
 async function acquireWakeLock(): Promise<void> {
     if (typeof uni !== 'undefined' && typeof uni.setKeepScreenOn === 'function') {
         try {
-            uni.setKeepScreenOn({ keepScreenOn: true });
+            ignorePromiseRejection(uni.setKeepScreenOn({ keepScreenOn: true }));
         } catch {
             // Best effort only.
         }
@@ -605,7 +628,7 @@ async function acquireWakeLock(): Promise<void> {
 async function releaseWakeLock(): Promise<void> {
     if (typeof uni !== 'undefined' && typeof uni.setKeepScreenOn === 'function') {
         try {
-            uni.setKeepScreenOn({ keepScreenOn: false });
+            ignorePromiseRejection(uni.setKeepScreenOn({ keepScreenOn: false }));
         } catch {
             // Best effort only.
         }
@@ -976,7 +999,10 @@ onUnmounted(() => {
                                 <text class="feed-check">＋</text>
                             </view>
                             <view class="feed-meta">
-                                <text class="feed-name">{{ student.name }}</text>
+                                <view class="feed-name-row">
+                                    <text class="feed-name">{{ student.name }}</text>
+                                    <text v-if="studentRoleBadge(student)" class="role-badge">{{ studentRoleBadge(student) }}</text>
+                                </view>
                                 <text class="feed-id">{{ studentSubtitle(student) }}</text>
                             </view>
                             <text class="manual-mark-cta">Mark</text>
@@ -994,7 +1020,10 @@ onUnmounted(() => {
                                 <text class="feed-check">✓</text>
                             </view>
                             <view class="feed-meta">
-                                <text class="feed-name">{{ scan.studentName }}</text>
+                                <view class="feed-name-row">
+                                    <text class="feed-name">{{ scan.studentName }}</text>
+                                    <text v-if="scanRoleText(scan)" class="role-badge role-badge-scan">{{ scanRoleText(scan) }}</text>
+                                </view>
                                 <text class="feed-id">{{ scan.universityStudentId }}</text>
                             </view>
                         </view>
@@ -1023,7 +1052,7 @@ onUnmounted(() => {
                 <view class="modal-card">
                     <text class="modal-title">Mark Attendance?</text>
                     <text class="modal-body">
-                        {{ manualTarget.name }} ({{ manualTarget.universityId }})
+                        {{ manualTarget.name }} ({{ manualTarget.universityId }})<text v-if="studentRoleBadge(manualTarget)"> · {{ studentRoleBadge(manualTarget) }}</text>
                         for Window {{ selectedWindowNumber ?? '' }} — counts as a QR scan.
                     </text>
                     <view v-if="alreadyMarkedAt" class="mark-info-box">
@@ -1625,6 +1654,14 @@ onUnmounted(() => {
 
 .feed-meta {
     flex: 1;
+    min-width: 0;
+}
+
+.feed-name-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
 }
 
 .feed-name {
@@ -1632,6 +1669,26 @@ onUnmounted(() => {
     font-size: $body-md-size;
     font-weight: 600;
     color: $text-primary;
+    overflow-wrap: anywhere;
+}
+
+.role-badge {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #fff1e9;
+    color: #a34418;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.role-badge-scan {
+    background: #ecfdf3;
+    color: #166534;
 }
 
 .feed-id {
