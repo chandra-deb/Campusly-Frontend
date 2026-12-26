@@ -45,6 +45,7 @@ import {
   filterLinkableActivities,
   parseRoleActionError,
   validateCreateRoleForm,
+  validateHostSessionSelection,
 } from '../utils/activity-roles';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
@@ -420,6 +421,14 @@ async function submitCreateRole() {
     roleFormError.value = validation;
     return;
   }
+  const sessionValidation = validateHostSessionSelection(
+    addRoleForm.eligibleSessionIds,
+    sessions.value.map((session) => session.id),
+  );
+  if (sessionValidation) {
+    roleFormError.value = sessionValidation;
+    return;
+  }
   savingRole.value = true;
   try {
     const payload = buildCreateActivityRolePayload({
@@ -454,12 +463,31 @@ async function loadLinkCandidates() {
       return;
     }
     const orgId = activity.value?.org_id || org.value?.orgId;
-    const items = await getActivities({
-      org_id: orgId,
-      limit: 100,
-      include_children: false,
+    const [publishedActivities, draftActivities] = await Promise.all([
+      getActivities({
+        org_id: orgId,
+        status: 'PUBLISHED',
+        limit: 100,
+        include_children: false,
+      }),
+      getActivities({
+        org_id: orgId,
+        status: 'DRAFT',
+        limit: 100,
+        include_children: false,
+      }),
+    ]);
+    const merged = [
+      ...(Array.isArray(publishedActivities) ? publishedActivities : []),
+      ...(Array.isArray(draftActivities) ? draftActivities : []),
+    ];
+    const seenIds = new Set<number>();
+    const deduped = merged.filter((item) => {
+      if (seenIds.has(item.id)) return false;
+      seenIds.add(item.id);
+      return true;
     });
-    linkCandidates.value = filterLinkableActivities(items, activity.value?.id ?? id, orgId);
+    linkCandidates.value = filterLinkableActivities(deduped, activity.value?.id ?? id, orgId);
   } catch (error) {
     const info = parseRoleActionError(error, 'Could not load activities');
     linkCandidatesError.value = info.message;
@@ -510,6 +538,14 @@ async function submitLinkRole() {
   }
   if (roleLabel.length > 60) {
     linkFormError.value = 'Role label must be 60 characters or fewer.';
+    return;
+  }
+  const sessionValidation = validateHostSessionSelection(
+    linkRoleForm.eligibleSessionIds,
+    sessions.value.map((session) => session.id),
+  );
+  if (sessionValidation) {
+    linkFormError.value = sessionValidation;
     return;
   }
   savingLinkRole.value = true;

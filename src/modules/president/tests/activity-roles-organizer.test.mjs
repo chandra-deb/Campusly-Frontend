@@ -340,6 +340,11 @@ test('session role payloads and link payloads match the frozen wire contract', (
         role_label: 'Audience',
         eligible_session_ids: null,
     });
+
+    assert.match(orgUtils.validateHostSessionSelection([], [501, 502]), /at least one Host session/i);
+    assert.equal(orgUtils.validateHostSessionSelection([], []), '');
+    assert.equal(orgUtils.validateHostSessionSelection([501], [501, 502]), '');
+    assert.match(orgUtils.validateHostSessionSelection([999], [501, 502]), /at least one Host session/i);
 });
 
 test('link candidate filtering keeps only same-org standalone DRAFT or PUBLISHED activities', () => {
@@ -585,16 +590,23 @@ test('link existing activity loads same-org standalone candidates and shows over
         },
     };
     let shouldFail = false;
+    const hostRow = { ...hostDetail(), parent_activity_id: null };
+    const draftRow = { id: 205, org_id: 7, parent_activity_id: null, status: 'DRAFT', title: 'Existing Workshop', entry_mode: 'REGISTERED', registration_mode: 'INDIVIDUAL', current_participants: 0 };
+    const publishedRow = { id: 206, org_id: 7, parent_activity_id: null, status: 'PUBLISHED', title: 'Published Standalone', entry_mode: 'REGISTERED', registration_mode: 'INDIVIDUAL', current_participants: 0 };
     const h = makePresidentHarness({
         activitiesApi: {
             getActivities: async (params) => {
                 h.calls.getActivities.push(params);
-                return [
-                    { ...hostDetail(), parent_activity_id: null },
-                    { id: 205, org_id: 7, parent_activity_id: null, status: 'DRAFT', title: 'Existing Workshop', entry_mode: 'REGISTERED', registration_mode: 'INDIVIDUAL', current_participants: 0 },
-                    { id: 206, org_id: 8, parent_activity_id: null, status: 'PUBLISHED', title: 'Other Org Event', entry_mode: 'REGISTERED', registration_mode: 'INDIVIDUAL', current_participants: 0 },
-                    { id: 2, org_id: 7, parent_activity_id: 1, status: 'PUBLISHED', title: 'Child', entry_mode: 'WALK_IN', registration_mode: 'INDIVIDUAL', current_participants: 0 },
-                ];
+                if (params.status === 'DRAFT') return [draftRow, hostRow];
+                if (params.status === 'PUBLISHED') {
+                    return [
+                        hostRow,
+                        publishedRow,
+                        { id: 207, org_id: 8, parent_activity_id: null, status: 'PUBLISHED', title: 'Other Org Event', entry_mode: 'REGISTERED', registration_mode: 'INDIVIDUAL', current_participants: 0 },
+                        { id: 2, org_id: 7, parent_activity_id: 1, status: 'PUBLISHED', title: 'Child', entry_mode: 'WALK_IN', registration_mode: 'INDIVIDUAL', current_participants: 0 },
+                    ];
+                }
+                return [];
             },
         },
         presidentApi: {
@@ -609,9 +621,12 @@ test('link existing activity loads same-org standalone candidates and shows over
     await flush();
     h.state.openLinkRole();
     await flush();
-    assert.deepEqual(h.calls.getActivities.at(-1), { org_id: 7, limit: 100, include_children: false });
-    assert.deepEqual(h.state.linkCandidates.value.map((item) => item.id), [205]);
-    h.state.selectLinkCandidate(h.state.linkCandidates.value[0]);
+    assert.deepEqual(h.calls.getActivities, [
+        { org_id: 7, status: 'PUBLISHED', limit: 100, include_children: false },
+        { org_id: 7, status: 'DRAFT', limit: 100, include_children: false },
+    ]);
+    assert.deepEqual(h.state.linkCandidates.value.map((item) => item.id), [206, 205]);
+    h.state.selectLinkCandidate(h.state.linkCandidates.value.find((item) => item.id === 205));
     assert.deepEqual(h.state.linkRoleForm.eligibleSessionIds, [501, 502]);
     h.state.linkRoleForm.roleLabel = 'Audience';
     shouldFail = true;
@@ -622,6 +637,7 @@ test('link existing activity loads same-org standalone candidates and shows over
     assert.match(html, /OVERLAPPING_REGISTRATIONS/);
     assert.match(html, /2 students/i);
     assert.match(html, /Existing Workshop/);
+    assert.match(html, /Published Standalone/);
 
     shouldFail = false;
     await h.state.submitLinkRole();
@@ -633,6 +649,32 @@ test('link existing activity loads same-org standalone candidates and shows over
         eligible_session_ids: [501, 502],
     }]);
     assert.equal(h.state.showLinkRole.value, false);
+});
+
+test('add role and link role require at least one Host session when the Host has sessions', async () => {
+    const h = makePresidentHarness();
+    await h.fire('onLoad', { activityId: 1 });
+    await flush();
+
+    h.state.openAddRole();
+    await flush();
+    h.state.addRoleForm.roleLabel = 'Volunteer';
+    h.state.addRoleForm.eligibleSessionIds = [];
+    await h.state.submitCreateRole();
+    await flush();
+    assert.equal(h.calls.createRole.length, 0);
+    assert.match(h.state.roleFormError.value, /Select at least one Host session/i);
+
+    h.state.showAddRole.value = false;
+    h.state.openLinkRole();
+    await flush();
+    h.state.selectLinkCandidate({ id: 205, title: 'Existing Workshop', status: 'DRAFT' });
+    h.state.linkRoleForm.roleLabel = 'Audience';
+    h.state.linkRoleForm.eligibleSessionIds = [];
+    await h.state.submitLinkRole();
+    await flush();
+    assert.equal(h.calls.linkRole.length, 0);
+    assert.match(h.state.linkFormError.value, /Select at least one Host session/i);
 });
 
 test('unlink is only available for DRAFT child roles and calls the unlink endpoint', async () => {

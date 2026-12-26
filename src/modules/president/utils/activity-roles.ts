@@ -114,6 +114,18 @@ export function validateCreateRoleForm(form: CreateRoleFormValues): string {
     return '';
 }
 
+export function validateHostSessionSelection(
+    selectedIds: number[],
+    hostSessionIds: number[],
+): string {
+    if (!hostSessionIds.length) return '';
+    const allowed = new Set(hostSessionIds);
+    if (!selectedIds.some((id) => allowed.has(id))) {
+        return 'Select at least one Host session.';
+    }
+    return '';
+}
+
 export function buildCreateActivityRolePayload(form: CreateRoleFormValues): CreateActivityRoleRequest {
     const entryMode: ActivityEntryMode = form.entryMode === 'WALK_IN' ? 'WALK_IN' : 'REGISTERED';
     const registrationMode: ActivityRegistrationMode = entryMode === 'WALK_IN'
