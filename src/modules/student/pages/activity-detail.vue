@@ -118,6 +118,10 @@ const isTeamRole = computed(() =>
 const isWalkInRole = computed(() =>
   activeRole.value?.entry_mode === 'WALK_IN' || detail.value?.entry_mode === 'WALK_IN',
 );
+const isWalkInCheckInState = computed(() =>
+  isWalkInRole.value && registrationStatus.value?.user_state === 'NOT_REGISTERED',
+);
+const showStickyCta = computed(() => Boolean(detail.value) && !isWalkInCheckInState.value);
 const teamCapacityLimit = computed(() =>
   detail.value?.max_teams ?? activeRole.value?.max_teams ?? null,
 );
@@ -378,7 +382,7 @@ const ctaConfig = computed<CtaConfig>(() => {
     };
   }
 
-  if (isWalkInRole.value && registrationStatus.value.user_state === 'NOT_REGISTERED') {
+  if (isWalkInCheckInState.value) {
     return {
       text: 'Walk-in Check-In',
       icon: 'info-circle',
@@ -622,10 +626,10 @@ const statusCard = computed(() => {
   const userState: UserRegistrationState = status.user_state;
   const activityState: ActivityRegistrationState = status.activity_state;
 
-  if (isWalkInRole.value && userState === 'NOT_REGISTERED') {
+  if (isWalkInCheckInState.value) {
     return {
       title: 'Walk-in Check-In',
-      message: 'No registration needed. Check in at the attendance window during the session.',
+      message: 'No advance registration needed. Check in at the attendance window during the session.',
       tone: 'info',
     };
   }
@@ -1668,7 +1672,7 @@ onLoad((query = {}) => {
   <view class="detail-page">
     <up-loading-page :loading="isLoading" loading-text="Loading activity" />
 
-    <view v-if="!isLoading && detail" class="content-wrap">
+    <view v-if="!isLoading && detail" class="content-wrap" :class="{ 'content-wrap--no-cta': !showStickyCta }">
       <view class="hero-card">
         <view class="hero-row">
           <view class="hero-badges">
@@ -1974,7 +1978,7 @@ onLoad((query = {}) => {
       @blocked="handleBlockedRegistration"
     />
 
-    <view v-if="!isLoading && detail" class="cta-sticky-wrap">
+    <view v-if="!isLoading && detail && showStickyCta" class="cta-sticky-wrap">
       <view class="cta-panel">
         <view v-if="ctaConfig.info" class="cta-info" :class="`cta-info-${ctaConfig.info.tone}`">
           <up-icon :name="ctaConfig.info.icon" size="18" color="#ffffff" />
@@ -2029,11 +2033,15 @@ onLoad((query = {}) => {
 }
 
 .content-wrap {
-  padding: calc(#{$spacing-md} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-md calc(220rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: calc(#{$spacing-md} + var(--app-safe-top, env(safe-area-inset-top, 0px))) $spacing-md calc(300rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
   display: flex;
   flex-direction: column;
   gap: $spacing-sm;
   box-sizing: border-box;
+}
+
+.content-wrap--no-cta {
+  padding-bottom: calc(#{$spacing-md} + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
 }
 
 .hero-card {
@@ -2142,8 +2150,9 @@ onLoad((query = {}) => {
 }
 
 .role-switch-item {
-  flex: 0 0 280rpx;
-  width: 280rpx;
+  flex: 0 0 300rpx;
+  width: 300rpx;
+  box-sizing: border-box;
   margin: 0;
   padding: 20rpx;
   text-align: left;
@@ -2173,6 +2182,7 @@ onLoad((query = {}) => {
 
 .role-switch-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8rpx;

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { ref } from 'vue';
 import { harness } from './social-harness.mjs';
 import { pageHarness, flush } from '../../volunteer/tests/special-check-harness.mjs';
@@ -409,9 +410,33 @@ test('walk-in roles show check-in guidance instead of a misleading registration-
     await flush();
     const html = await renderDetailHarness(h);
     assert.match(html, /Walk-in Check-In/);
-    assert.match(html, /No registration needed/i);
     assert.match(html, /No advance registration needed/i);
     assert.doesNotMatch(html, />Registration Closed</);
+    assert.doesNotMatch(html, /cta-sticky-wrap/);
+    assert.match(html, /content-wrap content-wrap--no-cta|content-wrap--no-cta/);
+});
+
+test('activity detail role switcher cards keep role labels readable at narrow widths', () => {
+    const source = readFileSync('src/modules/student/pages/activity-detail.vue', 'utf8');
+    const block = (selector) => {
+        const match = source.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{`));
+        if (!match) return '';
+        let depth = 1;
+        let i = match.index + match[0].length;
+        const start = i;
+        while (i < source.length && depth > 0) {
+            if (source[i] === '{') depth += 1;
+            else if (source[i] === '}') depth -= 1;
+            i += 1;
+        }
+        return source.slice(start, i - 1);
+    };
+    const item = block('.role-switch-item');
+    assert.match(item, /flex:\s*0\s+0\s+300rpx/);
+    assert.match(item, /width:\s*300rpx/);
+    assert.match(item, /box-sizing:\s*border-box/);
+    const head = block('.role-switch-head');
+    assert.match(head, /flex-wrap:\s*wrap/);
 });
 
 test('student progress history maps and displays the role_label pill alongside the activity title', async () => {
