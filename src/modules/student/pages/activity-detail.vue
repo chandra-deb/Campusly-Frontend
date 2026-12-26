@@ -44,6 +44,7 @@ const authStore = useAuthStore();
 
 const activityId = ref<number | null>(null);
 const inviteToken = ref('');
+const inviteActivityId = ref<number | null>(null);
 const isLoading = ref(true);
 const isActionLoading = ref(false);
 const errorMessage = ref('');
@@ -59,7 +60,13 @@ const cancelledFromEvent = ref(false);
 const clockNow = ref(Date.now());
 const isPriorityApplication = computed(() => registrationStatus.value?.user_state === 'PENDING_PRIORITY');
 
-const hasInviteToken = computed(() => Boolean(inviteToken.value));
+const hasInviteToken = computed(() =>
+  Boolean(inviteToken.value) && inviteActivityId.value === detail.value?.id,
+);
+
+function inviteTokenFor(targetId: number): string {
+  return inviteToken.value && inviteActivityId.value === targetId ? inviteToken.value : '';
+}
 
 const registrationStatus = computed(() => detail.value?.registration_status ?? null);
 
@@ -898,8 +905,9 @@ function openRankings() {
 function buildShareLink(activityIdToShare: number): string {
   const origin = getPublicWebOrigin();
   const baseQuery = new URLSearchParams({ id: String(activityIdToShare) });
-  if (inviteToken.value) {
-    baseQuery.set('invite', inviteToken.value);
+  const shareInvite = inviteTokenFor(activityIdToShare);
+  if (shareInvite) {
+    baseQuery.set('invite', shareInvite);
   }
 
   return `${origin.replace(/\/+$/, '')}/activity?${baseQuery.toString()}`;
@@ -979,7 +987,7 @@ async function registerAction(targetId: number) {
 
   try {
     isActionLoading.value = true;
-    const result = await registerForActivity(targetId, inviteToken.value || undefined);
+    const result = await registerForActivity(targetId, inviteTokenFor(targetId) || undefined);
 
     const nextState = registrationResultState(result);
     updateRegistrationStatus(nextState, {
@@ -1000,6 +1008,7 @@ async function registerAction(targetId: number) {
         icon: 'none',
       });
       inviteToken.value = '';
+      inviteActivityId.value = null;
     }
   } catch (error) {
     const blockedReason = extractBlockReason(error);
@@ -1642,6 +1651,7 @@ onLoad((query = {}) => {
   const parsedInvite = typeof safeQuery.invite === 'string' ? safeQuery.invite : '';
 
   inviteToken.value = parsedInvite;
+  inviteActivityId.value = parsedInvite && parsedId ? parsedId : null;
   activityId.value = parsedId;
 
   if (!parsedId) {
