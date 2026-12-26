@@ -254,57 +254,109 @@ async function renderDetailHarness(h) {
     });
 }
 
-test('host detail renders a role switcher that swaps sessions, CTA and active-role notice', async () => {
+test('host detail starts with no selected role and opens a role picker from the CTA', async () => {
     const { h, calls } = mountDetail();
     await h.fire('onLoad', { id: '1' });
     await flush();
     let html = await renderDetailHarness(h);
-    assert.match(html, /class="role-switcher"/);
+    assert.doesNotMatch(html, /class="role-switcher"/);
+    assert.doesNotMatch(html, /class="role-switcher-card"/);
+    assert.equal(h.state.hasActiveRole.value, false);
+    assert.equal(h.state.activeRoleId.value, null);
+    assert.equal(h.state.selectedRoleId.value, null);
     assert.match(html, /Annual Hackathon 2099/);
+    assert.match(html, /Choose Role/);
+    assert.match(html, /Multiple roles available/i);
+    assert.doesNotMatch(html, /Quick Facts/);
+    assert.doesNotMatch(html, /Registration Status/);
+    assert.doesNotMatch(html, /timeline-list/);
+    assert.doesNotMatch(html, /Withdraw/);
+    assert.equal(h.state.ctaConfig.value.action, 'choose_role');
+    assert.deepEqual(calls.details, [1]);
+
+    await h.state.handleCtaPress();
+    await flush();
+    assert.equal(h.state.showRolePicker.value, true);
+    assert.equal(h.state.rolePickerSelectedId.value, null);
+    html = await renderDetailHarness(h);
+    assert.match(html, /Choose Your Role/);
     assert.match(html, />Participant</);
     assert.match(html, />Audience</);
     assert.match(html, /5\/12 teams/);
     assert.match(html, /14 joined/);
-    assert.match(html, /Participant · Team|Participant · Team/);
-    assert.match(html, /Withdraw/);
-    assert.equal(h.state.activeRoleId.value, 1);
+    assert.match(html, /2 sessions/);
+    assert.match(html, /1 session/);
+    assert.match(html, /class="role-picker-card/);
+    assert.match(html, /Select a Role/);
 
-    await h.state.selectRole(2);
+    h.state.chooseRole(h.state.clusterRoles.value.find((role) => role.id === 2));
     await flush();
     html = await renderDetailHarness(h);
+    assert.match(html, /View Walk-in Details/);
+    assert.match(html, /No advance registration needed/i);
+
+    await h.state.confirmRoleSelection();
+    await flush();
+    assert.equal(h.state.showRolePicker.value, false);
     assert.deepEqual(calls.details, [1, 2]);
     assert.equal(h.state.activeRoleId.value, 2);
+    html = await renderDetailHarness(h);
     assert.match(html, /Annual Hackathon 2099/);
     assert.doesNotMatch(html, /Watch Live/);
     assert.match(html, /Shared event description/);
     assert.match(html, /Audience · Walk-in/);
-    assert.match(html, /You have an active role in Participant|active role/i);
+    assert.match(html, /active role/i);
     assert.match(html, /Go to Participant/);
     assert.match(html, /Walk-in Check-In/);
     assert.match(html, /No advance registration needed/i);
     assert.doesNotMatch(html, /Register Now/);
+    assert.match(html, /selected-role-bar/);
+    assert.match(html, /Change role/);
+    assert.doesNotMatch(html, /cta-sticky-wrap/);
     assert.match(html, />1 Session</);
     assert.doesNotMatch(html, /Lab 1/);
 
-    await h.state.goToActiveRole();
+    await h.state.openRolePicker();
+    await flush();
+    assert.equal(h.state.showRolePicker.value, true);
+    assert.equal(h.state.rolePickerSelectedId.value, null);
+    h.state.chooseRole(h.state.clusterRoles.value.find((role) => role.id === 1));
+    await h.state.confirmRoleSelection();
     await flush();
     assert.equal(h.state.activeRoleId.value, 1);
-    assert.match(await renderDetailHarness(h), /Withdraw/);
+    html = await renderDetailHarness(h);
+    assert.match(html, /Withdraw/);
+    assert.match(html, /Participant · Team/);
 });
 
-test('child deep link renders the shared event header from parent_summary and the selected child role', async () => {
+test('child deep link opens its linked role directly and can change role through the picker', async () => {
     const child = audienceDetail({ title: 'Audience Ticket' });
-    const { h } = mountDetail({ first: child, byId: { 1: hostDetail(), 2: child } });
+    const { h, calls } = mountDetail({ first: child, byId: { 1: hostDetail(), 2: child } });
     await h.fire('onLoad', { id: '2' });
     await flush();
-    const html = await renderDetailHarness(h);
+    let html = await renderDetailHarness(h);
     assert.match(html, /Annual Hackathon 2099/);
     assert.match(html, /Shared event description/);
     assert.doesNotMatch(html, /Audience Ticket/);
     assert.match(html, /Audience · Walk-in/);
     assert.equal(h.state.activeRoleId.value, 2);
-    assert.match(html, /class="role-switcher"/);
+    assert.doesNotMatch(html, /class="role-switcher"/);
+    assert.match(html, /selected-role-bar/);
+    assert.match(html, /Change role/);
     assert.match(html, /Go to Participant/);
+
+    await h.state.openRolePicker();
+    await flush();
+    assert.equal(h.state.rolePickerSelectedId.value, null);
+    html = await renderDetailHarness(h);
+    assert.match(html, /Choose Your Role/);
+    h.state.chooseRole(h.state.clusterRoles.value.find((role) => role.id === 1));
+    await h.state.confirmRoleSelection();
+    await flush();
+    assert.equal(h.state.activeRoleId.value, 1);
+    assert.deepEqual(calls.details, [2, 1]);
+    html = await renderDetailHarness(h);
+    assert.match(html, /Withdraw/);
 });
 
 test('detail shows inline CANCELLED_FROM_EVENT and ALREADY_IN_OTHER_ROLE notices from registration errors', async () => {
@@ -367,6 +419,14 @@ test('member invite token stays bound to the activity it was loaded for across r
     });
     await h.fire('onLoad', { id: '1', invite: 'host-invite' });
     await flush();
+    assert.equal(h.state.hasActiveRole.value, false);
+    assert.equal(h.state.hasInviteToken.value, false);
+    assert.doesNotMatch(await renderDetailHarness(h), /Member Invite/);
+
+    await h.state.openRolePicker();
+    h.state.chooseRole(h.state.clusterRoles.value.find((role) => role.id === 1));
+    await h.state.confirmRoleSelection();
+    await flush();
     assert.equal(h.state.hasInviteToken.value, true);
     assert.match(await renderDetailHarness(h), /Member Invite/);
 
@@ -416,7 +476,7 @@ test('walk-in roles show check-in guidance instead of a misleading registration-
     assert.match(html, /content-wrap content-wrap--no-cta|content-wrap--no-cta/);
 });
 
-test('activity detail role switcher cards keep role labels readable at narrow widths', () => {
+test('role picker sheet is mobile-safe and role cards use full-width wrapping layout', () => {
     const source = readFileSync('src/modules/student/pages/activity-detail.vue', 'utf8');
     const block = (selector) => {
         const match = source.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{`));
@@ -431,12 +491,13 @@ test('activity detail role switcher cards keep role labels readable at narrow wi
         }
         return source.slice(start, i - 1);
     };
-    const item = block('.role-switch-item');
-    assert.match(item, /flex:\s*0\s+0\s+300rpx/);
-    assert.match(item, /width:\s*300rpx/);
-    assert.match(item, /box-sizing:\s*border-box/);
-    const head = block('.role-switch-head');
-    assert.match(head, /flex-wrap:\s*wrap/);
+    const sheet = block('.role-picker-sheet');
+    assert.match(sheet, /max-height:\s*88vh/);
+    assert.match(sheet, /--app-safe-bottom|safe-area-inset-bottom/);
+    const card = block('.role-picker-card');
+    assert.match(card, /width:\s*100%/);
+    assert.match(card, /box-sizing:\s*border-box/);
+    assert.match(card, /flex-direction:\s*column/);
 });
 
 test('student progress history maps and displays the role_label pill alongside the activity title', async () => {
