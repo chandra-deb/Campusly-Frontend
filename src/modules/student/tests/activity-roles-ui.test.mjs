@@ -294,10 +294,14 @@ test('unselected host detail shows event schedule and single-tap role picker fro
     assert.match(html, /does not register you yet/i);
     assert.match(html, />Participant</);
     assert.match(html, />Audience</);
-    assert.match(html, /5\/12 teams/);
-    assert.match(html, /14 joined/);
+    assert.match(html, /role-picker-mode">Team</);
+    assert.match(html, /role-picker-mode">Walk-in</);
     assert.match(html, /2 sessions/);
     assert.match(html, /1 session/);
+    assert.doesNotMatch(html, /5\/12 teams/);
+    assert.doesNotMatch(html, /14 joined/);
+    assert.doesNotMatch(html, /joined/i);
+    assert.doesNotMatch(html, /role-picker-seats/);
     assert.match(html, /Walk-in · No registration needed · Check in with volunteer QR/i);
     assert.match(html, /class="role-picker-card/);
     assert.doesNotMatch(html, /Select a Role/);

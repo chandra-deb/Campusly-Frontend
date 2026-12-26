@@ -30,7 +30,6 @@ import {
   resolveClusterRoles,
   roleEligibleSessionsLabel,
   roleModeLabel,
-  roleSeatsLabel,
 } from '@/app/data/models/activity-roles';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
@@ -2110,7 +2109,6 @@ onLoad((query = {}) => {
               </view>
               <view class="role-picker-meta-row">
                 <text class="role-picker-mode">{{ roleModeLabel(role) }}</text>
-                <text class="role-picker-seats">{{ roleSeatsLabel(role) }}</text>
                 <text class="role-picker-sessions">{{ roleEligibleSessionsLabel(role, detail?.sessions.length) }}</text>
               </view>
               <text v-if="role.id === inferredActiveRoleId" class="role-picker-note role-picker-active-note">Your active role · open to view or manage it.</text>
@@ -2462,7 +2460,6 @@ onLoad((query = {}) => {
 }
 
 .role-picker-mode,
-.role-picker-seats,
 .role-picker-sessions {
   padding: 3rpx 12rpx;
   border-radius: 999rpx;
@@ -2475,11 +2472,6 @@ onLoad((query = {}) => {
 .role-picker-mode {
   background: #f1f5f9;
   color: #334155;
-}
-
-.role-picker-seats {
-  background: #fff7ed;
-  color: #9a3412;
 }
 
 .role-picker-sessions {
