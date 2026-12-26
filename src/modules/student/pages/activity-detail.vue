@@ -14,10 +14,24 @@ import type {
   ActivityDetailWithStatus,
   ActivitySession,
   ActivityRegistrationState,
+  OtherActiveRoleInfo,
+  RelatedRoleSummary,
   StudentRegistrationStatus,
   RegistrationStatusActions,
   UserRegistrationState,
 } from '@/app/data/models/activity.models';
+import {
+  extractActivityErrorCode,
+  extractActivityErrorDetails,
+  extractActivityErrorMessage,
+} from '@/app/data/models/activity.models';
+import {
+  effectiveRoleLabel,
+  resolveClusterRoles,
+  roleEligibleSessionsLabel,
+  roleModeLabel,
+  roleSeatsLabel,
+} from '@/app/data/models/activity-roles';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { useAuthStore } from '@/app/store/auth.store';
 import { getStoredUserEmail } from '@/app/core/services/token.service';
@@ -36,6 +50,11 @@ const errorMessage = ref('');
 const detail = ref<ActivityDetailWithStatus | null>(null);
 const showApplicationModal = ref(false);
 const isReadOnlyModal = ref(false);
+const selectedRoleId = ref<number | null>(null);
+const isRoleSwitching = ref(false);
+const roleSwitchError = ref('');
+const errorOtherActiveRole = ref<OtherActiveRoleInfo | null>(null);
+const cancelledFromEvent = ref(false);
 
 const clockNow = ref(Date.now());
 const isPriorityApplication = computed(() => registrationStatus.value?.user_state === 'PENDING_PRIORITY');
@@ -43,6 +62,62 @@ const isPriorityApplication = computed(() => registrationStatus.value?.user_stat
 const hasInviteToken = computed(() => Boolean(inviteToken.value));
 
 const registrationStatus = computed(() => detail.value?.registration_status ?? null);
+
+const clusterRoles = computed<RelatedRoleSummary[]>(() =>
+  detail.value ? resolveClusterRoles(detail.value) : [],
+);
+const showRoleSwitcher = computed(() => clusterRoles.value.length > 1);
+const activeRoleId = computed(() => detail.value?.id ?? selectedRoleId.value ?? null);
+const activeRole = computed(() =>
+  clusterRoles.value.find((role) => role.id === activeRoleId.value) ?? null,
+);
+const activeRoleLabel = computed(() => {
+  const current = detail.value;
+  if (!current) return '';
+  const explicit = current.role_label?.trim();
+  if (explicit) return explicit;
+  if (current.parent_activity_id != null || showRoleSwitcher.value) {
+    return activeRole.value?.role_label || effectiveRoleLabel(null);
+  }
+  return '';
+});
+const activeRoleMode = computed(() => {
+  const role = activeRole.value;
+  if (role) return roleModeLabel(role);
+  if (detail.value?.entry_mode === 'WALK_IN') return 'Walk-in';
+  if (detail.value?.registration_mode === 'TEAM') return 'Team';
+  return 'Individual';
+});
+const showActiveRoleBadge = computed(() =>
+  Boolean(detail.value?.role_label?.trim()) ||
+  showRoleSwitcher.value ||
+  detail.value?.parent_activity_id != null,
+);
+const activeRoleBadgeText = computed(() =>
+  showActiveRoleBadge.value ? `${activeRoleLabel.value || 'Participant'} · ${activeRoleMode.value}` : '',
+);
+const sharedEventHeader = computed(() => {
+  const current = detail.value;
+  if (!current) return { title: '', description: null as string | null };
+  const parent = current.parent_summary;
+  return {
+    title: parent?.title?.trim() || current.title,
+    description: parent?.description ?? current.description ?? null,
+  };
+});
+const isTeamRole = computed(() =>
+  activeRole.value?.registration_mode === 'TEAM' || detail.value?.registration_mode === 'TEAM',
+);
+const teamCapacityLimit = computed(() =>
+  detail.value?.max_teams ?? activeRole.value?.max_teams ?? null,
+);
+const teamConfirmedCount = computed(() =>
+  detail.value?.confirmed_team_count ?? activeRole.value?.confirmed_team_count ?? 0,
+);
+const otherActiveRole = computed<OtherActiveRoleInfo | null>(() =>
+  errorOtherActiveRole.value ?? registrationStatus.value?.other_active_role ?? null,
+);
+const showCancelledFromEventNotice = computed(() => cancelledFromEvent.value);
 
 const isRegistrationOpen = computed(() =>
   registrationStatus.value?.activity_state === 'REGISTRATION_OPEN',
@@ -275,6 +350,17 @@ const ctaConfig = computed<CtaConfig>(() => {
     return {
       text: 'Registration Blocked',
       icon: 'lock',
+      tone: 'grey',
+      action: 'none',
+      disabled: true,
+      info: null,
+    };
+  }
+
+  if (cancelledFromEvent.value) {
+    return {
+      text: 'Registration Unavailable',
+      icon: 'close-circle',
       tone: 'grey',
       action: 'none',
       disabled: true,
@@ -676,7 +762,12 @@ async function loadActivityDetail(targetId: number, options?: { silent?: boolean
   }
 
   try {
-    detail.value = await getActivityDetailForStudent(targetId);
+    const nextDetail = await getActivityDetailForStudent(targetId);
+    detail.value = nextDetail;
+    selectedRoleId.value = nextDetail.id;
+    errorOtherActiveRole.value = null;
+    cancelledFromEvent.value = false;
+    roleSwitchError.value = '';
     clockNow.value = Date.now();
   } catch (error) {
     if (!silent) {
@@ -696,6 +787,45 @@ function refreshPage() {
   }
 
   void loadActivityDetail(activityId.value);
+}
+
+async function selectRole(target: number | RelatedRoleSummary) {
+  const targetId = typeof target === 'number' ? target : target.id;
+  if (!targetId || targetId === detail.value?.id || isRoleSwitching.value) {
+    return;
+  }
+  const role = clusterRoles.value.find((item) => item.id === targetId);
+  if (role?.status === 'DRAFT') {
+    return;
+  }
+
+  isRoleSwitching.value = true;
+  roleSwitchError.value = '';
+  try {
+    const nextDetail = await getActivityDetailForStudent(targetId);
+    detail.value = nextDetail;
+    selectedRoleId.value = nextDetail.id;
+    activityId.value = nextDetail.id;
+    errorOtherActiveRole.value = null;
+    cancelledFromEvent.value = false;
+    clockNow.value = Date.now();
+  } catch (error) {
+    roleSwitchError.value = getApiErrorMessage(error);
+    uni.showToast({
+      title: roleSwitchError.value || 'Could not load role',
+      icon: 'none',
+    });
+  } finally {
+    isRoleSwitching.value = false;
+  }
+}
+
+async function goToActiveRole() {
+  const targetRole = otherActiveRole.value;
+  if (!targetRole || targetRole.activity_id === detail.value?.id) {
+    return;
+  }
+  await selectRole(targetRole.activity_id);
 }
 
 function openProgress() {
@@ -849,6 +979,31 @@ async function registerAction(targetId: number) {
     if (blockedReason) {
       handleBlockedRegistration(blockedReason);
       return;
+    }
+
+    const errorData = error instanceof ApiError
+      ? error.data
+      : (typeof error === 'object' && error !== null && 'data' in error
+        ? (error as { data?: unknown }).data
+        : undefined);
+    const errorCode = extractActivityErrorCode(errorData);
+    if (errorCode === 'CANCELLED_FROM_EVENT') {
+      cancelledFromEvent.value = true;
+      return;
+    }
+    if (errorCode === 'ALREADY_IN_OTHER_ROLE') {
+      const details = extractActivityErrorDetails(errorData);
+      const activeActivityId = Number(details.active_activity_id);
+      const activeRoleLabel = typeof details.active_role_label === 'string'
+        ? details.active_role_label.trim()
+        : '';
+      if (activeActivityId > 0 && activeRoleLabel) {
+        errorOtherActiveRole.value = {
+          activity_id: activeActivityId,
+          role_label: activeRoleLabel,
+          user_state: 'REGISTERED',
+        };
+      }
     }
 
     const message = parseInviteError(getApiErrorMessage(error)) ?? getApiErrorMessage(error);
@@ -1240,7 +1395,7 @@ function formatDateTimeMedium(value: string): string {
 
 function getApiErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    return error.message || 'Request failed';
+    return extractActivityErrorMessage(error, error.message || 'Request failed') || 'Request failed';
   }
 
   if (error instanceof Error) {
@@ -1481,6 +1636,7 @@ onLoad((query = {}) => {
         <view class="hero-row">
           <view class="hero-badges">
             <view class="hero-badge">{{ formatTypeLabel(detail.type) }}</view>
+            <view v-if="showActiveRoleBadge" class="hero-badge hero-badge-role">{{ activeRoleBadgeText }}</view>
             <view v-if="detail.status !== 'PUBLISHED'" class="hero-badge hero-badge-status">{{ formatStatusLabel(detail.status) }}</view>
           </view>
           <view class="hero-actions">
@@ -1494,7 +1650,54 @@ onLoad((query = {}) => {
             </view>
           </view>
         </view>
-        <text class="hero-title">{{ detail.title }}</text>
+        <text class="hero-title">{{ sharedEventHeader.title }}</text>
+      </view>
+
+      <view v-if="showRoleSwitcher" class="section-card role-switcher-card">
+        <view class="section-head">
+          <text class="section-title">Roles</text>
+          <text class="role-switcher-note">{{ isRoleSwitching ? 'Loading role…' : 'One active role per event' }}</text>
+        </view>
+        <scroll-view class="role-switcher-scroll" scroll-x>
+          <view class="role-switcher" role="group" aria-label="Event roles">
+            <button
+              v-for="role in clusterRoles"
+              :key="role.id"
+              class="role-switch-item"
+              :class="{ active: role.id === activeRoleId, disabled: role.status === 'DRAFT' || isRoleSwitching }"
+              :aria-pressed="role.id === activeRoleId"
+              :disabled="role.status === 'DRAFT' || isRoleSwitching"
+              @click="selectRole(role)"
+            >
+              <view class="role-switch-head">
+                <text class="role-switch-label">{{ role.role_label }}</text>
+                <text v-if="role.id === activeRoleId" class="role-switch-selected">Selected</text>
+              </view>
+              <text class="role-switch-meta">{{ roleModeLabel(role) }} · {{ roleSeatsLabel(role) }}</text>
+              <text class="role-switch-sessions">{{ roleEligibleSessionsLabel(role, detail?.sessions.length) }}</text>
+            </button>
+          </view>
+        </scroll-view>
+        <text v-if="roleSwitchError" class="role-switch-error">{{ roleSwitchError }}</text>
+      </view>
+
+      <view v-if="otherActiveRole" class="section-card role-notice role-notice-info" role="status">
+        <view class="role-notice-copy">
+          <text class="role-notice-title">You have an active role: {{ otherActiveRole.role_label }}</text>
+          <text class="role-notice-text">Only one active role per event is allowed. Withdraw from {{ otherActiveRole.role_label }} before joining {{ activeRoleLabel || 'this role' }}.</text>
+        </view>
+        <button
+          v-if="otherActiveRole.activity_id !== detail.id"
+          class="role-notice-action"
+          @click="goToActiveRole"
+        >
+          Go to {{ otherActiveRole.role_label }}
+        </button>
+      </view>
+
+      <view v-if="showCancelledFromEventNotice" class="section-card role-notice role-notice-error" role="alert">
+        <text class="role-notice-title">Registration unavailable</text>
+        <text class="role-notice-text">You were removed from this event by an organizer and can't register for another role.</text>
       </view>
 
       <ActivityGroupCard
@@ -1540,8 +1743,10 @@ onLoad((query = {}) => {
               <text class="fact-label">Capacity</text>
             </view>
             <view class="fact-copy">
-              <text class="fact-value">{{ detail.max_participants ? `Max ${detail.max_participants}` : 'Unlimited' }}</text>
-              <text class="fact-sub">{{ detail.has_waitlist ? `Waitlist ${detail.waitlist_max ?? 'Open'}` : 'No waitlist' }}</text>
+              <text v-if="isTeamRole" class="fact-value">{{ teamCapacityLimit ? `${teamCapacityLimit} teams` : 'Unlimited teams' }}</text>
+              <text v-else class="fact-value">{{ detail.max_participants ? `Max ${detail.max_participants}` : 'Unlimited' }}</text>
+              <text v-if="isTeamRole" class="fact-sub">{{ teamConfirmedCount }} confirmed{{ detail.requires_approval ? ' · Approval' : '' }}</text>
+              <text v-else class="fact-sub">{{ detail.has_waitlist ? `Waitlist ${detail.waitlist_max ?? 'Open'}` : 'No waitlist' }}</text>
             </view>
           </view>
 
@@ -1654,11 +1859,11 @@ onLoad((query = {}) => {
         </view>
       </view>
 
-      <view v-if="detail.description" class="section-card">
+      <view v-if="sharedEventHeader.description" class="section-card">
         <view class="section-head">
           <text class="section-title">About this Activity</text>
         </view>
-        <text class="body-text">{{ detail.description }}</text>
+        <text class="body-text">{{ sharedEventHeader.description }}</text>
       </view>
 
       <!-- <view v-if="!isRegistrationOpen" class="section-card action-card" @click="openParticipants"> -->
@@ -1870,6 +2075,164 @@ onLoad((query = {}) => {
 .hero-badge-status {
   background: rgba(249, 115, 22, 0.92);
   border-color: rgba(255, 196, 150, 0.6);
+}
+
+.hero-badge-role {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.role-switcher-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.role-switcher-note {
+  font-family: $font-family;
+  font-size: 22rpx;
+  color: $text-secondary;
+}
+
+.role-switcher-scroll {
+  width: 100%;
+  white-space: nowrap;
+}
+
+.role-switcher {
+  display: inline-flex;
+  gap: 16rpx;
+  padding-bottom: 4rpx;
+}
+
+.role-switch-item {
+  flex: 0 0 280rpx;
+  width: 280rpx;
+  margin: 0;
+  padding: 20rpx;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.4;
+  border: 2rpx solid #e5e7eb;
+  border-radius: 18rpx;
+  background: $surface-container-lowest;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.role-switch-item::after {
+  border: 0;
+}
+
+.role-switch-item.active {
+  border-color: $primary;
+  background: rgba($primary, 0.06);
+  box-shadow: 0 8rpx 20rpx rgba(230, 57, 70, 0.12);
+}
+
+.role-switch-item.disabled {
+  opacity: 0.55;
+}
+
+.role-switch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8rpx;
+}
+
+.role-switch-label {
+  font-family: $font-family;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: $text-primary;
+  overflow-wrap: anywhere;
+}
+
+.role-switch-selected {
+  flex-shrink: 0;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background: rgba($primary, 0.1);
+  color: $primary;
+  font-family: $font-family;
+  font-size: 19rpx;
+  font-weight: 700;
+}
+
+.role-switch-meta {
+  font-family: $font-family;
+  font-size: 22rpx;
+  color: $text-secondary;
+}
+
+.role-switch-sessions {
+  font-family: $font-family;
+  font-size: 21rpx;
+  color: $outline;
+}
+
+.role-switch-error {
+  font-family: $font-family;
+  font-size: 22rpx;
+  color: $error;
+}
+
+.role-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  border: 1px solid rgba($info, 0.25);
+  background: linear-gradient(144deg, rgba($info, 0.08) 0%, $surface 100%);
+}
+
+.role-notice-error {
+  flex-direction: column;
+  align-items: flex-start;
+  border-color: rgba($error, 0.3);
+  background: linear-gradient(144deg, rgba($error, 0.07) 0%, $surface 100%);
+}
+
+.role-notice-copy {
+  flex: 1;
+  min-width: 220rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.role-notice-title {
+  font-family: $font-family;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: $text-primary;
+}
+
+.role-notice-text {
+  font-family: $font-family;
+  font-size: 22rpx;
+  line-height: 1.5;
+  color: $text-secondary;
+}
+
+.role-notice-action {
+  flex-shrink: 0;
+  margin: 0;
+  min-height: 64rpx;
+  padding: 0 24rpx;
+  border-radius: 999rpx;
+  background: $primary;
+  color: $text-on-primary;
+  font-family: $font-family;
+  font-size: 22rpx;
+  font-weight: 700;
+  line-height: 64rpx;
+}
+
+.role-notice-action::after {
+  border: 0;
 }
 
 .invite-banner {
