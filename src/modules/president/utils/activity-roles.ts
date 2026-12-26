@@ -102,8 +102,13 @@ export function validateCreateRoleForm(form: CreateRoleFormValues): string {
     if (form.registrationMode === 'TEAM') {
         const min = parsePositiveInt(form.teamSizeMin);
         const max = parsePositiveInt(form.teamSizeMax);
-        if (min !== null && max !== null && min > max) {
+        if (min === null) return 'Minimum team size is required.';
+        if (max === null) return 'Maximum team size is required.';
+        if (min > max) {
             return 'Team size minimum cannot be greater than maximum.';
+        }
+        if (!form.hasWaitlist && (form.maxWaitlistedTeams ?? '').trim()) {
+            return 'Enable the waitlist before setting its team limit.';
         }
     }
     return '';
@@ -116,6 +121,7 @@ export function buildCreateActivityRolePayload(form: CreateRoleFormValues): Crea
         : form.registrationMode === 'TEAM' ? 'TEAM' : 'INDIVIDUAL';
     const isWalkIn = entryMode === 'WALK_IN';
     const isTeam = !isWalkIn && registrationMode === 'TEAM';
+    const waitlistEnabled = !isWalkIn && form.hasWaitlist === true;
     const title = (form.title ?? '').trim();
     const description = (form.description ?? '').trim();
     const eligibleSessionIds = form.eligibleSessionIds.length
@@ -129,13 +135,13 @@ export function buildCreateActivityRolePayload(form: CreateRoleFormValues): Crea
         team_size_min: isTeam ? parsePositiveInt(form.teamSizeMin) : null,
         team_size_max: isTeam ? parsePositiveInt(form.teamSizeMax) : null,
         max_teams: isTeam ? parsePositiveInt(form.maxTeams) : null,
-        max_waitlisted_teams: isTeam ? parsePositiveInt(form.maxWaitlistedTeams) : null,
+        max_waitlisted_teams: isTeam && waitlistEnabled ? parsePositiveInt(form.maxWaitlistedTeams) : null,
         max_participants: !isWalkIn && !isTeam ? parsePositiveInt(form.maxParticipants) : null,
-        has_waitlist: !isWalkIn && !isTeam ? form.hasWaitlist === true : false,
-        waitlist_max: !isWalkIn && !isTeam && form.hasWaitlist
+        has_waitlist: waitlistEnabled,
+        waitlist_max: !isWalkIn && !isTeam && waitlistEnabled
             ? parsePositiveInt(form.waitlistMax)
             : null,
-        requires_approval: isWalkIn ? false : form.requiresApproval === true,
+        requires_approval: isWalkIn || isTeam ? false : form.requiresApproval === true,
         questionnaire_schema: {},
         reviewer_emails: [],
         registration_open: isWalkIn ? null : (form.hostRegistrationOpen ?? null),

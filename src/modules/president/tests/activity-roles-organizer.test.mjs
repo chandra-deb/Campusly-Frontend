@@ -206,13 +206,39 @@ test('create role payload builder handles team, individual and host defaults', (
     assert.equal(team.max_teams, 12);
     assert.equal(team.max_waitlisted_teams, 3);
     assert.equal(team.max_participants, null);
-    assert.equal(team.has_waitlist, false);
+    assert.equal(team.has_waitlist, true);
     assert.equal(team.waitlist_max, null);
-    assert.equal(team.requires_approval, true);
+    assert.equal(team.requires_approval, false);
     assert.equal(team.registration_open, '2099-12-01T00:00:00Z');
     assert.equal(team.registration_close, '2099-12-29T00:00:00Z');
     assert.deepEqual(team.eligible_session_ids, [501, 502]);
     assert.equal(team.description, null);
+
+    const teamWithoutWaitlist = orgUtils.buildCreateActivityRolePayload({
+        ...({
+            roleLabel: 'Participant',
+            hostRoleLabel: 'Participant',
+            hostHasRoleLabel: false,
+            title: '',
+            description: '',
+            entryMode: 'REGISTERED',
+            registrationMode: 'TEAM',
+            teamSizeMin: '2',
+            teamSizeMax: '4',
+            maxTeams: '12',
+            maxWaitlistedTeams: '3',
+            maxParticipants: '',
+            hasWaitlist: false,
+            waitlistMax: '',
+            requiresApproval: true,
+            eligibleSessionIds: [],
+            hostRegistrationOpen: null,
+            hostRegistrationClose: null,
+        }),
+    });
+    assert.equal(teamWithoutWaitlist.has_waitlist, false);
+    assert.equal(teamWithoutWaitlist.max_waitlisted_teams, null);
+    assert.equal(teamWithoutWaitlist.requires_approval, false);
 
     const individual = orgUtils.buildCreateActivityRolePayload({
         roleLabel: 'Volunteer',
@@ -262,7 +288,7 @@ test('create role validator rejects invalid labels, titles and capacity settings
         maxTeams: '12',
         maxWaitlistedTeams: '3',
         maxParticipants: '',
-        hasWaitlist: false,
+        hasWaitlist: true,
         waitlistMax: '',
         requiresApproval: false,
         eligibleSessionIds: [501],
@@ -273,6 +299,9 @@ test('create role validator rejects invalid labels, titles and capacity settings
     assert.match(orgUtils.validateCreateRoleForm({ ...base, roleLabel: 'x'.repeat(61) }), /60/);
     assert.match(orgUtils.validateCreateRoleForm({ ...base, title: 'ab' }), /at least 3/i);
     assert.match(orgUtils.validateCreateRoleForm({ ...base, teamSizeMin: '5', teamSizeMax: '2' }), /minimum/i);
+    assert.match(orgUtils.validateCreateRoleForm({ ...base, teamSizeMin: '' }), /Minimum team size is required/i);
+    assert.match(orgUtils.validateCreateRoleForm({ ...base, teamSizeMax: '' }), /Maximum team size is required/i);
+    assert.match(orgUtils.validateCreateRoleForm({ ...base, hasWaitlist: false }), /waitlist/i);
     assert.match(orgUtils.validateCreateRoleForm({ ...base, maxTeams: '0' }), /positive/i);
     assert.match(orgUtils.validateCreateRoleForm({ ...base, maxParticipants: '-1' }), /positive/i);
     assert.equal(orgUtils.validateCreateRoleForm(base), '');

@@ -1262,17 +1262,6 @@ onUnload(() => {
               <text class="field-caption">Maximum participants (optional)</text>
               <up-input v-model="addRoleForm.maxParticipants" type="number" placeholder="Leave empty for unlimited" border="surround" />
             </view>
-            <view class="toggle-line">
-              <view>
-                <text class="field-caption">Enable waitlist</text>
-                <text class="role-form-hint">Allow a waitlist when this role is full</text>
-              </view>
-              <up-switch v-model="addRoleForm.hasWaitlist" activeColor="#E63946" />
-            </view>
-            <view v-if="addRoleForm.hasWaitlist" class="field-group">
-              <text class="field-caption">Waitlist size (optional)</text>
-              <up-input v-model="addRoleForm.waitlistMax" type="number" placeholder="Optional" border="surround" />
-            </view>
           </template>
 
           <template v-if="addRoleForm.entryMode === 'REGISTERED' && addRoleForm.registrationMode === 'TEAM'">
@@ -1286,24 +1275,39 @@ onUnload(() => {
                 <up-input v-model="addRoleForm.teamSizeMax" type="number" placeholder="e.g. 4" border="surround" />
               </view>
             </view>
-            <view class="field-row">
-              <view class="field-group">
-                <text class="field-caption">Maximum teams</text>
-                <up-input v-model="addRoleForm.maxTeams" type="number" placeholder="e.g. 12" border="surround" />
-              </view>
-              <view class="field-group">
-                <text class="field-caption">Max waitlisted teams</text>
-                <up-input v-model="addRoleForm.maxWaitlistedTeams" type="number" placeholder="Optional" border="surround" />
-              </view>
+            <view class="field-group">
+              <text class="field-caption">Maximum teams (optional)</text>
+              <up-input v-model="addRoleForm.maxTeams" type="number" placeholder="e.g. 12" border="surround" />
             </view>
           </template>
 
-          <view v-if="addRoleForm.entryMode === 'REGISTERED'" class="toggle-line">
+          <template v-if="addRoleForm.entryMode === 'REGISTERED'">
+            <view class="toggle-line">
+              <view>
+                <text class="field-caption">Enable waitlist</text>
+                <text class="role-form-hint">{{ addRoleForm.registrationMode === 'TEAM' ? 'Allow waitlisted teams when full' : 'Allow a waitlist when this role is full' }}</text>
+              </view>
+              <up-switch v-model="addRoleForm.hasWaitlist" activeColor="#E63946" />
+            </view>
+            <view v-if="addRoleForm.registrationMode === 'INDIVIDUAL' && addRoleForm.hasWaitlist" class="field-group">
+              <text class="field-caption">Waitlist size (optional)</text>
+              <up-input v-model="addRoleForm.waitlistMax" type="number" placeholder="Optional" border="surround" />
+            </view>
+            <view v-if="addRoleForm.registrationMode === 'TEAM' && addRoleForm.hasWaitlist" class="field-group">
+              <text class="field-caption">Max waitlisted teams (optional)</text>
+              <up-input v-model="addRoleForm.maxWaitlistedTeams" type="number" placeholder="Optional" border="surround" />
+            </view>
+          </template>
+
+          <view v-if="addRoleForm.entryMode === 'REGISTERED' && addRoleForm.registrationMode === 'INDIVIDUAL'" class="toggle-line">
             <view>
               <text class="field-caption">Requires approval</text>
               <text class="role-form-hint">Organizers review applications before confirming</text>
             </view>
             <up-switch v-model="addRoleForm.requiresApproval" activeColor="#E63946" />
+          </view>
+          <view v-else-if="addRoleForm.entryMode === 'REGISTERED'" class="field-group">
+            <text class="role-form-hint">Team roles use team capacity settings; approval and questionnaires are not available.</text>
           </view>
           <view v-else class="registration-card">
             <text class="registration-title">Walk-in check-in</text>
