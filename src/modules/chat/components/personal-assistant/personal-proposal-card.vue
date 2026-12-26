@@ -1,14 +1,36 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import type {
+    GroupDeliveryErrorResponse,
+    GroupDeliveryItemResponse,
     ProposalDetailResponse,
     ProposalHydratedActivityResponse,
+    ProposalHydratedEscalationResponse,
+    ProposalHydratedGroupResponse,
+    ProposalHydratedKnowledgeResponse,
+    ProposalHydratedOrgMemberResponse,
+    ProposalHydratedPowerPresetResponse,
     ProposalHydratedSessionResponse,
     ProposalHydratedStudentResponse,
     ProposalStatus,
     ProposalVariant,
 } from '../../models/chat.models';
 import type { ChatMessage, PersonalAssistantMessage } from '../../models/chat.types';
+import {
+    computePowerDiff,
+    findHydratedGroup,
+    friendlyPowerLabel,
+    hydratedGroupNameFor,
+    missingPowerLabel,
+    normalizePowerMode,
+    parseDeliveredGroups,
+    parseFailedGroups,
+    parseHydratedEscalations,
+    parseHydratedGroups,
+    parseHydratedKnowledge,
+    parseHydratedOrgMembers,
+    parseHydratedPresets,
+} from '../../utils/personal-proposal-preview';
 import { formatShortDate, formatTime } from '../../utils/chat-time';
 import ChatAvatar from '../chat-avatar.vue';
 import MarkdownBody from '../markdown-body.vue';
@@ -68,6 +90,106 @@ interface ActionButton {
     tone: 'primary' | 'secondary' | 'ghost';
 }
 
+type PreviewBadgeTone = 'neutral' | 'green' | 'amber' | 'red' | 'blue' | 'purple';
+
+interface PreviewBadge {
+    key: string;
+    label: string;
+    tone: PreviewBadgeTone;
+}
+
+interface PreviewRow {
+    key: string;
+    label: string;
+    value: string;
+}
+
+interface PreviewPowerChip {
+    power: string;
+    label: string;
+}
+
+interface PreviewInnerAction {
+    title: string;
+    lines: string[];
+    groups: string[];
+    powerChips: PreviewPowerChip[];
+    previewLabel: string;
+    previewTitle: string;
+    previewText: string;
+    previewKey: string;
+    previewLong: boolean;
+    knowledgeLabel: string;
+    knowledgeTone: PreviewBadgeTone;
+    expiresLabel: string;
+}
+
+interface V3ActionCard {
+    key: string;
+    type: string;
+    title: string;
+    modeLabel: string;
+    groups: string[];
+    groupSummary: string;
+    quoteLabel: string;
+    quoteText: string;
+    studentText: string;
+    studentTitle: string;
+    rows: PreviewRow[];
+    previewLabel: string;
+    previewTitle: string;
+    previewText: string;
+    previewKey: string;
+    previewLong: boolean;
+    badges: PreviewBadge[];
+    presetLabel: string;
+    addedPowers: PreviewPowerChip[];
+    removedPowers: PreviewPowerChip[];
+    directPowers: PreviewPowerChip[];
+    expiresLabel: string;
+    noteText: string;
+    warningText: string;
+    warningTone: 'amber' | 'red' | '';
+    inner: PreviewInnerAction | null;
+    requestReason: string;
+}
+
+const V3_ACTION_TYPES = new Set<string>([
+    'post_group_notice',
+    'answer_group_escalation',
+    'resolve_group_conflict',
+    'dismiss_group_escalation',
+    'add_group_knowledge',
+    'update_group_knowledge',
+    'remove_group_knowledge',
+    'add_org_member',
+    'update_org_member_powers',
+    'update_org_member_title',
+    'remove_org_member',
+    'assign_acting_president',
+    'revoke_acting_president',
+    'add_org_group_leader',
+    'submit_president_request',
+]);
+
+const V3_ACTION_TITLES: Record<string, string> = {
+    post_group_notice: 'Group notice',
+    answer_group_escalation: 'Answer group question',
+    resolve_group_conflict: 'Resolve group conflict',
+    dismiss_group_escalation: 'Dismiss group escalation',
+    add_group_knowledge: 'Add group knowledge',
+    update_group_knowledge: 'Update group knowledge',
+    remove_group_knowledge: 'Remove group knowledge',
+    add_org_member: 'Add organization member',
+    update_org_member_powers: 'Update member powers',
+    update_org_member_title: 'Update member title',
+    remove_org_member: 'Remove organization member',
+    assign_acting_president: 'Assign acting president',
+    revoke_acting_president: 'Revoke acting president',
+    add_org_group_leader: 'Add group leader',
+    submit_president_request: 'Send request to Organization President',
+};
+
 const props = withDefaults(
     defineProps<{
         message: ChatMessage;
@@ -104,6 +226,15 @@ const pointer = computed(
 );
 const pointerRevision = computed(() => pointer.value?.revision ?? 1);
 const detail = computed(() => props.proposal);
+const isMemberRequest = computed(
+    () => (props.proposal?.origin ?? pointer.value?.origin) === 'member_request',
+);
+const requesterName = computed(() => {
+    const fromDetail = asString(props.proposal?.requested_by_name);
+    const fromPointer = asString(pointer.value?.requestedByName);
+    return fromDetail || fromPointer || 'Org member';
+});
+const requestReason = computed(() => asString(props.proposal?.request_reason));
 const oldRevision = computed(
     () => Boolean(detail.value && detail.value.revision > pointerRevision.value),
 );
@@ -139,7 +270,9 @@ const missingPowers = computed<string[]>(() => {
 const hasMissingPowers = computed(() => missingPowers.value.length > 0);
 const permissionRemovedMessage = computed(
     () =>
-        `You no longer have permission to approve this action (${missingPowers.value.join(', ')}). Ask your organization President to update your access.`,
+        `You no longer have permission to approve this action (${missingPowers.value
+            .map(missingPowerLabel)
+            .join(', ')}). Ask your organization President to update your access.`,
 );
 
 const supersededLabel = computed(() => {
@@ -168,7 +301,7 @@ const statusLabel = computed(() => {
         case 'executed':
             return executedLabel.value;
         case 'cancelled':
-            return 'Cancelled';
+            return isMemberRequest.value ? 'Declined' : 'Cancelled';
         case 'expired':
             return 'Expired';
         case 'failed':
@@ -408,6 +541,566 @@ function hydratedStudentLabel(studentId: number): string {
     return text || `Student #${studentId}`;
 }
 
+const hydratedGroups = computed<ProposalHydratedGroupResponse[]>(() =>
+    parseHydratedGroups(detail.value?.hydrated_entities?.groups),
+);
+
+const hydratedEscalations = computed<ProposalHydratedEscalationResponse[]>(() =>
+    parseHydratedEscalations(detail.value?.hydrated_entities?.escalations),
+);
+
+const hydratedKnowledgeItems = computed<ProposalHydratedKnowledgeResponse[]>(() =>
+    parseHydratedKnowledge(detail.value?.hydrated_entities?.knowledge_items),
+);
+
+const hydratedOrgMembers = computed<ProposalHydratedOrgMemberResponse[]>(() =>
+    parseHydratedOrgMembers(detail.value?.hydrated_entities?.org_members),
+);
+
+const hydratedPresets = computed<ProposalHydratedPowerPresetResponse[]>(() =>
+    parseHydratedPresets(detail.value?.hydrated_entities?.presets),
+);
+
+function hydratedGroupName(id: string): string {
+    return hydratedGroupNameFor(hydratedGroups.value, id);
+}
+
+function hydratedEscalationById(id: number | null): ProposalHydratedEscalationResponse | null {
+    if (id === null) return null;
+    return hydratedEscalations.value.find((item) => item.id === id) ?? null;
+}
+
+function hydratedKnowledgeById(id: number | null): ProposalHydratedKnowledgeResponse | null {
+    if (id === null) return null;
+    return hydratedKnowledgeItems.value.find((item) => item.id === id) ?? null;
+}
+
+function hydratedOrgMemberById(studentId: number | null): ProposalHydratedOrgMemberResponse | null {
+    if (studentId === null) return null;
+    return hydratedOrgMembers.value.find((item) => item.student_id === studentId) ?? null;
+}
+
+function hydratedPresetById(id: string): ProposalHydratedPowerPresetResponse | null {
+    if (!id) return null;
+    return hydratedPresets.value.find((item) => item.id === id) ?? null;
+}
+
+const SHANGHAI_OFFSET_MS = 8 * 3_600_000;
+const SHANGHAI_MONTHS = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+];
+
+function formatShanghaiDateTime(value: string): string {
+    const ms = Date.parse(value);
+    if (!Number.isFinite(ms)) return '';
+    const shifted = new Date(ms + SHANGHAI_OFFSET_MS);
+    const month = SHANGHAI_MONTHS[shifted.getUTCMonth()] ?? '';
+    const day = shifted.getUTCDate();
+    const year = shifted.getUTCFullYear();
+    const hh = `${shifted.getUTCHours()}`.padStart(2, '0');
+    const mm = `${shifted.getUTCMinutes()}`.padStart(2, '0');
+    return `${month} ${day}, ${year}, ${hh}:${mm}`;
+}
+
+function formatExpiryLabel(value: unknown): string {
+    const raw = asString(value);
+    if (!raw) return '';
+    const formatted = formatShanghaiDateTime(raw);
+    return formatted ? `Expires ${formatted} (Asia/Shanghai)` : '';
+}
+
+function previewIsLong(text: string): boolean {
+    return text.length > 180 || text.split('\n').length > 3;
+}
+
+function powerChips(powers: string[]): PreviewPowerChip[] {
+    const out: PreviewPowerChip[] = [];
+    for (const raw of powers) {
+        const power = raw.trim();
+        if (!power || out.some((chip) => chip.power === power)) continue;
+        out.push({ power, label: friendlyPowerLabel(power) });
+    }
+    return out;
+}
+
+function knowledgeLabelForNotice(
+    action: Record<string, unknown>,
+    title: string,
+): { label: string; tone: PreviewBadgeTone } {
+    if (action.save_as_knowledge === true) {
+        const topic =
+            asString(action.knowledge_topic) || title.trim() || 'Announcement';
+        return {
+            label: `Save to assistant knowledge: On (Topic: ${topic})`,
+            tone: 'green',
+        };
+    }
+    return { label: 'Save to assistant knowledge: Off', tone: 'neutral' };
+}
+
+const expandedPreviewKeys = ref<Record<string, boolean>>({});
+
+function isPreviewExpanded(key: string): boolean {
+    return expandedPreviewKeys.value[key] === true;
+}
+
+function togglePreviewExpanded(key: string): void {
+    expandedPreviewKeys.value = {
+        ...expandedPreviewKeys.value,
+        [key]: !expandedPreviewKeys.value[key],
+    };
+}
+
+function emptyActionCard(key: string, type: string): V3ActionCard {
+    return {
+        key,
+        type,
+        title: V3_ACTION_TITLES[type] ?? humanizeKey(type || 'action'),
+        modeLabel: '',
+        groups: [],
+        groupSummary: '',
+        quoteLabel: '',
+        quoteText: '',
+        studentText: '',
+        studentTitle: '',
+        rows: [],
+        previewLabel: '',
+        previewTitle: '',
+        previewText: '',
+        previewKey: key,
+        previewLong: false,
+        badges: [],
+        presetLabel: '',
+        addedPowers: [],
+        removedPowers: [],
+        directPowers: [],
+        expiresLabel: '',
+        noteText: '',
+        warningText: '',
+        warningTone: '',
+        inner: null,
+        requestReason: '',
+    };
+}
+
+function presetPowerList(presetId: string, explicitPowers: string[]): string[] {
+    const preset = hydratedPresetById(presetId);
+    if (preset) {
+        return preset.effective_powers.length > 0
+            ? preset.effective_powers
+            : preset.direct_powers;
+    }
+    return explicitPowers;
+}
+
+function buildInnerPresidentRequest(
+    key: string,
+    rawAction: unknown,
+): PreviewInnerAction | null {
+    if (!rawAction || typeof rawAction !== 'object' || Array.isArray(rawAction)) return null;
+    const requested = rawAction as Record<string, unknown>;
+    const innerType = asString(requested.type);
+    const innerKey = `${key}:inner`;
+    const inner: PreviewInnerAction = {
+        title: '',
+        lines: [],
+        groups: [],
+        powerChips: [],
+        previewLabel: '',
+        previewTitle: '',
+        previewText: '',
+        previewKey: innerKey,
+        previewLong: false,
+        knowledgeLabel: '',
+        knowledgeTone: 'neutral',
+        expiresLabel: '',
+    };
+    if (innerType === 'publish_activity') {
+        const activityId = asPositiveInt(requested.activity_id);
+        inner.title = `Publish ${hydratedActivityLabel(activityId, true) || 'activity'}`;
+        if (requested.create_group === false) inner.lines.push('No activity group');
+    } else if (innerType === 'grant_org_member_powers') {
+        const presetId = asString(requested.preset_id);
+        const preset = hydratedPresetById(presetId);
+        const powers = asStringList(requested.powers);
+        inner.title = 'Request powers:';
+        inner.powerChips = powerChips(presetPowerList(presetId, powers));
+        if (preset) inner.lines.push(`Preset: ${preset.label}`);
+        else if (presetId) inner.lines.push(`Preset: ${presetId}`);
+        inner.expiresLabel = formatExpiryLabel(requested.expires_at);
+    } else if (innerType === 'add_org_group_leader') {
+        const conversationIds = asStringList(requested.conversation_ids);
+        inner.groups = conversationIds.map((id) => hydratedGroupName(id));
+        inner.title =
+            inner.groups.length > 0
+                ? `Request leader access to ${inner.groups.join(', ')}`
+                : 'Request leader access';
+    } else if (innerType === 'post_group_notice') {
+        const conversationIds = asStringList(requested.conversation_ids);
+        inner.groups = conversationIds.map((id) => hydratedGroupName(id));
+        inner.title =
+            inner.groups.length > 0
+                ? `Request notice broadcast to ${inner.groups.join(', ')}`
+                : 'Request notice broadcast';
+        const noticeTitle = asString(requested.title);
+        const noticeText = asString(requested.text);
+        inner.previewLabel = 'Notice';
+        inner.previewTitle = noticeTitle;
+        inner.previewText = noticeText;
+        inner.previewLong = previewIsLong(noticeText);
+        const knowledge = knowledgeLabelForNotice(requested, noticeTitle);
+        inner.knowledgeLabel = knowledge.label;
+        inner.knowledgeTone = knowledge.tone;
+    }
+    return inner;
+}
+
+const v3ActionCards = computed<V3ActionCard[]>(() => {
+    const out: V3ActionCard[] = [];
+    const list = actions.value;
+    for (let index = 0; index < list.length; index += 1) {
+        const action = list[index];
+        if (!action) continue;
+        const type = asString(action.type);
+        if (!V3_ACTION_TYPES.has(type)) continue;
+        const key = `v3-${type}-${index}`;
+        const card = emptyActionCard(key, type);
+        if (type === 'post_group_notice') {
+            const conversationIds = asStringList(action.conversation_ids);
+            card.groups = conversationIds.map((id) => hydratedGroupName(id));
+            const resolved = conversationIds
+                .map((id) => findHydratedGroup(hydratedGroups.value, id))
+                .filter((item): item is ProposalHydratedGroupResponse => item !== null);
+            const counts = resolved
+                .map((item) => item.member_count)
+                .filter((count): count is number => typeof count === 'number');
+            if (counts.length > 0) {
+                const total = counts.reduce((sum, count) => sum + count, 0);
+                card.groupSummary = `${conversationIds.length} group${
+                    conversationIds.length === 1 ? '' : 's'
+                } · ~${total} member${total === 1 ? '' : 's'}`;
+            }
+            const noticeTitle = asString(action.title);
+            const noticeText = asString(action.text);
+            card.previewLabel = 'Notice';
+            card.previewTitle = noticeTitle;
+            card.previewText = noticeText;
+            card.previewLong = previewIsLong(noticeText);
+            const knowledge = knowledgeLabelForNotice(action, noticeTitle);
+            card.badges.push({
+                key: `${key}-knowledge`,
+                label: knowledge.label,
+                tone: knowledge.tone,
+            });
+            out.push(card);
+            continue;
+        }
+        if (type === 'answer_group_escalation') {
+            const groupId = asString(action.group_id);
+            if (groupId) card.groups = [hydratedGroupName(groupId)];
+            const escalation = hydratedEscalationById(asPositiveInt(action.escalation_id));
+            const topic = escalation?.topic ?? '';
+            card.quoteLabel = topic ? `Question · ${topic}` : 'Question';
+            card.quoteText =
+                escalation?.summary ||
+                topic ||
+                `Question #${asPositiveInt(action.escalation_id) ?? '?'}`;
+            const replyText = asString(action.reply_text);
+            card.previewLabel = 'Proposed reply';
+            card.previewText = replyText;
+            card.previewLong = previewIsLong(replyText);
+            const postReply = action.post_reply_to_group !== false;
+            const saveKnowledge = action.save_to_knowledge !== false;
+            card.badges.push({
+                key: `${key}-post`,
+                label: postReply ? 'Post in group' : 'No group post',
+                tone: postReply ? 'blue' : 'neutral',
+            });
+            card.badges.push({
+                key: `${key}-kb`,
+                label: saveKnowledge ? 'Save to knowledge' : 'Knowledge off',
+                tone: saveKnowledge ? 'green' : 'neutral',
+            });
+            out.push(card);
+            continue;
+        }
+        if (type === 'resolve_group_conflict') {
+            const groupId = asString(action.group_id);
+            if (groupId) card.groups = [hydratedGroupName(groupId)];
+            const conflict = hydratedEscalationById(asPositiveInt(action.conflict_id));
+            const topic = conflict?.topic ?? '';
+            card.quoteLabel = topic ? `Conflict · ${topic}` : 'Conflict';
+            card.quoteText =
+                conflict?.summary ||
+                topic ||
+                `Conflict #${asPositiveInt(action.conflict_id) ?? '?'}`;
+            const resolutionAction = asString(action.resolution_action);
+            const winningItemId = asPositiveInt(action.winning_item_id);
+            card.rows.push({
+                key: `${key}-resolution`,
+                label: 'Resolution',
+                value:
+                    resolutionAction === 'choose_item'
+                        ? `Choose item #${winningItemId ?? '?'}`
+                        : 'Confirm official activity info',
+            });
+            const clarification = asString(action.clarification_text);
+            if (clarification) {
+                card.previewLabel = 'Clarification';
+                card.previewText = clarification;
+                card.previewLong = previewIsLong(clarification);
+            }
+            if (action.post_clarification_to_group === true) {
+                card.badges.push({
+                    key: `${key}-post`,
+                    label: 'Post clarification to group',
+                    tone: 'blue',
+                });
+            }
+            out.push(card);
+            continue;
+        }
+        if (type === 'dismiss_group_escalation') {
+            const groupId = asString(action.group_id);
+            if (groupId) card.groups = [hydratedGroupName(groupId)];
+            const escalation = hydratedEscalationById(asPositiveInt(action.escalation_id));
+            const topic = escalation?.topic ?? '';
+            card.quoteLabel =
+                escalation?.kind === 'conflict'
+                    ? topic
+                        ? `Conflict · ${topic}`
+                        : 'Conflict'
+                    : topic
+                      ? `Question · ${topic}`
+                      : 'Question';
+            card.quoteText =
+                escalation?.summary ||
+                topic ||
+                `Escalation #${asPositiveInt(action.escalation_id) ?? '?'}`;
+            out.push(card);
+            continue;
+        }
+        if (type === 'add_group_knowledge') {
+            const groupIds = asStringList(action.group_ids);
+            card.groups = groupIds.map((id) => hydratedGroupName(id));
+            const topic = asString(action.topic);
+            if (topic) {
+                card.rows.push({ key: `${key}-topic`, label: 'Topic', value: topic });
+            }
+            if (asString(action.status) === 'pending') {
+                card.badges.push({
+                    key: `${key}-status`,
+                    label: 'Pending confirmation',
+                    tone: 'amber',
+                });
+            }
+            const activityId = asPositiveInt(action.activity_id);
+            if (activityId !== null) {
+                card.rows.push({
+                    key: `${key}-activity`,
+                    label: 'Activity',
+                    value: hydratedActivityLabel(activityId, true),
+                });
+            }
+            const statement = asString(action.statement);
+            card.previewLabel = 'Statement';
+            card.previewText = statement;
+            card.previewLong = previewIsLong(statement);
+            out.push(card);
+            continue;
+        }
+        if (type === 'update_group_knowledge') {
+            const groupId = asString(action.group_id);
+            if (groupId) card.groups = [hydratedGroupName(groupId)];
+            const itemId = asPositiveInt(action.item_id);
+            const existing = hydratedKnowledgeById(itemId);
+            if ('topic' in action) {
+                const topic = asString(action.topic);
+                if (topic) {
+                    card.rows.push({ key: `${key}-topic`, label: 'Topic', value: topic });
+                }
+            } else if (existing?.topic) {
+                card.rows.push({
+                    key: `${key}-topic`,
+                    label: 'Topic',
+                    value: existing.topic,
+                });
+            }
+            const statement =
+                'statement' in action
+                    ? asString(action.statement)
+                    : (existing?.statement ?? '');
+            if (statement) {
+                card.previewLabel = 'Statement';
+                card.previewText = statement;
+                card.previewLong = previewIsLong(statement);
+            }
+            if ('status' in action) {
+                const status = asString(action.status);
+                if (status) {
+                    card.rows.push({
+                        key: `${key}-status`,
+                        label: 'Status',
+                        value: status === 'pending' ? 'Pending' : 'Answer',
+                    });
+                }
+            }
+            if ('activity_id' in action) {
+                const activityId = asPositiveInt(action.activity_id);
+                card.rows.push({
+                    key: `${key}-activity`,
+                    label: 'Activity',
+                    value:
+                        action.activity_id === null
+                            ? 'Cleared'
+                            : hydratedActivityLabel(activityId, true) || 'None',
+                });
+            }
+            out.push(card);
+            continue;
+        }
+        if (type === 'remove_group_knowledge') {
+            const groupId = asString(action.group_id);
+            if (groupId) card.groups = [hydratedGroupName(groupId)];
+            const itemId = asPositiveInt(action.item_id);
+            const existing = hydratedKnowledgeById(itemId);
+            const topic = existing?.topic || (itemId !== null ? `#${itemId}` : 'Knowledge item');
+            card.rows.push({
+                key: `${key}-remove`,
+                label: 'Item',
+                value: `Remove item: ${topic}`,
+            });
+            out.push(card);
+            continue;
+        }
+        if (type === 'add_org_member') {
+            const studentId = asPositiveInt(action.student_id);
+            if (studentId !== null) card.studentText = hydratedStudentLabel(studentId);
+            card.studentTitle = asString(action.display_title);
+            const presetId = asString(action.preset_id);
+            const preset = hydratedPresetById(presetId);
+            const explicitPowers = asStringList(action.powers);
+            const targetPowers = presetPowerList(presetId, explicitPowers);
+            if (preset) card.presetLabel = preset.label;
+            else if (presetId) card.presetLabel = presetId;
+            card.directPowers = powerChips(targetPowers);
+            if (!card.presetLabel && card.directPowers.length === 0) {
+                card.badges.push({
+                    key: `${key}-member`,
+                    label: 'Member · No extra powers',
+                    tone: 'neutral',
+                });
+            }
+            card.expiresLabel = formatExpiryLabel(action.expires_at);
+            out.push(card);
+            continue;
+        }
+        if (type === 'update_org_member_powers') {
+            const studentId = asPositiveInt(action.student_id);
+            if (studentId !== null) card.studentText = hydratedStudentLabel(studentId);
+            const mode = normalizePowerMode(action.mode);
+            const baselineMember = hydratedOrgMemberById(studentId);
+            const diff = computePowerDiff({
+                mode,
+                presetId: action.preset_id,
+                powers: action.powers,
+                presets: hydratedPresets.value,
+                baseline: baselineMember
+                    ? {
+                          directPowers: baselineMember.direct_powers,
+                          effectivePowers: baselineMember.effective_powers,
+                      }
+                    : null,
+            });
+            card.modeLabel = diff.modeLabel;
+            card.presetLabel = diff.presetLabel;
+            card.addedPowers = powerChips(diff.added);
+            card.removedPowers = powerChips(diff.removed);
+            card.directPowers = powerChips(diff.direct);
+            if (
+                diff.hasBaseline &&
+                card.addedPowers.length === 0 &&
+                card.removedPowers.length === 0
+            ) {
+                card.badges.push({
+                    key: `${key}-nochange`,
+                    label: 'No power changes',
+                    tone: 'neutral',
+                });
+            }
+            card.expiresLabel = formatExpiryLabel(action.expires_at);
+            out.push(card);
+            continue;
+        }
+        if (type === 'update_org_member_title') {
+            const studentId = asPositiveInt(action.student_id);
+            if (studentId !== null) card.studentText = hydratedStudentLabel(studentId);
+            const title = asString(action.display_title);
+            card.rows.push({
+                key: `${key}-title`,
+                label: 'Title',
+                value: title || 'Cleared',
+            });
+            out.push(card);
+            continue;
+        }
+        if (type === 'remove_org_member') {
+            const studentId = asPositiveInt(action.student_id);
+            if (studentId !== null) card.studentText = hydratedStudentLabel(studentId);
+            card.warningText = 'Revokes org membership and all delegated powers';
+            card.warningTone = 'amber';
+            out.push(card);
+            continue;
+        }
+        if (type === 'assign_acting_president') {
+            const studentId = asPositiveInt(action.student_id);
+            if (studentId !== null) card.studentText = hydratedStudentLabel(studentId);
+            card.warningText = 'Grants all current and future operational organization powers';
+            card.warningTone = 'amber';
+            out.push(card);
+            continue;
+        }
+        if (type === 'revoke_acting_president') {
+            const studentId = asPositiveInt(action.student_id);
+            if (studentId !== null) card.studentText = hydratedStudentLabel(studentId);
+            card.warningText = 'Revokes temporary acting president access';
+            card.warningTone = 'amber';
+            out.push(card);
+            continue;
+        }
+        if (type === 'add_org_group_leader') {
+            const studentId = asPositiveInt(action.student_id);
+            if (studentId !== null) card.studentText = hydratedStudentLabel(studentId);
+            card.groups = asStringList(action.conversation_ids).map((id) =>
+                hydratedGroupName(id),
+            );
+            card.noteText = 'Add/promote as Messaging group leader';
+            out.push(card);
+            continue;
+        }
+        if (type === 'submit_president_request') {
+            card.title = 'Send request to Organization President';
+            card.requestReason = asString(action.reason);
+            card.inner = buildInnerPresidentRequest(key, action.requested_action);
+            out.push(card);
+            continue;
+        }
+        out.push(card);
+    }
+    return out;
+});
+
 const createAction = computed<Record<string, unknown> | null>(() => {
     for (const action of actions.value) {
         if (action && action.type === 'create_activity_bundle') return action;
@@ -645,7 +1338,8 @@ const otherActionRows = computed<ActionRow[]>(() => {
         if (
             type === 'create_activity_bundle' ||
             type === 'create_attendance_window' ||
-            type === 'assign_session_volunteers'
+            type === 'assign_session_volunteers' ||
+            V3_ACTION_TYPES.has(type)
         ) {
             continue;
         }
@@ -826,6 +1520,32 @@ const caseStatus = computed(() => {
     return 'pending';
 });
 
+const primaryActionType = computed(() => {
+    for (const action of actions.value) {
+        if (!action) continue;
+        const type = asString(action.type);
+        if (type) return type;
+    }
+    return '';
+});
+
+const executeApproveLabel = computed(() => {
+    switch (primaryActionType.value) {
+        case 'submit_president_request':
+            return 'Send Request';
+        case 'publish_activity':
+            return 'Approve & Publish';
+        case 'update_org_member_powers':
+            return 'Grant Permission';
+        case 'add_org_group_leader':
+            return 'Add as Group Leader';
+        case 'post_group_notice':
+            return 'Approve & Post Notice';
+        default:
+            return 'Approve';
+    }
+});
+
 const actionButtons = computed<ActionButton[]>(() => {
     const current = detail.value;
     if (!current) return [];
@@ -835,9 +1555,13 @@ const actionButtons = computed<ActionButton[]>(() => {
     const preferred = current.preferred_variant;
     const buttons: ActionButton[] = [];
     if (allowed.has('publish') && allowed.has('draft')) {
+        const publishLabel =
+            primaryActionType.value === 'publish_activity'
+                ? 'Approve & Publish'
+                : 'Create & Publish';
         buttons.push({
             key: 'publish',
-            label: 'Create & Publish',
+            label: publishLabel,
             decision: 'approve',
             variant: 'publish',
             emphasis: preferred !== 'draft',
@@ -863,7 +1587,10 @@ const actionButtons = computed<ActionButton[]>(() => {
     } else if (allowed.has('publish')) {
         buttons.push({
             key: 'publish',
-            label: 'Create & Publish',
+            label:
+                primaryActionType.value === 'publish_activity'
+                    ? 'Approve & Publish'
+                    : 'Create & Publish',
             decision: 'approve',
             variant: 'publish',
             emphasis: true,
@@ -872,7 +1599,7 @@ const actionButtons = computed<ActionButton[]>(() => {
     } else if (allowed.has('execute')) {
         buttons.push({
             key: 'execute',
-            label: 'Approve',
+            label: executeApproveLabel.value,
             decision: 'approve',
             variant: 'execute',
             emphasis: true,
@@ -884,10 +1611,12 @@ const actionButtons = computed<ActionButton[]>(() => {
         if (first) {
             const label =
                 first === 'publish'
-                    ? 'Create & Publish'
+                    ? primaryActionType.value === 'publish_activity'
+                        ? 'Approve & Publish'
+                        : 'Create & Publish'
                     : first === 'draft'
                       ? 'Save as Draft'
-                      : 'Approve';
+                      : executeApproveLabel.value;
             buttons.push({
                 key: first,
                 label,
@@ -900,7 +1629,7 @@ const actionButtons = computed<ActionButton[]>(() => {
     }
     buttons.push({
         key: 'cancel',
-        label: 'Cancel',
+        label: isMemberRequest.value ? 'Decline' : 'Cancel',
         decision: 'cancel',
         emphasis: false,
         tone: 'ghost',
@@ -910,6 +1639,21 @@ const actionButtons = computed<ActionButton[]>(() => {
 
 const executionResult = computed(() => detail.value?.execution_result ?? null);
 const proposalError = computed(() => detail.value?.error ?? null);
+const deliveredGroups = computed<GroupDeliveryItemResponse[]>(() =>
+    parseDeliveredGroups(executionResult.value?.delivered_groups),
+);
+const failedGroups = computed<GroupDeliveryErrorResponse[]>(() =>
+    parseFailedGroups(executionResult.value?.failed_groups),
+);
+const handedOffProposalId = computed(() => {
+    const raw = executionResult.value?.handed_off_proposal_id;
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : '';
+});
+
+function openDeliveredGroup(item: GroupDeliveryItemResponse): void {
+    const id = item.conversation_id.trim();
+    if (id) emit('open-group', id);
+}
 
 function choose(button: ActionButton) {
     if (props.submitting || props.forbidden) return;
@@ -975,6 +1719,16 @@ function sendSuggestion(message: string) {
           <view v-if="detail || loading" :class="['pa-status', `pa-status--${statusTone}`]">
             <view v-if="effectiveStatus === 'executing'" class="pa-mini-spinner" />
             <text>{{ statusLabel }}</text>
+          </view>
+        </view>
+
+        <view v-if="isMemberRequest" class="pa-request-banner">
+          <view class="pa-request-pill">
+            <text>Request from {{ requesterName }}</text>
+          </view>
+          <view v-if="requestReason" class="pa-request-reason-box">
+            <text class="pa-request-reason-label">Request reason</text>
+            <text class="pa-request-reason-text">{{ requestReason }}</text>
           </view>
         </view>
 
@@ -1122,6 +1876,192 @@ function sendSuggestion(message: string) {
             </view>
 
             <view
+              v-for="card in v3ActionCards"
+              :key="card.key"
+              :class="['pa-action-block', 'pa-v3-card', `pa-v3-card--${card.type}`]"
+            >
+              <text class="pa-action-title">{{ card.title }}</text>
+
+              <view v-if="card.modeLabel" class="pa-v3-head-badges">
+                <view class="pa-v3-pill pa-v3-pill--purple">
+                  <text>{{ card.modeLabel }}</text>
+                </view>
+              </view>
+
+              <view v-if="card.studentText" class="pa-student-row">
+                <view class="pa-student-dot" />
+                <text class="pa-student-text">{{ card.studentText }}</text>
+                <view v-if="card.studentTitle" class="pa-v3-pill pa-v3-pill--blue">
+                  <text>{{ card.studentTitle }}</text>
+                </view>
+              </view>
+
+              <view v-if="card.groups.length || card.groupSummary" class="pa-group-block">
+                <view v-if="card.groups.length" class="pa-group-chips">
+                  <view
+                    v-for="(groupName, groupIndex) in card.groups"
+                    :key="`${card.key}-group-${groupIndex}`"
+                    class="pa-group-chip"
+                  >
+                    <text>{{ groupName }}</text>
+                  </view>
+                </view>
+                <text v-if="card.groupSummary" class="pa-group-summary">{{ card.groupSummary }}</text>
+              </view>
+
+              <view v-if="card.quoteText" class="pa-quote-box">
+                <text v-if="card.quoteLabel" class="pa-quote-label">{{ card.quoteLabel }}</text>
+                <text class="pa-quote-text">{{ card.quoteText }}</text>
+              </view>
+
+              <view v-for="row in card.rows" :key="row.key" class="pa-field-row">
+                <text class="pa-field-label">{{ row.label }}</text>
+                <text class="pa-field-value">{{ row.value }}</text>
+              </view>
+
+              <view v-if="card.previewText || card.previewTitle" class="pa-notice-preview">
+                <text v-if="card.previewLabel" class="pa-preview-label">{{ card.previewLabel }}</text>
+                <text v-if="card.previewTitle" class="pa-notice-title">{{ card.previewTitle }}</text>
+                <text
+                  v-if="card.previewText"
+                  :class="[
+                    'pa-notice-text',
+                    { 'pa-notice-text--clamped': card.previewLong && !isPreviewExpanded(card.previewKey) },
+                  ]"
+                >{{ card.previewText }}</text>
+                <view
+                  v-if="card.previewLong"
+                  class="pa-expand-toggle"
+                  @click.stop="togglePreviewExpanded(card.previewKey)"
+                >
+                  <text>{{ isPreviewExpanded(card.previewKey) ? 'Show less' : 'Show more' }}</text>
+                </view>
+              </view>
+
+              <view v-if="card.badges.length" class="pa-inline-badges pa-v3-badges">
+                <view
+                  v-for="badge in card.badges"
+                  :key="badge.key"
+                  :class="['pa-v3-pill', `pa-v3-pill--${badge.tone}`]"
+                >
+                  <text>{{ badge.label }}</text>
+                </view>
+              </view>
+
+              <view v-if="card.presetLabel" class="pa-preset-row">
+                <view class="pa-v3-pill pa-v3-pill--blue">
+                  <text>Preset: {{ card.presetLabel }}</text>
+                </view>
+              </view>
+
+              <view v-if="card.directPowers.length" class="pa-power-block">
+                <text class="pa-power-caption">Target powers</text>
+                <view class="pa-power-chips">
+                  <view
+                    v-for="chip in card.directPowers"
+                    :key="`${card.key}-direct-${chip.power}`"
+                    class="pa-power-chip"
+                  >
+                    <text :data-power="chip.power">{{ chip.label }}</text>
+                  </view>
+                </view>
+              </view>
+
+              <view v-if="card.addedPowers.length" class="pa-power-block pa-power-block--added">
+                <text class="pa-power-caption pa-power-caption--added">+ Added</text>
+                <view class="pa-power-chips">
+                  <view
+                    v-for="chip in card.addedPowers"
+                    :key="`${card.key}-added-${chip.power}`"
+                    class="pa-power-chip pa-power-chip--added"
+                  >
+                    <text :data-power="chip.power">{{ chip.label }}</text>
+                  </view>
+                </view>
+              </view>
+
+              <view v-if="card.removedPowers.length" class="pa-power-block pa-power-block--removed">
+                <text class="pa-power-caption pa-power-caption--removed">− Removed</text>
+                <view class="pa-power-chips">
+                  <view
+                    v-for="chip in card.removedPowers"
+                    :key="`${card.key}-removed-${chip.power}`"
+                    class="pa-power-chip pa-power-chip--removed"
+                  >
+                    <text :data-power="chip.power">{{ chip.label }}</text>
+                  </view>
+                </view>
+              </view>
+
+              <text v-if="card.expiresLabel" class="pa-expiry">{{ card.expiresLabel }}</text>
+
+              <view v-if="card.noteText" class="pa-v3-note">
+                <text>{{ card.noteText }}</text>
+              </view>
+
+              <view v-if="card.warningText" :class="['pa-v3-warning', `pa-v3-warning--${card.warningTone || 'amber'}`]">
+                <text class="pa-v3-warning-title">{{ card.warningTone === 'red' ? 'Warning' : 'Heads up' }}</text>
+                <text class="pa-v3-warning-text">{{ card.warningText }}</text>
+              </view>
+
+              <view v-if="card.inner" class="pa-inner-request">
+                <text class="pa-inner-title">{{ card.inner.title }}</text>
+                <view v-if="card.inner.groups.length" class="pa-group-chips">
+                  <view
+                    v-for="(groupName, groupIndex) in card.inner.groups"
+                    :key="`${card.key}-inner-group-${groupIndex}`"
+                    class="pa-group-chip"
+                  >
+                    <text>{{ groupName }}</text>
+                  </view>
+                </view>
+                <view v-if="card.inner.powerChips.length" class="pa-power-chips">
+                  <view
+                    v-for="chip in card.inner.powerChips"
+                    :key="`${card.key}-inner-power-${chip.power}`"
+                    class="pa-power-chip"
+                  >
+                    <text :data-power="chip.power">{{ chip.label }}</text>
+                  </view>
+                </view>
+                <view v-for="(line, lineIndex) in card.inner.lines" :key="`${card.key}-inner-line-${lineIndex}`">
+                  <text class="pa-inner-line">{{ line }}</text>
+                </view>
+                <view v-if="card.inner.previewText || card.inner.previewTitle" class="pa-notice-preview pa-notice-preview--inner">
+                  <text v-if="card.inner.previewLabel" class="pa-preview-label">{{ card.inner.previewLabel }}</text>
+                  <text v-if="card.inner.previewTitle" class="pa-notice-title">{{ card.inner.previewTitle }}</text>
+                  <text
+                    v-if="card.inner.previewText"
+                    :class="[
+                      'pa-notice-text',
+                      {
+                        'pa-notice-text--clamped':
+                          card.inner.previewLong && !isPreviewExpanded(card.inner.previewKey),
+                      },
+                    ]"
+                  >{{ card.inner.previewText }}</text>
+                  <view
+                    v-if="card.inner.previewLong"
+                    class="pa-expand-toggle"
+                    @click.stop="togglePreviewExpanded(card.inner.previewKey)"
+                  >
+                    <text>{{ isPreviewExpanded(card.inner.previewKey) ? 'Show less' : 'Show more' }}</text>
+                  </view>
+                </view>
+                <view v-if="card.inner.knowledgeLabel" class="pa-inline-badges">
+                  <view :class="['pa-v3-pill', `pa-v3-pill--${card.inner.knowledgeTone}`]">
+                    <text>{{ card.inner.knowledgeLabel }}</text>
+                  </view>
+                </view>
+                <text v-if="card.inner.expiresLabel" class="pa-expiry">{{ card.inner.expiresLabel }}</text>
+              </view>
+
+              <view v-if="card.requestReason" class="pa-request-reason-inline">
+                <text class="pa-request-reason-text">Reason: {{ card.requestReason }}</text>
+              </view>
+            </view>
+
+            <view
               v-if="warningsAndBlockers.warnings.length || warningsAndBlockers.blockers.length"
               class="pa-callout"
             >
@@ -1145,6 +2085,44 @@ function sendSuggestion(message: string) {
 
           <view v-else-if="effectiveStatus === 'executed'" class="pa-executed">
             <text v-if="executionResult?.summary" class="pa-executed-summary">{{ executionResult.summary }}</text>
+            <view
+              v-if="deliveredGroups.length || failedGroups.length"
+              class="pa-delivery-block"
+            >
+              <view v-if="deliveredGroups.length" class="pa-delivery-list">
+                <view
+                  v-for="(item, index) in deliveredGroups"
+                  :key="`delivered-${item.group_id || item.conversation_id}-${index}`"
+                  class="pa-delivered-item"
+                  @click="openDeliveredGroup(item)"
+                >
+                  <view class="pa-delivered-head">
+                    <text class="pa-delivered-mark">✓</text>
+                    <text class="pa-delivered-name">{{ item.name }}</text>
+                  </view>
+                  <text
+                    v-if="item.knowledge_saved === true"
+                    class="pa-delivery-tag pa-delivery-tag--saved"
+                  >· Knowledge saved</text>
+                  <text
+                    v-else-if="item.knowledge_saved === false"
+                    class="pa-delivery-tag pa-delivery-tag--warn"
+                  >· Knowledge not saved</text>
+                </view>
+              </view>
+              <view v-if="failedGroups.length" class="pa-failed-list">
+                <view
+                  v-for="(item, index) in failedGroups"
+                  :key="`failed-${item.group_id || item.conversation_id}-${index}`"
+                  class="pa-failed-item"
+                >
+                  <text class="pa-failed-text">✕ {{ item.name }} — {{ item.error }}</text>
+                </view>
+              </view>
+            </view>
+            <view v-if="handedOffProposalId" class="pa-handed-off">
+              <text>Sent to President for approval</text>
+            </view>
             <view v-if="executionResult?.activity_id || executionResult?.group_conversation_id" class="pa-deeplink-row">
               <view
                 v-if="executionResult?.activity_id"
@@ -1197,7 +2175,7 @@ function sendSuggestion(message: string) {
                 <text>{{ button.label }}</text>
               </view>
             </view>
-            <text class="pa-lock-note">{{ submitting ? 'Submitting your decision…' : forbidden ? 'Buttons are disabled for this proposal.' : hasMissingPowers ? 'Approval is disabled; you can still cancel this proposal.' : '' }}</text>
+            <text class="pa-lock-note">{{ submitting ? 'Submitting your decision…' : forbidden ? 'Buttons are disabled for this proposal.' : hasMissingPowers ? (isMemberRequest ? 'Approval is disabled; you can still decline this request.' : 'Approval is disabled; you can still cancel this proposal.') : '' }}</text>
           </view>
 
           <view v-if="pointer?.suggestions?.length && effectiveStatus === 'pending_approval' && !oldRevision" class="pa-suggestion-row">
@@ -2006,6 +2984,497 @@ function sendSuggestion(message: string) {
   font-size: 19rpx;
   font-weight: 700;
   color: #5b4bd6;
+}
+
+.pa-request-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  margin-top: 12rpx;
+  padding: 12rpx;
+  border-radius: 16rpx;
+  background: #f5f3ff;
+  border: 1rpx solid #e4ddff;
+  box-sizing: border-box;
+}
+
+.pa-request-pill {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: #5b4bd6;
+  font-size: 18rpx;
+  font-weight: 800;
+  color: #ffffff;
+  box-sizing: border-box;
+  word-break: break-word;
+}
+
+.pa-request-pill text {
+  color: #ffffff;
+}
+
+.pa-request-reason-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  padding-left: 12rpx;
+  border-left: 4rpx solid #a78bfa;
+}
+
+.pa-request-reason-label {
+  font-size: 17rpx;
+  font-weight: 800;
+  letter-spacing: 0.4rpx;
+  text-transform: uppercase;
+  color: #6d5bd0;
+}
+
+.pa-request-reason-text {
+  font-size: 21rpx;
+  line-height: 1.45;
+  color: #3f3f46;
+  word-break: break-word;
+}
+
+.pa-v3-card {
+  gap: 10rpx;
+}
+
+.pa-v3-head-badges,
+.pa-preset-row,
+.pa-inline-badges.pa-v3-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+
+.pa-v3-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 5rpx 12rpx;
+  border-radius: 999rpx;
+  background: #f4f4f5;
+  border: 1rpx solid #e4e4e7;
+  font-size: 18rpx;
+  font-weight: 800;
+  color: #3f3f46;
+  box-sizing: border-box;
+  word-break: break-word;
+}
+
+.pa-v3-pill--green {
+  background: #ecfdf3;
+  border-color: #bbf7d0;
+  color: #067647;
+}
+
+.pa-v3-pill--amber {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.pa-v3-pill--red {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b42318;
+}
+
+.pa-v3-pill--blue {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.pa-v3-pill--purple {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+  color: #5b4bd6;
+}
+
+.pa-student-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx;
+  padding: 10rpx 12rpx;
+  border-radius: 14rpx;
+  background: #fafafa;
+  border: 1rpx solid #f0f0f2;
+  box-sizing: border-box;
+}
+
+.pa-student-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: #5b4bd6;
+  flex-shrink: 0;
+}
+
+.pa-student-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 21rpx;
+  font-weight: 700;
+  line-height: 1.45;
+  color: #27272a;
+  word-break: break-word;
+}
+
+.pa-group-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.pa-group-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+
+.pa-group-chip {
+  max-width: 100%;
+  padding: 5rpx 12rpx;
+  border-radius: 10rpx;
+  background: #eff6ff;
+  border: 1rpx solid #bfdbfe;
+  font-size: 18rpx;
+  font-weight: 700;
+  color: #1d4ed8;
+  box-sizing: border-box;
+  word-break: break-word;
+}
+
+.pa-group-summary {
+  font-size: 19rpx;
+  font-weight: 700;
+  color: #52525b;
+}
+
+.pa-quote-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  padding: 10rpx 14rpx;
+  border-left: 4rpx solid #a78bfa;
+  border-radius: 10rpx;
+  background: #faf5ff;
+  box-sizing: border-box;
+}
+
+.pa-quote-label {
+  font-size: 17rpx;
+  font-weight: 800;
+  letter-spacing: 0.4rpx;
+  text-transform: uppercase;
+  color: #6d5bd0;
+}
+
+.pa-quote-text {
+  font-size: 21rpx;
+  line-height: 1.45;
+  color: #3f3f46;
+  word-break: break-word;
+}
+
+.pa-notice-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 14rpx;
+  background: #f8fafc;
+  border: 1rpx solid #e2e8f0;
+  box-sizing: border-box;
+}
+
+.pa-notice-preview--inner {
+  background: #ffffff;
+}
+
+.pa-preview-label {
+  font-size: 17rpx;
+  font-weight: 800;
+  letter-spacing: 0.4rpx;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.pa-notice-title {
+  font-size: 22rpx;
+  font-weight: 800;
+  color: #18181b;
+  word-break: break-word;
+}
+
+.pa-notice-text {
+  font-size: 21rpx;
+  line-height: 1.5;
+  color: #3f3f46;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.pa-notice-text--clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pa-expand-toggle {
+  align-self: flex-start;
+  padding: 4rpx 0;
+  font-size: 19rpx;
+  font-weight: 800;
+  color: #5b4bd6;
+}
+
+.pa-power-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  padding: 10rpx 12rpx;
+  border-radius: 14rpx;
+  background: #fafafa;
+  border: 1rpx solid #f0f0f2;
+  box-sizing: border-box;
+}
+
+.pa-power-block--added {
+  background: #f6fef9;
+  border-color: #bbf7d0;
+}
+
+.pa-power-block--removed {
+  background: #fff7f7;
+  border-color: #fecaca;
+}
+
+.pa-power-caption {
+  font-size: 17rpx;
+  font-weight: 800;
+  letter-spacing: 0.4rpx;
+  text-transform: uppercase;
+  color: #71717a;
+}
+
+.pa-power-caption--added {
+  color: #067647;
+}
+
+.pa-power-caption--removed {
+  color: #b42318;
+}
+
+.pa-power-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6rpx;
+}
+
+.pa-power-chip {
+  max-width: 100%;
+  padding: 4rpx 10rpx;
+  border-radius: 999rpx;
+  background: #ffffff;
+  border: 1rpx solid #e4e4e7;
+  font-size: 17rpx;
+  font-weight: 700;
+  color: #3f3f46;
+  box-sizing: border-box;
+  word-break: break-word;
+}
+
+.pa-power-chip--added {
+  background: #ecfdf3;
+  border-color: #86efac;
+  color: #067647;
+}
+
+.pa-power-chip--removed {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b42318;
+  text-decoration: line-through;
+}
+
+.pa-expiry {
+  font-size: 18rpx;
+  font-weight: 600;
+  color: #52525b;
+}
+
+.pa-v3-note {
+  font-size: 20rpx;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #52525b;
+}
+
+.pa-v3-warning {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 14rpx;
+  background: #fffbeb;
+  border: 1rpx solid #fde68a;
+  box-sizing: border-box;
+}
+
+.pa-v3-warning--red {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.pa-v3-warning-title {
+  font-size: 18rpx;
+  font-weight: 800;
+  color: #92400e;
+}
+
+.pa-v3-warning--red .pa-v3-warning-title {
+  color: #b42318;
+}
+
+.pa-v3-warning-text {
+  font-size: 20rpx;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #78350f;
+  word-break: break-word;
+}
+
+.pa-v3-warning--red .pa-v3-warning-text {
+  color: #991b1b;
+}
+
+.pa-inner-request {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 14rpx;
+  background: #fafafa;
+  border: 1rpx solid #f0f0f2;
+  box-sizing: border-box;
+}
+
+.pa-inner-title {
+  font-size: 21rpx;
+  font-weight: 800;
+  color: #18181b;
+  word-break: break-word;
+}
+
+.pa-inner-line {
+  font-size: 20rpx;
+  line-height: 1.45;
+  color: #52525b;
+  word-break: break-word;
+}
+
+.pa-request-reason-inline {
+  padding: 10rpx 12rpx;
+  border-radius: 12rpx;
+  background: #faf5ff;
+  border: 1rpx solid #ede9fe;
+  box-sizing: border-box;
+}
+
+.pa-delivery-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.pa-delivery-list,
+.pa-failed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.pa-delivered-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx;
+  padding: 10rpx 12rpx;
+  border-radius: 12rpx;
+  background: #ecfdf3;
+  border: 1rpx solid #bbf7d0;
+  box-sizing: border-box;
+}
+
+.pa-delivered-head {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  min-width: 0;
+}
+
+.pa-delivered-mark {
+  font-size: 19rpx;
+  font-weight: 800;
+  color: #067647;
+}
+
+.pa-delivered-name {
+  font-size: 20rpx;
+  font-weight: 800;
+  color: #067647;
+  word-break: break-word;
+}
+
+.pa-delivery-tag {
+  font-size: 17rpx;
+  font-weight: 700;
+  color: #3f3f46;
+}
+
+.pa-delivery-tag--saved {
+  color: #067647;
+}
+
+.pa-delivery-tag--warn {
+  color: #b54708;
+}
+
+.pa-failed-item {
+  padding: 10rpx 12rpx;
+  border-radius: 12rpx;
+  background: #fef2f2;
+  border: 1rpx solid #fecaca;
+  box-sizing: border-box;
+}
+
+.pa-failed-text {
+  font-size: 20rpx;
+  font-weight: 700;
+  line-height: 1.45;
+  color: #b42318;
+  word-break: break-word;
+}
+
+.pa-handed-off {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 8rpx 14rpx;
+  border-radius: 999rpx;
+  background: #eff6ff;
+  border: 1rpx solid #bfdbfe;
+  font-size: 19rpx;
+  font-weight: 800;
+  color: #1d4ed8;
+  box-sizing: border-box;
+  word-break: break-word;
 }
 
 .pa-mini-spinner {
