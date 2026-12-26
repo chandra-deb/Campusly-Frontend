@@ -1,0 +1,375 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ref } from 'vue';
+import { harness } from './social-harness.mjs';
+import { pageHarness, flush } from '../../volunteer/tests/special-check-harness.mjs';
+
+const participantRole = {
+    id: 1,
+    role_label: 'Participant',
+    status: 'PUBLISHED',
+    entry_mode: 'REGISTERED',
+    registration_mode: 'TEAM',
+    max_participants: null,
+    max_teams: 12,
+    current_participants: 0,
+    confirmed_team_count: 5,
+    has_waitlist: false,
+    requires_approval: true,
+    registration_open: '2026-12-01T00:00:00Z',
+    registration_close: '2026-12-29T00:00:00Z',
+    start_date: '2099-12-30T14:00:00Z',
+    end_date: '2099-12-30T18:00:00Z',
+    eligible_session_ids: [501, 502],
+};
+const audienceRole = {
+    id: 2,
+    role_label: 'Audience',
+    status: 'PUBLISHED',
+    entry_mode: 'WALK_IN',
+    registration_mode: 'INDIVIDUAL',
+    max_participants: null,
+    max_teams: null,
+    current_participants: 14,
+    confirmed_team_count: 0,
+    has_waitlist: false,
+    requires_approval: false,
+    registration_open: null,
+    registration_close: null,
+    start_date: '2099-12-30T14:00:00Z',
+    end_date: '2099-12-30T18:00:00Z',
+    eligible_session_ids: [502],
+};
+const parentSummary = {
+    id: 1,
+    title: 'Annual Hackathon 2099',
+    description: 'Shared event description',
+    category: 'Technology',
+    org_id: 7,
+    org_name: 'CS Club',
+    status: 'PUBLISHED',
+};
+
+function registrationStatus(overrides = {}) {
+    return {
+        user_state: 'NOT_REGISTERED',
+        activity_state: 'REGISTRATION_OPEN',
+        waitlist_position: null,
+        actions: {
+            can_register: true,
+            can_apply: false,
+            can_withdraw: false,
+            can_join_waitlist: false,
+            can_leave_waitlist: false,
+        },
+        deadlines: { withdrawal_deadline: null },
+        is_pending: false,
+        is_priority_activity: false,
+        is_student_priority: false,
+        final_position_at: null,
+        allocation_finalized: false,
+        priority_finalized_at: null,
+        is_student_level_priority: false,
+        used_member_invite: false,
+        block_reason: null,
+        other_active_role: null,
+        ...overrides,
+    };
+}
+
+function hostDetail(overrides = {}) {
+    return {
+        id: 1,
+        org_id: 7,
+        org_name: 'CS Club',
+        title: 'Annual Hackathon 2099',
+        description: 'Shared event description',
+        location: 'Hall A',
+        category: 'Technology',
+        type: 'COMPETITION',
+        entry_mode: 'REGISTERED',
+        registration_mode: 'TEAM',
+        status: 'PUBLISHED',
+        parent_activity_id: null,
+        role_label: 'Participant',
+        parent_summary: null,
+        related_roles: [participantRole, audienceRole],
+        max_participants: null,
+        max_teams: 12,
+        confirmed_team_count: 5,
+        current_participants: 0,
+        has_waitlist: false,
+        waitlist_max: null,
+        requires_approval: true,
+        registration_open: '2025-12-01T09:00:00',
+        registration_close: '2099-12-29T21:00:00',
+        priority_departments: [],
+        priority_academic_levels: [],
+        priority_mode: 'NONE',
+        allocation_finalized: false,
+        priority_finalized_at: null,
+        is_priority_activity: false,
+        start_date: '2099-12-30T14:00:00',
+        end_date: '2099-12-30T18:00:00',
+        required_platform_for_competition: null,
+        reviewer_emails: [],
+        created_at: '2099-11-20T09:00:00',
+        updated_at: '2099-11-20T09:00:00',
+        sessions: [
+            { id: 501, start_time: '2099-12-30T14:00:00', end_time: '2099-12-30T16:00:00', location: 'Lab 1', status: 'SCHEDULED', applies_to_all_roles: false, eligible_activity_ids: [1] },
+            { id: 502, start_time: '2099-12-30T16:00:00', end_time: '2099-12-30T18:00:00', location: 'Hall A', status: 'SCHEDULED', applies_to_all_roles: true, eligible_activity_ids: [1, 2] },
+        ],
+        stamp_rules: [],
+        registration_status: registrationStatus({
+            user_state: 'REGISTERED',
+            actions: {
+                can_register: false,
+                can_apply: false,
+                can_withdraw: true,
+                can_join_waitlist: false,
+                can_leave_waitlist: false,
+            },
+        }),
+        ...overrides,
+    };
+}
+
+function audienceDetail(overrides = {}) {
+    return {
+        ...hostDetail(),
+        id: 2,
+        title: 'Watch Live',
+        entry_mode: 'WALK_IN',
+        registration_mode: 'INDIVIDUAL',
+        parent_activity_id: 1,
+        role_label: 'Audience',
+        parent_summary: parentSummary,
+        related_roles: [participantRole, audienceRole],
+        max_teams: null,
+        confirmed_team_count: 0,
+        requires_approval: false,
+        registration_open: null,
+        registration_close: null,
+        sessions: [
+            { id: 502, start_time: '2099-12-30T16:00:00', end_time: '2099-12-30T18:00:00', location: 'Hall A', status: 'SCHEDULED', applies_to_all_roles: true, eligible_activity_ids: [1, 2] },
+        ],
+        registration_status: registrationStatus({
+            other_active_role: {
+                activity_id: 1,
+                role_label: 'Participant',
+                user_state: 'REGISTERED',
+            },
+        }),
+        ...overrides,
+    };
+}
+
+test('role helpers format compact pills, seats and modes', () => {
+    const h = harness();
+    const roles = h.load('app/data/models/activity-roles.ts');
+    assert.equal(roles.rolePillLabel(participantRole), 'Participant (Team)');
+    assert.equal(roles.rolePillLabel(audienceRole), 'Audience (Walk-in)');
+    assert.equal(roles.rolePillLabel({ ...audienceRole, role_label: 'Volunteer', entry_mode: 'REGISTERED', registration_mode: 'INDIVIDUAL' }), 'Volunteer');
+    assert.equal(roles.roleSeatsLabel(participantRole), '5/12 teams');
+    assert.equal(roles.roleSeatsLabel(audienceRole), '14 joined');
+    assert.equal(roles.roleModeLabel(participantRole), 'Team');
+    assert.equal(roles.roleModeLabel(audienceRole), 'Walk-in');
+    assert.equal(roles.roleEligibleSessionsLabel(participantRole), '2 sessions');
+    assert.equal(roles.roleEligibleSessionsLabel(audienceRole), '1 session');
+});
+
+test('cluster role pills include host and child roles for clustered events, and stay empty for standalone cards', async () => {
+    const h = harness();
+    const roles = h.load('app/data/models/activity-roles.ts');
+    assert.deepEqual(roles.rolePillsForActivity({ ...hostDetail() }), ['Participant (Team)', 'Audience (Walk-in)']);
+    assert.deepEqual(roles.rolePillsForActivity({ ...hostDetail(), related_roles: [] }), []);
+    assert.deepEqual(roles.rolePillsForActivity({ ...hostDetail(), related_roles: [audienceRole] }), ['Participant (Team)', 'Audience (Walk-in)']);
+
+    const browseHtml = await (() => {
+        const discovery = {
+            items: ref([hostDetail(), { ...hostDetail(), id: 9, title: 'Standalone Night', related_roles: [], role_label: null }]),
+            loading: ref(false),
+            error: ref(''),
+            now: ref(Date.parse('2099-11-16T09:00:00')),
+            load: async () => {},
+            setVisible: () => {},
+        };
+        return harness({
+            '../composables/use-activity-discovery': { useActivityDiscovery: () => discovery },
+            '@/app/core/services/president-shortcut.service': { hasPresidentShortcut: () => false },
+            '../composables/use-president-shortcut-tab': { usePresidentShortcutTab: () => ({ isVisible: ref(false), refresh: async () => {} }) },
+        }).render('modules/student/pages/activity-browse.vue');
+    })();
+    assert.match(browseHtml, /class="role-pill-row"/);
+    assert.match(browseHtml, />Participant \(Team\)</);
+    assert.match(browseHtml, />Audience \(Walk-in\)</);
+    const standaloneSegment = browseHtml.slice(browseHtml.indexOf('Standalone Night'));
+    assert.doesNotMatch(standaloneSegment.slice(0, standaloneSegment.indexOf('</uni-button>') >= 0 ? standaloneSegment.indexOf('</uni-button>') : 600), /role-pill/);
+
+    const cardHtml = await harness().render('modules/student/components/activity-discovery-card.vue', { activity: hostDetail(), now: Date.parse('2099-11-16T09:00:00') });
+    assert.match(cardHtml, /Participant \(Team\)/);
+    assert.match(cardHtml, /Audience \(Walk-in\)/);
+    const standaloneCard = await harness().render('modules/student/components/activity-discovery-card.vue', { activity: { ...hostDetail(), title: 'Standalone Night', related_roles: [] }, now: Date.parse('2099-11-16T09:00:00') });
+    assert.doesNotMatch(standaloneCard, /role-pill/);
+});
+
+function mountDetail({ first = hostDetail(), byId = { 1: hostDetail(), 2: audienceDetail() }, register } = {}) {
+    const calls = { details: [], toasts: [], navigate: [] };
+    const api = {
+        getActivityDetailForStudent: async (id) => {
+            calls.details.push(id);
+            if (id === first.id) return first;
+            return byId[id] ?? first;
+        },
+        leaveWaitlist: async () => {},
+        registerForActivity: register ?? (async () => ({
+            status: 'REGISTERED', ticket_number: 1, registered_at: '2099-12-01T00:00:00Z', activity_id: 2,
+            student_id: 1, message: 'Registered', is_priority_activity: false, is_student_priority: false, used_member_invite: false,
+        })),
+        withdrawFromActivity: async () => {},
+        getRegistrationQuestionnaire: async () => ({}),
+    };
+    const h = pageHarness('src/modules/student/pages/activity-detail.vue', {
+        '@/app/data/api/activities.api': api,
+        '@/app/data/api/http.client': { ApiError: class ApiError extends Error { constructor(message, statusCode, data) { super(message); this.statusCode = statusCode; this.data = data; } } },
+        '@/app/store/auth.store': { useAuthStore: () => ({}) },
+        '@/app/core/services/token.service': { getStoredUserEmail: () => null },
+        '../components/application-form-modal.vue': { default: { setup: () => () => null } },
+        uni: {
+            showToast: (o) => calls.toasts.push(o.title),
+            navigateTo: (o) => calls.navigate.push(o.url),
+            showModal: (o) => o.success?.({ confirm: true }),
+        },
+    });
+    return { h, calls };
+}
+
+async function renderDetailHarness(h) {
+    return h.html({
+        ApplicationFormModal: { setup: () => () => null },
+        'up-loading-page': { setup: () => () => null },
+        'up-empty': { setup: () => () => null },
+        'up-tag': { props: ['text'], setup: (props) => () => null },
+    });
+}
+
+test('host detail renders a role switcher that swaps sessions, CTA and active-role notice', async () => {
+    const { h, calls } = mountDetail();
+    await h.fire('onLoad', { id: '1' });
+    await flush();
+    let html = await renderDetailHarness(h);
+    assert.match(html, /class="role-switcher"/);
+    assert.match(html, /Annual Hackathon 2099/);
+    assert.match(html, />Participant</);
+    assert.match(html, />Audience</);
+    assert.match(html, /5\/12 teams/);
+    assert.match(html, /14 joined/);
+    assert.match(html, /Participant · Team|Participant · Team/);
+    assert.match(html, /Withdraw/);
+    assert.equal(h.state.activeRoleId.value, 1);
+
+    await h.state.selectRole(2);
+    await flush();
+    html = await renderDetailHarness(h);
+    assert.deepEqual(calls.details, [1, 2]);
+    assert.equal(h.state.activeRoleId.value, 2);
+    assert.match(html, /Annual Hackathon 2099/);
+    assert.doesNotMatch(html, /Watch Live/);
+    assert.match(html, /Shared event description/);
+    assert.match(html, /Audience · Walk-in/);
+    assert.match(html, /You have an active role in Participant|active role/i);
+    assert.match(html, /Go to Participant/);
+    assert.match(html, /Register Now/);
+    assert.match(html, />1 Session</);
+    assert.doesNotMatch(html, /Lab 1/);
+
+    await h.state.goToActiveRole();
+    await flush();
+    assert.equal(h.state.activeRoleId.value, 1);
+    assert.match(await renderDetailHarness(h), /Withdraw/);
+});
+
+test('child deep link renders the shared event header from parent_summary and the selected child role', async () => {
+    const child = audienceDetail({ title: 'Audience Ticket' });
+    const { h } = mountDetail({ first: child, byId: { 1: hostDetail(), 2: child } });
+    await h.fire('onLoad', { id: '2' });
+    await flush();
+    const html = await renderDetailHarness(h);
+    assert.match(html, /Annual Hackathon 2099/);
+    assert.match(html, /Shared event description/);
+    assert.doesNotMatch(html, /Audience Ticket/);
+    assert.match(html, /Audience · Walk-in/);
+    assert.equal(h.state.activeRoleId.value, 2);
+    assert.match(html, /class="role-switcher"/);
+    assert.match(html, /Go to Participant/);
+});
+
+test('detail shows inline CANCELLED_FROM_EVENT and ALREADY_IN_OTHER_ROLE notices from registration errors', async () => {
+    const cancelled = mountDetail({
+        first: audienceDetail({ id: 2, registration_status: registrationStatus() }),
+        register: async () => {
+            throw new (class ApiError extends Error { constructor() { super('Removed'); this.statusCode = 403; this.data = { detail: 'Removed', error_code: 'CANCELLED_FROM_EVENT' }; } })();
+        },
+    });
+    await cancelled.h.fire('onLoad', { id: '2' });
+    await flush();
+    await cancelled.h.state.registerAction(2);
+    await flush();
+    let html = await renderDetailHarness(cancelled.h);
+    assert.match(html, /removed from this event by an organizer/i);
+    assert.equal(cancelled.h.state.ctaConfig.value.disabled, true);
+
+    const conflict = mountDetail({
+        first: audienceDetail({ id: 2, registration_status: registrationStatus() }),
+        register: async () => {
+            throw new (class ApiError extends Error { constructor() { super('Conflict'); this.statusCode = 409; this.data = { details: { error_code: 'ALREADY_IN_OTHER_ROLE', active_activity_id: 1, active_role_label: 'Participant' } }; } })();
+        },
+    });
+    await conflict.h.fire('onLoad', { id: '2' });
+    await flush();
+    await conflict.h.state.registerAction(2);
+    await flush();
+    html = await renderDetailHarness(conflict.h);
+    assert.match(html, /Participant/);
+    assert.match(html, /Go to Participant/);
+});
+
+test('student progress history maps and displays the role_label pill alongside the activity title', async () => {
+    const h = harness({
+        '@/app/data/api/activities.api': {
+            getParticipationHistory: async () => ({
+                total_activities: 1,
+                activities: [{
+                    activity_id: 2,
+                    parent_activity_id: 1,
+                    role_label: 'Audience',
+                    activity_title: 'Annual Hackathon 2099',
+                    activity_status: 'PUBLISHED',
+                    registration_status: 'REGISTERED',
+                    start_date: '2099-12-30T14:00:00Z',
+                    end_date: '2099-12-30T18:00:00Z',
+                    total_sessions: 2,
+                    attended_sessions: 1,
+                    completion_percentage: 50,
+                    type: 'COMPETITION',
+                }],
+            }),
+        },
+    });
+    const repo = h.load('app/data/repositories/student-activities.repository.ts');
+    const list = await repo.getRegisteredActivityProgressList();
+    assert.equal(list[0].roleLabel, 'Audience');
+
+    const page = pageHarness('src/modules/student/pages/progress-list.vue', {
+        '@/app/data/repositories/student-activities.repository': {
+            getRegisteredActivityProgressList: async () => list,
+        },
+        '@/app/core/services/president-shortcut.service': { hasPresidentShortcut: () => false },
+        uni: { stopPullDownRefresh() {} },
+    });
+    await page.fire('onShow');
+    await flush();
+    const html = await page.html();
+    assert.match(html, /class="role-pill"/);
+    assert.match(html, />Audience</);
+});

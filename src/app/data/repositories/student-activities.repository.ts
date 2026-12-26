@@ -26,6 +26,7 @@ export interface RegisteredActivityProgressSummary {
     activityId: number;
     title: string;
     type: ActivityType;
+    roleLabel?: string | null;
     location?: string | null;
     startDate?: string | null;
     completedSteps: number;
@@ -48,6 +49,7 @@ function mapHistoryItemToProgressSummary(
         activityId: activity.activity_id,
         title: activity.activity_title,
         type: activity.type ?? 'GENERAL',
+        roleLabel: activity.role_label ?? null,
         location: activity.location,
         startDate: activity.start_date,
         completedSteps: Math.max(0, activity.attended_sessions),
