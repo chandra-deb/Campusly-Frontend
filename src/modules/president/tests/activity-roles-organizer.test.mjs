@@ -321,6 +321,7 @@ test('link candidate filtering keeps only same-org standalone DRAFT or PUBLISHED
         { id: 207, org_id: 7, parent_activity_id: null, status: 'COMPLETED', title: 'Done' },
         { id: 208, org_id: 7, parent_activity_id: null, status: 'CANCELLED', title: 'Cancelled' },
         { id: 2, org_id: 7, parent_activity_id: 1, status: 'PUBLISHED', title: 'Linked child' },
+        { id: 210, org_id: 7, parent_activity_id: null, status: 'PUBLISHED', title: 'Cluster host', related_roles: [participantRole, draftAudienceRole] },
         { id: 209, org_id: 8, parent_activity_id: null, status: 'PUBLISHED', title: 'Other org' },
     ], 1, 7);
     assert.deepEqual(candidates.map((item) => item.id), [205, 206]);
@@ -616,6 +617,16 @@ test('unlink is only available for DRAFT child roles and calls the unlink endpoi
     h.state.confirmUnlinkRole(draftAudienceRole);
     await flush();
     assert.deepEqual(h.calls.unlinkRole.at(-1), [1, 2]);
+});
+
+test('terminal host activities keep the Roles summary read-only', async () => {
+    const h = makePresidentHarness({ detail: hostDetail({ status: 'COMPLETED' }) });
+    await h.fire('onLoad', { activityId: 1 });
+    await flush();
+    const html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.match(html, /class="roles-section"/);
+    assert.doesNotMatch(html, />\+ Add Role</);
+    assert.doesNotMatch(html, /Link Existing Activity/);
 });
 
 test('child organizer detail explains sessions are managed on Host and links back to Host', async () => {
