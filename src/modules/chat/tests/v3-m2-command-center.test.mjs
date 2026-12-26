@@ -320,7 +320,9 @@ test('power diff calculator handles preset replace, additive, revoke, revoke-wit
     });
     assert.equal(noBaseline.hasBaseline, false);
     assert.ok(noBaseline.direct.includes('group_notice.send'));
-    assert.deepEqual(noBaseline.added, noBaseline.direct);
+    assert.equal(noBaseline.direct.includes('personal_assistant.use'), false);
+    assert.deepEqual(noBaseline.added, []);
+    assert.deepEqual(noBaseline.removed, []);
 
     const fallback = preview.computePowerDiff({
         mode: 'replace',
@@ -387,7 +389,141 @@ test('delivered and failed group parsers preserve true/false/null knowledge stat
 
     assert.equal(preview.missingPowerLabel('org.manage_members'), 'Organization team management access');
     assert.equal(preview.missingPowerLabel('org.real_president'), 'Real Organization President role');
-    assert.equal(preview.missingPowerLabel('activity.publish'), 'activity.publish');
+    assert.equal(preview.missingPowerLabel('activity.publish'), 'Publish activities');
+});
+
+test('power diff excludes derived personal_assistant.use and expands explicit Core implication edges', () => {
+    const baseline = {
+        directPowers: ['activity.create', 'activity.edit', 'group_assistant.manage'],
+        effectivePowers: [
+            'activity.create',
+            'activity.edit',
+            'activity.read_internal',
+            'group_assistant.manage',
+            'personal_assistant.use',
+        ],
+    };
+    const explicitReplace = preview.computePowerDiff({
+        mode: 'replace',
+        powers: ['activity.create', 'group_assistant.manage', 'group_notice.send'],
+        presets: fixtures.V3_M2_PRESETS,
+        baseline,
+    });
+    assert.equal(explicitReplace.hasBaseline, true);
+    assert.deepEqual(explicitReplace.added, ['group_notice.send']);
+    assert.deepEqual(explicitReplace.removed, ['activity.edit']);
+    assert.equal(explicitReplace.added.includes('personal_assistant.use'), false);
+    assert.equal(explicitReplace.removed.includes('personal_assistant.use'), false);
+    assert.equal(explicitReplace.added.includes('activity.read_internal'), false);
+    assert.equal(explicitReplace.removed.includes('activity.read_internal'), false);
+
+    const presetWithDerived = fixtures.V3_M2_PRESETS.map((preset) =>
+        preset.id === 'event_ops'
+            ? {
+                  ...preset,
+                  effective_powers: [...preset.effective_powers, 'personal_assistant.use'],
+              }
+            : preset,
+    );
+    const replaceWithDerived = preview.computePowerDiff({
+        mode: 'replace',
+        presetId: 'event_ops',
+        presets: presetWithDerived,
+        baseline: {
+            directPowers: [...fixtures.V3_M2_MEMBER_RAHIM.direct_powers, 'personal_assistant.use'],
+            effectivePowers: [
+                ...fixtures.V3_M2_MEMBER_RAHIM.effective_powers,
+                'personal_assistant.use',
+            ],
+        },
+    });
+    assert.deepEqual(replaceWithDerived.added, [
+        'attendance.manage',
+        'attendance.read_stats',
+        'registration.read',
+        'volunteer.manage',
+    ]);
+    assert.deepEqual(replaceWithDerived.removed, ['activity.create', 'activity.edit']);
+    assert.equal(replaceWithDerived.added.includes('personal_assistant.use'), false);
+    assert.equal(replaceWithDerived.removed.includes('personal_assistant.use'), false);
+
+    const volunteerReplace = preview.computePowerDiff({
+        mode: 'replace',
+        powers: ['volunteer.manage'],
+        presets: fixtures.V3_M2_PRESETS,
+        baseline: {
+            directPowers: ['attendance.manage'],
+            effectivePowers: [
+                'activity.read_internal',
+                'attendance.manage',
+                'attendance.read_stats',
+                'personal_assistant.use',
+            ],
+        },
+    });
+    assert.deepEqual(volunteerReplace.added, ['volunteer.manage']);
+    assert.deepEqual(volunteerReplace.removed, ['attendance.manage']);
+
+    const reviewAdd = preview.computePowerDiff({
+        mode: 'add',
+        powers: ['registration.review'],
+        presets: fixtures.V3_M2_PRESETS,
+        baseline: {
+            directPowers: [],
+            effectivePowers: ['activity.read_internal', 'personal_assistant.use'],
+        },
+    });
+    assert.deepEqual(reviewAdd.added, ['registration.review', 'registration.read']);
+    assert.deepEqual(reviewAdd.removed, []);
+
+    const revokeDerivedOnly = preview.computePowerDiff({
+        mode: 'revoke',
+        powers: ['personal_assistant.use'],
+        presets: fixtures.V3_M2_PRESETS,
+        baseline,
+    });
+    assert.deepEqual(revokeDerivedOnly.removed, []);
+});
+
+test('missingPowerLabel translates every governance, eligibility and operational power into plain English', () => {
+    assert.equal(preview.missingPowerLabel('org.manage_members'), 'Organization team management access');
+    assert.equal(preview.missingPowerLabel('org.real_president'), 'Real Organization President role');
+    assert.equal(
+        preview.missingPowerLabel('already_org_president'),
+        'Already Organization President (execute directly)',
+    );
+    assert.equal(
+        preview.missingPowerLabel('already_authorized'),
+        'Already authorized to execute directly',
+    );
+    assert.equal(preview.missingPowerLabel('group_notice.send'), 'Publish group notices');
+    assert.equal(preview.missingPowerLabel('group_assistant.manage'), 'Manage group assistant');
+    assert.equal(preview.missingPowerLabel('personal_assistant.use'), 'Use Personal Assistant');
+    assert.equal(preview.missingPowerLabel('activity.publish'), 'Publish activities');
+    assert.equal(preview.missingPowerLabel('activity.create'), 'Create draft activities');
+    assert.equal(preview.missingPowerLabel('activity.edit'), 'Edit activities & sessions');
+    assert.equal(preview.missingPowerLabel('activity.read_internal'), 'View internal activities');
+    assert.equal(preview.missingPowerLabel('attendance.manage'), 'Manage attendance windows');
+    assert.equal(preview.missingPowerLabel('attendance.read_stats'), 'View attendance stats');
+    assert.equal(preview.missingPowerLabel('volunteer.manage'), 'Manage session volunteers');
+    assert.equal(preview.missingPowerLabel('registration.read'), 'View applications & roster');
+    assert.equal(preview.missingPowerLabel('registration.review'), 'Review applications');
+    assert.equal(preview.isEligibilityPowerSentinel('already_org_president'), true);
+    assert.equal(preview.isEligibilityPowerSentinel('already_authorized'), true);
+    assert.equal(preview.isEligibilityPowerSentinel('org.manage_members'), false);
+
+    for (const power of [
+        'org.manage_members',
+        'org.real_president',
+        'already_org_president',
+        'already_authorized',
+        'group_notice.send',
+        'group_assistant.manage',
+        'personal_assistant.use',
+        'activity.publish',
+    ]) {
+        assert.doesNotMatch(preview.missingPowerLabel(power), /[._]/);
+    }
 });
 
 test('message-bubble renders the subtle Official Notice badge once without duplicating the markdown title', async () => {
@@ -525,7 +661,8 @@ test('org delegation cards render student rows, presets, power diffs, expiry, ti
     assert.match(powersText, /\+ Added/);
     assert.match(powersText, /− Removed/);
     assert.match(powersText, /Expires Jan 31, 2027, 23:59 \(Asia\/Shanghai\)/);
-    assert.match(powersText, /Grant Permission/);
+    assert.match(powersText, /Update Powers/);
+    assert.doesNotMatch(powersText, /Grant Permission/);
     assert.match(powersHtml, /data-power="attendance\.manage"/);
     // Added effective powers contain event_ops gains; removed contain drafter powers.
     const addedPart = powersText.split('+ Added')[1]?.split('− Removed')[0] ?? '';
@@ -547,6 +684,7 @@ test('org delegation cards render student rows, presets, power diffs, expiry, ti
     const additiveText = stripTags(additiveHtml);
     assert.match(additiveText, /Add powers/);
     assert.match(additiveText, /\+ Added/);
+    assert.match(additiveText, /Grant Permission/);
     assert.doesNotMatch(additiveText, /− Removed/);
     assert.match(additiveHtml, /data-power="group_notice\.send"/);
     assert.doesNotMatch(additiveText, /Create draft activities/);
@@ -560,15 +698,26 @@ test('org delegation cards render student rows, presets, power diffs, expiry, ti
     };
     const revokeText = stripTags(await renderCard(revoke));
     assert.match(revokeText, /Revoke powers/);
+    assert.match(revokeText, /Revoke Powers/);
     assert.match(revokeText, /− Removed/);
     assert.match(revokeText, /Edit activities & sessions/);
     assert.doesNotMatch(revokeText, /\+ Added/);
+
+    const memberRequestPowers = JSON.parse(JSON.stringify(powersProposal));
+    memberRequestPowers.origin = 'member_request';
+    memberRequestPowers.requested_by_name = 'Rahim Ahmed';
+    const memberRequestText = stripTags(await renderCard(memberRequestPowers));
+    assert.match(memberRequestText, /Grant Permission/);
+    assert.doesNotMatch(memberRequestText, /Update Powers/);
 
     const noBaseline = JSON.parse(JSON.stringify(powersProposal));
     noBaseline.hydrated_entities.org_members = [];
     const noBaselineText = stripTags(await renderCard(noBaseline));
     assert.match(noBaselineText, /Target powers/);
     assert.match(noBaselineText, /Manage attendance windows/);
+    assert.equal((noBaselineText.match(/Manage attendance windows/g) ?? []).length, 1);
+    assert.doesNotMatch(noBaselineText, /\+ Added/);
+    assert.doesNotMatch(noBaselineText, /− Removed/);
 
     const titleText = stripTags(await renderCard(fixtures.buildUpdateOrgMemberTitleProposal(now)));
     assert.match(titleText, /Update member title/);
@@ -768,10 +917,92 @@ test('missing_powers governance sentinels are translated alongside operational p
     assert.match(text, /Permission removed/);
     assert.match(text, /Organization team management access/);
     assert.match(text, /Real Organization President role/);
-    assert.match(text, /group_notice\.send/);
+    assert.match(text, /Publish group notices/);
+    assert.doesNotMatch(text, /group_notice\.send/);
     assert.doesNotMatch(text, /org\.manage_members/);
     assert.doesNotMatch(text, /org\.real_president/);
     assert.match(html, /pa-btn--locked/);
+});
+
+test('eligibility-only missing_powers render Eligibility changed banner and keep Cancel enabled', async () => {
+    const now = new Date(NOW);
+    for (const sentinel of ['already_org_president', 'already_authorized']) {
+        const proposal = JSON.parse(
+            JSON.stringify(fixtures.buildMemberSubmitPresidentRequestProposal(now)),
+        );
+        proposal.missing_powers = [sentinel];
+        const html = await renderCard(proposal);
+        const text = stripTags(html);
+        assert.match(text, /Eligibility changed/);
+        assert.match(text, /No longer needs a request:/);
+        assert.match(
+            text,
+            sentinel === 'already_org_president'
+                ? /Already Organization President \(execute directly\)/
+                : /Already authorized to execute directly/,
+        );
+        assert.doesNotMatch(text, /Permission removed/);
+        assert.doesNotMatch(text, /already_org_president|already_authorized/);
+        assert.match(text, /Send Request/);
+        assert.match(text, /Cancel/);
+        assert.equal((html.match(/pa-btn--locked/g) ?? []).length, 1);
+    }
+
+    const combined = JSON.parse(
+        JSON.stringify(fixtures.buildMemberSubmitPresidentRequestProposal(now)),
+    );
+    combined.missing_powers = ['already_org_president', 'already_authorized'];
+    const combinedText = stripTags(await renderCard(combined));
+    assert.match(combinedText, /Eligibility changed/);
+    assert.match(combinedText, /Already Organization President \(execute directly\)/);
+    assert.match(combinedText, /Already authorized to execute directly/);
+    assert.equal((combinedText.match(/Permission removed/g) ?? []).length, 0);
+
+    const mixed = JSON.parse(
+        JSON.stringify(fixtures.buildMemberSubmitPresidentRequestProposal(now)),
+    );
+    mixed.missing_powers = ['org.manage_members', 'already_authorized'];
+    const mixedText = stripTags(await renderCard(mixed));
+    assert.match(mixedText, /Permission removed/);
+    assert.match(mixedText, /Organization team management access/);
+    assert.match(mixedText, /Already authorized to execute directly/);
+    assert.doesNotMatch(mixedText, /Eligibility changed/);
+});
+
+test('explicit replace power diff card shows only real added and removed powers', async () => {
+    const proposal = JSON.parse(
+        JSON.stringify(fixtures.buildUpdateOrgMemberPowersProposal(new Date(NOW))),
+    );
+    proposal.hydrated_entities.org_members[0] = {
+        student_id: 88,
+        display_title: 'Activity Drafter',
+        is_acting_president: false,
+        direct_powers: ['activity.create', 'activity.edit', 'group_assistant.manage'],
+        effective_powers: [
+            'activity.create',
+            'activity.edit',
+            'activity.read_internal',
+            'group_assistant.manage',
+            'personal_assistant.use',
+        ],
+    };
+    proposal.actions[0] = {
+        type: 'update_org_member_powers',
+        student_id: 88,
+        mode: 'replace',
+        powers: ['activity.create', 'group_assistant.manage', 'group_notice.send'],
+    };
+    const html = await renderCard(proposal);
+    const text = stripTags(html);
+    const addedPart = text.split('+ Added')[1]?.split('− Removed')[0] ?? '';
+    const removedPart = text.split('− Removed')[1] ?? '';
+    assert.match(addedPart, /Publish group notices/);
+    assert.doesNotMatch(addedPart, /View internal activities/);
+    assert.doesNotMatch(addedPart, /Use Personal Assistant/);
+    assert.match(removedPart, /Edit activities & sessions/);
+    assert.doesNotMatch(removedPart, /View internal activities/);
+    assert.doesNotMatch(removedPart, /Use Personal Assistant/);
+    assert.match(text, /Update Powers/);
 });
 
 test('executed receipts render delivered groups, three knowledge states, partial failures and handoff badge', async () => {

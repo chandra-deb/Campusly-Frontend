@@ -982,7 +982,7 @@ test('proposal card shows partial power revocation banner with disabled approval
         forbidden: false,
     });
     assert.match(html, /Permission removed/);
-    assert.match(html, /You no longer have permission to approve this action \(activity\.publish\)\. Ask your organization President to update your access\./);
+    assert.match(html, /You no longer have permission to approve this action \(Publish activities\)\. Ask your organization President to update your access\./);
     assert.doesNotMatch(html, /Organizer access is no longer active/);
     assert.equal((html.match(/pa-btn--locked/g) ?? []).length, 2, 'Create & Publish and Save as Draft are locked; Cancel stays enabled');
     assert.match(html, /Cancel/);

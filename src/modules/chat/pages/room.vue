@@ -24,6 +24,7 @@ import { useChatSession } from '../data/chat.session';
 import { CHAT_DATA_SOURCE, CHAT_HINTS_DISMISSED_KEY } from '../data/chat.config';
 import { dayKey, formatDayLabel, formatPauseUntil } from '../utils/chat-time';
 import { normalizeDraftSources } from '../utils/draft-sources';
+import { missingPowerLabel } from '../utils/personal-proposal-preview';
 import ChatAvatar from '../components/chat-avatar.vue';
 import MessageBubble from '../components/message-bubble.vue';
 import AssistantReply from '../components/assistant-reply.vue';
@@ -1453,6 +1454,12 @@ async function onProposalDecision(
   } catch (error) {
     const info = readProposalError(error);
     if (info.status === 403 || info.code === 'permission_denied') {
+      if (info.currentProposal) {
+        proposalCache.value = {
+          ...proposalCache.value,
+          [pointer.proposalId]: info.currentProposal,
+        };
+      }
       let refreshed: ProposalDetailResponse | null = null;
       let fullRevoked = false;
       try {
@@ -1472,7 +1479,9 @@ async function onProposalDecision(
         const title =
           info.message ||
           (missing.length > 0
-            ? `You no longer have permission to approve this action (${missing.join(', ')}).`
+            ? `You no longer have permission to approve this action (${missing
+                .map(missingPowerLabel)
+                .join(', ')}).`
             : 'This proposal changed and was refreshed.');
         uni.showToast({ title, icon: 'none' });
       } else if (fullRevoked) {
@@ -1518,10 +1527,27 @@ async function onProposalDecision(
         icon: 'none',
       });
     } else if (info.status === 422 || info.code === 'validation_failed') {
-      proposalDecisionErrors.value = {
-        ...proposalDecisionErrors.value,
-        [key]: info.message || 'Could not apply this proposal.',
-      };
+      if (info.currentProposal) {
+        proposalCache.value = {
+          ...proposalCache.value,
+          [pointer.proposalId]: info.currentProposal,
+        };
+        if (info.currentProposal.status === 'pending_approval') {
+          proposalDecisionErrors.value = {
+            ...proposalDecisionErrors.value,
+            [key]: info.message || 'Could not apply this proposal.',
+          };
+        } else if (proposalDecisionErrors.value[key]) {
+          const next = { ...proposalDecisionErrors.value };
+          delete next[key];
+          proposalDecisionErrors.value = next;
+        }
+      } else {
+        proposalDecisionErrors.value = {
+          ...proposalDecisionErrors.value,
+          [key]: info.message || 'Could not apply this proposal.',
+        };
+      }
     } else {
       uni.showToast({
         title: info.message || 'Could not update this proposal',

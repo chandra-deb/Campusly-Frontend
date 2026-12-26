@@ -35,14 +35,33 @@ export function friendlyPowerLabel(power: string): string {
     return words ? words.charAt(0).toUpperCase() + words.slice(1) : trimmed;
 }
 
+const ELIGIBILITY_POWER_SENTINELS: ReadonlySet<string> = new Set([
+    'already_org_president',
+    'already_authorized',
+]);
+
+const MISSING_POWER_SENTINEL_LABELS: Record<string, string> = {
+    'org.manage_members': 'Organization team management access',
+    'org.real_president': 'Real Organization President role',
+    'already_org_president': 'Already Organization President (execute directly)',
+    'already_authorized': 'Already authorized to execute directly',
+};
+
+/** True for Core eligibility sentinels that mean the action already needs no request. */
+export function isEligibilityPowerSentinel(power: string): boolean {
+    return ELIGIBILITY_POWER_SENTINELS.has(power.trim());
+}
+
 /**
- * Missing-power banners keep operational power IDs unchanged (matching V2)
- * while translating Core's governance sentinels into plain English.
+ * Missing-power banners translate Core governance and eligibility sentinels
+ * and operational power IDs into plain English (never raw dotted/snake keys).
  */
 export function missingPowerLabel(power: string): string {
-    if (power === 'org.manage_members') return 'Organization team management access';
-    if (power === 'org.real_president') return 'Real Organization President role';
-    return power;
+    const trimmed = power.trim();
+    if (!trimmed) return '';
+    const sentinel = MISSING_POWER_SENTINEL_LABELS[trimmed];
+    if (sentinel) return sentinel;
+    return friendlyPowerLabel(trimmed);
 }
 
 function asString(value: unknown): string {
@@ -210,6 +229,46 @@ export function hydratedGroupNameFor(
 
 export type PowerDiffMode = 'replace' | 'add' | 'revoke';
 
+const DERIVED_PERSONAL_ASSISTANT_POWER = 'personal_assistant.use';
+
+/**
+ * Exact Core `POWER_CATALOG` implication edges for explicit operational
+ * `powers` payloads (used when no hydrated preset is supplied). The derived
+ * `personal_assistant.use` meta-power is never stored or diffed.
+ */
+const EXPLICIT_POWER_IMPLIES: Record<string, readonly string[]> = {
+    'activity.read_internal': [],
+    'activity.create': ['activity.read_internal'],
+    'activity.edit': ['activity.read_internal'],
+    'activity.publish': ['activity.read_internal'],
+    'attendance.read_stats': ['activity.read_internal'],
+    'attendance.manage': ['attendance.read_stats', 'activity.read_internal'],
+    'volunteer.manage': ['attendance.read_stats', 'activity.read_internal'],
+    'registration.read': ['activity.read_internal'],
+    'registration.review': ['registration.read', 'activity.read_internal'],
+    'group_assistant.manage': ['activity.read_internal'],
+    'group_notice.send': ['activity.read_internal'],
+};
+
+function operationalPowers(raw: unknown): string[] {
+    return asStringList(raw).filter((power) => power !== DERIVED_PERSONAL_ASSISTANT_POWER);
+}
+
+function expandExplicitPowers(powers: string[]): string[] {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const visit = (power: string) => {
+        if (!power || power === DERIVED_PERSONAL_ASSISTANT_POWER || seen.has(power)) return;
+        seen.add(power);
+        out.push(power);
+        const implied = EXPLICIT_POWER_IMPLIES[power];
+        if (!implied) return;
+        for (const next of implied) visit(next);
+    };
+    for (const power of powers) visit(power);
+    return out;
+}
+
 export interface PowerDiffBaseline {
     directPowers: string[];
     effectivePowers: string[];
@@ -256,20 +315,20 @@ export function computePowerDiff(input: {
 }): PowerDiffResult {
     const mode = normalizePowerMode(input.mode);
     const presetId = typeof input.presetId === 'string' ? input.presetId.trim() : '';
-    const explicitPowers = asStringList(input.powers);
+    const explicitPowers = operationalPowers(input.powers);
     const preset = presetId ? input.presets.find((item) => item.id === presetId) ?? null : null;
 
     let targetDirect: string[];
     let targetEffective: string[];
     if (preset) {
-        targetDirect = [...preset.direct_powers];
+        targetDirect = operationalPowers(preset.direct_powers);
         targetEffective =
             preset.effective_powers.length > 0
-                ? [...preset.effective_powers]
-                : [...preset.direct_powers];
+                ? operationalPowers(preset.effective_powers)
+                : expandExplicitPowers(targetDirect);
     } else if (explicitPowers.length > 0) {
         targetDirect = [...explicitPowers];
-        targetEffective = [...explicitPowers];
+        targetEffective = expandExplicitPowers(explicitPowers);
     } else {
         targetDirect = [];
         targetEffective = [];
@@ -285,16 +344,17 @@ export function computePowerDiff(input: {
                 hasBaseline: false,
                 added: [],
                 removed: [...revokeTargets],
-                direct: [...revokeTargets],
+                direct: [],
                 presetLabel,
                 presetId,
             };
         }
-        const baseDirect = input.baseline.directPowers;
-        const baseEffective =
+        const baseDirect = operationalPowers(input.baseline.directPowers);
+        const baseEffective = operationalPowers(
             input.baseline.effectivePowers.length > 0
                 ? input.baseline.effectivePowers
-                : input.baseline.directPowers;
+                : input.baseline.directPowers,
+        );
         const held = revokeTargets.filter(
             (power) => baseDirect.includes(power) || baseEffective.includes(power),
         );
@@ -316,7 +376,7 @@ export function computePowerDiff(input: {
             mode,
             modeLabel: powerModeLabel(mode),
             hasBaseline: false,
-            added: mode === 'add' || mode === 'replace' ? [...desired] : [],
+            added: [],
             removed: [],
             direct: [...desired],
             presetLabel,
@@ -324,11 +384,12 @@ export function computePowerDiff(input: {
         };
     }
 
-    const baseDirect = input.baseline.directPowers;
-    const baseEffective =
+    const baseDirect = operationalPowers(input.baseline.directPowers);
+    const baseEffective = operationalPowers(
         input.baseline.effectivePowers.length > 0
             ? input.baseline.effectivePowers
-            : input.baseline.directPowers;
+            : input.baseline.directPowers,
+    );
     const baseHeld = baseEffective.length > 0 ? baseEffective : baseDirect;
     const added = desired.filter((power) => !baseHeld.includes(power));
     const removed =
