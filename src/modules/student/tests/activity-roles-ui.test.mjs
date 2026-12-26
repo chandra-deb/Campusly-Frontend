@@ -336,6 +336,58 @@ test('detail shows inline CANCELLED_FROM_EVENT and ALREADY_IN_OTHER_ROLE notices
     assert.match(html, /Go to Participant/);
 });
 
+test('member invite token stays bound to the activity it was loaded for across role switches', async () => {
+    const registeredSibling = audienceDetail({
+        id: 2,
+        entry_mode: 'REGISTERED',
+        registration_mode: 'INDIVIDUAL',
+        registration_status: registrationStatus({
+            actions: {
+                can_register: true,
+                can_apply: false,
+                can_withdraw: false,
+                can_join_waitlist: false,
+                can_leave_waitlist: false,
+            },
+            other_active_role: null,
+        }),
+    });
+    const registerCalls = [];
+    const { h } = mountDetail({
+        first: hostDetail(),
+        byId: { 1: hostDetail(), 2: registeredSibling },
+        register: async (id, invite) => {
+            registerCalls.push([id, invite]);
+            return {
+                status: 'REGISTERED', ticket_number: 1, registered_at: '2099-12-01T00:00:00Z', activity_id: id,
+                student_id: 1, message: 'Registered', is_priority_activity: false, is_student_priority: false, used_member_invite: false,
+            };
+        },
+    });
+    await h.fire('onLoad', { id: '1', invite: 'host-invite' });
+    await flush();
+    assert.equal(h.state.hasInviteToken.value, true);
+    assert.match(await renderDetailHarness(h), /Member Invite/);
+
+    await h.state.selectRole(2);
+    await flush();
+    assert.equal(h.state.hasInviteToken.value, false);
+    const switchedHtml = await renderDetailHarness(h);
+    assert.doesNotMatch(switchedHtml, /Member Invite/);
+    assert.doesNotMatch(h.state.buildShareLink(2), /invite=/);
+
+    await h.state.registerAction(2);
+    await flush();
+    assert.deepEqual(registerCalls.at(-1), [2, undefined]);
+
+    await h.state.selectRole(1);
+    await flush();
+    assert.equal(h.state.hasInviteToken.value, true);
+    await h.state.registerAction(1);
+    await flush();
+    assert.deepEqual(registerCalls.at(-1), [1, 'host-invite']);
+});
+
 test('walk-in roles show check-in guidance instead of a misleading registration-closed action', async () => {
     const walkIn = audienceDetail({
         id: 2,
