@@ -55,6 +55,14 @@ const showQuoted = computed(
   () => Boolean(props.replyTo) && props.replyTo?.id !== props.previousId,
 );
 
+const compactQuoteLabel = computed(() => {
+  if (!showQuoted.value || !props.replyTo) return '';
+  const text = props.replyTo.text.replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  const sender = props.replyTo.senderName || 'Member';
+  return `${sender}: “${text}”`;
+});
+
 const outcomeLabel = computed(() => {
   if (reply.value?.topic === 'intro') return 'Group assistant';
   switch (outcome.value) {
@@ -120,6 +128,14 @@ function openSourceKey(source: AssistantSource, index: number): string {
         <text class="assistant-compact-icon">{{ compactIcon }}</text>
         <text class="assistant-compact-label">{{ outcomeLabel }}</text>
         <text class="assistant-compact-time">{{ formatTime(message.createdAt) }}</text>
+      </view>
+      <view
+        v-if="compactQuoteLabel && replyTo"
+        class="assistant-compact-quote"
+        @click.stop="emit('jump', replyTo.id)"
+      >
+        <text class="assistant-compact-quote-arrow">↳</text>
+        <text class="assistant-compact-quote-text">{{ compactQuoteLabel }}</text>
       </view>
       <view class="assistant-compact-body">
         <MarkdownBody :content="reply?.body || message.text" />
@@ -321,6 +337,40 @@ function openSourceKey(source: AssistantSource, index: number): string {
   margin-left: auto;
   font-size: 17rpx;
   color: #71717a;
+}
+
+.assistant-compact-quote {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  min-width: 0;
+  margin-top: 2rpx;
+  padding: 6rpx 10rpx;
+  border-radius: 8rpx;
+  background: rgba(29, 78, 216, 0.055);
+}
+
+.assistant-compact-quote:active {
+  opacity: 0.7;
+}
+
+.assistant-compact-quote-arrow {
+  flex: 0 0 auto;
+  font-size: 18rpx;
+  font-weight: 800;
+  color: #5b8def;
+}
+
+.assistant-compact-quote-text {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 19rpx;
+  line-height: 1.35;
+  color: #64748b;
 }
 
 .assistant-compact-body {

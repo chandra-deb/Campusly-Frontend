@@ -57,6 +57,54 @@ test('assistant replies render markdown bodies', async () => {
     assert.match(personalHtml, /md-marker/);
 });
 
+test('compact assistant replies quote a non-adjacent question and skip adjacent repeats', async () => {
+    const question = baseMessage({
+        id: 'm-q',
+        senderId: 'u-1',
+        senderName: 'Ayesha Rahman',
+        senderKind: 'human',
+        text: 'Do we need to bring our own laptops with Python installed?',
+    });
+    const passedOn = baseMessage({
+        id: 'm-pass',
+        text: 'I’ve passed this to the organizers.',
+        assistant: {
+            outcome: 'passed-on',
+            headline: 'Passed to the organizers',
+            body: 'I’ve passed this to the organizers.',
+            sources: [],
+            suggestions: [],
+            topic: 'lunch',
+        },
+    });
+
+    const quoted = await render('modules/chat/components/assistant-reply.vue', {
+        message: passedOn,
+        replyTo: question,
+        previousId: 'm-answer',
+    });
+    assert.match(quoted, /assistant-compact-quote/);
+    assert.match(quoted, /↳/);
+    assert.match(
+        quoted,
+        /Ayesha Rahman: “Do we need to bring our own laptops with Python installed\?”/,
+    );
+
+    const adjacent = await render('modules/chat/components/assistant-reply.vue', {
+        message: passedOn,
+        replyTo: question,
+        previousId: question.id,
+    });
+    assert.doesNotMatch(adjacent, /assistant-compact-quote/);
+
+    const recalled = await render('modules/chat/components/assistant-reply.vue', {
+        message: passedOn,
+        replyTo: { ...question, text: '' },
+        previousId: 'm-answer',
+    });
+    assert.doesNotMatch(recalled, /assistant-compact-quote/);
+});
+
 test('human message bubbles render markdown and preserve mention highlighting', async () => {
     const html = await render('modules/chat/components/message-bubble.vue', {
         message: baseMessage({
