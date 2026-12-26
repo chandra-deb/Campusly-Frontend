@@ -83,6 +83,7 @@ import {
 } from './assistant-engine';
 import { formatShortDate } from '../../utils/chat-time';
 import { extractMentions } from '../../utils/chat-text';
+import { missingPowerLabel } from '../../utils/personal-proposal-preview';
 import {
     buildGroupNoticePartialPendingProposal,
     buildGroupNoticeProposal,
@@ -1966,7 +1967,9 @@ export class MockChatRepository implements ChatRepository {
             throw personalAssistantError(
                 403,
                 'permission_denied',
-                `You no longer have permission to approve this action (${proposal.missing_powers.join(', ')}).`,
+                `You no longer have permission to approve this action (${proposal.missing_powers
+                    .map(missingPowerLabel)
+                    .join(', ')}).`,
             );
         }
         if (proposal.status === 'expired') {

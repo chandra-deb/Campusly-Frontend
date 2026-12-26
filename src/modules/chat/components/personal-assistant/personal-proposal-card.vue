@@ -21,6 +21,7 @@ import {
     findHydratedGroup,
     friendlyPowerLabel,
     hydratedGroupNameFor,
+    isEligibilityPowerSentinel,
     missingPowerLabel,
     normalizePowerMode,
     parseDeliveredGroups,
@@ -268,11 +269,25 @@ const missingPowers = computed<string[]>(() => {
     return out;
 });
 const hasMissingPowers = computed(() => missingPowers.value.length > 0);
+const missingPowersAreEligibility = computed(
+    () =>
+        missingPowers.value.length > 0 &&
+        missingPowers.value.every((power) => isEligibilityPowerSentinel(power)),
+);
+const missingPowersLabelList = computed(() =>
+    missingPowers.value.map((power) => missingPowerLabel(power)).join(', '),
+);
 const permissionRemovedMessage = computed(
     () =>
-        `You no longer have permission to approve this action (${missingPowers.value
-            .map(missingPowerLabel)
-            .join(', ')}). Ask your organization President to update your access.`,
+        `You no longer have permission to approve this action (${missingPowersLabelList.value}). Ask your organization President to update your access.`,
+);
+const permissionBannerTitle = computed(() =>
+    missingPowersAreEligibility.value ? 'Eligibility changed' : 'Permission removed',
+);
+const permissionBannerMessage = computed(() =>
+    missingPowersAreEligibility.value
+        ? `No longer needs a request: ${missingPowersLabelList.value}.`
+        : permissionRemovedMessage.value,
 );
 
 const supersededLabel = computed(() => {
@@ -294,7 +309,11 @@ const statusLabel = computed(() => {
     switch (effectiveStatus.value) {
         case 'pending_approval':
             if (props.forbidden) return 'Organizer access inactive';
-            if (hasMissingPowers.value) return 'Permission removed';
+            if (hasMissingPowers.value) {
+                return missingPowersAreEligibility.value
+                    ? 'Eligibility changed'
+                    : 'Permission removed';
+            }
             return 'Needs approval';
         case 'executing':
             return 'Applying changes…';
@@ -1025,7 +1044,7 @@ const v3ActionCards = computed<V3ActionCard[]>(() => {
             });
             card.modeLabel = diff.modeLabel;
             card.presetLabel = diff.presetLabel;
-            card.addedPowers = powerChips(diff.added);
+            card.addedPowers = diff.hasBaseline ? powerChips(diff.added) : [];
             card.removedPowers = powerChips(diff.removed);
             card.directPowers = powerChips(diff.direct);
             if (
@@ -1529,6 +1548,15 @@ const primaryActionType = computed(() => {
     return '';
 });
 
+const updatePowersAction = computed<Record<string, unknown> | null>(() => {
+    for (const action of actions.value) {
+        if (action && action.type === 'update_org_member_powers') return action;
+    }
+    return null;
+});
+
+const updatePowersMode = computed(() => normalizePowerMode(updatePowersAction.value?.mode));
+
 const executeApproveLabel = computed(() => {
     switch (primaryActionType.value) {
         case 'submit_president_request':
@@ -1536,7 +1564,11 @@ const executeApproveLabel = computed(() => {
         case 'publish_activity':
             return 'Approve & Publish';
         case 'update_org_member_powers':
-            return 'Grant Permission';
+            if (isMemberRequest.value || updatePowersMode.value === 'add') {
+                return 'Grant Permission';
+            }
+            if (updatePowersMode.value === 'revoke') return 'Revoke Powers';
+            return 'Update Powers';
         case 'add_org_group_leader':
             return 'Add as Group Leader';
         case 'post_group_notice':
@@ -1763,8 +1795,8 @@ function sendSuggestion(message: string) {
 
           <template v-if="effectiveStatus === 'pending_approval' && !oldRevision">
             <view v-if="hasMissingPowers && !forbidden" class="pa-permission-banner" role="alert">
-              <text class="pa-permission-banner-title">Permission removed</text>
-              <text class="pa-permission-banner-text">{{ permissionRemovedMessage }}</text>
+              <text class="pa-permission-banner-title">{{ permissionBannerTitle }}</text>
+              <text class="pa-permission-banner-text">{{ permissionBannerMessage }}</text>
             </view>
             <view v-if="showDiff" class="pa-diff">
               <text class="pa-diff-title">{{ diffTitle }}</text>

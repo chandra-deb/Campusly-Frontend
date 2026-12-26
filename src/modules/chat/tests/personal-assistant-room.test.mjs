@@ -606,6 +606,115 @@ test('proposal decision error mapping handles 403, 409 superseded, stale current
     }
 });
 
+test('422 decision error with terminal current_proposal updates cache and removes pending buttons', async () => {
+    const failed = makeProposal({
+        status: 'failed',
+        error: { code: 'validation_failed', message: 'Could not apply this proposal.' },
+    });
+    const { repo } = createFakeRepo({
+        messages: [makeProposalMessage(1)],
+        proposals: { 'prop-1': makeProposal() },
+        decideQueue: [
+            apiError(422, 'validation_failed', 'Could not apply this proposal.', {
+                current_proposal: failed,
+            }),
+        ],
+    });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        await s.onProposalDecision(s.messages.value[0], {
+            decision: 'approve',
+            variant: 'publish',
+        });
+        await flush(4);
+        assert.equal(s.proposalCache.value['prop-1'].status, 'failed');
+        assert.equal(s.proposalDecisionErrors.value['prop-1:1'], undefined);
+        assert.equal(s.proposalDecisionErrorForMessage(s.messages.value[0]), '');
+        assert.deepEqual(s.proposalDecidingKeys.value, {});
+
+        const html = await harness().render(
+            'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+            {
+                message: s.messages.value[0],
+                proposal: s.proposalCache.value['prop-1'],
+                loading: false,
+                error: '',
+                submitting: false,
+                decisionError: s.proposalDecisionErrorForMessage(s.messages.value[0]),
+                forbidden: false,
+            },
+        );
+        assert.match(html, /pa-state-note--danger/);
+        assert.match(html, /Could not apply this proposal\./);
+        assert.doesNotMatch(html, /pa-button-row/);
+        assert.doesNotMatch(html, /Approve &amp; Publish|Save as Draft/);
+    } finally {
+        scope.stop();
+    }
+});
+
+test('422 decision error with pending current_proposal updates cache and keeps inline error', async () => {
+    const pendingUpdated = makeProposal({ missing_powers: ['activity.publish'] });
+    const { repo } = createFakeRepo({
+        messages: [makeProposalMessage(1)],
+        proposals: { 'prop-1': makeProposal() },
+        decideQueue: [
+            apiError(422, 'validation_failed', 'Publish permission missing.', {
+                current_proposal: pendingUpdated,
+            }),
+        ],
+    });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        await s.onProposalDecision(s.messages.value[0], {
+            decision: 'approve',
+            variant: 'publish',
+        });
+        await flush(4);
+        assert.equal(s.proposalCache.value['prop-1'].status, 'pending_approval');
+        assert.deepEqual(s.proposalCache.value['prop-1'].missing_powers, ['activity.publish']);
+        assert.equal(s.proposalDecisionErrors.value['prop-1:1'], 'Publish permission missing.');
+        assert.deepEqual(s.proposalDecidingKeys.value, {});
+    } finally {
+        scope.stop();
+    }
+});
+
+test('403 decision error with current_proposal still updates cache when proposal refresh fails', async () => {
+    const failed = makeProposal({
+        status: 'failed',
+        error: { code: 'not_group_leader', message: 'Only group leaders can post.' },
+    });
+    const { repo } = createFakeRepo({
+        messages: [makeProposalMessage(1)],
+        proposals: { 'prop-1': makeProposal() },
+        decideQueue: [
+            apiError(403, 'not_group_leader', 'Only group leaders can post.', {
+                current_proposal: failed,
+            }),
+        ],
+    });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        repo.getProposal = async () => {
+            throw new Error('Proposal refresh failed');
+        };
+        await s.onProposalDecision(s.messages.value[0], {
+            decision: 'approve',
+            variant: 'publish',
+        });
+        await flush(4);
+        assert.equal(s.proposalCache.value['prop-1'].status, 'failed');
+        assert.equal(s.proposalDecisionErrors.value['prop-1:1'], undefined);
+        assert.deepEqual(s.proposalDecidingKeys.value, {});
+    } finally {
+        scope.stop();
+    }
+});
+
 test('Cancel omits variant from the decision payload and quick replies send suggestions', async () => {
     const { repo, state } = createFakeRepo({
         messages: [makeProposalMessage(1)],
