@@ -191,7 +191,7 @@ test('publishActivity forwards publish_children and notify_students query params
     await president.publishActivity(101, { publishChildren: true, notifyStudents: false });
     assert.deepEqual(requests.at(-1), {
         url: '/activities/101/publish?publish_children=true&notify_students=false',
-        method: 'PATCH',
+        method: 'POST',
         data: undefined,
     });
 
@@ -199,7 +199,7 @@ test('publishActivity forwards publish_children and notify_students query params
     await president.publishActivity(101);
     assert.deepEqual(requests.at(-1), {
         url: '/activities/101/publish',
-        method: 'PATCH',
+        method: 'POST',
         data: undefined,
     });
 });
