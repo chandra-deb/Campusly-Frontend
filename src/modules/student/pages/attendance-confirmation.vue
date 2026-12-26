@@ -5,6 +5,7 @@ import { ApiError } from '@/app/data/api/http.client';
 import type {
   AttendanceCheckResponse,
   AttendanceEligibilityStatus,
+  AttendanceMarkResponse,
   VolunteerAttendanceMarkRequest,
 } from '@/app/data/models/activity.models';
 import {
@@ -33,6 +34,7 @@ const successMessage = ref('Attendance recorded successfully.');
 const infoMessage = ref('Confirm to record your attendance.');
 const errorMessage = ref('');
 const alreadyMarkedNotice = ref(false);
+const roleLabel = ref<string | null>(null);
 
 function getStringParam(query: Record<string, unknown>, key: string): string {
   const value = query[key];
@@ -234,6 +236,18 @@ function parseMode(query: Record<string, unknown>) {
   resolveStandardEligibility();
 }
 
+function applyMarkSuccess(result: AttendanceMarkResponse) {
+  alreadyMarkedNotice.value = false;
+  const matchedRoleLabel = result.role_label?.trim() || null;
+  roleLabel.value = matchedRoleLabel;
+  successMessage.value = matchedRoleLabel ? `Checked in · ${matchedRoleLabel}` : result.message;
+  verifiedBy.value = result.verified_by ?? null;
+  sessionNumber.value = result.session_number ?? null;
+  windowNumber.value = result.window_number ?? null;
+  markedAt.value = result.marked_at ?? new Date().toISOString();
+  pageState.value = 'completed';
+}
+
 async function onConfirmAttendance() {
   if (pageState.value !== 'ready') {
     return;
@@ -249,24 +263,12 @@ async function onConfirmAttendance() {
       }
 
       const result = await confirmStudentAttendanceByVolunteer(volunteerPayload.value);
-      alreadyMarkedNotice.value = false;
-      successMessage.value = result.message;
-      verifiedBy.value = result.verified_by ?? null;
-      sessionNumber.value = result.session_number ?? null;
-      windowNumber.value = result.window_number ?? null;
-      markedAt.value = result.marked_at ?? new Date().toISOString();
-      pageState.value = 'completed';
+      applyMarkSuccess(result);
       return;
     }
 
     const result = await confirmStudentAttendanceByToken(token.value);
-    alreadyMarkedNotice.value = false;
-    successMessage.value = result.message;
-    verifiedBy.value = result.verified_by ?? null;
-    sessionNumber.value = result.session_number ?? null;
-    windowNumber.value = result.window_number ?? null;
-    markedAt.value = result.marked_at ?? new Date().toISOString();
-    pageState.value = 'completed';
+    applyMarkSuccess(result);
   } catch (error) {
     if (isAlreadyMarkedAttendanceError(error)) {
       alreadyMarkedNotice.value = true;
@@ -473,6 +475,10 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
             <view class="receipt-row" v-if="windowNumber">
               <text class="receipt-key">Window</text>
               <text class="receipt-value">{{ windowNumber }}</text>
+            </view>
+            <view class="receipt-row" v-if="roleLabel">
+              <text class="receipt-key">Role</text>
+              <text class="receipt-value">{{ roleLabel }}</text>
             </view>
             <view class="receipt-row" v-if="verifiedBy">
               <text class="receipt-key">Verified By</text>
