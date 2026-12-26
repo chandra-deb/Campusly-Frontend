@@ -3,7 +3,98 @@ export type PriorityMode = 'NONE' | 'MAJOR' | 'ACADEMIC_LEVEL' | 'COMBINED';
 
 export type ActivityType = 'GENERAL' | 'WORKSHOP' | 'COMPETITION' | 'SEMINAR' | 'VOLUNTEER';
 export type ActivityEntryMode = 'REGISTERED' | 'WALK_IN';
+export type ActivityRegistrationMode = 'INDIVIDUAL' | 'TEAM';
 export type ActivityStatus = 'DRAFT' | 'PUBLISHED' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED' | 'CANCELLED';
+
+export interface ParentActivitySummary {
+    id: number;
+    title: string;
+    description: string | null;
+    category: string | null;
+    org_id: number;
+    org_name: string | null;
+    status: ActivityStatus;
+}
+
+export interface RelatedRoleSummary {
+    id: number;
+    role_label: string;
+    status: ActivityStatus;
+    entry_mode: ActivityEntryMode;
+    registration_mode: ActivityRegistrationMode;
+    max_participants: number | null;
+    max_teams: number | null;
+    current_participants: number;
+    confirmed_team_count: number;
+    has_waitlist: boolean;
+    requires_approval: boolean;
+    registration_open: string | null;
+    registration_close: string | null;
+    start_date: string | null;
+    end_date: string | null;
+    eligible_session_ids: number[];
+}
+
+export interface OtherActiveRoleInfo {
+    activity_id: number;
+    role_label: string;
+    user_state: UserRegistrationState;
+}
+
+export interface RoleAttendanceBreakdown {
+    activity_id: number;
+    role_label: string | null;
+    total_registered: number;
+    total_attended: number;
+}
+
+export interface ActivityRolesResponse {
+    host_activity_id: number;
+    roles: RelatedRoleSummary[];
+}
+
+export interface CreateActivityRoleRequest {
+    role_label: string;
+    host_role_label?: string | null;
+    title?: string;
+    description?: string | null;
+    entry_mode: ActivityEntryMode;
+    registration_mode: ActivityRegistrationMode;
+    team_size_min: number | null;
+    team_size_max: number | null;
+    max_teams: number | null;
+    max_waitlisted_teams: number | null;
+    max_participants: number | null;
+    has_waitlist: boolean;
+    waitlist_max: number | null;
+    requires_approval: boolean;
+    questionnaire_schema: Record<string, unknown>;
+    reviewer_emails: string[];
+    registration_open: string | null;
+    registration_close: string | null;
+    priority_departments: string[];
+    priority_academic_levels: string[];
+    required_platform_for_competition: string | null;
+    eligible_session_ids: number[] | null;
+}
+
+export interface LinkActivityRoleRequest {
+    child_activity_id: number;
+    role_label: string;
+    host_role_label?: string | null;
+    eligible_session_ids?: number[] | null;
+}
+
+export interface UnlinkActivityRoleResponse {
+    unlinked: boolean;
+    host_activity_id: number;
+    child_activity_id: number;
+}
+
+export interface SetSessionRolesRequest {
+    applies_to_all_roles: boolean;
+    activity_ids: number[];
+}
 
 export type UserRegistrationState =
     | 'NOT_REGISTERED'
@@ -59,7 +150,19 @@ export interface ActivitySummary {
     category?: string | null;
     type: ActivityType;
     entry_mode: ActivityEntryMode;
+    registration_mode: ActivityRegistrationMode;
     status: ActivityStatus;
+    parent_activity_id: number | null;
+    role_label: string | null;
+    parent_summary: ParentActivitySummary | null;
+    related_roles: RelatedRoleSummary[];
+    team_size_min?: number | null;
+    team_size_max?: number | null;
+    max_teams?: number | null;
+    max_waitlisted_teams?: number | null;
+    confirmed_team_count?: number;
+    waitlisted_team_count?: number;
+    registered_member_count?: number;
     max_participants?: number | null;
     current_participants: number;
     has_waitlist: boolean;
@@ -87,6 +190,8 @@ export interface ActivitySession {
     end_time: string;
     location?: string | null;
     status: 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+    applies_to_all_roles: boolean;
+    eligible_activity_ids: number[];
 }
 
 export interface StampRule {
@@ -123,6 +228,7 @@ export interface StudentRegistrationStatus {
     used_member_invite?: boolean;
     /** Set only while the student is blocked by the organization and NOT_REGISTERED. Free text typed by the president. */
     block_reason?: string | null;
+    other_active_role?: OtherActiveRoleInfo | null;
 }
 
 export interface RegisterForActivityRequest {
@@ -260,10 +366,13 @@ export interface ActivityListParams {
     limit?: number;
     status?: ActivityStatus;
     org_id?: number;
+    include_children?: boolean;
 }
 
 export interface ParticipationHistoryActivitySummary {
     activity_id: number;
+    parent_activity_id: number | null;
+    role_label: string | null;
     activity_title: string;
     activity_status: ActivityStatus;
     registration_status: UserRegistrationState | string;
@@ -387,6 +496,8 @@ export interface AttendanceMarkResponse {
     verified_by?: string | null;
     session_number?: number | null;
     window_number?: number | null;
+    matched_activity_id: number | null;
+    role_label: string | null;
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -442,6 +553,12 @@ function readStringArray(value: unknown): string[] {
     return asArray(value).filter((item): item is string => typeof item === 'string');
 }
 
+function readNumberArray(value: unknown): number[] {
+    return asArray(value)
+        .map((item) => Number(item))
+        .filter((item) => Number.isFinite(item));
+}
+
 function readEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
     if (typeof value === 'string' && (allowed as readonly string[]).includes(value)) {
         return value as T;
@@ -452,6 +569,7 @@ function readEnum<T extends string>(value: unknown, allowed: readonly T[], fallb
 
 const ACTIVITY_TYPES = ['GENERAL', 'WORKSHOP', 'COMPETITION', 'SEMINAR', 'VOLUNTEER'] as const;
 const ACTIVITY_STATUSES = ['DRAFT', 'PUBLISHED', 'ACTIVE', 'COMPLETED', 'ARCHIVED', 'CANCELLED'] as const;
+const ACTIVITY_REGISTRATION_MODES = ['INDIVIDUAL', 'TEAM'] as const;
 const USER_REGISTRATION_STATES = [
     'NOT_REGISTERED',
     'REGISTERED',
@@ -554,6 +672,98 @@ export function mapLeaveWaitlistResponse(raw: unknown): LeaveWaitlistResponse {
     };
 }
 
+export function mapParentActivitySummary(raw: unknown): ParentActivitySummary | null {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+        return null;
+    }
+
+    const source = asRecord(raw);
+    if (!source.id) {
+        return null;
+    }
+
+    return {
+        id: readNumber(source.id),
+        title: readString(source.title, 'Untitled Activity'),
+        description: readNullableString(source.description),
+        category: readNullableString(source.category),
+        org_id: readNumber(source.org_id),
+        org_name: readNullableString(source.org_name),
+        status: readEnum(source.status, ACTIVITY_STATUSES, 'PUBLISHED'),
+    };
+}
+
+export function mapRelatedRoleSummary(raw: unknown): RelatedRoleSummary {
+    const source = asRecord(raw);
+
+    return {
+        id: readNumber(source.id),
+        role_label: readString(source.role_label, 'Participant'),
+        status: readEnum(source.status, ACTIVITY_STATUSES, 'DRAFT'),
+        entry_mode: readEnum(source.entry_mode, ['REGISTERED', 'WALK_IN'] as const, 'REGISTERED'),
+        registration_mode: readEnum(source.registration_mode, ACTIVITY_REGISTRATION_MODES, 'INDIVIDUAL'),
+        max_participants: readNullableNumber(source.max_participants),
+        max_teams: readNullableNumber(source.max_teams),
+        current_participants: readNumber(source.current_participants),
+        confirmed_team_count: readNumber(source.confirmed_team_count),
+        has_waitlist: readBoolean(source.has_waitlist, false),
+        requires_approval: readBoolean(source.requires_approval, false),
+        registration_open: readNullableString(source.registration_open),
+        registration_close: readNullableString(source.registration_close),
+        start_date: readNullableString(source.start_date),
+        end_date: readNullableString(source.end_date),
+        eligible_session_ids: readNumberArray(source.eligible_session_ids),
+    };
+}
+
+export function mapOtherActiveRoleInfo(raw: unknown): OtherActiveRoleInfo | null {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+        return null;
+    }
+
+    const source = asRecord(raw);
+    const activityId = readNumber(source.activity_id);
+    if (activityId <= 0) {
+        return null;
+    }
+
+    return {
+        activity_id: activityId,
+        role_label: readString(source.role_label, 'Participant'),
+        user_state: readEnum(source.user_state, USER_REGISTRATION_STATES, 'NOT_REGISTERED'),
+    };
+}
+
+export function mapRoleAttendanceBreakdown(raw: unknown): RoleAttendanceBreakdown {
+    const source = asRecord(raw);
+
+    return {
+        activity_id: readNumber(source.activity_id),
+        role_label: readNullableString(source.role_label),
+        total_registered: readNumber(source.total_registered),
+        total_attended: readNumber(source.total_attended),
+    };
+}
+
+export function mapActivityRolesResponse(raw: unknown): ActivityRolesResponse {
+    const source = asRecord(raw);
+
+    return {
+        host_activity_id: readNumber(source.host_activity_id),
+        roles: asArray(source.roles).map(mapRelatedRoleSummary),
+    };
+}
+
+export function mapUnlinkActivityRoleResponse(raw: unknown): UnlinkActivityRoleResponse {
+    const source = asRecord(raw);
+
+    return {
+        unlinked: readBoolean(source.unlinked, false),
+        host_activity_id: readNumber(source.host_activity_id),
+        child_activity_id: readNumber(source.child_activity_id),
+    };
+}
+
 export function mapStudentRegistrationStatus(raw: unknown): StudentRegistrationStatus {
     const source = asRecord(raw);
 
@@ -572,6 +782,7 @@ export function mapStudentRegistrationStatus(raw: unknown): StudentRegistrationS
         is_student_level_priority: readBoolean(source.is_student_level_priority),
         used_member_invite: readBoolean(source.used_member_invite, false),
         block_reason: readNullableString(source.block_reason)?.trim() || null,
+        other_active_role: mapOtherActiveRoleInfo(source.other_active_role),
     };
 }
 
@@ -584,6 +795,8 @@ function mapActivitySession(raw: unknown): ActivitySession {
         end_time: readString(source.end_time),
         location: readNullableString(source.location),
         status: readEnum(source.status, SESSION_STATUSES, 'SCHEDULED'),
+        applies_to_all_roles: readBoolean(source.applies_to_all_roles, true),
+        eligible_activity_ids: readNumberArray(source.eligible_activity_ids),
     };
 }
 
@@ -654,6 +867,8 @@ export function mapParticipationHistoryActivitySummary(raw: unknown): Participat
 
     return {
         activity_id: readNumber(source.activity_id),
+        parent_activity_id: readNullableNumber(source.parent_activity_id),
+        role_label: readNullableString(source.role_label)?.trim() || null,
         activity_title: readString(source.activity_title, 'Untitled Activity'),
         activity_status: readEnum(source.activity_status, ACTIVITY_STATUSES, 'PUBLISHED'),
         registration_status: readString(source.registration_status, 'REGISTERED'),
@@ -718,6 +933,8 @@ export function mapAttendanceMarkResponse(raw: unknown): AttendanceMarkResponse 
         verified_by: readNullableString(source.verified_by),
         session_number: readNullableNumber(source.session_number),
         window_number: readNullableNumber(source.window_number),
+        matched_activity_id: readNullableNumber(source.matched_activity_id),
+        role_label: readNullableString(source.role_label)?.trim() || null,
     };
 }
 
@@ -734,7 +951,19 @@ export function mapActivitySummary(raw: unknown): ActivitySummary {
         category: readNullableString(source.category),
         type: readEnum(source.type, ACTIVITY_TYPES, 'GENERAL'),
         entry_mode: readEnum(source.entry_mode, ['REGISTERED', 'WALK_IN'] as const, 'REGISTERED'),
+        registration_mode: readEnum(source.registration_mode, ACTIVITY_REGISTRATION_MODES, 'INDIVIDUAL'),
         status: readEnum(source.status, ACTIVITY_STATUSES, 'DRAFT'),
+        parent_activity_id: readNullableNumber(source.parent_activity_id),
+        role_label: readNullableString(source.role_label)?.trim() || null,
+        parent_summary: mapParentActivitySummary(source.parent_summary),
+        related_roles: asArray(source.related_roles).map(mapRelatedRoleSummary),
+        team_size_min: readNullableNumber(source.team_size_min),
+        team_size_max: readNullableNumber(source.team_size_max),
+        max_teams: readNullableNumber(source.max_teams),
+        max_waitlisted_teams: readNullableNumber(source.max_waitlisted_teams),
+        confirmed_team_count: readNumber(source.confirmed_team_count),
+        waitlisted_team_count: readNumber(source.waitlisted_team_count),
+        registered_member_count: readNumber(source.registered_member_count),
         max_participants: readNullableNumber(source.max_participants),
         current_participants: readNumber(source.current_participants),
         has_waitlist: readBoolean(source.has_waitlist, false),
@@ -757,6 +986,62 @@ export function mapActivitySummary(raw: unknown): ActivitySummary {
         required_platform_for_competition: readNullableString(source.required_platform_for_competition),
         reviewer_emails: readStringArray(source.reviewer_emails),
     };
+}
+
+/**
+ * Canonical error code from an activity API error body. Accepts the nested
+ * `{ details: { error_code | code } }` envelope and flat `{ error_code | code }`
+ * bodies used across activity and attendance endpoints.
+ */
+export function extractActivityErrorCode(data: unknown): string {
+    const body = asRecord(data);
+    const nested = asRecord(body.details);
+    const detailObject = typeof body.detail === 'object' && body.detail !== null
+        ? asRecord(body.detail)
+        : {};
+    const candidates = [
+        nested.error_code,
+        nested.code,
+        detailObject.error_code,
+        detailObject.code,
+        body.error_code,
+        body.code,
+    ];
+    for (const candidate of candidates) {
+        if (typeof candidate === 'string' && candidate) {
+            return candidate;
+        }
+    }
+    return '';
+}
+
+/** Merge top-level error fields (e.g. overlap counts) with nested `details`. */
+export function extractActivityErrorDetails(data: unknown): Record<string, unknown> {
+    const body = asRecord(data);
+    const nested = typeof body.details === 'object' && body.details !== null
+        ? asRecord(body.details)
+        : {};
+    const detailObject = typeof body.detail === 'object' && body.detail !== null
+        ? asRecord(body.detail)
+        : {};
+    return { ...body, ...detailObject, ...nested };
+}
+
+export function extractActivityErrorMessage(error: unknown, fallback = 'Request failed'): string {
+    const failure = asRecord(error);
+    const body = asRecord(failure.data);
+    const detail = body.detail;
+    if (typeof detail === 'string' && detail.trim()) {
+        return detail;
+    }
+    const message = body.message;
+    if (typeof message === 'string' && message.trim()) {
+        return message;
+    }
+    if (typeof failure.message === 'string' && failure.message.trim()) {
+        return failure.message;
+    }
+    return fallback;
 }
 
 /** Discovery must not convert corrupted records to harmless-looking empty history. */

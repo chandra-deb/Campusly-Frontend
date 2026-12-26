@@ -1,4 +1,4 @@
-import { type AcademicLevel, type ActivityEntryMode, unwrapApiPayload } from '@/app/data/models/activity.models';
+import { type AcademicLevel, type ActivityEntryMode, type ActivityRegistrationMode, type ParentActivitySummary, type RelatedRoleSummary, type RoleAttendanceBreakdown, mapParentActivitySummary, mapRelatedRoleSummary, mapRoleAttendanceBreakdown, unwrapApiPayload } from '@/app/data/models/activity.models';
 import type { MeOrganizationRole } from '@/app/data/models/auth.models';
 
 export type OrganizerRoleKind = 'PRESIDENT' | 'MEMBER' | 'ADMIN';
@@ -59,6 +59,8 @@ export function mapActingPresidentResponse(raw: unknown): ActingPresidentRespons
 }
 export interface StudentRegisteredActivity {
     activity_id: number;
+    parent_activity_id: number | null;
+    role_label: string | null;
     title: string;
     start_date: string;
     total_sessions: number;
@@ -83,6 +85,8 @@ export function mapStudentOrganizationActivities(raw: unknown): StudentOrganizat
         },
         activities: items.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object')).map((item) => ({
             activity_id: Number(item.activity_id ?? 0),
+            parent_activity_id: item.parent_activity_id == null ? null : Number(item.parent_activity_id),
+            role_label: typeof item.role_label === 'string' && item.role_label.trim() ? item.role_label.trim() : null,
             title: String(item.title ?? ''),
             start_date: String(item.start_date ?? ''),
             total_sessions: Number(item.total_sessions ?? 0),
@@ -169,25 +173,93 @@ export function canViewTeam(org: ManageableOrgSummary | null | undefined): boole
     return org?.role === 'PRESIDENT';
 }
 export type ActivityStatusFilter = 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
-export interface PresidentActivitySession { id: number; activity_id: number; session_number: number; session_date: string; start_time: string; end_time: string; location?: string; status: string }
-export interface ActivityDetailWithSessions { id: number; title: string; status: string; entry_mode: ActivityEntryMode; registration_open?: string | null; registration_close?: string | null; sessions: PresidentActivitySession[] }
-export function mapActivityDetailWithSessions(raw: unknown): ActivityDetailWithSessions {
+export interface PresidentActivitySession {
+    id: number;
+    activity_id: number;
+    session_number: number;
+    session_date: string;
+    start_time: string;
+    end_time: string;
+    location?: string;
+    status: string;
+    applies_to_all_roles: boolean;
+    eligible_activity_ids: number[];
+}
+export interface ActivityDetailWithSessions {
+    id: number;
+    org_id: number;
+    org_name: string | null;
+    title: string;
+    description: string | null;
+    category: string | null;
+    status: string;
+    entry_mode: ActivityEntryMode;
+    registration_mode: ActivityRegistrationMode;
+    parent_activity_id: number | null;
+    role_label: string | null;
+    parent_summary: ParentActivitySummary | null;
+    related_roles: RelatedRoleSummary[];
+    max_participants: number | null;
+    max_teams: number | null;
+    team_size_min: number | null;
+    team_size_max: number | null;
+    max_waitlisted_teams: number | null;
+    has_waitlist: boolean;
+    waitlist_max: number | null;
+    requires_approval: boolean;
+    registration_open?: string | null;
+    registration_close?: string | null;
+    sessions: PresidentActivitySession[];
+}
+export function mapPresidentActivitySession(raw: unknown): PresidentActivitySession | null {
+    if (!raw || typeof raw !== 'object') return null;
     const p = unwrapApiPayload<Record<string, unknown>>(raw) ?? {};
-    const sessions = Array.isArray(p.sessions) ? p.sessions.map(mapSession).filter(Boolean) as PresidentActivitySession[] : [];
+    const eligibleIds = Array.isArray(p.eligible_activity_ids)
+        ? p.eligible_activity_ids.map((item) => Number(item)).filter((item) => Number.isFinite(item))
+        : [];
     return {
         id: Number(p.id ?? 0),
+        activity_id: Number(p.activity_id ?? 0),
+        session_number: Number(p.session_number ?? 0),
+        session_date: String(p.session_date ?? ''),
+        start_time: String(p.start_time ?? ''),
+        end_time: String(p.end_time ?? ''),
+        location: p.location == null ? undefined : String(p.location),
+        status: String(p.status ?? 'SCHEDULED'),
+        applies_to_all_roles: p.applies_to_all_roles !== false,
+        eligible_activity_ids: eligibleIds,
+    };
+}
+export function mapActivityDetailWithSessions(raw: unknown): ActivityDetailWithSessions {
+    const p = unwrapApiPayload<Record<string, unknown>>(raw) ?? {};
+    const sessions = Array.isArray(p.sessions) ? p.sessions.map(mapPresidentActivitySession).filter(Boolean) as PresidentActivitySession[] : [];
+    const relatedRolesRaw = p.related_roles;
+    return {
+        id: Number(p.id ?? 0),
+        org_id: Number(p.org_id ?? 0),
+        org_name: p.org_name == null ? null : String(p.org_name),
         title: String(p.title ?? ''),
+        description: p.description == null ? null : String(p.description),
+        category: p.category == null ? null : String(p.category),
         status: String(p.status ?? ''),
         entry_mode: p.entry_mode === 'WALK_IN' ? 'WALK_IN' : 'REGISTERED',
+        registration_mode: p.registration_mode === 'TEAM' ? 'TEAM' : 'INDIVIDUAL',
+        parent_activity_id: p.parent_activity_id == null ? null : Number(p.parent_activity_id),
+        role_label: typeof p.role_label === 'string' && p.role_label.trim() ? p.role_label.trim() : null,
+        parent_summary: mapParentActivitySummary(p.parent_summary),
+        related_roles: Array.isArray(relatedRolesRaw) ? relatedRolesRaw.map(mapRelatedRoleSummary) : [],
+        max_participants: p.max_participants == null ? null : Number(p.max_participants),
+        max_teams: p.max_teams == null ? null : Number(p.max_teams),
+        team_size_min: p.team_size_min == null ? null : Number(p.team_size_min),
+        team_size_max: p.team_size_max == null ? null : Number(p.team_size_max),
+        max_waitlisted_teams: p.max_waitlisted_teams == null ? null : Number(p.max_waitlisted_teams),
+        has_waitlist: p.has_waitlist === true,
+        waitlist_max: p.waitlist_max == null ? null : Number(p.waitlist_max),
+        requires_approval: p.requires_approval === true,
         registration_open: p.registration_open == null ? null : String(p.registration_open),
         registration_close: p.registration_close == null ? null : String(p.registration_close),
         sessions,
     };
-}
-function mapSession(raw: unknown): PresidentActivitySession | null {
-    if (!raw || typeof raw !== 'object') return null;
-    const p = raw as Record<string, unknown>;
-    return { id: Number(p.id ?? 0), activity_id: Number(p.activity_id ?? 0), session_number: Number(p.session_number ?? 0), session_date: String(p.session_date ?? ''), start_time: String(p.start_time ?? ''), end_time: String(p.end_time ?? ''), location: p.location == null ? undefined : String(p.location), status: String(p.status ?? 'SCHEDULED') };
 }
 export type QuestionType = 'text' | 'single_choice' | 'multiple_choice' | 'boolean' | 'url' | 'number';
 export interface CreateQuestionPayload { id: string; type: QuestionType; label: string; required: boolean; max_length?: number; options?: string[]; min?: number; max?: number }
@@ -205,17 +277,45 @@ export function mapRosterStudents(raw: unknown): RosterStudent[] {
     const p = unwrapApiPayload<unknown>(raw); const a = Array.isArray(p) ? p : [];
     return a.map((v) => { const x = v as Record<string, unknown>; return { student_number: String(x.student_number ?? x.university_id ?? ''), name: String(x.name ?? x.student_name ?? ''), completed_sessions: Number(x.completed_sessions ?? 0) }; });
 }
-export interface SessionAttendanceStats { session_id: number; session_number: number; session_date: string; location?: string; activity_id: number; activity_name: string; total_registered: number; total_windows: number; completion_stats: { completed_all: number; completed_partial: number; completed_none: number }; windows: Array<{ window_id: number; window_number: number; opens_at: string; closes_at?: string; is_active: boolean; is_expired: boolean; total_scanned: number; scan_percentage: number }> }
+export interface SessionAttendanceStats {
+    session_id: number;
+    session_number: number;
+    session_date: string;
+    location?: string;
+    activity_id: number;
+    activity_name: string;
+    total_registered: number;
+    total_windows: number;
+    completion_stats: { completed_all: number; completed_partial: number; completed_none: number };
+    windows: Array<{ window_id: number; window_number: number; opens_at: string; closes_at?: string; is_active: boolean; is_expired: boolean; total_scanned: number; scan_percentage: number }>;
+    role_breakdown: RoleAttendanceBreakdown[];
+}
 export function mapSessionAttendanceStats(raw: unknown): SessionAttendanceStats {
     const p = unwrapApiPayload<Record<string, unknown>>(raw) ?? {}; const c = (p.completion_stats ?? {}) as Record<string, unknown>;
     const windows = Array.isArray(p.windows) ? p.windows.map((v) => { const x = v as Record<string, unknown>; return { window_id: Number(x.window_id ?? x.id ?? 0), window_number: Number(x.window_number ?? 0), opens_at: String(x.opens_at ?? ''), closes_at: x.closes_at == null ? undefined : String(x.closes_at), is_active: Boolean(x.is_active), is_expired: Boolean(x.is_expired), total_scanned: Number(x.total_scanned ?? 0), scan_percentage: Number(x.scan_percentage ?? 0) }; }) : [];
-    return { session_id: Number(p.session_id ?? 0), session_number: Number(p.session_number ?? 0), session_date: String(p.session_date ?? ''), location: p.location == null ? undefined : String(p.location), activity_id: Number(p.activity_id ?? 0), activity_name: String(p.activity_name ?? ''), total_registered: Number(p.total_registered ?? 0), total_windows: Number(p.total_windows ?? windows.length), completion_stats: { completed_all: Number(c.completed_all ?? 0), completed_partial: Number(c.completed_partial ?? 0), completed_none: Number(c.completed_none ?? 0) }, windows };
+    const roleBreakdown = Array.isArray(p.role_breakdown) ? p.role_breakdown.map(mapRoleAttendanceBreakdown) : [];
+    return { session_id: Number(p.session_id ?? 0), session_number: Number(p.session_number ?? 0), session_date: String(p.session_date ?? ''), location: p.location == null ? undefined : String(p.location), activity_id: Number(p.activity_id ?? 0), activity_name: String(p.activity_name ?? ''), total_registered: Number(p.total_registered ?? 0), total_windows: Number(p.total_windows ?? windows.length), completion_stats: { completed_all: Number(c.completed_all ?? 0), completed_partial: Number(c.completed_partial ?? 0), completed_none: Number(c.completed_none ?? 0) }, windows, role_breakdown: roleBreakdown };
 }
-export interface WindowAttendanceStats { window_id: number; window_number: number; opens_at: string; closes_at?: string; is_active: boolean; is_expired: boolean; activity_id: number; activity_name: string; session_number: number; total_registered: number; total_scanned: number; students: Array<{ student_id: number; student_number: string; name: string; scanned: boolean; scanned_at?: string }> }
+export interface WindowAttendanceStats {
+    window_id: number;
+    window_number: number;
+    opens_at: string;
+    closes_at?: string;
+    is_active: boolean;
+    is_expired: boolean;
+    activity_id: number;
+    activity_name: string;
+    session_number: number;
+    total_registered: number;
+    total_scanned: number;
+    role_breakdown: RoleAttendanceBreakdown[];
+    students: Array<{ student_id: number; student_number: string; name: string; activity_id: number; role_label: string | null; scanned: boolean; scanned_at?: string }>;
+}
 export function mapWindowAttendanceStats(raw: unknown): WindowAttendanceStats {
     const p = unwrapApiPayload<Record<string, unknown>>(raw) ?? {};
-    const students = Array.isArray(p.students) ? p.students.map((v) => { const x = v as Record<string, unknown>; return { student_id: Number(x.student_id ?? 0), student_number: String(x.student_number ?? ''), name: String(x.name ?? x.student_name ?? ''), scanned: Boolean(x.scanned), scanned_at: x.scanned_at == null ? undefined : String(x.scanned_at) }; }) : [];
-    return { window_id: Number(p.window_id ?? 0), window_number: Number(p.window_number ?? 0), opens_at: String(p.opens_at ?? ''), closes_at: p.closes_at == null ? undefined : String(p.closes_at), is_active: Boolean(p.is_active), is_expired: Boolean(p.is_expired), activity_id: Number(p.activity_id ?? 0), activity_name: String(p.activity_name ?? ''), session_number: Number(p.session_number ?? 0), total_registered: Number(p.total_registered ?? students.length), total_scanned: Number(p.total_scanned ?? 0), students };
+    const students = Array.isArray(p.students) ? p.students.map((v) => { const x = v as Record<string, unknown>; return { student_id: Number(x.student_id ?? 0), student_number: String(x.student_number ?? ''), name: String(x.name ?? x.student_name ?? ''), activity_id: Number(x.activity_id ?? 0), role_label: typeof x.role_label === 'string' && x.role_label.trim() ? x.role_label.trim() : null, scanned: Boolean(x.scanned), scanned_at: x.scanned_at == null ? undefined : String(x.scanned_at) }; }) : [];
+    const roleBreakdown = Array.isArray(p.role_breakdown) ? p.role_breakdown.map(mapRoleAttendanceBreakdown) : [];
+    return { window_id: Number(p.window_id ?? 0), window_number: Number(p.window_number ?? 0), opens_at: String(p.opens_at ?? ''), closes_at: p.closes_at == null ? undefined : String(p.closes_at), is_active: Boolean(p.is_active), is_expired: Boolean(p.is_expired), activity_id: Number(p.activity_id ?? 0), activity_name: String(p.activity_name ?? ''), session_number: Number(p.session_number ?? 0), total_registered: Number(p.total_registered ?? students.length), total_scanned: Number(p.total_scanned ?? 0), role_breakdown: roleBreakdown, students };
 }
 export interface AttendanceWindow { id: number; session_id: number; window_number: number; qr_token: string; opens_at: string; closes_at?: string; is_active: boolean; attendance_mode?: string }
 export interface CreateAttendanceWindowPayload { is_live: boolean; duration_minutes?: number; opens_at?: string; closes_at?: string; attendance_mode: 'VOLUNTEER' }

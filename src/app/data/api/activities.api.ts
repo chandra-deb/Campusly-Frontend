@@ -4,6 +4,7 @@ import type {
     ActivityDetailWithStatus,
     ActivityParticipantsResponse,
     ActivityRegistrationsResponse,
+    ActivityRolesResponse,
     AttendanceCheckResponse,
     AttendanceMarkRequest,
     AttendanceMarkResponse,
@@ -39,6 +40,7 @@ import {
     mapCompetitionResult,
     mapRegistrationApplicationResponse,
     mapMyRegistrationsResponse,
+    mapActivityRolesResponse,
     type MyRegistrationsResponse,
 } from '@/app/data/models/activity.models';
 
@@ -68,6 +70,10 @@ function toQuery(params?: ActivityListParams): string {
 
     if (typeof params.org_id === 'number') {
         query.set('org_id', String(params.org_id));
+    }
+
+    if (typeof params.include_children === 'boolean') {
+        query.set('include_children', String(params.include_children));
     }
 
     const queryString = query.toString();
@@ -105,6 +111,16 @@ export async function getActivityDetailForStudent(
 
     const payload = unwrapApiPayload<unknown>(response);
     return mapActivityDetailWithStatus(payload);
+}
+
+export async function getActivityRoles(activityId: number): Promise<ActivityRolesResponse> {
+    const response = await request<unknown>({
+        url: ACTIVITY_ENDPOINTS.ROLES(activityId),
+        method: 'GET',
+    });
+
+    const payload = unwrapApiPayload<unknown>(response);
+    return mapActivityRolesResponse(payload);
 }
 
 export async function getActivityParticipants(activityId: number): Promise<ActivityParticipantsResponse> {
