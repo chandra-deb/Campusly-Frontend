@@ -186,6 +186,7 @@ export function filterLinkableActivities(
         activity.id !== hostActivityId &&
         (orgId == null || activity.org_id === orgId) &&
         activity.parent_activity_id == null &&
+        (activity.related_roles?.length ?? 0) === 0 &&
         (activity.status === 'DRAFT' || activity.status === 'PUBLISHED'),
     );
 }

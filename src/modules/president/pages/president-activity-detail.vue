@@ -72,7 +72,6 @@ const { load, org, hasPower } = usePresidentOrg();
 const canPublish = computed(() => hasPower('activity.publish'));
 const canEditSessions = computed(() => hasPower('activity.edit'));
 const canManageRoles = computed(() => hasPower('activity.edit'));
-const canCreateRoles = computed(() => canManageRoles.value && hasPower('activity.create'));
 const canReadRegistrations = computed(() => hasPower('registration.read'));
 const canAttendanceStats = computed(() => hasPower('attendance.read_stats'));
 const canManageAttendance = computed(() => hasPower('attendance.manage'));
@@ -82,6 +81,14 @@ const canManageVolunteers = computed(() => hasPower('volunteer.manage'));
 const canViewSpecialChecks = computed(() => org.value?.role === 'PRESIDENT');
 const canViewBlocks = computed(() => org.value?.role === 'PRESIDENT');
 const activity = ref<ActivityDetailWithSessions | null>(null);
+const hostRolesEditable = computed(() =>
+  activity.value?.parent_activity_id == null &&
+  ['DRAFT', 'PUBLISHED', 'ACTIVE'].includes(activity.value?.status ?? ''),
+);
+const canCreateRoles = computed(() =>
+  canManageRoles.value && hostRolesEditable.value && hasPower('activity.create'),
+);
+const canLinkRoles = computed(() => canManageRoles.value && hostRolesEditable.value);
 const isInitialLoading = ref(true);
 const clockNow = ref(Date.now());
 const sessionStates = reactive<Record<number, SessionState>>({});
@@ -463,7 +470,7 @@ async function loadLinkCandidates() {
 }
 
 async function openLinkRole() {
-  if (!canManageRoles.value) return;
+  if (!canLinkRoles.value) return;
   linkFormError.value = '';
   linkFormErrorCode.value = '';
   linkCandidatesError.value = '';
@@ -489,7 +496,7 @@ function toggleLinkRoleSession(sessionId: number) {
 }
 
 async function submitLinkRole() {
-  if (savingLinkRole.value || !canManageRoles.value || !activity.value) return;
+  if (savingLinkRole.value || !canLinkRoles.value || !activity.value) return;
   linkFormError.value = '';
   linkFormErrorCode.value = '';
   if (!selectedLinkChildId.value) {
@@ -988,9 +995,9 @@ onUnload(() => {
             <text class="section">Roles</text>
             <text class="section-hint">Each role registers independently · Sessions and attendance stay on the Host</text>
           </view>
-          <view v-if="canManageRoles" class="roles-head-actions">
+          <view v-if="canCreateRoles || canLinkRoles" class="roles-head-actions">
             <up-button v-if="canCreateRoles" size="mini" type="primary" @click="openAddRole">+ Add Role</up-button>
-            <up-button v-if="canManageRoles" size="mini" :plain="true" @click="openLinkRole">Link Existing Activity</up-button>
+            <up-button v-if="canLinkRoles" size="mini" :plain="true" @click="openLinkRole">Link Existing Activity</up-button>
           </view>
         </view>
         <view class="roles-list">
