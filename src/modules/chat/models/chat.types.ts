@@ -125,6 +125,14 @@ export interface AssistantReply {
     activityId?: number;
 }
 
+/** Official organization notice metadata on a human group message. */
+export interface OrgNoticeMeta {
+    orgId: number;
+    orgName: string;
+    title?: string;
+    proposalId?: string;
+}
+
 export interface ChatMessage {
     id: string;
     conversationId: string;
@@ -140,6 +148,7 @@ export interface ChatMessage {
     mentions: string[];
     assistant?: AssistantReply;
     personalAssistant?: PersonalAssistantMessage;
+    orgNotice?: OrgNoticeMeta;
     /** Set while the mocked engine is composing this message. */
     pending?: boolean;
 }
@@ -159,6 +168,8 @@ export type PersonalAssistantMessage =
           proposalKind: string;
           summary: string;
           suggestions: AssistantSuggestion[];
+          origin?: 'self' | 'member_request';
+          requestedByName?: string;
       }
     | {
           kind: 'report';
@@ -178,20 +189,26 @@ export type PersonalAssistantMessage =
           suggestions: AssistantSuggestion[];
       };
 
+export interface PersonalDmOrg {
+    orgId: number;
+    name: string;
+    role: 'PRESIDENT' | 'MEMBER' | 'ADMIN';
+    isActing: boolean;
+    displayTitle: string | null;
+    powers: string[];
+    can_manage_members?: boolean;
+    can_manage_acting_presidents?: boolean;
+    canManageMembers?: boolean;
+    canManageActingPresidents?: boolean;
+}
+
 export interface PersonalAssistantDmInfo {
     eligible: boolean;
     conversationId: string | null;
     agentSub: string | null;
     assistantName: string | null;
     defaultTimezone: string;
-    organizations: Array<{
-        orgId: number;
-        name: string;
-        role: 'PRESIDENT' | 'MEMBER' | 'ADMIN';
-        isActing: boolean;
-        displayTitle: string | null;
-        powers: string[];
-    }>;
+    organizations: PersonalDmOrg[];
 }
 
 export interface MessagePreview {
