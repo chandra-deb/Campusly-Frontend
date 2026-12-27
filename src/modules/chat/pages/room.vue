@@ -158,6 +158,10 @@ const personalStarterChips = computed<string[]>(() => {
   const chips: string[] = [];
   if (powers.has('group_notice.send')) {
     chips.push('Publish a group notice');
+    chips.push('Schedule a group notice');
+  }
+  if (powers.has('group_notice.send') || powers.has('activity.publish')) {
+    chips.push('Show my scheduled actions');
   }
   if (powers.has('group_assistant.manage')) {
     chips.push('Check open group questions & conflicts');
@@ -1231,7 +1235,19 @@ function onSuggestion(message: string) {
 
 function useStarterPrompt(prompt: string) {
   if (sending.value) return;
+  if (prompt === 'Show my scheduled actions') {
+    openScheduled();
+    return;
+  }
   void dispatchMessage(prompt);
+}
+
+function openScheduled(scheduledActionId = '') {
+  const id = typeof scheduledActionId === 'string' ? scheduledActionId.trim() : '';
+  const query = id ? `?highlight=${encodeURIComponent(id)}` : '';
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.CHAT_SCHEDULED)}${query}`,
+  });
 }
 
 function proposalForMessage(message: ChatMessage): ProposalDetailResponse | null {
@@ -2373,7 +2389,11 @@ onUnmounted(() => {
           <text class="room-subtitle">{{ headerSubtitle }}</text>
         </view>
       </view>
-      <view v-if="!isDirect && conversation" class="more-btn" @click="openInfo">
+      <view v-if="isPersonalAssistant" class="schedule-header-btn" role="button" aria-label="Scheduled actions" @click="openScheduled()">
+        <up-icon name="clock" color="#4c1d95" size="14" />
+        <text>Scheduled</text>
+      </view>
+      <view v-else-if="!isDirect && conversation" class="more-btn" @click="openInfo">
         <up-icon name="more-dot-fill" color="#3f3f46" size="20" />
       </view>
       <view v-else class="header-spacer" />
@@ -2530,6 +2550,7 @@ onUnmounted(() => {
                   @retry="onProposalRetry(item.message)"
                   @open-activity="openPresidentActivity"
                   @open-group="openGroupConversation"
+                  @open-scheduled="openScheduled"
                   @suggestion="onSuggestion"
                 />
                 <PersonalReportCard
@@ -2543,6 +2564,7 @@ onUnmounted(() => {
                   :message="item.message"
                   @suggestion="onSuggestion"
                   @open-activity="openPresidentActivity"
+                  @open-scheduled="openScheduled"
                 />
               </template>
               <AssistantReply
@@ -2571,6 +2593,7 @@ onUnmounted(() => {
                 "
                 @jump="jumpToMessage"
                 @undo-knowledge="undoKnowledge"
+                @open-scheduled="openScheduled"
               />
               <view
                 v-if="
@@ -2994,6 +3017,26 @@ onUnmounted(() => {
   flex-shrink: 0;
   border-radius: 50%;
   background: #f4f4f5;
+}
+
+.schedule-header-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  flex-shrink: 0;
+  min-height: 60rpx;
+  padding: 0 18rpx;
+  border-radius: 999rpx;
+  background: #f5f3ff;
+  border: 1rpx solid #ddd6fe;
+  box-sizing: border-box;
+  font-size: 19rpx;
+  font-weight: 800;
+  color: #4c1d95;
+}
+
+.schedule-header-btn:active {
+  background: #ede9fe;
 }
 
 .header-spacer {

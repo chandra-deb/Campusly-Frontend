@@ -11,9 +11,11 @@ import type {
     ViewerActivityStatus,
 } from '../../models/chat.types';
 import type { ProposalDetailResponse } from '../../models/chat.models';
+import type { ScheduledActionResponse } from '../../models/chat.models';
 import { v3M2SeedProposals } from './v3-m2-fixtures';
+import { v3S1SeedProposals, v3S1SeedScheduledActions } from './v3-s1-fixtures';
 
-export const DEMO_STATE_VERSION = 8;
+export const DEMO_STATE_VERSION = 9;
 
 export const PERSONAL_ASSISTANT_CONVERSATION_ID = 'dm-personal-assistant';
 export const PERSONAL_ASSISTANT_DRAFTER_CONVERSATION_ID = 'dm-personal-assistant-drafter';
@@ -159,6 +161,8 @@ export interface MockChatState {
     readMarkers: Record<string, Record<string, string>>;
     /** Personal Assistant V2 proposal snapshots keyed by proposal_id. */
     proposals: Record<string, ProposalDetailResponse>;
+    /** Slice 1 Core scheduled actions keyed by scheduled_action_id. */
+    scheduledActions: Record<string, ScheduledActionResponse>;
     personalAssistant: PersonalAssistantMockState;
 }
 
@@ -530,6 +534,21 @@ function seedMessages(now: Date): ChatMessage[] {
             senderKind: 'human',
             text: 'Excited! Is the venue the same as last year?',
             createdAt: dayAt(now, 2, 9, 18),
+        }),
+        message({
+            id: 'm-cs-scheduled-notice',
+            conversationId: 'g-code-sprint',
+            senderId: 'u-lin',
+            senderName: 'Lin Wei',
+            senderKind: 'human',
+            text: '**Code Sprint Venue Reminder**\n\nCode Sprint meets in **Innovation Hall B201** at 14:00 — bring a laptop with Python 3.12 installed.',
+            createdAt: dayAt(now, 1, 12, 30),
+            orgNotice: {
+                orgId: 12,
+                orgName: 'CESS',
+                title: 'Code Sprint Venue Reminder',
+                scheduledActionId: 'sa-succeeded-notice',
+            },
         }),
         message({
             id: 'm-cs-3',
@@ -1481,6 +1500,7 @@ function seedProposals(now: Date): Record<string, ProposalDetailResponse> {
     ];
     const out: Record<string, ProposalDetailResponse> = {
         ...v3M2SeedProposals(now),
+        ...v3S1SeedProposals(now),
     };
     for (const fixture of fixtures) {
         out[fixture.proposal_id] = fixture;
@@ -1503,6 +1523,7 @@ export function createSeedState(now = new Date()): MockChatState {
         pendingChoices: {},
         readMarkers: seedReadMarkers(now),
         proposals: seedProposals(now),
+        scheduledActions: v3S1SeedScheduledActions(now),
         personalAssistant: {
             activeProposalId: null,
             pendingDisambiguation: null,

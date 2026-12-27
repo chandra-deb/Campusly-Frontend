@@ -209,7 +209,8 @@
 		{ "path": "modules/chat/pages/room", "style": { "navigationBarTitleText": "Chat" } },
 		{ "path": "modules/chat/pages/group-info", "style": { "navigationBarTitleText": "Group info" } },
 		{ "path": "modules/chat/pages/create-group", "style": { "navigationBarTitleText": "New group" } },
-		{ "path": "modules/chat/pages/join", "style": { "navigationBarTitleText": "Join group" } }
+		{ "path": "modules/chat/pages/join", "style": { "navigationBarTitleText": "Join group" } },
+		{ "path": "modules/chat/pages/scheduled", "style": { "navigationBarTitleText": "Scheduled", "enablePullDownRefresh": true } }
 	],
 	"globalStyle": {
 		"navigationStyle": "custom",

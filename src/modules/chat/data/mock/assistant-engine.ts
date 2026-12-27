@@ -1476,6 +1476,10 @@ export function personalAssistantProposalReply(
     variant: ProposalVariant | null,
 ): Extract<PersonalAssistantMessage, { kind: 'reply' }> {
     const activityId = proposal.execution_result?.activity_id ?? undefined;
+    const scheduledActionId =
+        proposal.execution_result?.scheduled_action_ids?.[0] ??
+        proposal.execution_result?.resumed_scheduled_action_ids?.[0] ??
+        proposal.execution_result?.cancelled_scheduled_action_ids?.[0];
     const summary =
         proposal.execution_result?.summary ??
         (variant === 'draft' ? 'Saved as draft' : 'Done');
@@ -1485,6 +1489,7 @@ export function personalAssistantProposalReply(
         body: summary,
         ...(activityId !== undefined ? { activityId } : {}),
         proposalId: proposal.proposal_id,
+        ...(scheduledActionId !== undefined ? { scheduledActionId } : {}),
         suggestions: [],
     };
 }

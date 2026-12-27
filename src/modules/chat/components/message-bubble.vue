@@ -28,11 +28,19 @@ const emit = defineEmits<{
   (event: 'longpress', message: ChatMessage): void;
   (event: 'jump', messageId: string): void;
   (event: 'undo-knowledge', message: ChatMessage): void;
+  (event: 'open-scheduled', scheduledActionId: string): void;
 }>();
 
 function onLongPress() {
   if (props.message.recalled) return;
   emit('longpress', props.message);
+}
+
+function openScheduled() {
+  const id = props.message.orgNotice?.scheduledActionId;
+  if (typeof id === 'string' && id.trim()) {
+    emit('open-scheduled', id.trim());
+  }
 }
 </script>
 
@@ -72,6 +80,17 @@ function onLongPress() {
           <view v-if="message.orgNotice" class="notice-badge-row">
             <view class="notice-badge">
               <text class="notice-badge-text">✦ Official Notice · {{ message.orgNotice.orgName }}</text>
+            </view>
+            <view
+              v-if="message.orgNotice.scheduledActionId"
+              class="notice-scheduled-link"
+              data-action="open-scheduled"
+              role="button"
+              aria-label="View Scheduled"
+              @click.stop="openScheduled"
+            >
+              <up-icon name="clock" size="12" color="#1d4ed8" />
+              <text>View Scheduled</text>
             </view>
           </view>
           <view class="bubble-text">
@@ -182,7 +201,23 @@ function onLongPress() {
 
 .notice-badge-row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx;
   margin-bottom: 10rpx;
+}
+
+.notice-scheduled-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background: #ffffff;
+  border: 1rpx solid #bfdbfe;
+  font-size: 17rpx;
+  font-weight: 800;
+  color: #1d4ed8;
 }
 
 .notice-badge {
@@ -210,6 +245,12 @@ function onLongPress() {
 }
 
 .bubble--mine .notice-badge-text {
+  color: #ffffff;
+}
+
+.bubble--mine .notice-scheduled-link {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.4);
   color: #ffffff;
 }
 

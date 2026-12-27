@@ -51,10 +51,16 @@ import type {
     LinkedActivitySummaryResponse,
     MessagingGroupDetailResponse,
     MessagingPrincipalProfile,
+    PatchScheduledActionRequest,
     PersonalDmResponse,
     ProposalDecisionRequest,
     ProposalDetailResponse,
     ResolveConflictRequest,
+    ResumeScheduledActionRequest,
+    ScheduledActionEditRevRequest,
+    ScheduledActionResponse,
+    ScheduledActionsListQuery,
+    ScheduledActionsListResponse,
     UpdateAssistantKnowledgeRequest,
     UpdateAssistantSettingsRequest,
     ViewerActivityStatusResponse,
@@ -675,6 +681,12 @@ export function parsePersonalAssistantMetadata(
             ? record.proposalId.trim()
             : undefined;
     if (proposalId !== undefined) reply.proposalId = proposalId;
+    const scheduledActionId =
+        typeof record.scheduledActionId === 'string' &&
+        record.scheduledActionId.trim().length > 0
+            ? record.scheduledActionId.trim()
+            : undefined;
+    if (scheduledActionId !== undefined) reply.scheduledActionId = scheduledActionId;
     return reply;
 }
 
@@ -701,6 +713,9 @@ export function parseOrgNoticeMetadata(metadata: unknown): OrgNoticeMeta | undef
     }
     if (typeof record.proposalId === 'string' && record.proposalId.trim()) {
         notice.proposalId = record.proposalId.trim();
+    }
+    if (typeof record.scheduledActionId === 'string' && record.scheduledActionId.trim()) {
+        notice.scheduledActionId = record.scheduledActionId.trim();
     }
     return notice;
 }
@@ -3713,6 +3728,102 @@ export class ApiChatRepository implements ChatRepository {
             throw new DisposedError('Chat session was reset');
         }
         return normalizeProposalDetail(res);
+    }
+
+    async listScheduledActions(
+        query: ScheduledActionsListQuery = {},
+    ): Promise<ScheduledActionsListResponse> {
+        const ctx = this.requireActiveContext();
+        const res = await this.coreApi.listScheduledActions(query);
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset');
+        }
+        const items = Array.isArray(res?.items) ? res.items : [];
+        return {
+            items,
+            total:
+                typeof res?.total === 'number' && Number.isFinite(res.total)
+                    ? res.total
+                    : items.length,
+        };
+    }
+
+    async getScheduledAction(
+        scheduledActionId: string,
+    ): Promise<ScheduledActionResponse | null> {
+        const ctx = this.requireActiveContext();
+        const trimmed = scheduledActionId.trim();
+        if (!trimmed) return null;
+        try {
+            const res = await this.coreApi.getScheduledAction(trimmed);
+            if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+                throw new DisposedError('Chat session was reset');
+            }
+            return res;
+        } catch (error) {
+            if (isHttpStatus(error, 404)) return null;
+            throw error;
+        }
+    }
+
+    async patchScheduledAction(
+        scheduledActionId: string,
+        input: PatchScheduledActionRequest,
+    ): Promise<ScheduledActionResponse> {
+        const ctx = this.requireActiveContext();
+        const res = await this.coreApi.patchScheduledAction(
+            scheduledActionId.trim(),
+            input,
+        );
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset');
+        }
+        return res;
+    }
+
+    async resumeScheduledAction(
+        scheduledActionId: string,
+        input: ResumeScheduledActionRequest,
+    ): Promise<ScheduledActionResponse> {
+        const ctx = this.requireActiveContext();
+        const res = await this.coreApi.resumeScheduledAction(
+            scheduledActionId.trim(),
+            input,
+        );
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset');
+        }
+        return res;
+    }
+
+    async cancelScheduledAction(
+        scheduledActionId: string,
+        input: ScheduledActionEditRevRequest,
+    ): Promise<ScheduledActionResponse> {
+        const ctx = this.requireActiveContext();
+        const res = await this.coreApi.cancelScheduledAction(
+            scheduledActionId.trim(),
+            input,
+        );
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset');
+        }
+        return res;
+    }
+
+    async runScheduledActionNow(
+        scheduledActionId: string,
+        input: ScheduledActionEditRevRequest,
+    ): Promise<ScheduledActionResponse> {
+        const ctx = this.requireActiveContext();
+        const res = await this.coreApi.runScheduledActionNow(
+            scheduledActionId.trim(),
+            input,
+        );
+        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
+            throw new DisposedError('Chat session was reset');
+        }
+        return res;
     }
 
     private async fetchActivityGroups(activityId: number) {

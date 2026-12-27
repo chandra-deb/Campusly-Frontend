@@ -423,6 +423,134 @@ export type ProposalStatus =
 
 export type ProposalVariant = 'publish' | 'draft' | 'execute';
 
+export type ScheduledActionStatus =
+    | 'waiting_parent'
+    | 'pending'
+    | 'running'
+    | 'paused_stale'
+    | 'succeeded'
+    | 'failed'
+    | 'cancelled';
+
+export type ScheduleTriggerWire =
+    | { type: 'at_time'; run_at: string }
+    | {
+          type: 'relative_to_event';
+          activity_id: number;
+          session_id?: number | null;
+          anchor:
+              | 'activity_start'
+              | 'activity_end'
+              | 'session_start'
+              | 'session_end'
+              | 'registration_open'
+              | 'registration_close';
+          offset_minutes: number;
+          expected_resolved_run_at: string;
+      }
+    | {
+          type: 'after_schedule';
+          depends_on_ref: string;
+          delay_minutes?: number;
+      };
+
+export interface HydratedScheduledActionResponse {
+    id: string;
+    title: string;
+    edit_rev: number;
+    action_type: string;
+    status: ScheduledActionStatus;
+    trigger_type: 'at_time' | 'relative_to_event' | 'after_schedule';
+    run_at: string | null;
+    run_at_local_label: string | null;
+    linked_activity_id?: number | null;
+    pause_reason?: string | null;
+}
+
+export interface ScheduledActionEventResponse {
+    id: string;
+    event_type:
+        | 'created'
+        | 'rescheduled'
+        | 'edited'
+        | 'paused_stale'
+        | 'resumed'
+        | 'attempted'
+        | 'succeeded'
+        | 'failed'
+        | 'cancelled';
+    edit_rev: number;
+    from_status?: ScheduledActionStatus | null;
+    to_status: ScheduledActionStatus;
+    detail: Record<string, unknown>;
+    created_at: string;
+}
+
+export interface ScheduledActionResponse {
+    id: string;
+    org_id: number;
+    org_name: string;
+    title: string;
+    edit_rev: number;
+    action_type: string;
+    action_payload: Record<string, unknown>;
+    trigger_type: 'at_time' | 'relative_to_event' | 'after_schedule';
+    run_at: string | null;
+    run_at_local_label: string | null;
+    display_timezone: string;
+    linked_activity_id?: number | null;
+    linked_activity_title?: string | null;
+    linked_session_id?: number | null;
+    relative_anchor?: string | null;
+    offset_minutes?: number | null;
+    depends_on_schedule_id?: string | null;
+    depends_on_title?: string | null;
+    delay_minutes: number;
+    stale_policy: 'pause_on_change' | 'auto_shift_only';
+    status: ScheduledActionStatus;
+    pause_reason?: string | null;
+    attempts: number;
+    max_attempts: number;
+    execution_result?: ProposalExecutionResultResponse | null;
+    error_code?: string | null;
+    error_message?: string | null;
+    executed_at?: string | null;
+    cancelled_at?: string | null;
+    created_at: string;
+    events?: ScheduledActionEventResponse[];
+}
+
+export interface ScheduledActionsListResponse {
+    items: ScheduledActionResponse[];
+    total: number;
+}
+
+export interface ScheduledActionsListQuery {
+    org_id?: number;
+    status?: ScheduledActionStatus;
+    activity_id?: number;
+    limit?: number;
+}
+
+export interface PatchScheduledActionRequest {
+    expected_edit_rev: number;
+    trigger?: Extract<ScheduleTriggerWire, { type: 'at_time' | 'relative_to_event' }>;
+    delay_minutes?: number;
+    updated_notice_title?: string | null;
+    updated_notice_text?: string;
+}
+
+export interface ResumeScheduledActionRequest {
+    expected_edit_rev: number;
+    trigger?: Extract<ScheduleTriggerWire, { type: 'at_time' | 'relative_to_event' }>;
+    updated_notice_title?: string | null;
+    updated_notice_text?: string;
+}
+
+export interface ScheduledActionEditRevRequest {
+    expected_edit_rev: number;
+}
+
 export interface ProposalDecisionRequest {
     revision: number;
     decision: 'approve' | 'cancel';
@@ -464,6 +592,9 @@ export interface ProposalExecutionResultResponse {
     knowledge_item_ids?: number[];
     handed_off_proposal_id?: string | null;
     follow_up_suggestions?: string[];
+    scheduled_action_ids?: string[];
+    cancelled_scheduled_action_ids?: string[];
+    resumed_scheduled_action_ids?: string[];
 }
 
 export interface ProposalErrorResponse {
@@ -546,6 +677,7 @@ export interface ProposalHydratedEntitiesResponse {
     knowledge_items?: ProposalHydratedKnowledgeResponse[];
     org_members?: ProposalHydratedOrgMemberResponse[];
     presets?: ProposalHydratedPowerPresetResponse[];
+    scheduled_actions?: HydratedScheduledActionResponse[];
 }
 
 export interface ProposalDetailResponse {

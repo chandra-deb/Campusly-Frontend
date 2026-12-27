@@ -234,6 +234,12 @@ async function openPersonalAssistant() {
   });
 }
 
+function openScheduled() {
+  uni.navigateTo({
+    url: toPageUrl(APP_ROUTES.CHAT_SCHEDULED),
+  });
+}
+
 function openNewMessage() {
   userQuery.value = '';
   userResults.value = [];
@@ -536,7 +542,19 @@ onUnmounted(() => {
           <view class="personal-assistant-badge"><text>AI</text></view>
           <view class="personal-assistant-pinned"><text>Pinned</text></view>
         </view>
-        <text class="personal-assistant-subtitle">Create, edit &amp; manage activities</text>
+        <view class="personal-assistant-meta-row">
+          <text class="personal-assistant-subtitle">Create, edit &amp; manage activities</text>
+          <view
+            class="personal-assistant-scheduled"
+            data-action="open-scheduled"
+            role="button"
+            aria-label="Scheduled actions"
+            @click.stop="openScheduled"
+          >
+            <up-icon name="clock" color="#ede9fe" size="11" />
+            <text>Scheduled</text>
+          </view>
+        </view>
       </view>
       <view class="personal-assistant-open">
         <up-icon name="arrow-right" color="#ffffff" size="16" />
@@ -1039,11 +1057,37 @@ onUnmounted(() => {
   font-weight: 800;
 }
 
+.personal-assistant-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
+}
+
 .personal-assistant-subtitle {
   font-size: 21rpx;
   line-height: 1.4;
   color: #ddd6fe;
   word-break: break-word;
+}
+
+.personal-assistant-scheduled {
+  display: inline-flex;
+  align-items: center;
+  gap: 4rpx;
+  flex-shrink: 0;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1rpx solid rgba(255, 255, 255, 0.28);
+  font-size: 17rpx;
+  font-weight: 800;
+  color: #ede9fe;
+}
+
+.personal-assistant-scheduled:active {
+  background: rgba(255, 255, 255, 0.26);
 }
 
 .personal-assistant-open {

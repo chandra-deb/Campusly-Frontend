@@ -14,13 +14,21 @@ const props = defineProps<{
 const emit = defineEmits<{
     (event: 'suggestion', message: string): void;
     (event: 'open-activity', activityId: number): void;
+    (event: 'open-scheduled', scheduledActionId: string): void;
 }>();
 
 const pointer = computed(
     () => props.message.personalAssistant as ReplyPointer | undefined,
 );
+const scheduledActionId = computed(() => {
+    const id = pointer.value?.scheduledActionId;
+    return typeof id === 'string' && id.trim() ? id.trim() : '';
+});
 const isCompact = computed(
-    () => (pointer.value?.suggestions?.length ?? 0) === 0 && !pointer.value?.activityId,
+    () =>
+        (pointer.value?.suggestions?.length ?? 0) === 0 &&
+        !pointer.value?.activityId &&
+        !scheduledActionId.value,
 );
 
 function sendSuggestion(message: string) {
@@ -32,6 +40,12 @@ function openActivity() {
     const id = pointer.value?.activityId;
     if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) {
         emit('open-activity', id);
+    }
+}
+
+function openScheduled() {
+    if (scheduledActionId.value) {
+        emit('open-scheduled', scheduledActionId.value);
     }
 }
 </script>
@@ -54,10 +68,22 @@ function openActivity() {
           <MarkdownBody :content="pointer?.body || message.text" />
         </view>
 
-        <view v-if="pointer?.activityId" class="pa-action-row">
-          <view class="pa-open-activity" @click="openActivity">
+        <view v-if="pointer?.activityId || scheduledActionId" class="pa-action-row">
+          <view v-if="pointer?.activityId" class="pa-open-activity" @click="openActivity">
             <text>Open Activity</text>
             <up-icon name="arrow-right" size="13" color="#5b4bd6" />
+          </view>
+          <view
+            v-if="scheduledActionId"
+            class="pa-open-scheduled"
+            data-action="open-scheduled"
+            role="button"
+            aria-label="View Scheduled"
+            @click="openScheduled"
+          >
+            <up-icon name="clock" size="13" color="#0f766e" />
+            <text>View Scheduled</text>
+            <up-icon name="arrow-right" size="13" color="#0f766e" />
           </view>
         </view>
 
@@ -181,7 +207,22 @@ function openActivity() {
 
 .pa-action-row {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
   margin-top: 12rpx;
+}
+
+.pa-open-scheduled {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 10rpx 18rpx;
+  border-radius: 999rpx;
+  background: #ecfdf5;
+  border: 1rpx solid #a7f3d0;
+  font-size: 20rpx;
+  font-weight: 800;
+  color: #0f766e;
 }
 
 .pa-open-activity {
