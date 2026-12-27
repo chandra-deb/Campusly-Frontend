@@ -945,13 +945,23 @@ test('Personal Assistant starter chips are power-aware and capped at four', asyn
             name: 'notice and org team manager',
             powers: ['activity.read_internal', 'group_notice.send', 'personal_assistant.use'],
             canManageMembers: true,
-            expected: ['Publish a group notice', 'Show my org team & powers'],
+            expected: [
+                'Publish a group notice',
+                'Schedule a group notice',
+                'Show my scheduled actions',
+                'Show my org team & powers',
+            ],
         },
         {
             name: 'president capped at four',
             powers: ['activity.create', 'activity.edit', 'activity.publish', 'activity.read_internal', 'attendance.manage', 'attendance.read_stats', 'group_assistant.manage', 'group_notice.send', 'personal_assistant.use', 'registration.read', 'registration.review', 'volunteer.manage'],
             canManageMembers: true,
-            expected: ['Publish a group notice', 'Check open group questions & conflicts', 'Show my org team & powers', 'Create a workshop'],
+            expected: [
+                'Publish a group notice',
+                'Schedule a group notice',
+                'Show my scheduled actions',
+                'Check open group questions & conflicts',
+            ],
         },
     ];
     for (const testCase of cases) {

@@ -47,6 +47,7 @@ export const APP_ROUTES = {
     CHAT_GROUP_INFO: 'modules/chat/pages/group-info',
     CHAT_CREATE_GROUP: 'modules/chat/pages/create-group',
     CHAT_JOIN: 'modules/chat/pages/join',
+    CHAT_SCHEDULED: 'modules/chat/pages/scheduled',
 } as const;
 
 const PROTECTED_ROUTES = new Set<string>([
@@ -92,6 +93,7 @@ const PROTECTED_ROUTES = new Set<string>([
     APP_ROUTES.CHAT_GROUP_INFO,
     APP_ROUTES.CHAT_CREATE_GROUP,
     APP_ROUTES.CHAT_JOIN,
+    APP_ROUTES.CHAT_SCHEDULED,
 ]);
 
 export function normalizeRoutePath(urlOrPath: string): string {
