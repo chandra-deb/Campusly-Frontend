@@ -224,6 +224,22 @@ function succeededWarning(item: ScheduledActionResponse): string {
     return '';
 }
 
+function succeededDeliveryParts(item: ScheduledActionResponse): {
+    hasFailure: boolean;
+    delivered: string;
+    failed: string;
+} {
+    const summary = succeededSummary(item);
+    const parts = summary.split(' · ');
+    const failedGroups = item.execution_result?.failed_groups;
+    const hasFailure = (Array.isArray(failedGroups) && failedGroups.length > 0) || parts.length > 1;
+    return {
+        hasFailure,
+        delivered: parts[0] ?? summary,
+        failed: parts.slice(1).join(' · '),
+    };
+}
+
 function focusHighlight(): void {
     const targetId = highlightId.value.trim();
     if (!targetId) return;
@@ -635,8 +651,16 @@ async function submitSheet(): Promise<void> {
 <template>
   <view class="scheduled-page">
     <view class="sched-head">
-      <view class="back-btn" role="button" aria-label="Back" @click="goBack">
-        <up-icon name="arrow-left" color="#18181b" size="18" />
+      <view
+        class="back-btn"
+        role="button"
+        tabindex="0"
+        aria-label="Back"
+        @click="goBack"
+        @keydown.enter.prevent="goBack"
+        @keydown.space.prevent="goBack"
+      >
+        <up-icon name="arrow-left" color="#1C1917" size="20" />
       </view>
       <view class="head-copy">
         <text class="head-title">Scheduled</text>
@@ -645,10 +669,13 @@ async function submitSheet(): Promise<void> {
       <view
         class="refresh-btn"
         role="button"
+        tabindex="0"
         aria-label="Refresh scheduled actions"
         @click="refreshList"
+        @keydown.enter.prevent="refreshList"
+        @keydown.space.prevent="refreshList"
       >
-        <up-icon name="refresh" color="#4c1d95" size="16" />
+        <up-icon name="reload" color="#57534E" size="20" />
       </view>
     </view>
 
@@ -657,16 +684,24 @@ async function submitSheet(): Promise<void> {
         :class="['sched-tab', { 'sched-tab--active': activeTab === 'upcoming' }]"
         data-tab="upcoming"
         role="tab"
+        tabindex="0"
+        :aria-selected="activeTab === 'upcoming'"
         @click="setTab('upcoming')"
+        @keydown.enter.prevent="setTab('upcoming')"
+        @keydown.space.prevent="setTab('upcoming')"
       >
-        <text>Upcoming / Paused</text>
+        <text>Upcoming</text>
         <text class="sched-tab-count">{{ upcomingItems.length }}</text>
       </view>
       <view
         :class="['sched-tab', { 'sched-tab--active': activeTab === 'history' }]"
         data-tab="history"
         role="tab"
+        tabindex="0"
+        :aria-selected="activeTab === 'history'"
         @click="setTab('history')"
+        @keydown.enter.prevent="setTab('history')"
+        @keydown.space.prevent="setTab('history')"
       >
         <text>History</text>
         <text class="sched-tab-count">{{ historyItems.length }}</text>
@@ -676,7 +711,12 @@ async function submitSheet(): Promise<void> {
     <view v-if="showOrgFilters" class="org-filter-row">
       <view
         :class="['org-chip', { 'org-chip--active': selectedOrgId === null }]"
+        role="button"
+        tabindex="0"
+        aria-label="All organizations"
         @click="selectOrg(null)"
+        @keydown.enter.prevent="selectOrg(null)"
+        @keydown.space.prevent="selectOrg(null)"
       >
         <text>All organizations</text>
       </view>
@@ -685,7 +725,12 @@ async function submitSheet(): Promise<void> {
         :key="org.org_id"
         :class="['org-chip', { 'org-chip--active': selectedOrgId === org.org_id }]"
         :data-org-id="org.org_id"
+        role="button"
+        tabindex="0"
+        :aria-label="org.org_name"
         @click="selectOrg(org.org_id)"
+        @keydown.enter.prevent="selectOrg(org.org_id)"
+        @keydown.space.prevent="selectOrg(org.org_id)"
       >
         <text>{{ org.org_name }}</text>
       </view>
@@ -725,8 +770,7 @@ async function submitSheet(): Promise<void> {
       :show-scrollbar="false"
     >
       <view class="sched-section-label">
-        <text>{{ activeTab === 'upcoming' ? 'Upcoming & paused' : 'History' }}</text>
-        <text class="sched-section-count">{{ filteredItems.length }}</text>
+        <text>{{ activeTab === 'upcoming' ? 'Upcoming & paused' : 'History' }} · {{ filteredItems.length }}</text>
       </view>
 
       <view
@@ -738,6 +782,8 @@ async function submitSheet(): Promise<void> {
           `sched-card--${scheduledStatusMeta(item.status).tone}`,
           {
             'sched-card--paused': item.status === 'paused_stale',
+            'sched-card--partial-failure':
+              item.status === 'succeeded' && succeededDeliveryParts(item).hasFailure,
             'sched-card--highlight': activeHighlightId === item.id,
             'sched-card--chained': Boolean(item.depends_on_schedule_id),
           },
@@ -765,23 +811,18 @@ async function submitSheet(): Promise<void> {
         </view>
 
         <view class="sched-time-row">
-          <up-icon name="clock" size="13" color="#64748b" />
+          <up-icon name="clock" size="13" color="#6E6862" />
           <text class="sched-time-text">{{ scheduleTimeLine(item) }}</text>
         </view>
 
         <view v-if="item.depends_on_schedule_id" class="sched-chain-badge">
-          <text>Runs after: {{ item.depends_on_title || 'previous step' }}</text>
-        </view>
-
-        <view v-if="item.status === 'waiting_parent'" class="sched-wait-box">
-          <text>
-            Starts automatically after
-            {{ item.depends_on_title || 'the previous step' }} succeeds.
+          <text v-if="item.status === 'waiting_parent'">
+            Starts automatically after {{ item.depends_on_title || 'the previous step' }} succeeds
           </text>
+          <text v-else>Runs after: {{ item.depends_on_title || 'previous step' }}</text>
         </view>
 
         <view v-if="item.status === 'paused_stale'" class="sched-paused-box">
-          <text class="sched-paused-title">Paused · Review needed</text>
           <text class="sched-paused-copy">{{ pauseReasonCopy(item.pause_reason) }}</text>
         </view>
 
@@ -789,9 +830,20 @@ async function submitSheet(): Promise<void> {
           v-if="item.status === 'succeeded' && (succeededSummary(item) || succeededWarning(item))"
           class="sched-outcome-box sched-outcome-box--success"
         >
-          <text v-if="succeededSummary(item)" class="sched-outcome-text">
-            {{ succeededSummary(item) }}
-          </text>
+          <view v-if="succeededSummary(item)" class="sched-outcome-pills">
+            <template v-if="succeededDeliveryParts(item).hasFailure">
+              <text class="sched-mini-pill sched-mini-pill--warning">
+                {{ succeededDeliveryParts(item).delivered }}
+              </text>
+              <text class="sched-outcome-sep">·</text>
+              <text class="sched-mini-pill sched-mini-pill--danger">
+                {{ succeededDeliveryParts(item).failed }}
+              </text>
+            </template>
+            <text v-else class="sched-mini-pill sched-mini-pill--success">
+              {{ succeededSummary(item) }}
+            </text>
+          </view>
           <text v-if="succeededWarning(item)" class="sched-outcome-note">
             {{ succeededWarning(item) }}
           </text>
@@ -809,7 +861,11 @@ async function submitSheet(): Promise<void> {
             :class="['sched-action', 'sched-action--primary', { 'sched-action--busy': busyId === item.id }]"
             data-action="run-now"
             role="button"
+            tabindex="0"
+            aria-label="Run Now"
             @click="confirmRunNow(item)"
+            @keydown.enter.prevent="confirmRunNow(item)"
+            @keydown.space.prevent="confirmRunNow(item)"
           >
             <text>Run Now</text>
           </view>
@@ -818,7 +874,11 @@ async function submitSheet(): Promise<void> {
             class="sched-action"
             data-action="edit"
             role="button"
+            tabindex="0"
+            :aria-label="item.status === 'pending' ? 'Reschedule' : 'Edit'"
             @click="openEditSheet(item)"
+            @keydown.enter.prevent="openEditSheet(item)"
+            @keydown.space.prevent="openEditSheet(item)"
           >
             <text>{{ item.status === 'pending' ? 'Reschedule' : 'Edit' }}</text>
           </view>
@@ -827,7 +887,11 @@ async function submitSheet(): Promise<void> {
             :class="['sched-action', 'sched-action--primary', { 'sched-action--busy': busyId === item.id }]"
             data-action="resume"
             role="button"
+            tabindex="0"
+            aria-label="Resume"
             @click="onResumeTap(item)"
+            @keydown.enter.prevent="onResumeTap(item)"
+            @keydown.space.prevent="onResumeTap(item)"
           >
             <text>Resume</text>
           </view>
@@ -836,7 +900,11 @@ async function submitSheet(): Promise<void> {
             class="sched-action"
             data-action="edit-resume"
             role="button"
+            tabindex="0"
+            aria-label="Edit & Resume"
             @click="openResumeSheet(item)"
+            @keydown.enter.prevent="openResumeSheet(item)"
+            @keydown.space.prevent="openResumeSheet(item)"
           >
             <text>Edit &amp; Resume</text>
           </view>
@@ -845,7 +913,11 @@ async function submitSheet(): Promise<void> {
             class="sched-action sched-action--danger"
             data-action="cancel"
             role="button"
+            tabindex="0"
+            aria-label="Cancel"
             @click="confirmCancel(item)"
+            @keydown.enter.prevent="confirmCancel(item)"
+            @keydown.space.prevent="confirmCancel(item)"
           >
             <text>Cancel</text>
           </view>
@@ -871,7 +943,7 @@ async function submitSheet(): Promise<void> {
               @change="onSheetDateChange"
             >
               <view class="picker-box" data-field="date">
-                <up-icon name="calendar" size="15" color="#5b4bd6" />
+                <up-icon name="calendar" size="15" color="#57534E" />
                 <text>{{ sheet.date || 'Pick date' }}</text>
               </view>
             </picker>
@@ -882,7 +954,7 @@ async function submitSheet(): Promise<void> {
               @change="onSheetTimeChange"
             >
               <view class="picker-box" data-field="time">
-                <up-icon name="clock" size="15" color="#5b4bd6" />
+                <up-icon name="clock" size="15" color="#57534E" />
                 <text>{{ sheet.time || 'Pick time' }}</text>
               </view>
             </picker>
@@ -947,17 +1019,16 @@ async function submitSheet(): Promise<void> {
 </template>
 
 <style scoped lang="scss">
-@import '@/styles/design-tokens.scss';
+@import '@/modules/chat/styles/chat-tokens.scss';
 
 .scheduled-page {
-  font-family: $font-family;
-  -webkit-font-smoothing: antialiased;
+  @include chat-theme;
   display: flex;
   flex-direction: column;
   height: 100vh;
   height: 100dvh;
   padding-top: var(--app-safe-top, env(safe-area-inset-top, 0px));
-  background: #f7f7f9;
+  background: $chat-page;
   box-sizing: border-box;
   overflow: hidden;
 }
@@ -969,11 +1040,12 @@ async function submitSheet(): Promise<void> {
 .sched-head {
   display: flex;
   align-items: center;
-  gap: 14rpx;
+  gap: 10px;
   flex-shrink: 0;
-  padding: 18rpx 24rpx 16rpx;
-  background: rgba(255, 255, 255, 0.98);
-  border-bottom: 1rpx solid #efeff1;
+  padding: 10px 16px;
+  background: $chat-surface;
+  border-bottom: 1px solid $chat-divider;
+  box-sizing: border-box;
 }
 
 .back-btn,
@@ -981,15 +1053,14 @@ async function submitSheet(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 64rpx;
-  height: 64rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #f4f4f5;
-}
-
-.refresh-btn {
-  background: #f5f3ff;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .head-copy {
@@ -997,27 +1068,29 @@ async function submitSheet(): Promise<void> {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 1px;
 }
 
 .head-title {
-  font-size: 36rpx;
+  font-size: $chat-text-title;
+  line-height: $chat-text-title-line;
   font-weight: 800;
-  color: #18181b;
-  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: $chat-ink;
 }
 
 .head-subtitle {
-  font-size: 19rpx;
-  color: #71717a;
-  line-height: 1.35;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .sched-tabs {
   display: flex;
-  gap: 10rpx;
+  gap: 8px;
   flex-shrink: 0;
-  padding: 20rpx 24rpx 8rpx;
+  padding: 12px 16px 4px;
 }
 
 .sched-tab {
@@ -1025,68 +1098,74 @@ async function submitSheet(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8rpx;
-  min-height: 72rpx;
-  padding: 10rpx 16rpx;
-  border-radius: 18rpx;
-  background: #ffffff;
-  border: 1rpx solid #ececef;
-  font-size: 22rpx;
-  font-weight: 700;
-  color: #71717a;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
   box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .sched-tab--active {
-  background: #4c1d95;
-  border-color: #4c1d95;
-  color: #ffffff;
-  font-weight: 800;
+  background: $chat-ink;
+  border-color: $chat-ink;
+  color: #FFFFFF;
 }
 
 .sched-tab-count {
-  padding: 2rpx 12rpx;
-  border-radius: 999rpx;
-  background: rgba(24, 24, 27, 0.06);
-  font-size: 18rpx;
-  font-weight: 800;
+  padding: 0 6px;
+  min-height: 20px;
+  line-height: 20px;
+  border-radius: $chat-radius-pill;
+  background: $chat-soft;
+  color: $chat-ink-secondary;
+  font-size: $chat-text-meta;
+  line-height: 20px;
+  font-weight: 600;
 }
 
 .sched-tab--active .sched-tab-count {
-  background: rgba(255, 255, 255, 0.2);
-  color: #ffffff;
+  background: rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
 }
 
 .org-filter-row {
   display: flex;
-  gap: 8rpx;
+  gap: 4px;
   flex-shrink: 0;
-  padding: 10rpx 24rpx 6rpx;
+  padding: 6px 16px 2px;
   overflow-x: auto;
   white-space: nowrap;
 }
 
 .org-chip {
+  @include chat-chip-hit(34px);
   flex-shrink: 0;
-  padding: 8rpx 16rpx;
-  border-radius: 999rpx;
-  background: #ffffff;
-  border: 1rpx solid #e4e4e7;
-  font-size: 19rpx;
-  font-weight: 700;
-  color: #52525b;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
 }
 
 .org-chip--active {
-  background: #ede9fe;
-  border-color: #c4b5fd;
-  color: #4c1d95;
+  color: #FFFFFF;
+
+  &::before {
+    background: $chat-ink;
+    border-color: $chat-ink;
+  }
 }
 
 .sched-list {
   flex: 1;
   min-height: 0;
-  padding: 10rpx 24rpx 0;
+  padding: 6px 16px 0;
   box-sizing: border-box;
 }
 
@@ -1094,35 +1173,52 @@ async function submitSheet(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12rpx 4rpx 10rpx;
-  font-size: 19rpx;
-  font-weight: 800;
-  letter-spacing: 0.6rpx;
+  padding: 8px 2px 8px;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #71717a;
-}
-
-.sched-section-count {
-  color: #a1a1aa;
+  color: $chat-muted;
 }
 
 .sched-card {
   display: flex;
   flex-direction: column;
-  gap: 12rpx;
-  margin-bottom: 18rpx;
-  padding: 20rpx;
-  border-radius: 24rpx;
-  background: #ffffff;
-  border: 1rpx solid #ece9f8;
-  box-shadow: 0 8rpx 20rpx rgba(76, 29, 149, 0.06);
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-shadow: inset 3px 0 0 $chat-border;
   box-sizing: border-box;
 }
 
-.sched-card--paused {
-  background: #fffbeb;
-  border-color: #fcd34d;
-  box-shadow: 0 8rpx 20rpx rgba(180, 83, 9, 0.08);
+.sched-card--blue,
+.sched-card--teal {
+  box-shadow: inset 3px 0 0 $chat-brand-red;
+}
+
+.sched-card--amber,
+.sched-card--slate {
+  box-shadow: inset 3px 0 0 $chat-warn-fg;
+}
+
+.sched-card--green {
+  box-shadow: inset 3px 0 0 $chat-ok-fg;
+}
+
+.sched-card--partial-failure {
+  box-shadow: inset 3px 0 0 $chat-warn-fg;
+}
+
+.sched-card--red {
+  box-shadow: inset 3px 0 0 $chat-err-fg;
+}
+
+.sched-card--neutral {
+  box-shadow: inset 3px 0 0 $chat-border;
 }
 
 .sched-card--highlight {
@@ -1133,7 +1229,7 @@ async function submitSheet(): Promise<void> {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .sched-title-copy {
@@ -1141,229 +1237,248 @@ async function submitSheet(): Promise<void> {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
+  gap: 2px;
 }
 
 .sched-kicker {
-  font-size: 18rpx;
-  font-weight: 800;
-  letter-spacing: 0.3rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #6d5bd0;
+  color: $chat-muted;
   word-break: break-word;
 }
 
 .sched-title {
-  font-size: 28rpx;
-  font-weight: 800;
-  line-height: 1.35;
-  color: #18181b;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .sched-status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6rpx;
+  gap: 4px;
   flex-shrink: 0;
   max-width: 46%;
-  padding: 6rpx 14rpx;
-  border-radius: 999rpx;
-  font-size: 17rpx;
-  font-weight: 800;
-  line-height: 1.25;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  border: 1px solid transparent;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
   box-sizing: border-box;
   word-break: break-word;
 }
 
-.sched-status-pill--blue {
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-
-.sched-status-pill--slate {
-  background: #f1f5f9;
-  color: #475569;
-}
-
+.sched-status-pill--blue,
 .sched-status-pill--teal {
-  background: #ccfbf1;
-  color: #0f766e;
+  background: $chat-blush;
+  border-color: $chat-blush-border;
+  color: $chat-brand-ink;
 }
 
+.sched-status-pill--slate,
 .sched-status-pill--amber {
-  background: #fef3c7;
-  color: #92400e;
+  @include chat-pill-warning;
 }
 
 .sched-status-pill--green {
-  background: #ecfdf3;
-  color: #067647;
+  @include chat-pill-success;
 }
 
 .sched-status-pill--red {
-  background: #fef2f2;
-  color: #b42318;
+  @include chat-pill-danger;
 }
 
 .sched-status-pill--neutral {
-  background: #f4f4f5;
-  color: #52525b;
+  @include chat-pill-neutral;
 }
 
 .running-dot {
-  width: 10rpx;
-  height: 10rpx;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: #0d9488;
+  background: $chat-brand-red;
   animation: sched-pulse 1.1s ease-in-out infinite;
 }
 
 .sched-time-row {
   display: flex;
   align-items: flex-start;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .sched-time-text {
   flex: 1;
   min-width: 0;
-  font-size: 21rpx;
-  font-weight: 700;
-  line-height: 1.42;
-  color: #3f3f46;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
   word-break: break-word;
 }
 
 .sched-chain-badge {
   align-self: flex-start;
   max-width: 100%;
-  padding: 6rpx 14rpx;
-  border-radius: 999rpx;
-  background: #f5f3ff;
-  border: 1rpx solid #ddd6fe;
-  font-size: 18rpx;
-  font-weight: 800;
-  color: #5b4bd6;
+  padding: 4px 8px;
+  border-radius: $chat-radius-sm;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
   box-sizing: border-box;
   word-break: break-word;
 }
 
 .sched-wait-box {
-  padding: 10rpx 14rpx;
-  border-radius: 14rpx;
-  background: #f8fafc;
-  border: 1rpx solid #e2e8f0;
-  font-size: 19rpx;
-  line-height: 1.45;
-  color: #475569;
+  display: none;
 }
 
 .sched-paused-box {
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
-  padding: 12rpx 14rpx;
-  border-radius: 16rpx;
-  background: #fef3c7;
-  border: 1rpx solid #fcd34d;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-warn-bg;
+  border: 1px solid $chat-warn-border;
+  border-left: 3px solid $chat-warn-fg;
   box-sizing: border-box;
 }
 
 .sched-paused-title {
-  font-size: 20rpx;
-  font-weight: 800;
-  color: #92400e;
+  display: none;
 }
 
 .sched-paused-copy {
-  font-size: 20rpx;
-  line-height: 1.45;
-  font-weight: 600;
-  color: #78350f;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-warn-fg;
   word-break: break-word;
 }
 
 .sched-outcome-box {
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
-  padding: 10rpx 14rpx;
-  border-radius: 14rpx;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: transparent;
   box-sizing: border-box;
 }
 
-.sched-outcome-box--success {
-  background: #ecfdf3;
-  border: 1rpx solid #bbf7d0;
+.sched-outcome-box--danger {
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  border: 1px solid $chat-err-border;
+  border-left: 3px solid $chat-err-fg;
 }
 
-.sched-outcome-box--danger {
-  background: #fef2f2;
-  border: 1rpx solid #fecaca;
+.sched-outcome-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.sched-mini-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  border: 1px solid transparent;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+}
+
+.sched-mini-pill--success {
+  @include chat-pill-success;
+}
+
+.sched-mini-pill--warning {
+  @include chat-pill-warning;
+}
+
+.sched-mini-pill--danger {
+  @include chat-pill-danger;
+}
+
+.sched-outcome-sep {
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  color: $chat-muted;
 }
 
 .sched-outcome-text {
-  font-size: 20rpx;
-  line-height: 1.45;
-  font-weight: 700;
-  color: #3f3f46;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-err-fg;
   word-break: break-word;
 }
 
-.sched-outcome-box--success .sched-outcome-text {
-  color: #067647;
-}
-
-.sched-outcome-box--danger .sched-outcome-text {
-  color: #b42318;
-}
-
 .sched-outcome-note {
-  font-size: 18rpx;
-  line-height: 1.4;
-  font-weight: 600;
-  color: #b54708;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-warn-fg;
   word-break: break-word;
 }
 
 .sched-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
-  padding-top: 4rpx;
+  gap: 8px;
+  padding-top: 4px;
 }
 
 .sched-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 64rpx;
-  padding: 0 22rpx;
-  border-radius: 16rpx;
-  background: #ffffff;
-  border: 1rpx solid #d8d2f5;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
   box-sizing: border-box;
-  font-size: 21rpx;
-  font-weight: 800;
-  color: #4c1d95;
+  font-size: $chat-text-body;
+  line-height: 1;
+  font-weight: 600;
+  color: $chat-ink;
+  @include chat-focus-ring;
 }
 
 .sched-action:active {
-  background: #f5f3ff;
+  background: $chat-soft;
 }
 
 .sched-action--primary {
-  background: linear-gradient(135deg, #5b4bd6 0%, #7c6cf0 100%);
+  min-height: 48px;
+  padding: 0 18px;
   border-color: transparent;
-  color: #ffffff;
-  box-shadow: 0 8rpx 16rpx rgba(91, 75, 214, 0.2);
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
 }
 
 .sched-action--danger {
-  background: #fff5f5;
-  border-color: #fecaca;
-  color: #b42318;
+  border-color: $chat-err-border;
+  background: $chat-err-bg;
+  color: $chat-err-fg;
 }
 
 .sched-action--busy {
@@ -1376,98 +1491,108 @@ async function submitSheet(): Promise<void> {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10rpx;
-  margin: 32rpx 24rpx;
-  padding: 40rpx 28rpx;
-  border-radius: 24rpx;
-  background: #ffffff;
-  border: 1rpx solid #ececef;
+  gap: 8px;
+  margin: 16px;
+  padding: 24px 16px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-shadow: $chat-elev-flat;
   text-align: center;
   box-sizing: border-box;
 }
 
 .state-card--error {
-  background: #fef2f2;
-  border-color: #fecaca;
+  background: $chat-surface;
+  border-color: $chat-err-border;
+  border-left: 3px solid $chat-err-fg;
 }
 
 .state-spinner {
-  width: 30rpx;
-  height: 30rpx;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  border: 4rpx solid #ddd6fe;
-  border-top-color: #5b4bd6;
+  border: 3px solid $chat-blush-border;
+  border-top-color: $chat-brand-red;
   animation: sched-spin 0.8s linear infinite;
 }
 
 .state-title {
-  font-size: 26rpx;
-  font-weight: 800;
-  color: #27272a;
+  font-size: $chat-text-heading;
+  line-height: $chat-text-heading-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .state-text {
-  max-width: 520rpx;
-  font-size: 21rpx;
-  line-height: 1.5;
-  color: #71717a;
+  max-width: 280px;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-muted;
 }
 
 .state-btn {
-  margin-top: 8rpx;
-  padding: 0 32rpx;
-  height: 68rpx;
-  line-height: 68rpx;
-  border-radius: 999rpx;
-  background: #5b4bd6;
-  color: #ffffff;
-  font-size: 22rpx;
-  font-weight: 800;
+  margin: 4px 0 0;
+  min-height: 48px;
+  padding: 0 18px;
+  border: none;
+  border-radius: $chat-radius-md;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
+  @include chat-focus-ring;
 }
 
 .empty-mark {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 76rpx;
-  height: 76rpx;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: #f5f3ff;
-  color: #5b4bd6;
-  font-size: 34rpx;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  color: $chat-brand-red;
+  font-size: $chat-text-heading;
 }
 
 .scroll-bottom-space {
-  height: 40rpx;
+  height: 24px;
 }
 
 .sheet-body {
   display: flex;
   flex-direction: column;
-  gap: 18rpx;
+  gap: 12px;
 }
 
 .sheet-field {
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
+  gap: 6px;
 }
 
 .field-label {
-  font-size: 20rpx;
-  font-weight: 800;
-  color: #3f3f46;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
 }
 
 .field-hint {
-  font-size: 18rpx;
-  line-height: 1.4;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .time-picker-row {
   display: flex;
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .time-picker {
@@ -1478,44 +1603,47 @@ async function submitSheet(): Promise<void> {
 .picker-box {
   display: flex;
   align-items: center;
-  gap: 10rpx;
-  min-height: 76rpx;
-  padding: 0 18rpx;
-  border-radius: 16rpx;
-  background: #fafafa;
-  border: 2rpx solid #e4e4e7;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
   box-sizing: border-box;
-  font-size: 23rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-body;
+  font-weight: 600;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .sheet-input {
   width: 100%;
-  height: 80rpx;
-  min-height: 80rpx;
-  padding: 0 18rpx;
-  border-radius: 16rpx;
-  background: #fafafa;
-  border: 2rpx solid #e4e4e7;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: none;
+  box-shadow: inset 0 0 0 1px $chat-border;
   box-sizing: border-box;
-  font-size: 23rpx;
-  line-height: 1.45;
-  color: #18181b;
+  font-family: var(--chat-font);
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  color: $chat-ink;
 }
 
 .sheet-textarea {
   width: 100%;
-  min-height: 180rpx;
-  padding: 16rpx 18rpx;
-  border-radius: 16rpx;
-  background: #fafafa;
-  border: 2rpx solid #e4e4e7;
+  min-height: 96px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
   box-sizing: border-box;
-  font-size: 23rpx;
-  line-height: 1.45;
-  color: #18181b;
+  font-family: var(--chat-font);
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  color: $chat-ink;
 }
 
 .sheet-input :deep(.uni-input-wrapper),
@@ -1524,41 +1652,53 @@ async function submitSheet(): Promise<void> {
 }
 
 .sheet-error {
-  padding: 12rpx 16rpx;
-  border-radius: 14rpx;
-  background: #fef2f2;
-  border: 1rpx solid #fecaca;
-  font-size: 20rpx;
-  font-weight: 700;
-  line-height: 1.45;
-  color: #b42318;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-err-bg;
+  border: 1px solid $chat-err-border;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-err-fg;
   word-break: break-word;
 }
 
 .sheet-actions {
   display: flex;
-  gap: 12rpx;
-  padding-top: 4rpx;
+  gap: 8px;
+  padding-top: 4px;
 }
 
 .sheet-btn {
   flex: 1;
-  height: 80rpx;
-  line-height: 80rpx;
-  border-radius: 20rpx;
-  font-size: 23rpx;
-  font-weight: 800;
+  min-height: 48px;
   margin: 0;
+  padding: 0 14px;
+  border-radius: $chat-radius-md;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
+  font-weight: 700;
+  box-sizing: border-box;
+  @include chat-focus-ring;
+}
+
+.sheet-btn::after {
+  border: none;
 }
 
 .sheet-btn--secondary {
-  background: #f4f4f5;
-  color: #52525b;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  color: $chat-ink;
+  font-weight: 600;
 }
 
 .sheet-btn--primary {
-  background: linear-gradient(135deg, #5b4bd6 0%, #7c6cf0 100%);
-  color: #ffffff;
+  border: none;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
 }
 
 .sheet-btn[disabled] {
@@ -1568,13 +1708,16 @@ async function submitSheet(): Promise<void> {
 @keyframes sched-highlight {
   0%,
   100% {
-    box-shadow: 0 8rpx 20rpx rgba(76, 29, 149, 0.06);
+    outline: 2px solid transparent;
+    outline-offset: 0;
   }
   15% {
-    box-shadow: 0 0 0 6rpx rgba(139, 124, 246, 0.24);
+    outline: 2px solid $chat-brand-red;
+    outline-offset: 2px;
   }
   60% {
-    box-shadow: 0 0 0 4rpx rgba(139, 124, 246, 0.12);
+    outline: 2px solid rgba(230, 57, 70, 0.45);
+    outline-offset: 2px;
   }
 }
 

@@ -475,31 +475,52 @@ onUnmounted(() => {
 <template>
   <view class="inbox-page">
     <view class="inbox-head">
-      <view class="head-copy">
-        <view class="title-row">
-          <text class="page-title">Messages</text>
-          <text v-if="totalUnread" class="title-badge">{{ totalUnread > 99 ? '99+' : totalUnread }}</text>
-        </view>
-        <text class="page-subtitle">Groups and direct messages</text>
+      <view class="title-row">
+        <text class="page-title">Messages</text>
+        <text v-if="totalUnread" class="title-badge">{{ totalUnread > 99 ? '99+' : totalUnread }}</text>
       </view>
       <view class="head-actions">
-        <view v-if="isMock" class="role-chip" @click="showRoles = true">
-          <ChatAvatar :name="viewer.name" :seed="viewer.id" :size="46" />
-          <text class="role-chip-label">{{ roleLabel }}</text>
-          <up-icon name="arrow-down" color="#71717a" size="12" />
+        <view
+          v-if="isMock"
+          class="role-chip"
+          role="button"
+          tabindex="0"
+          :aria-label="`Switch preview role, currently ${roleLabel}`"
+          @click="showRoles = true"
+          @keydown.enter.prevent="showRoles = true"
+          @keydown.space.prevent="showRoles = true"
+        >
+          <ChatAvatar :name="viewer.name" :seed="viewer.id" :size="30" />
+          <up-icon name="arrow-down" color="#6E6862" size="12" />
         </view>
-        <view class="new-message-btn" @click="openNewMessage">
-          <up-icon name="chat" color="#3f3f46" size="16" />
-          <text>New message</text>
+        <view
+          class="new-message-btn"
+          role="button"
+          tabindex="0"
+          aria-label="New chat"
+          @click="openNewMessage"
+          @keydown.enter.prevent="openNewMessage"
+          @keydown.space.prevent="openNewMessage"
+        >
+          <up-icon name="chat" color="#57534E" size="16" />
+          <text class="new-message-btn-label">New chat</text>
         </view>
-        <view class="new-group-btn" @click="newGroup">
-          <up-icon name="plus" color="#ffffff" size="20" />
+        <view
+          class="new-group-btn"
+          role="button"
+          tabindex="0"
+          aria-label="Create group"
+          @click="newGroup"
+          @keydown.enter.prevent="newGroup"
+          @keydown.space.prevent="newGroup"
+        >
+          <up-icon name="plus" color="#FFFFFF" size="20" />
         </view>
       </view>
     </view>
 
     <view class="search-box">
-      <up-icon name="search" color="#a1a1aa" size="18" />
+      <up-icon name="search" color="#6E6862" size="18" />
       <input
         v-model="search"
         class="search-input"
@@ -507,81 +528,120 @@ onUnmounted(() => {
         placeholder-class="search-placeholder"
         confirm-type="search"
       />
-      <view v-if="search" class="search-clear" @click="search = ''">
-        <up-icon name="close-circle-fill" color="#d4d4d8" size="17" />
+      <view
+        v-if="search"
+        class="search-clear"
+        role="button"
+        tabindex="0"
+        aria-label="Clear search"
+        @click="search = ''"
+        @keydown.enter.prevent="search = ''"
+        @keydown.space.prevent="search = ''"
+      >
+        <up-icon name="close-circle-fill" color="#6E6862" size="17" />
       </view>
     </view>
 
     <view class="filter-row">
       <view
         :class="['filter-chip', { 'filter-chip--active': filter === 'all' }]"
+        role="button"
+        tabindex="0"
+        aria-label="Filter all conversations"
         @click="filter = 'all'"
+        @keydown.enter.prevent="filter = 'all'"
+        @keydown.space.prevent="filter = 'all'"
       >All</view>
       <view
         :class="['filter-chip', { 'filter-chip--active': filter === 'group' }]"
+        role="button"
+        tabindex="0"
+        aria-label="Filter group conversations"
         @click="filter = 'group'"
+        @keydown.enter.prevent="filter = 'group'"
+        @keydown.space.prevent="filter = 'group'"
       >Groups</view>
       <view
         :class="['filter-chip', { 'filter-chip--active': filter === 'direct' }]"
+        role="button"
+        tabindex="0"
+        aria-label="Filter direct messages"
         @click="filter = 'direct'"
+        @keydown.enter.prevent="filter = 'direct'"
+        @keydown.space.prevent="filter = 'direct'"
       >Direct</view>
     </view>
 
     <view
       v-if="showPersonalAssistant"
       class="personal-assistant-card"
+      role="button"
+      tabindex="0"
+      aria-label="Open Personal Assistant"
       @click="openPersonalAssistant"
+      @keydown.enter.prevent="openPersonalAssistant"
+      @keydown.space.prevent="openPersonalAssistant"
     >
-      <view class="personal-assistant-avatar">
-        <ChatAvatar name="Campusly Assistant" :size="88" agent />
-        <view class="personal-assistant-spark"><text>✦</text></view>
-      </view>
+      <ChatAvatar name="Campusly Assistant" :size="44" agent />
       <view class="personal-assistant-copy">
         <view class="personal-assistant-title-row">
           <text class="personal-assistant-title">Personal Assistant</text>
           <view class="personal-assistant-badge"><text>AI</text></view>
-          <view class="personal-assistant-pinned"><text>Pinned</text></view>
         </view>
-        <view class="personal-assistant-meta-row">
-          <text class="personal-assistant-subtitle">Create, edit &amp; manage activities</text>
-          <view
-            class="personal-assistant-scheduled"
-            data-action="open-scheduled"
-            role="button"
-            aria-label="Scheduled actions"
-            @click.stop="openScheduled"
-          >
-            <up-icon name="clock" color="#ede9fe" size="11" />
-            <text>Scheduled</text>
-          </view>
-        </view>
+        <text class="personal-assistant-subtitle">Create, edit &amp; manage activities</text>
       </view>
-      <view class="personal-assistant-open">
-        <up-icon name="arrow-right" color="#ffffff" size="16" />
+      <view
+        class="personal-assistant-scheduled"
+        data-action="open-scheduled"
+        role="button"
+        tabindex="0"
+        aria-label="Scheduled actions"
+        @click.stop="openScheduled"
+        @keydown.enter.stop.prevent="openScheduled"
+        @keydown.space.stop.prevent="openScheduled"
+      >
+        <up-icon name="clock" color="#C82333" size="13" />
+        <text>Scheduled</text>
       </view>
     </view>
 
     <!-- TODO(F8): wire AI assistant & leader alerts when engine consumer ships -->
     <view v-if="isMock && latestNotification" class="alert-card">
-      <view class="alert-top">
-        <view class="alert-kicker-row">
-          <view class="alert-dot" />
-          <text class="alert-kicker">Needs your answer</text>
-          <text v-if="notifications.length > 1" class="alert-more">
-            +{{ notifications.length - 1 }} more
-          </text>
-        </view>
-        <view class="alert-close" @click="dismissNotification(latestNotification)">
-          <up-icon name="close" color="#a8a29e" size="15" />
+      <view class="alert-main">
+        <view class="alert-dot" />
+        <view class="alert-copy">
+          <view class="alert-kicker-row">
+            <text class="alert-kicker">
+              {{ notifications.length > 1 ? `${notifications.length} waiting` : 'Needs your answer' }}
+            </text>
+            <text class="alert-group">{{ latestNotification.conversationTitle }}</text>
+          </view>
+          <text class="alert-question">“{{ latestNotification.text }}”</text>
         </view>
       </view>
-      <text class="alert-group">{{ latestNotification.conversationTitle }}</text>
-      <text class="alert-question">“{{ latestNotification.text }}”</text>
-      <view class="alert-bottom">
-        <text class="alert-asker">{{ latestNotification.askerName }} is waiting</text>
-        <view class="alert-open" @click="openNotification(latestNotification)">
+      <view class="alert-actions">
+        <view
+          class="alert-open"
+          role="button"
+          tabindex="0"
+          aria-label="Open waiting question"
+          @click="openNotification(latestNotification)"
+          @keydown.enter.prevent="openNotification(latestNotification)"
+          @keydown.space.prevent="openNotification(latestNotification)"
+        >
           <text>Open</text>
-          <up-icon name="arrow-right" color="#ffffff" size="14" />
+          <up-icon name="arrow-right" color="#FFFFFF" size="13" />
+        </view>
+        <view
+          class="alert-close"
+          role="button"
+          tabindex="0"
+          aria-label="Dismiss alert"
+          @click="dismissNotification(latestNotification)"
+          @keydown.enter.prevent="dismissNotification(latestNotification)"
+          @keydown.space.prevent="dismissNotification(latestNotification)"
+        >
+          <up-icon name="close" color="#9A4D08" size="15" />
         </view>
       </view>
     </view>
@@ -630,20 +690,24 @@ onUnmounted(() => {
     <template v-else>
       <view v-if="groups.length" class="section">
         <view class="section-head">
-          <text class="section-label">Groups</text>
-          <text class="section-count">{{ groups.length }}</text>
+          <text class="section-label">Groups · {{ groups.length }}</text>
         </view>
         <view class="conversation-card">
           <view
             v-for="conversation in groups"
             :key="conversation.id"
             class="conversation-row"
+            role="button"
+            tabindex="0"
+            :aria-label="`Open ${conversation.title}`"
             @click="openRoom(conversation)"
+            @keydown.enter.prevent="openRoom(conversation)"
+            @keydown.space.prevent="openRoom(conversation)"
           >
             <ChatAvatar
               :name="conversation.title"
               :seed="conversation.id"
-              :size="88"
+              :size="44"
               group
             />
             <view class="conversation-copy">
@@ -664,7 +728,7 @@ onUnmounted(() => {
                         ? 'Paused'
                         : conversation.assistantMode === 'mention_only'
                           ? 'Mention'
-                          : 'Assistant'
+                          : 'AI'
                     }}
                   </text>
                 </view>
@@ -679,7 +743,6 @@ onUnmounted(() => {
                 <text
                   :class="['conversation-preview', { 'conversation-preview--unread': conversation.unreadCount > 0 }]"
                 >{{ preview(conversation) }}</text>
-                <text class="conversation-dot">·</text>
                 <text class="conversation-time">{{ formatConversationTime(conversation.lastMessageAt) }}</text>
               </view>
               <view class="conversation-meta-row">
@@ -695,38 +758,38 @@ onUnmounted(() => {
 
       <view v-if="directs.length" class="section">
         <view class="section-head">
-          <text class="section-label">Direct messages</text>
-          <text class="section-count">{{ directs.length }}</text>
+          <text class="section-label">Direct messages · {{ directs.length }}</text>
         </view>
         <view class="conversation-card">
           <view
             v-for="conversation in directs"
             :key="conversation.id"
-            class="conversation-row"
+            class="conversation-row conversation-row--direct"
+            role="button"
+            tabindex="0"
+            :aria-label="`Open conversation with ${conversation.title}`"
             @click="openRoom(conversation)"
+            @keydown.enter.prevent="openRoom(conversation)"
+            @keydown.space.prevent="openRoom(conversation)"
           >
             <ChatAvatar
               :name="conversation.title"
               :seed="conversation.peerId ?? conversation.id"
-              :size="88"
+              :size="44"
             />
             <view class="conversation-copy">
               <view class="conversation-title-row">
                 <text class="conversation-title">{{ conversation.title }}</text>
-                <text v-if="conversation.isLeader" class="leader-pill">Leader tools</text>
+                <text v-if="conversation.isLeader" class="leader-pill">Leader</text>
+                <view v-if="conversation.unreadCount" class="unread-badge unread-badge--inline">
+                  {{ conversation.unreadCount > 99 ? '99+' : conversation.unreadCount }}
+                </view>
               </view>
               <view class="conversation-preview-row">
                 <text
                   :class="['conversation-preview', { 'conversation-preview--unread': conversation.unreadCount > 0 }]"
                 >{{ preview(conversation) }}</text>
-                <text class="conversation-dot">·</text>
                 <text class="conversation-time">{{ formatConversationTime(conversation.lastMessageAt) }}</text>
-              </view>
-              <view class="conversation-meta-row">
-                <text class="conversation-meta">Direct message</text>
-                <view v-if="conversation.unreadCount" class="unread-badge">
-                  {{ conversation.unreadCount > 99 ? '99+' : conversation.unreadCount }}
-                </view>
               </view>
             </view>
           </view>
@@ -734,8 +797,15 @@ onUnmounted(() => {
       </view>
 
       <view class="inbox-footer">
-        <view class="footer-link" @click="joinWithLink">
-          <up-icon name="share" color="#71717a" size="16" />
+        <view
+          class="footer-link"
+          role="button"
+          tabindex="0"
+          @click="joinWithLink"
+          @keydown.enter.prevent="joinWithLink"
+          @keydown.space.prevent="joinWithLink"
+        >
+          <up-icon name="share" color="#6E6862" size="16" />
           <text>Have an invite link? Join a group</text>
         </view>
         <text v-if="isMock" class="footer-note">
@@ -761,7 +831,7 @@ onUnmounted(() => {
       @close="closeNewMessage"
     >
       <view class="dm-search-box">
-        <up-icon name="search" color="#a1a1aa" size="18" />
+        <up-icon name="search" color="#6E6862" size="18" />
         <input
           :value="userQuery"
           class="dm-search-input"
@@ -787,9 +857,14 @@ onUnmounted(() => {
             v-for="user in userResults"
             :key="user.id"
             class="dm-result-row"
+            role="button"
+            tabindex="0"
+            :aria-label="`Message ${user.name}`"
             @click="startDirectMessage(user)"
+            @keydown.enter.prevent="startDirectMessage(user)"
+            @keydown.space.prevent="startDirectMessage(user)"
           >
-            <ChatAvatar :name="user.name" :seed="user.id" :size="68" />
+            <ChatAvatar :name="user.name" :seed="user.id" :size="44" />
             <view class="dm-result-copy">
               <text class="dm-result-name">{{ user.name }}</text>
               <text v-if="user.headline" class="dm-result-meta">{{ user.headline }}</text>
@@ -805,72 +880,65 @@ onUnmounted(() => {
 </template>
 
 <style scoped lang="scss">
-@import '@/styles/design-tokens.scss';
+@import '@/modules/chat/styles/chat-tokens.scss';
 
 .inbox-page {
-  font-family: $font-family;
-  -webkit-font-smoothing: antialiased;
+  @include chat-theme;
   min-height: 100vh;
-  padding: calc(28rpx + var(--app-safe-top, env(safe-area-inset-top, 0px))) 32rpx
-    calc(40rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
-  background: #f7f7f9;
+  padding: calc(16px + var(--app-safe-top, env(safe-area-inset-top, 0px))) 16px
+    calc(24px + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  background: $chat-page;
   box-sizing: border-box;
+}
+
+.inbox-page :deep(button::after) {
+  border: none;
 }
 
 .inbox-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 20rpx;
-  row-gap: 12rpx;
-  margin-bottom: 26rpx;
-}
-
-.head-copy {
+  gap: 8px;
+  margin-bottom: 12px;
   min-width: 0;
-  flex-shrink: 0;
 }
 
 .title-row {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 0;
 }
 
 .page-title {
-  font-size: 48rpx;
-  line-height: 1.15;
+  font-size: $chat-text-title;
+  line-height: $chat-text-title-line;
   font-weight: 800;
-  letter-spacing: -0.6rpx;
-  color: #18181b;
+  letter-spacing: -0.025em;
+  color: $chat-ink;
 }
 
 .title-badge {
-  min-width: 34rpx;
-  height: 34rpx;
-  line-height: 34rpx;
-  padding: 0 8rpx;
-  border-radius: 999rpx;
-  background: #e63946;
-  color: #ffffff;
-  font-size: 19rpx;
-  font-weight: 800;
+  min-width: 20px;
+  height: 20px;
+  line-height: 20px;
+  padding: 0 6px;
+  border-radius: $chat-radius-pill;
+  background: $chat-brand-red;
+  color: #FFFFFF;
+  font-size: $chat-text-meta;
+  line-height: 20px;
+  font-weight: 600;
   text-align: center;
   box-sizing: border-box;
-}
-
-.page-subtitle {
-  display: block;
-  margin-top: 6rpx;
-  font-size: 23rpx;
-  color: #71717a;
 }
 
 .head-actions {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: 6px;
   flex-shrink: 0;
   margin-left: auto;
 }
@@ -878,141 +946,161 @@ onUnmounted(() => {
 .role-chip {
   display: flex;
   align-items: center;
-  gap: 8rpx;
-  padding: 6rpx 12rpx 6rpx 6rpx;
-  border-radius: 999rpx;
-  background: #ffffff;
-  border: 1rpx solid #ececef;
-  box-shadow: 0 4rpx 12rpx rgba(24, 24, 27, 0.04);
-}
-
-.role-chip-label {
-  font-size: 20rpx;
-  font-weight: 700;
-  color: #3f3f46;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 4px;
+  border-radius: $chat-radius-pill;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .new-message-btn {
   display: flex;
   align-items: center;
-  gap: 6rpx;
-  height: 68rpx;
-  padding: 0 18rpx;
-  border-radius: 22rpx;
-  background: #ffffff;
-  border: 1rpx solid #ececef;
-  box-shadow: 0 4rpx 12rpx rgba(24, 24, 27, 0.04);
-  font-size: 20rpx;
-  font-weight: 800;
-  color: #3f3f46;
+  justify-content: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink;
   white-space: nowrap;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .new-message-btn:active {
-  background: #fafafa;
+  background: $chat-soft;
+}
+
+.new-message-btn-label {
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+}
+
+@media (max-width: 380px) {
+  .new-message-btn {
+    width: 44px;
+    padding: 0;
+  }
+
+  .new-message-btn-label {
+    display: none;
+  }
 }
 
 .new-group-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 68rpx;
-  height: 68rpx;
-  border-radius: 22rpx;
-  background: linear-gradient(135deg, #e63946 0%, #ff6b5e 100%);
-  box-shadow: 0 10rpx 22rpx rgba(230, 57, 70, 0.25);
+  width: 44px;
+  height: 44px;
+  border-radius: $chat-radius-md;
+  background: $chat-gradient-signature;
+  box-shadow: $chat-elev-cta;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .new-group-btn:active {
-  transform: scale(0.95);
+  transform: scale(0.96);
 }
 
 .search-box {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  height: 84rpx;
-  padding: 0 24rpx;
-  border-radius: 22rpx;
-  background: #ffffff;
-  border: 1rpx solid #efeff1;
-  box-shadow: 0 6rpx 18rpx rgba(24, 24, 27, 0.03);
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-pill;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
   box-sizing: border-box;
 }
 
 .search-input {
   flex: 1;
   min-width: 0;
-  font-size: 25rpx;
-  color: #18181b;
+  height: 44px;
+  font-family: var(--chat-font);
+  font-size: $chat-text-subhead;
+  font-weight: 400;
+  color: $chat-ink;
+  background: transparent;
+}
+
+.search-input :deep(.uni-input-wrapper),
+.dm-search-input :deep(.uni-input-wrapper) {
+  height: 100%;
+}
+
+.search-placeholder {
+  color: $chat-muted;
+  font-size: $chat-text-subhead;
 }
 
 .search-clear {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40rpx;
-  height: 40rpx;
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  @include chat-focus-ring;
 }
 
 .filter-row {
   display: flex;
-  gap: 10rpx;
-  margin: 20rpx 0 24rpx;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  margin: 8px 0 12px;
 }
 
 .filter-chip {
-  padding: 10rpx 22rpx;
-  border-radius: 999rpx;
-  background: #ffffff;
-  border: 1rpx solid #ececef;
-  font-size: 22rpx;
+  @include chat-chip-hit(34px);
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
   font-weight: 600;
-  color: #71717a;
+  color: $chat-ink-secondary;
 }
 
 .filter-chip--active {
-  background: #18181b;
-  border-color: #18181b;
-  color: #ffffff;
-  font-weight: 700;
+  color: #FFFFFF;
+
+  &::before {
+    background: $chat-ink;
+    border-color: $chat-ink;
+  }
 }
 
 .personal-assistant-card {
   display: flex;
   align-items: center;
-  gap: 18rpx;
-  margin-bottom: 24rpx;
-  padding: 22rpx;
-  border-radius: 26rpx;
-  background: linear-gradient(135deg, #2e1065 0%, #4c1d95 48%, #5b4bd6 100%);
-  box-shadow: 0 16rpx 34rpx rgba(76, 29, 149, 0.24);
+  gap: 10px;
+  min-height: 68px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-blush-border;
+  box-shadow: $chat-elev-flat;
   box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .personal-assistant-card:active {
-  transform: scale(0.992);
-}
-
-.personal-assistant-avatar {
-  position: relative;
-  flex-shrink: 0;
-}
-
-.personal-assistant-spark {
-  position: absolute;
-  right: -4rpx;
-  bottom: -4rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 34rpx;
-  height: 34rpx;
-  border-radius: 50%;
-  background: #ffffff;
-  color: #5b4bd6;
-  font-size: 18rpx;
-  box-shadow: 0 4rpx 10rpx rgba(24, 24, 27, 0.18);
+  transform: scale(0.995);
 }
 
 .personal-assistant-copy {
@@ -1020,227 +1108,209 @@ onUnmounted(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 2px;
 }
 
 .personal-assistant-title-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8rpx;
+  gap: 6px;
   min-width: 0;
 }
 
 .personal-assistant-title {
-  font-size: 29rpx;
-  line-height: 1.25;
-  font-weight: 800;
-  color: #ffffff;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: $chat-ink;
 }
 
 .personal-assistant-badge {
-  padding: 2rpx 9rpx;
-  border-radius: 6rpx;
-  background: rgba(255, 255, 255, 0.18);
-  color: #ede9fe;
-  font-size: 15rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
-}
-
-.personal-assistant-pinned {
-  padding: 2rpx 9rpx;
-  border-radius: 6rpx;
-  background: #ffffff;
-  color: #4c1d95;
-  font-size: 15rpx;
-  font-weight: 800;
-}
-
-.personal-assistant-meta-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8rpx;
-  min-width: 0;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
+  color: $chat-neu-fg;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
 }
 
 .personal-assistant-subtitle {
-  font-size: 21rpx;
-  line-height: 1.4;
-  color: #ddd6fe;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
   word-break: break-word;
 }
 
 .personal-assistant-scheduled {
-  display: inline-flex;
-  align-items: center;
-  gap: 4rpx;
+  @include chat-chip-hit(34px);
   flex-shrink: 0;
-  padding: 4rpx 12rpx;
-  border-radius: 999rpx;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1rpx solid rgba(255, 255, 255, 0.28);
-  font-size: 17rpx;
-  font-weight: 800;
-  color: #ede9fe;
-}
+  gap: 4px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
 
-.personal-assistant-scheduled:active {
-  background: rgba(255, 255, 255, 0.26);
-}
-
-.personal-assistant-open {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 60rpx;
-  height: 60rpx;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.16);
+  &::before {
+    background: $chat-blush;
+    border-color: $chat-blush-border;
+  }
 }
 
 .alert-card {
   display: flex;
-  flex-direction: column;
-  gap: 10rpx;
-  margin-bottom: 26rpx;
-  padding: 22rpx 22rpx 20rpx;
-  border-radius: 24rpx;
-  background: linear-gradient(135deg, #1c1917 0%, #292524 60%, #3f3f46 100%);
-  box-shadow: 0 18rpx 36rpx rgba(28, 25, 23, 0.2);
-}
-
-.alert-top {
-  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12rpx;
+  gap: 8px;
+  min-height: 56px;
+  margin-bottom: 12px;
+  padding: 8px 8px 8px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-warn-bg;
+  border: 1px solid $chat-warn-border;
+  border-left: 3px solid $chat-warn-fg;
+  box-sizing: border-box;
+}
+
+.alert-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.alert-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: $chat-warn-fg;
+}
+
+.alert-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .alert-kicker-row {
   display: flex;
   align-items: center;
-  gap: 8rpx;
-}
-
-.alert-dot {
-  width: 12rpx;
-  height: 12rpx;
-  border-radius: 50%;
-  background: #fbbf24;
-  box-shadow: 0 0 0 5rpx rgba(251, 191, 36, 0.14);
+  gap: 6px;
+  min-width: 0;
 }
 
 .alert-kicker {
-  font-size: 19rpx;
-  font-weight: 800;
-  letter-spacing: 1.1rpx;
+  flex-shrink: 0;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #fbbf24;
+  color: $chat-warn-fg;
 }
 
-.alert-more {
-  font-size: 18rpx;
-  color: #a8a29e;
+.alert-group {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-warn-fg;
+}
+
+.alert-question {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink;
+}
+
+.alert-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.alert-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: $chat-radius-pill;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  font-size: $chat-text-label;
+  line-height: 1;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .alert-close {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44rpx;
-  height: 44rpx;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.07);
-}
-
-.alert-group {
-  font-size: 21rpx;
-  font-weight: 700;
-  color: #d6d3d1;
-}
-
-.alert-question {
-  font-size: 27rpx;
-  line-height: 1.4;
-  font-weight: 600;
-  color: #ffffff;
-}
-
-.alert-bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14rpx;
-  margin-top: 2rpx;
-}
-
-.alert-asker {
-  font-size: 20rpx;
-  color: #a8a29e;
-}
-
-.alert-open {
-  display: flex;
-  align-items: center;
-  gap: 6rpx;
-  padding: 10rpx 18rpx;
-  border-radius: 999rpx;
-  background: #e63946;
-  color: #ffffff;
-  font-size: 21rpx;
-  font-weight: 800;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .section {
-  margin-bottom: 26rpx;
+  margin-bottom: 16px;
 }
 
 .section-head {
   display: flex;
   align-items: center;
-  gap: 10rpx;
-  margin: 0 4rpx 12rpx;
+  gap: 8px;
+  margin: 0 2px 8px;
 }
 
 .section-label {
-  font-size: 20rpx;
-  font-weight: 800;
-  letter-spacing: 1.4rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #71717a;
-}
-
-.section-count {
-  min-width: 28rpx;
-  height: 28rpx;
-  line-height: 28rpx;
-  padding: 0 6rpx;
-  border-radius: 999rpx;
-  background: #ececef;
-  color: #71717a;
-  font-size: 17rpx;
-  font-weight: 700;
-  text-align: center;
-  box-sizing: border-box;
+  color: $chat-muted;
 }
 
 .conversation-card {
   overflow: hidden;
-  border-radius: 26rpx;
-  background: #ffffff;
-  border: 1rpx solid #efeff1;
-  box-shadow: 0 10rpx 26rpx rgba(24, 24, 27, 0.04);
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-shadow: $chat-elev-flat;
 }
 
 .conversation-row {
   display: flex;
   align-items: center;
-  gap: 18rpx;
-  padding: 22rpx;
-  border-bottom: 1rpx solid #f6f6f7;
+  gap: 12px;
+  min-height: 68px;
+  padding: 12px 14px;
+  border-bottom: 1px solid $chat-divider;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .conversation-row:last-child {
@@ -1248,167 +1318,177 @@ onUnmounted(() => {
 }
 
 .conversation-row:active {
-  background: #fcfcfd;
+  background: $chat-soft;
 }
 
 .conversation-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 5rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .conversation-title-row {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 6px;
   min-width: 0;
 }
 
 .conversation-title {
-  font-size: 28rpx;
-  line-height: 1.25;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: $chat-ink;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .assistant-pill {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4rpx;
+  gap: 2px;
   flex-shrink: 0;
-  padding: 2rpx 8rpx;
-  border-radius: 6rpx;
-  background: #f5f3ff;
-  color: #6d5bd0;
-  font-size: 16rpx;
-  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  @include chat-pill-neutral;
 }
 
 .assistant-pill--paused {
-  background: #fffbeb;
-  color: #b45309;
+  @include chat-pill-warning;
 }
 
 .assistant-pill--mention {
-  background: #f4f4f5;
-  color: #52525b;
+  @include chat-pill-neutral;
+}
+
+.assistant-spark {
+  font-size: $chat-text-meta;
+  color: $chat-brand-red;
 }
 
 .open-question-badge {
   flex-shrink: 0;
-  padding: 2rpx 8rpx;
-  border-radius: 6rpx;
-  background: #fffbeb;
-  border: 1rpx solid #fde68a;
-  color: #92400e;
-  font-size: 15rpx;
-  font-weight: 800;
-}
-
-.assistant-spark {
-  font-size: 15rpx;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  @include chat-pill-warning;
 }
 
 .leader-pill {
   flex-shrink: 0;
-  padding: 2rpx 8rpx;
-  border-radius: 6rpx;
-  background: #fef3c7;
-  color: #92400e;
-  font-size: 15rpx;
-  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  @include chat-pill-warning;
 }
 
 .conversation-preview-row {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 8px;
   min-width: 0;
 }
 
 .conversation-preview {
   flex: 1;
   min-width: 0;
-  font-size: 22rpx;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .conversation-preview--unread {
-  color: #52525b;
+  color: $chat-ink-secondary;
   font-weight: 600;
-}
-
-.conversation-dot {
-  font-size: 18rpx;
-  color: #d4d4d8;
 }
 
 .conversation-time {
   flex-shrink: 0;
-  font-size: 19rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .conversation-meta-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10rpx;
+  gap: 8px;
+  min-width: 0;
 }
 
 .conversation-meta {
-  font-size: 18rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .unread-badge {
-  min-width: 34rpx;
-  height: 34rpx;
-  line-height: 34rpx;
-  padding: 0 9rpx;
-  border-radius: 999rpx;
-  background: #e63946;
-  color: #ffffff;
-  font-size: 18rpx;
-  font-weight: 800;
+  flex-shrink: 0;
+  min-width: 20px;
+  height: 20px;
+  line-height: 20px;
+  padding: 0 6px;
+  border-radius: $chat-radius-pill;
+  background: $chat-brand-red;
+  color: #FFFFFF;
+  font-size: $chat-text-meta;
+  line-height: 20px;
+  font-weight: 600;
   text-align: center;
   box-sizing: border-box;
-  box-shadow: 0 4rpx 10rpx rgba(230, 57, 70, 0.24);
+}
+
+.unread-badge--inline {
+  margin-left: auto;
+}
+
+.conversation-row--direct .conversation-copy {
+  gap: 4px;
 }
 
 .skeleton-list {
   display: flex;
   flex-direction: column;
-  gap: 18rpx;
+  gap: 10px;
 }
 
 .skeleton-row {
   display: flex;
   align-items: center;
-  gap: 18rpx;
-  padding: 22rpx;
-  border-radius: 26rpx;
-  background: #ffffff;
-  border: 1rpx solid #f4f4f5;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
 }
 
 .skeleton-avatar {
-  width: 88rpx;
-  height: 88rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
-  border-radius: 28rpx;
-  background: #f0f0f2;
+  border-radius: 13px;
+  background: $chat-soft;
   animation: shimmer 1.2s ease-in-out infinite;
 }
 
@@ -1416,27 +1496,27 @@ onUnmounted(() => {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
+  gap: 6px;
 }
 
 .skeleton-line {
   width: 72%;
-  height: 18rpx;
-  border-radius: 8rpx;
-  background: #f0f0f2;
+  height: 12px;
+  border-radius: $chat-radius-sm;
+  background: $chat-soft;
   animation: shimmer 1.2s ease-in-out infinite;
 }
 
 .skeleton-line--title {
   width: 42%;
-  height: 22rpx;
+  height: 14px;
 }
 
 .skeleton-time {
-  width: 54rpx;
-  height: 16rpx;
-  border-radius: 8rpx;
-  background: #f0f0f2;
+  width: 32px;
+  height: 10px;
+  border-radius: $chat-radius-sm;
+  background: $chat-soft;
   animation: shimmer 1.2s ease-in-out infinite;
 }
 
@@ -1444,12 +1524,13 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10rpx;
-  margin-top: 30rpx;
-  padding: 48rpx 36rpx;
-  border-radius: 28rpx;
-  background: #ffffff;
-  border: 1rpx solid #efeff1;
+  gap: 8px;
+  margin-top: 20px;
+  padding: 28px 20px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-shadow: $chat-elev-flat;
   text-align: center;
 }
 
@@ -1457,173 +1538,191 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 80rpx;
-  height: 80rpx;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: #f4f4f5;
-  color: #71717a;
-  font-size: 34rpx;
-  font-weight: 800;
+  background: $chat-soft;
+  color: $chat-muted;
+  font-size: $chat-text-heading;
+  font-weight: 700;
 }
 
 .state-icon--error {
-  background: #fef2f2;
-  color: #b91c1c;
+  background: $chat-err-bg;
+  color: $chat-err-fg;
 }
 
 .state-title {
-  margin-top: 6rpx;
-  font-size: 28rpx;
-  font-weight: 800;
-  color: #18181b;
+  margin-top: 2px;
+  font-size: $chat-text-heading;
+  line-height: $chat-text-heading-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .state-message {
-  font-size: 22rpx;
-  line-height: 1.5;
-  color: #71717a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-muted;
 }
 
 .state-btn {
-  margin: 12rpx 0 0;
-  padding: 0 34rpx;
-  height: 76rpx;
-  line-height: 76rpx;
+  margin: 6px 0 0;
+  padding: 0 20px;
+  min-height: 48px;
   border: none;
-  border-radius: 999rpx;
-  background: #18181b;
-  color: #ffffff;
-  font-size: 24rpx;
+  border-radius: $chat-radius-md;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
   font-weight: 700;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
+  @include chat-focus-ring;
 }
 
 .empty-state {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 70rpx 30rpx 30rpx;
+  padding: 40px 16px 16px;
   text-align: center;
 }
 
 .empty-art {
   position: relative;
-  width: 180rpx;
-  height: 180rpx;
+  width: 96px;
+  height: 96px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 24rpx;
+  margin-bottom: 12px;
 }
 
 .empty-ring {
   position: absolute;
   border-radius: 50%;
-  border: 2rpx solid #ece9ff;
+  border: 1px solid $chat-blush-border;
 }
 
 .empty-ring--outer {
-  width: 180rpx;
-  height: 180rpx;
-  background: radial-gradient(circle at 50% 45%, #ffffff 0%, #f7f5ff 70%);
+  width: 96px;
+  height: 96px;
+  background: $chat-blush-subtle;
 }
 
 .empty-ring--inner {
-  width: 112rpx;
-  height: 112rpx;
-  background: #ffffff;
-  border-color: #e7e2ff;
+  width: 60px;
+  height: 60px;
+  background: $chat-surface;
+  border-color: $chat-blush-border;
 }
 
 .empty-spark {
   position: relative;
   z-index: 1;
-  font-size: 48rpx;
-  color: #6d5bd0;
+  font-size: 24px;
+  color: $chat-brand-red;
 }
 
 .empty-title {
-  font-size: 34rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-heading;
+  line-height: $chat-text-heading-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .empty-text {
-  max-width: 520rpx;
-  margin-top: 8rpx;
-  font-size: 23rpx;
-  line-height: 1.55;
-  color: #71717a;
+  max-width: 280px;
+  margin-top: 4px;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-muted;
 }
 
 .empty-actions {
   display: flex;
-  gap: 12rpx;
-  margin-top: 26rpx;
+  gap: 8px;
+  margin-top: 16px;
 }
 
 .empty-primary,
 .empty-secondary {
   margin: 0;
-  height: 84rpx;
-  line-height: 84rpx;
-  padding: 0 28rpx;
-  border: none;
-  border-radius: 22rpx;
-  font-size: 24rpx;
-  font-weight: 800;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: $chat-radius-md;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
+  font-weight: 700;
+  @include chat-focus-ring;
 }
 
 .empty-primary {
-  background: linear-gradient(135deg, #e63946 0%, #ff6b5e 100%);
-  color: #ffffff;
-  box-shadow: 0 10rpx 22rpx rgba(230, 57, 70, 0.22);
+  border: none;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
 }
 
 .empty-secondary {
-  background: #ffffff;
-  color: #3f3f46;
-  border: 1rpx solid #ececef;
+  background: $chat-surface;
+  color: $chat-ink;
+  border: 1px solid $chat-border;
+  font-weight: 600;
 }
 
 .inbox-footer {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8rpx;
-  padding: 12rpx 0 8rpx;
+  gap: 4px;
+  padding: 8px 0 4px;
 }
 
 .footer-link {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6rpx;
-  font-size: 21rpx;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
   font-weight: 600;
-  color: #71717a;
+  color: $chat-ink-secondary;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .footer-note {
-  font-size: 18rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .dm-search-box {
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  height: 80rpx;
-  padding: 0 20rpx;
-  border-radius: 20rpx;
-  background: #f7f7f9;
-  border: 1rpx solid #efeff1;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
   box-sizing: border-box;
 }
 
 .dm-search-input {
   flex: 1;
   min-width: 0;
-  font-size: 24rpx;
-  color: #18181b;
+  height: 44px;
+  font-family: var(--chat-font);
+  font-size: $chat-text-subhead;
+  font-weight: 400;
+  color: $chat-ink;
 }
 
 .dm-results {
@@ -1631,23 +1730,27 @@ onUnmounted(() => {
 }
 
 .dm-state {
-  padding: 32rpx 12rpx;
+  padding: 16px 8px;
   text-align: center;
-  font-size: 22rpx;
-  line-height: 1.45;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .dm-state--error {
-  color: #b91c1c;
+  color: $chat-err-fg;
 }
 
 .dm-result-row {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 14rpx 4rpx;
-  border-bottom: 1rpx solid #f6f6f7;
+  gap: 10px;
+  min-height: 56px;
+  padding: 6px 2px;
+  border-bottom: 1px solid $chat-divider;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .dm-result-row:last-child {
@@ -1655,29 +1758,32 @@ onUnmounted(() => {
 }
 
 .dm-result-row:active {
-  background: #fafafa;
+  background: $chat-soft;
 }
 
 .dm-result-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .dm-result-name {
-  font-size: 25rpx;
-  font-weight: 700;
-  color: #27272a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .dm-result-meta {
-  font-size: 19rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1685,16 +1791,18 @@ onUnmounted(() => {
 
 .dm-result-action {
   flex-shrink: 0;
-  padding: 8rpx 16rpx;
-  border-radius: 999rpx;
-  background: #f5f3ff;
-  color: #5b4bd6;
-  font-size: 19rpx;
-  font-weight: 800;
-}
-
-.inbox-page :deep(button::after) {
-  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  color: $chat-brand-ink;
+  font-size: $chat-text-label;
+  font-weight: 600;
+  box-sizing: border-box;
 }
 
 @keyframes shimmer {
