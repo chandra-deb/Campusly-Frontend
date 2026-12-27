@@ -20,6 +20,17 @@ const pointer = computed(
     () => props.message.personalAssistant as ReportPointer | undefined,
 );
 const metrics = computed(() => pointer.value?.metrics ?? []);
+const reportTypeLabel = computed(() => {
+    const raw = typeof pointer.value?.reportType === 'string' ? pointer.value.reportType.trim() : '';
+    if (!raw) return 'Report';
+    const key = raw.toLowerCase();
+    if (key === 'attendance') return 'Attendance';
+    return key
+        .split(/[_\s-]+/)
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ');
+});
 
 function sendSuggestion(message: string) {
     if (!message.trim()) return;
@@ -36,7 +47,7 @@ function openActivity() {
 
 <template>
   <view class="pa-row">
-    <ChatAvatar name="Campusly Assistant" :size="64" agent />
+    <ChatAvatar name="Campusly Assistant" :size="30" agent />
     <view class="pa-main">
       <view class="pa-head">
         <view class="pa-name-row">
@@ -53,7 +64,7 @@ function openActivity() {
             <text class="pa-kicker">Report</text>
           </view>
           <view class="pa-report-badge">
-            <text>{{ pointer?.reportType || 'attendance' }}</text>
+            <text>{{ reportTypeLabel }}</text>
           </view>
         </view>
 
@@ -70,9 +81,17 @@ function openActivity() {
         </view>
 
         <view v-if="pointer?.activityId" class="pa-action-row">
-          <view class="pa-open-activity" @click="openActivity">
+          <view
+            class="pa-open-activity"
+            role="button"
+            tabindex="0"
+            aria-label="Open Activity"
+            @click="openActivity"
+            @keydown.enter.prevent="openActivity"
+            @keydown.space.prevent="openActivity"
+          >
             <text>Open Activity</text>
-            <up-icon name="arrow-right" size="13" color="#5b4bd6" />
+            <up-icon name="arrow-right" size="13" color="#C82333" />
           </view>
         </view>
 
@@ -81,10 +100,15 @@ function openActivity() {
             v-for="suggestion in pointer.suggestions"
             :key="suggestion.label"
             class="pa-suggestion"
+            role="button"
+            tabindex="0"
+            :aria-label="suggestion.label"
             @click="sendSuggestion(suggestion.message)"
+            @keydown.enter.prevent="sendSuggestion(suggestion.message)"
+            @keydown.space.prevent="sendSuggestion(suggestion.message)"
           >
             <text>{{ suggestion.label }}</text>
-            <up-icon name="arrow-right" size="12" color="#5b4bd6" />
+            <up-icon name="arrow-right" size="12" color="#C82333" />
           </view>
         </view>
       </view>
@@ -93,66 +117,73 @@ function openActivity() {
 </template>
 
 <style scoped lang="scss">
-@import '@/styles/design-tokens.scss';
+@import '@/modules/chat/styles/chat-tokens.scss';
 
 .pa-row {
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
-  padding: 0 24rpx;
-  margin-bottom: 24rpx;
+  gap: 10px;
+  padding: 0 16px;
+  margin-bottom: 12px;
   box-sizing: border-box;
 }
 
 .pa-main {
   flex: 1;
   min-width: 0;
+  max-width: 88%;
 }
 
 .pa-head {
   display: flex;
   align-items: center;
-  gap: 10rpx;
-  margin: 0 0 8rpx 4rpx;
+  gap: 8px;
+  margin: 0 0 4px 2px;
 }
 
 .pa-name-row {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 6px;
   min-width: 0;
 }
 
 .pa-name {
-  font-size: 21rpx;
-  font-weight: 800;
-  color: #4c1d95;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
   white-space: nowrap;
 }
 
 .pa-ai {
-  padding: 2rpx 8rpx;
-  border-radius: 6rpx;
-  background: #ede9fe;
-  color: #5b4bd6;
-  font-size: 15rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
+  color: $chat-neu-fg;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .pa-time {
   margin-left: auto;
-  font-size: 18rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
   white-space: nowrap;
 }
 
 .pa-card {
-  padding: 22rpx;
-  border-radius: 24rpx;
-  background: #ffffff;
-  border: 1rpx solid #e6eef8;
-  box-shadow: 0 10rpx 26rpx rgba(30, 64, 175, 0.07);
+  padding: 14px 16px;
+  border-radius: $chat-radius-lg;
+  border-bottom-left-radius: 4px;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-shadow: $chat-elev-flat;
   box-sizing: border-box;
   overflow: hidden;
 }
@@ -161,127 +192,145 @@ function openActivity() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12rpx;
-  margin-bottom: 12rpx;
+  gap: 10px;
+  margin-bottom: 8px;
 }
 
 .pa-kicker-row {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .pa-kicker-dot {
-  width: 12rpx;
-  height: 12rpx;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: #2563eb;
+  background: $chat-brand-red;
 }
 
 .pa-kicker {
-  font-size: 19rpx;
-  font-weight: 800;
-  letter-spacing: 0.8rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #1d4ed8;
+  color: $chat-brand-ink;
 }
 
 .pa-report-badge {
-  padding: 5rpx 12rpx;
-  border-radius: 999rpx;
-  background: #eff6ff;
-  color: #1d4ed8;
-  font-size: 16rpx;
-  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
+  color: $chat-neu-fg;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
 }
 
 .pa-title {
   display: block;
-  font-size: 29rpx;
-  line-height: 1.32;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-heading;
+  line-height: $chat-text-heading-line;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-body {
   display: block;
-  margin-top: 8rpx;
-  font-size: 22rpx;
-  line-height: 1.5;
-  color: #3f3f46;
+  margin-top: 4px;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-metrics {
   display: flex;
   flex-wrap: wrap;
-  gap: 10rpx;
-  margin-top: 16rpx;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .pa-metric {
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
-  width: calc(50% - 5rpx);
-  padding: 14rpx 16rpx;
-  border-radius: 16rpx;
-  background: #f8fafc;
-  border: 1rpx solid #e8eef7;
+  gap: 2px;
+  width: calc(50% - 4px);
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
   box-sizing: border-box;
 }
 
 .pa-metric-label {
-  font-size: 18rpx;
-  font-weight: 700;
-  color: #64748b;
-  line-height: 1.35;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .pa-metric-value {
-  font-size: 25rpx;
-  font-weight: 800;
-  color: #0f172a;
-  line-height: 1.3;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-action-row {
   display: flex;
-  margin-top: 14rpx;
+  margin-top: 10px;
 }
 
 .pa-open-activity {
   display: inline-flex;
   align-items: center;
-  gap: 6rpx;
-  padding: 10rpx 18rpx;
-  border-radius: 999rpx;
-  background: #eef2ff;
-  border: 1rpx solid #dbe4ff;
-  font-size: 20rpx;
-  font-weight: 800;
-  color: #4338ca;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-md;
+  border: 1px solid $chat-blush-border;
+  background: $chat-blush-subtle;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .pa-suggestions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
-  margin-top: 14rpx;
+  gap: 0 6px;
+  margin-top: 8px;
 }
 
 .pa-suggestion {
-  display: inline-flex;
-  align-items: center;
-  gap: 6rpx;
-  padding: 9rpx 15rpx;
-  border-radius: 999rpx;
-  background: #f5f3ff;
-  border: 1rpx solid #e4ddff;
-  font-size: 19rpx;
-  font-weight: 700;
-  color: #5b4bd6;
+  @include chat-chip-hit(34px);
+  gap: 4px;
+  max-width: 100%;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
+  word-break: break-word;
+
+  &::before {
+    background: $chat-blush;
+    border-color: $chat-blush-border;
+  }
+}
+
+.pa-suggestion:active {
+  &::before {
+    background: $chat-blush-subtle;
+  }
 }
 </style>

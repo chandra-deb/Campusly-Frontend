@@ -325,7 +325,7 @@ const permissionBannerMessage = computed(() =>
 
 const supersededLabel = computed(() => {
     const revision = detail.value?.revision ?? pointerRevision.value + 1;
-    return `Superseded by rev ${Math.max(revision, pointerRevision.value + 1)}`;
+    return `Superseded by revision ${Math.max(revision, pointerRevision.value + 1)}`;
 });
 
 const executedLabel = computed(() => {
@@ -574,7 +574,7 @@ function hydratedActivityLabel(activityId: number | null, includeFallback: boole
     if (activityId === null) return '';
     const title = hydratedActivityTitle(activityId);
     if (title) return title;
-    return includeFallback ? `Activity #${activityId}` : '';
+    return includeFallback ? 'Linked activity' : '';
 }
 
 function hydratedSessionNumber(sessionId: number | null): number | null {
@@ -586,17 +586,17 @@ function hydratedSessionNumber(sessionId: number | null): number | null {
 function hydratedSessionLabel(sessionId: number | null): string {
     if (sessionId === null) return '';
     const number = hydratedSessionNumber(sessionId);
-    return number !== null ? `Session ${number}` : `Session #${sessionId}`;
+    return number !== null ? `Session ${number}` : 'Session';
 }
 
 function hydratedStudentLabel(studentId: number): string {
     const student = hydratedStudents.value.get(studentId);
-    if (!student) return `Student #${studentId}`;
+    if (!student) return 'Student';
     const text = [student.name, student.university_id, student.department]
         .map((part) => part.trim())
         .filter((part) => part.length > 0)
         .join(' · ');
-    return text || `Student #${studentId}`;
+    return text || 'Student';
 }
 
 const hydratedGroups = computed<ProposalHydratedGroupResponse[]>(() =>
@@ -1238,7 +1238,7 @@ function buildV3ActionCardForAction(
             card.quoteText =
                 escalation?.summary ||
                 topic ||
-                `Question #${asPositiveInt(action.escalation_id) ?? '?'}`;
+                'Question';
             const replyText = asString(action.reply_text);
             card.previewLabel = 'Proposed reply';
             card.previewText = replyText;
@@ -1266,15 +1266,14 @@ function buildV3ActionCardForAction(
             card.quoteText =
                 conflict?.summary ||
                 topic ||
-                `Conflict #${asPositiveInt(action.conflict_id) ?? '?'}`;
+                'Conflict';
             const resolutionAction = asString(action.resolution_action);
-            const winningItemId = asPositiveInt(action.winning_item_id);
             card.rows.push({
                 key: `${key}-resolution`,
                 label: 'Resolution',
                 value:
                     resolutionAction === 'choose_item'
-                        ? `Choose item #${winningItemId ?? '?'}`
+                        ? 'Keep the selected leader answer'
                         : 'Confirm official activity info',
             });
             const clarification = asString(action.clarification_text);
@@ -1308,7 +1307,7 @@ function buildV3ActionCardForAction(
             card.quoteText =
                 escalation?.summary ||
                 topic ||
-                `Escalation #${asPositiveInt(action.escalation_id) ?? '?'}`;
+                'Question';
     return card;
         }
         if (type === 'add_group_knowledge') {
@@ -1797,11 +1796,7 @@ function buildOtherActionRow(
         const activityTitle = hydratedActivityTitle(activityId);
         return {
             key,
-            title: activityTitle
-                ? `Edit ${activityTitle}`
-                : activityId
-                  ? `Edit activity #${activityId}`
-                  : 'Edit activity',
+            title: activityTitle ? `Edit ${activityTitle}` : 'Edit activity',
             lines: lines.length > 0 ? lines : ['No field changes listed'],
             override: false,
         };
@@ -1832,14 +1827,10 @@ function buildOtherActionRow(
             type === 'add_session'
                 ? activityTitle
                     ? `Add session to ${activityTitle}`
-                    : activityId
-                      ? `Add session to activity #${activityId}`
-                      : 'Add session'
+                    : 'Add session'
                 : sessionNumber !== null
                   ? `Update Session ${sessionNumber}`
-                  : sessionId
-                    ? `Update session #${sessionId}`
-                    : 'Update session';
+                  : 'Update session';
         return {
             key,
             title,
@@ -1863,7 +1854,7 @@ function buildOtherActionRow(
             key,
             title: 'Publish activity',
             lines: [
-                activityTitle || (activityId ? `Activity #${activityId}` : 'Activity to publish'),
+                activityTitle || 'Activity to publish',
                 action.create_group === false ? 'No activity group' : 'Creates activity group',
             ],
             override: false,
@@ -1876,7 +1867,6 @@ function buildOtherActionRow(
     ) {
         const activityId = asPositiveInt(action.activity_id);
         const activityTitle = hydratedActivityTitle(activityId);
-        const windowId = asPositiveInt(action.window_id);
         const minutes = asPositiveInt(action.additional_minutes);
         const isExtend = type === 'extend_attendance_window';
         return {
@@ -1888,7 +1878,7 @@ function buildOtherActionRow(
                   : 'Deactivate attendance window',
             lines: [
                 activityTitle,
-                windowId ? `Window #${windowId}` : 'Attendance window',
+                'Attendance window',
                 isExtend && minutes ? `+${minutes} minutes` : '',
             ].filter((line) => line.length > 0),
             override: false,
@@ -1937,7 +1927,7 @@ const showDiff = computed(
         detail.value!.changes_from_previous.length > 0,
 );
 const diffTitle = computed(
-    () => `Updated from rev ${Math.max(1, (detail.value?.revision ?? 2) - 1)}`,
+    () => `Updated from version ${Math.max(1, (detail.value?.revision ?? 2) - 1)}`,
 );
 
 const warningsAndBlockers = computed(() => {
@@ -2198,7 +2188,7 @@ function sendSuggestion(message: string) {
 
 <template>
   <view class="pa-row">
-    <ChatAvatar name="Campusly Assistant" :size="64" agent />
+    <ChatAvatar name="Campusly Assistant" :size="30" agent />
     <view class="pa-main">
       <view class="pa-head">
         <view class="pa-name-row">
@@ -2247,7 +2237,15 @@ function sendSuggestion(message: string) {
           </view>
           <view v-else-if="error" class="pa-load-error">
             <text class="pa-error-text">{{ error }}</text>
-            <view class="pa-retry" @click="retry"><text>Retry</text></view>
+            <view
+              class="pa-retry"
+              role="button"
+              tabindex="0"
+              aria-label="Retry loading proposal"
+              @click="retry"
+              @keydown.enter.prevent="retry"
+              @keydown.space.prevent="retry"
+            ><text>Retry</text></view>
           </view>
         </view>
 
@@ -2262,7 +2260,15 @@ function sendSuggestion(message: string) {
 
           <view v-if="error" class="pa-load-error">
             <text class="pa-error-text">{{ error }}</text>
-            <view class="pa-retry" @click="retry"><text>Retry</text></view>
+            <view
+              class="pa-retry"
+              role="button"
+              tabindex="0"
+              aria-label="Retry loading proposal"
+              @click="retry"
+              @keydown.enter.prevent="retry"
+              @keydown.space.prevent="retry"
+            ><text>Retry</text></view>
           </view>
 
           <template v-if="effectiveStatus === 'pending_approval' && !oldRevision">
@@ -2474,17 +2480,24 @@ function sendSuggestion(message: string) {
               <view v-if="card.previewText || card.previewTitle" class="pa-notice-preview">
                 <text v-if="card.previewLabel" class="pa-preview-label">{{ card.previewLabel }}</text>
                 <text v-if="card.previewTitle" class="pa-notice-title">{{ card.previewTitle }}</text>
-                <text
+                <view
                   v-if="card.previewText"
                   :class="[
                     'pa-notice-text',
                     { 'pa-notice-text--clamped': card.previewLong && !isPreviewExpanded(card.previewKey) },
                   ]"
-                >{{ card.previewText }}</text>
+                >
+                  <MarkdownBody :content="card.previewText" />
+                </view>
                 <view
                   v-if="card.previewLong"
                   class="pa-expand-toggle"
+                  role="button"
+                  tabindex="0"
+                  aria-label="Toggle full notice preview"
                   @click.stop="togglePreviewExpanded(card.previewKey)"
+                  @keydown.enter.stop.prevent="togglePreviewExpanded(card.previewKey)"
+                  @keydown.space.stop.prevent="togglePreviewExpanded(card.previewKey)"
                 >
                   <text>{{ isPreviewExpanded(card.previewKey) ? 'Show less' : 'Show more' }}</text>
                 </view>
@@ -2594,7 +2607,7 @@ function sendSuggestion(message: string) {
                 <view v-if="card.inner.previewText || card.inner.previewTitle" class="pa-notice-preview pa-notice-preview--inner">
                   <text v-if="card.inner.previewLabel" class="pa-preview-label">{{ card.inner.previewLabel }}</text>
                   <text v-if="card.inner.previewTitle" class="pa-notice-title">{{ card.inner.previewTitle }}</text>
-                  <text
+                  <view
                     v-if="card.inner.previewText"
                     :class="[
                       'pa-notice-text',
@@ -2603,11 +2616,18 @@ function sendSuggestion(message: string) {
                           card.inner.previewLong && !isPreviewExpanded(card.inner.previewKey),
                       },
                     ]"
-                  >{{ card.inner.previewText }}</text>
+                  >
+                    <MarkdownBody :content="card.inner.previewText" />
+                  </view>
                   <view
                     v-if="card.inner.previewLong"
                     class="pa-expand-toggle"
+                    role="button"
+                    tabindex="0"
+                    aria-label="Toggle full notice preview"
                     @click.stop="togglePreviewExpanded(card.inner.previewKey)"
+                    @keydown.enter.stop.prevent="togglePreviewExpanded(card.inner.previewKey)"
+                    @keydown.space.stop.prevent="togglePreviewExpanded(card.inner.previewKey)"
                   >
                     <text>{{ isPreviewExpanded(card.inner.previewKey) ? 'Show less' : 'Show more' }}</text>
                   </view>
@@ -2658,7 +2678,12 @@ function sendSuggestion(message: string) {
                   v-for="(item, index) in deliveredGroups"
                   :key="`delivered-${item.group_id || item.conversation_id}-${index}`"
                   class="pa-delivered-item"
+                  role="button"
+                  tabindex="0"
+                  :aria-label="`Open ${item.name}`"
                   @click="openDeliveredGroup(item)"
+                  @keydown.enter.prevent="openDeliveredGroup(item)"
+                  @keydown.space.prevent="openDeliveredGroup(item)"
                 >
                   <view class="pa-delivered-head">
                     <text class="pa-delivered-mark">✓</text>
@@ -2694,7 +2719,12 @@ function sendSuggestion(message: string) {
               <view
                 v-if="executionResult?.activity_id"
                 class="pa-deeplink"
+                role="button"
+                tabindex="0"
+                aria-label="Open Activity"
                 @click="openActivity"
+                @keydown.enter.prevent="openActivity"
+                @keydown.space.prevent="openActivity"
               >
                 <text>Open Activity</text>
                 <up-icon name="arrow-right" size="13" color="#ffffff" />
@@ -2702,7 +2732,12 @@ function sendSuggestion(message: string) {
               <view
                 v-if="executionResult?.group_conversation_id"
                 class="pa-deeplink pa-deeplink--secondary"
+                role="button"
+                tabindex="0"
+                aria-label="Open Group"
                 @click="openGroup"
+                @keydown.enter.prevent="openGroup"
+                @keydown.space.prevent="openGroup"
               >
                 <text>Open Group</text>
               </view>
@@ -2711,8 +2746,11 @@ function sendSuggestion(message: string) {
                 class="pa-deeplink pa-deeplink--schedule"
                 data-action="view-scheduled"
                 role="button"
+                tabindex="0"
                 aria-label="View Scheduled"
                 @click="openScheduled"
+                @keydown.enter.prevent="openScheduled"
+                @keydown.space.prevent="openScheduled"
               >
                 <text>View Scheduled</text>
                 <up-icon name="arrow-right" size="13" color="#ffffff" />
@@ -2747,7 +2785,12 @@ function sendSuggestion(message: string) {
                     'pa-btn--locked': submitting || forbidden || (button.decision === 'approve' && hasMissingPowers),
                   },
                 ]"
+                role="button"
+                tabindex="0"
+                :aria-label="button.label"
                 @click="choose(button)"
+                @keydown.enter.prevent="choose(button)"
+                @keydown.space.prevent="choose(button)"
               >
                 <view v-if="submitting && button.decision === 'approve'" class="pa-btn-spinner" />
                 <text>{{ button.label }}</text>
@@ -2761,10 +2804,15 @@ function sendSuggestion(message: string) {
               v-for="suggestion in pointer.suggestions"
               :key="suggestion.label"
               class="pa-suggestion-chip"
+              role="button"
+              tabindex="0"
+              :aria-label="suggestion.label"
               @click="sendSuggestion(suggestion.message)"
+              @keydown.enter.prevent="sendSuggestion(suggestion.message)"
+              @keydown.space.prevent="sendSuggestion(suggestion.message)"
             >
               <text>{{ suggestion.label }}</text>
-              <up-icon name="arrow-right" size="12" color="#5b4bd6" />
+              <up-icon name="arrow-right" size="12" color="#C82333" />
             </view>
           </view>
         </template>
@@ -2774,373 +2822,419 @@ function sendSuggestion(message: string) {
 </template>
 
 <style scoped lang="scss">
-@import '@/styles/design-tokens.scss';
+@import '@/modules/chat/styles/chat-tokens.scss';
 
 .pa-row {
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
-  padding: 0 24rpx;
-  margin-bottom: 24rpx;
+  gap: 10px;
+  padding: 0 16px;
+  margin-bottom: 12px;
   box-sizing: border-box;
 }
 
 .pa-main {
   flex: 1;
   min-width: 0;
+  max-width: 88%;
 }
 
 .pa-head {
   display: flex;
   align-items: center;
-  gap: 10rpx;
-  margin: 0 0 8rpx 4rpx;
+  gap: 8px;
+  margin: 0 0 4px 2px;
 }
 
 .pa-name-row {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 6px;
   min-width: 0;
 }
 
 .pa-name {
-  font-size: 21rpx;
-  font-weight: 800;
-  color: #4c1d95;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
   white-space: nowrap;
 }
 
 .pa-ai {
-  padding: 2rpx 8rpx;
-  border-radius: 6rpx;
-  background: #ede9fe;
-  color: #5b4bd6;
-  font-size: 15rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
+  color: $chat-neu-fg;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .pa-time {
   margin-left: auto;
-  font-size: 18rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
   white-space: nowrap;
 }
 
 .pa-card {
-  padding: 22rpx;
-  border-radius: 24rpx;
-  background: #ffffff;
-  border: 1rpx solid #ece9f8;
-  box-shadow: 0 10rpx 26rpx rgba(76, 29, 149, 0.08);
+  padding: 14px 16px;
+  border-radius: $chat-radius-lg;
+  border-bottom-left-radius: 4px;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-shadow: $chat-elev-flat;
   box-sizing: border-box;
   overflow: hidden;
 }
 
 .pa-card--dim {
-  background: #fafafa;
-  border-color: #e4e4e7;
-  box-shadow: none;
+  background: $chat-surface;
+  border-color: $chat-border;
   opacity: 0.72;
 }
 
 .pa-card--far {
-  background: #fafafa;
-  border-color: #ececef;
-  box-shadow: none;
+  background: $chat-surface;
+  border-color: $chat-border;
 }
 
 .pa-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12rpx;
-  margin-bottom: 12rpx;
+  gap: 10px;
+  margin-bottom: 8px;
 }
 
 .pa-kicker-row {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 6px;
   min-width: 0;
 }
 
 .pa-kicker-dot {
-  width: 12rpx;
-  height: 12rpx;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: #6d5bd0;
+  background: $chat-brand-red;
   flex-shrink: 0;
 }
 
 .pa-kicker {
-  font-size: 19rpx;
-  font-weight: 800;
-  letter-spacing: 0.8rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #6d5bd0;
+  color: $chat-brand-ink;
 }
 
 .pa-status {
   display: flex;
   align-items: center;
-  gap: 6rpx;
+  gap: 4px;
   flex-shrink: 0;
-  padding: 6rpx 14rpx;
-  border-radius: 999rpx;
-  font-size: 17rpx;
-  font-weight: 800;
-  line-height: 1.2;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  border: 1px solid transparent;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .pa-status--pending {
-  background: #eef2ff;
-  color: #4338ca;
+  @include chat-pill-warning;
 }
 
 .pa-status--success {
-  background: #ecfdf3;
-  color: #067647;
+  @include chat-pill-success;
 }
 
 .pa-status--danger {
-  background: #fef2f2;
-  color: #b42318;
+  @include chat-pill-danger;
 }
 
 .pa-status--muted {
-  background: #f4f4f5;
-  color: #52525b;
+  @include chat-pill-neutral;
 }
 
 .pa-title {
   display: block;
-  font-size: 30rpx;
-  line-height: 1.32;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-heading;
+  line-height: $chat-text-heading-line;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-summary {
   display: block;
-  margin-top: 6rpx;
-  font-size: 22rpx;
-  line-height: 1.45;
-  color: #52525b;
+  margin-top: 4px;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-ink-secondary;
   word-break: break-word;
 }
 
 .pa-body {
   display: block;
-  margin-top: 10rpx;
-  font-size: 23rpx;
-  line-height: 1.5;
-  color: #3f3f46;
+  margin-top: 6px;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-clone-pill {
   display: inline-flex;
-  margin-top: 12rpx;
-  padding: 6rpx 14rpx;
-  border-radius: 999rpx;
-  background: #f5f3ff;
-  border: 1rpx solid #ddd6fe;
-  color: #5b4bd6;
-  font-size: 18rpx;
-  font-weight: 800;
+  margin-top: 8px;
+  padding: 3px 10px;
+  border-radius: $chat-radius-pill;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  color: $chat-brand-ink;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
 }
 
 .pa-placeholder {
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .pa-loading-row {
   display: flex;
   align-items: center;
-  gap: 10rpx;
-  margin-top: 10rpx;
-  font-size: 20rpx;
-  color: #71717a;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .pa-load-error {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12rpx;
-  margin-top: 12rpx;
-  padding: 12rpx 14rpx;
-  border-radius: 14rpx;
-  background: #fef2f2;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-err-bg;
+  border: 1px solid $chat-err-border;
+  box-sizing: border-box;
 }
 
 .pa-error-text {
   flex: 1;
   min-width: 0;
-  font-size: 20rpx;
-  color: #b42318;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-err-fg;
   word-break: break-word;
 }
 
 .pa-retry {
   flex-shrink: 0;
-  padding: 6rpx 14rpx;
-  border-radius: 999rpx;
-  background: #ffffff;
-  border: 1rpx solid #fecaca;
-  font-size: 18rpx;
-  font-weight: 800;
-  color: #b42318;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-pill;
+  background: $chat-surface;
+  border: 1px solid $chat-err-border;
+  font-size: $chat-text-label;
+  font-weight: 600;
+  color: $chat-err-fg;
+  box-sizing: border-box;
+  @include chat-focus-ring;
+}
+
+.pa-permission-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-err-bg;
+  border: 1px solid $chat-err-border;
+  border-left: 3px solid $chat-err-fg;
+  box-sizing: border-box;
+}
+
+.pa-permission-banner-title {
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 700;
+  color: $chat-err-fg;
+}
+
+.pa-permission-banner-text {
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-err-fg;
+  word-break: break-word;
 }
 
 .pa-diff {
-  margin-top: 16rpx;
-  padding: 16rpx 18rpx;
-  border-radius: 18rpx;
-  background: #faf5ff;
-  border: 1rpx solid #ddd6fe;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
+  box-sizing: border-box;
 }
 
 .pa-diff-title {
   display: block;
-  margin-bottom: 8rpx;
-  font-size: 20rpx;
-  font-weight: 800;
-  color: #5b4bd6;
+  margin-bottom: 4px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 700;
+  color: $chat-brand-ink;
 }
 
 .pa-bullet-row {
   display: flex;
   align-items: flex-start;
-  gap: 8rpx;
-  margin-top: 4rpx;
+  gap: 6px;
+  margin-top: 2px;
 }
 
 .pa-bullet {
   flex-shrink: 0;
-  font-size: 20rpx;
-  line-height: 1.5;
-  color: #6d5bd0;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  color: $chat-brand-ink;
 }
 
 .pa-bullet--amber {
-  color: #b54708;
+  color: $chat-warn-fg;
 }
 
 .pa-bullet-text {
   flex: 1;
   min-width: 0;
-  font-size: 21rpx;
-  line-height: 1.48;
-  color: #3f3f46;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
   word-break: break-word;
 }
 
 .pa-detail-block {
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
-  margin-top: 16rpx;
-  padding-top: 16rpx;
-  border-top: 1rpx solid #f4f4f5;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid $chat-divider;
 }
 
 .pa-field-row {
   display: flex;
   align-items: flex-start;
-  gap: 12rpx;
-  padding: 8rpx 10rpx;
-  border-radius: 12rpx;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: $chat-radius-sm;
 }
 
 .pa-field-row--override,
 .pa-session-row.pa-field-row--override {
-  background: #fffbeb;
-  box-shadow: inset 3rpx 0 0 #f59e0b;
+  background: $chat-warn-bg;
+  box-shadow: inset 3px 0 0 $chat-warn-fg;
 }
 
 .pa-field-label {
   flex-shrink: 0;
-  width: 190rpx;
-  font-size: 19rpx;
-  font-weight: 700;
-  color: #71717a;
-  line-height: 1.5;
+  width: 112px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .pa-field-value {
   flex: 1;
   min-width: 0;
-  font-size: 21rpx;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
   font-weight: 600;
-  line-height: 1.5;
-  color: #27272a;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-badge-block {
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
-  padding: 8rpx 10rpx;
+  gap: 6px;
+  padding: 6px 8px;
 }
 
 .pa-badge-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .pa-badge {
-  padding: 5rpx 12rpx;
-  border-radius: 999rpx;
-  background: #f4f4f5;
-  border: 1rpx solid #e4e4e7;
-  font-size: 18rpx;
-  font-weight: 700;
-  color: #3f3f46;
+  padding: 3px 10px;
+  border-radius: $chat-radius-pill;
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-neu-fg;
 }
 
 .pa-badge--override {
-  background: #fffbeb;
-  border-color: #fcd34d;
-  color: #92400e;
+  @include chat-pill-warning;
 }
 
 .pa-inline-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .pa-feature-badge {
-  padding: 5rpx 12rpx;
-  border-radius: 8rpx;
-  background: #ecfdf3;
-  border: 1rpx solid #bbf7d0;
-  font-size: 17rpx;
-  font-weight: 800;
-  color: #067647;
+  padding: 3px 10px;
+  border-radius: $chat-radius-pill;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  @include chat-pill-success;
 }
 
 .pa-feature-badge--soft {
-  background: #f5f3ff;
-  border-color: #ddd6fe;
-  color: #5b4bd6;
+  @include chat-pill-neutral;
 }
 
 .pa-section-title {
   display: block;
-  font-size: 19rpx;
-  font-weight: 800;
-  letter-spacing: 0.6rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #71717a;
+  color: $chat-muted;
 }
 
 .pa-question-block,
@@ -3148,31 +3242,31 @@ function sendSuggestion(message: string) {
 .pa-volunteer-block {
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
-  margin-top: 6rpx;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .pa-question-row {
-  padding: 12rpx 14rpx;
-  border-radius: 14rpx;
-  background: #fafafa;
-  border: 1rpx solid #f0f0f2;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
 }
 
 .pa-question-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10rpx;
+  gap: 8px;
 }
 
 .pa-question-label {
   flex: 1;
   min-width: 0;
-  font-size: 21rpx;
-  font-weight: 700;
-  line-height: 1.4;
-  color: #27272a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink;
   word-break: break-word;
 }
 
@@ -3180,300 +3274,306 @@ function sendSuggestion(message: string) {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4rpx;
+  gap: 2px;
   flex-shrink: 0;
-  font-size: 17rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .pa-required {
-  padding: 2rpx 8rpx;
-  border-radius: 6rpx;
-  background: #fef3c7;
-  color: #92400e;
-  font-size: 15rpx;
-  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  @include chat-pill-warning;
 }
 
 .pa-option-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6rpx;
-  margin-top: 8rpx;
+  gap: 4px;
+  margin-top: 6px;
 }
 
 .pa-option-chip {
-  padding: 3rpx 10rpx;
-  border-radius: 999rpx;
-  background: #ffffff;
-  border: 1rpx solid #e4e4e7;
-  font-size: 17rpx;
-  color: #52525b;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
 }
 
 .pa-session-row {
   display: flex;
   align-items: flex-start;
-  gap: 12rpx;
-  padding: 10rpx;
-  border-radius: 14rpx;
-  background: #fafafa;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
 }
 
 .pa-session-index {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 38rpx;
-  height: 38rpx;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
-  border-radius: 50%;
-  background: #ede9fe;
-  color: #5b4bd6;
-  font-size: 18rpx;
-  font-weight: 800;
+  border-radius: $chat-radius-pill;
+  background: $chat-blush;
+  color: $chat-brand-ink;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
 }
 
 .pa-session-copy {
   display: flex;
   flex-direction: column;
-  gap: 3rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .pa-session-date {
-  font-size: 21rpx;
-  font-weight: 800;
-  color: #27272a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .pa-session-meta {
-  font-size: 19rpx;
-  line-height: 1.45;
-  color: #52525b;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
   word-break: break-word;
 }
 
 .pa-window-card {
-  padding: 14rpx 16rpx;
-  border-radius: 16rpx;
-  background: #f8fafc;
-  border: 1rpx solid #e2e8f0;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
 }
 
 .pa-window-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10rpx;
+  gap: 8px;
 }
 
 .pa-mode-badge {
-  padding: 5rpx 12rpx;
-  border-radius: 8rpx;
-  font-size: 17rpx;
-  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
 }
 
-.pa-mode-badge--volunteer {
-  background: #eef2ff;
-  color: #4338ca;
-}
-
-.pa-mode-badge--static {
-  background: #f4f4f5;
-  color: #3f3f46;
-}
-
+.pa-mode-badge--volunteer,
+.pa-mode-badge--static,
 .pa-mode-badge--other {
-  background: #f4f4f5;
-  color: #3f3f46;
+  @include chat-pill-neutral;
 }
 
 .pa-window-time {
-  font-size: 21rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink;
   text-align: right;
 }
 
 .pa-window-context {
   display: block;
-  margin-top: 6rpx;
-  font-size: 19rpx;
-  color: #52525b;
+  margin-top: 4px;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
 }
 
 .pa-volunteer-row {
   display: flex;
   align-items: flex-start;
-  gap: 10rpx;
-  padding: 10rpx 12rpx;
-  border-radius: 12rpx;
-  background: #ffffff;
-  border: 1rpx solid #efeff1;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-sm;
+  background: $chat-surface;
+  border: 1px solid $chat-divider;
 }
 
 .pa-volunteer-dot {
-  width: 10rpx;
-  height: 10rpx;
-  margin-top: 10rpx;
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
   border-radius: 50%;
-  background: #6d5bd0;
+  background: $chat-brand-red;
   flex-shrink: 0;
 }
 
 .pa-volunteer-text {
   flex: 1;
   min-width: 0;
-  font-size: 21rpx;
-  font-weight: 700;
-  line-height: 1.45;
-  color: #27272a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-action-block {
   display: flex;
   flex-direction: column;
-  gap: 6rpx;
-  margin-top: 14rpx;
-  padding-top: 14rpx;
-  border-top: 1rpx solid #f4f4f5;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid $chat-divider;
 }
 
 .pa-action-title {
-  font-size: 21rpx;
-  font-weight: 800;
-  color: #27272a;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  color: $chat-ink;
+}
+
+.pa-action-title--inner {
+  margin-top: 2px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  color: $chat-brand-ink;
 }
 
 .pa-callout {
-  margin-top: 16rpx;
-  padding: 14rpx 16rpx;
-  border-radius: 16rpx;
-  background: #fffbeb;
-  border: 1rpx solid #fde68a;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-warn-bg;
+  border: 1px solid $chat-warn-border;
+  box-sizing: border-box;
 }
 
 .pa-callout-title {
   display: block;
-  margin-bottom: 4rpx;
-  font-size: 19rpx;
-  font-weight: 800;
-  color: #92400e;
+  margin-bottom: 4px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 700;
+  color: $chat-warn-fg;
 }
 
 .pa-callout-title--warn {
-  margin-top: 10rpx;
+  margin-top: 8px;
 }
 
 .pa-state-note {
   display: flex;
   align-items: flex-start;
-  gap: 10rpx;
-  margin-top: 14rpx;
-  padding: 14rpx 16rpx;
-  border-radius: 16rpx;
-  background: #fafafa;
-  border: 1rpx solid #efeff1;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
+  box-shadow: inset 3px 0 0 $chat-border;
+  box-sizing: border-box;
 }
 
 .pa-state-note--danger {
-  background: #fef2f2;
-  border-color: #fecaca;
+  background: $chat-surface;
+  border-color: $chat-err-border;
+  box-shadow: inset 3px 0 0 $chat-err-fg;
 }
 
 .pa-state-text {
   flex: 1;
-  font-size: 21rpx;
-  line-height: 1.48;
-  color: #52525b;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
   word-break: break-word;
 }
 
 .pa-state-note--danger .pa-state-text {
-  color: #b42318;
+  color: $chat-err-fg;
   font-weight: 600;
 }
 
 .pa-executed {
-  margin-top: 14rpx;
+  margin-top: 10px;
   display: flex;
   flex-direction: column;
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .pa-executed-summary {
-  font-size: 22rpx;
-  line-height: 1.48;
-  font-weight: 600;
-  color: #3f3f46;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 500;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-deeplink-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 10rpx;
+  gap: 8px;
 }
 
 .pa-deeplink {
   display: inline-flex;
   align-items: center;
-  gap: 6rpx;
-  padding: 12rpx 20rpx;
-  border-radius: 999rpx;
-  background: linear-gradient(135deg, #5b4bd6 0%, #7c6cf0 100%);
-  color: #ffffff;
-  font-size: 20rpx;
-  font-weight: 800;
-  box-shadow: 0 8rpx 18rpx rgba(91, 75, 214, 0.24);
+  justify-content: center;
+  gap: 4px;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: $chat-radius-md;
+  background: $chat-gradient-cta;
+  border: none;
+  color: #FFFFFF;
+  font-size: $chat-text-body;
+  line-height: 1;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .pa-deeplink--secondary {
-  background: #ffffff;
-  color: #5b4bd6;
-  border: 1rpx solid #ddd6fe;
+  background: $chat-surface;
+  color: $chat-ink;
+  border: 1px solid $chat-border;
+  text-shadow: none;
   box-shadow: none;
-}
-
-.pa-permission-banner {
-  display: flex;
-  flex-direction: column;
-  gap: 4rpx;
-  margin-top: 12rpx;
-  padding: 14rpx 16rpx;
-  border-radius: 16rpx;
-  background: #fff7ed;
-  border: 1rpx solid #fdba74;
-  box-sizing: border-box;
-}
-
-.pa-permission-banner-title {
-  font-size: 21rpx;
-  font-weight: 800;
-  color: #b42318;
-}
-
-.pa-permission-banner-text {
-  font-size: 20rpx;
   font-weight: 600;
-  line-height: 1.45;
-  color: #9a3412;
-  word-break: break-word;
+}
+
+.pa-deeplink--schedule {
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
 }
 
 .pa-inline-error {
-  margin-top: 12rpx;
-  padding: 12rpx 14rpx;
-  border-radius: 14rpx;
-  background: #fef2f2;
-  border: 1rpx solid #fecaca;
-  font-size: 20rpx;
-  font-weight: 600;
-  line-height: 1.45;
-  color: #b42318;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-err-bg;
+  border: 1px solid $chat-err-border;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-err-fg;
   word-break: break-word;
   box-sizing: border-box;
 }
@@ -3481,46 +3581,56 @@ function sendSuggestion(message: string) {
 .pa-button-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 10rpx;
-  margin-top: 18rpx;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .pa-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8rpx;
-  min-height: 76rpx;
-  padding: 0 24rpx;
-  border-radius: 20rpx;
-  font-size: 22rpx;
-  font-weight: 800;
+  gap: 6px;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: $chat-radius-md;
+  border: 1px solid transparent;
+  font-family: $chat-font;
+  font-size: $chat-text-body;
+  line-height: 1;
+  font-weight: 700;
   box-sizing: border-box;
   flex: 1 1 auto;
   text-align: center;
+  @include chat-focus-ring;
 }
 
 .pa-btn--primary {
-  background: linear-gradient(135deg, #5b4bd6 0%, #7c6cf0 100%);
-  color: #ffffff;
-  box-shadow: 0 10rpx 20rpx rgba(91, 75, 214, 0.24);
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
 }
 
 .pa-btn--secondary {
-  background: #ffffff;
-  color: #4c1d95;
-  border: 1rpx solid #d8d2f5;
+  background: $chat-surface;
+  color: $chat-ink;
+  border-color: $chat-border;
+  font-weight: 600;
+  box-shadow: none;
 }
 
 .pa-btn--ghost {
   flex: 0 0 auto;
-  background: #f4f4f5;
-  color: #52525b;
-  padding: 0 22rpx;
+  padding: 0 14px;
+  background: $chat-err-bg;
+  color: $chat-err-fg;
+  border-color: $chat-err-border;
+  font-weight: 600;
+  box-shadow: none;
 }
 
 .pa-btn--emphasis {
-  outline: 2rpx solid rgba(91, 75, 214, 0.18);
+  font-weight: 700;
 }
 
 .pa-btn--locked {
@@ -3528,96 +3638,115 @@ function sendSuggestion(message: string) {
 }
 
 .pa-btn-spinner {
-  width: 22rpx;
-  height: 22rpx;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  border: 3rpx solid rgba(255, 255, 255, 0.45);
-  border-top-color: #ffffff;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  border-top-color: #FFFFFF;
   animation: pa-spin 0.8s linear infinite;
 }
 
 .pa-lock-note {
   display: block;
-  min-height: 22rpx;
-  margin-top: 8rpx;
-  font-size: 18rpx;
-  color: #71717a;
+  min-height: 16px;
+  margin-top: 6px;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .pa-suggestion-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
-  margin-top: 14rpx;
+  gap: 0 6px;
+  margin-top: 10px;
 }
 
 .pa-suggestion-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6rpx;
-  padding: 8rpx 14rpx;
-  border-radius: 999rpx;
-  background: #f5f3ff;
-  border: 1rpx solid #e4ddff;
-  font-size: 19rpx;
-  font-weight: 700;
-  color: #5b4bd6;
+  @include chat-chip-hit(34px);
+  gap: 4px;
+  max-width: 100%;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
+  word-break: break-word;
+
+  &::before {
+    background: $chat-blush;
+    border-color: $chat-blush-border;
+  }
+}
+
+.pa-suggestion-chip:active {
+  &::before {
+    background: $chat-blush-subtle;
+  }
 }
 
 .pa-request-banner {
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
-  margin-top: 12rpx;
-  padding: 12rpx;
-  border-radius: 16rpx;
-  background: #f5f3ff;
-  border: 1rpx solid #e4ddff;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
   box-sizing: border-box;
 }
 
 .pa-request-pill {
   align-self: flex-start;
   max-width: 100%;
-  padding: 6rpx 14rpx;
-  border-radius: 999rpx;
-  background: #5b4bd6;
-  font-size: 18rpx;
-  font-weight: 800;
-  color: #ffffff;
+  padding: 2px 10px;
+  border-radius: $chat-radius-pill;
+  background: $chat-blush;
+  border: 1px solid $chat-blush-border;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
   box-sizing: border-box;
   word-break: break-word;
-}
-
-.pa-request-pill text {
-  color: #ffffff;
 }
 
 .pa-request-reason-box {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
-  padding-left: 12rpx;
-  border-left: 4rpx solid #a78bfa;
+  gap: 2px;
+  padding-left: 10px;
+  border-left: 3px solid $chat-blush-border;
 }
 
 .pa-request-reason-label {
-  font-size: 17rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #6d5bd0;
+  color: $chat-muted;
 }
 
 .pa-request-reason-text {
-  font-size: 21rpx;
-  line-height: 1.45;
-  color: #3f3f46;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink;
   word-break: break-word;
 }
 
+.pa-request-reason-inline {
+  padding: 8px 10px;
+  border-radius: $chat-radius-sm;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
+  box-sizing: border-box;
+}
+
 .pa-v3-card {
-  gap: 10rpx;
+  gap: 8px;
 }
 
 .pa-v3-head-badges,
@@ -3625,444 +3754,460 @@ function sendSuggestion(message: string) {
 .pa-inline-badges.pa-v3-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .pa-v3-pill {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  padding: 5rpx 12rpx;
-  border-radius: 999rpx;
-  background: #f4f4f5;
-  border: 1rpx solid #e4e4e7;
-  font-size: 18rpx;
-  font-weight: 800;
-  color: #3f3f46;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-neu-fg;
   box-sizing: border-box;
   word-break: break-word;
 }
 
 .pa-v3-pill--green {
-  background: #ecfdf3;
-  border-color: #bbf7d0;
-  color: #067647;
+  @include chat-pill-success;
 }
 
 .pa-v3-pill--amber {
-  background: #fffbeb;
-  border-color: #fcd34d;
-  color: #92400e;
+  @include chat-pill-warning;
 }
 
 .pa-v3-pill--red {
-  background: #fef2f2;
-  border-color: #fecaca;
-  color: #b42318;
+  @include chat-pill-danger;
 }
 
-.pa-v3-pill--blue {
-  background: #eff6ff;
-  border-color: #bfdbfe;
-  color: #1d4ed8;
-}
-
+.pa-v3-pill--blue,
 .pa-v3-pill--purple {
-  background: #f5f3ff;
-  border-color: #ddd6fe;
-  color: #5b4bd6;
+  background: $chat-blush;
+  border-color: $chat-blush-border;
+  color: $chat-brand-ink;
 }
 
 .pa-student-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8rpx;
-  padding: 10rpx 12rpx;
-  border-radius: 14rpx;
-  background: #fafafa;
-  border: 1rpx solid #f0f0f2;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
   box-sizing: border-box;
 }
 
 .pa-student-dot {
-  width: 10rpx;
-  height: 10rpx;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: #5b4bd6;
+  background: $chat-brand-red;
   flex-shrink: 0;
 }
 
 .pa-student-text {
   flex: 1;
   min-width: 0;
-  font-size: 21rpx;
-  font-weight: 700;
-  line-height: 1.45;
-  color: #27272a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-group-block {
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .pa-group-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .pa-group-chip {
   max-width: 100%;
-  padding: 5rpx 12rpx;
-  border-radius: 10rpx;
-  background: #eff6ff;
-  border: 1rpx solid #bfdbfe;
-  font-size: 18rpx;
-  font-weight: 700;
-  color: #1d4ed8;
+  padding: 2px 8px;
+  border-radius: $chat-radius-sm;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
   box-sizing: border-box;
   word-break: break-word;
 }
 
 .pa-group-summary {
-  font-size: 19rpx;
-  font-weight: 700;
-  color: #52525b;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
 }
 
 .pa-quote-box {
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
-  padding: 10rpx 14rpx;
-  border-left: 4rpx solid #a78bfa;
-  border-radius: 10rpx;
-  background: #faf5ff;
+  gap: 2px;
+  padding: 8px 10px;
+  border-left: 3px solid $chat-blush-border;
+  border-radius: $chat-radius-sm;
+  background: $chat-soft;
   box-sizing: border-box;
 }
 
 .pa-quote-label {
-  font-size: 17rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #6d5bd0;
+  color: $chat-muted;
 }
 
 .pa-quote-text {
-  font-size: 21rpx;
-  line-height: 1.45;
-  color: #3f3f46;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-notice-preview {
   display: flex;
   flex-direction: column;
-  gap: 6rpx;
-  padding: 12rpx 14rpx;
-  border-radius: 14rpx;
-  background: #f8fafc;
-  border: 1rpx solid #e2e8f0;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
   box-sizing: border-box;
 }
 
 .pa-notice-preview--inner {
-  background: #ffffff;
+  background: $chat-surface;
 }
 
 .pa-preview-label {
-  font-size: 17rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #64748b;
+  color: $chat-muted;
 }
 
 .pa-notice-title {
-  font-size: 22rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-notice-text {
-  font-size: 21rpx;
-  line-height: 1.5;
-  color: #3f3f46;
-  white-space: pre-wrap;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-notice-text--clamped {
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
+  max-height: 88px;
   overflow: hidden;
 }
 
 .pa-expand-toggle {
+  display: inline-flex;
+  align-items: center;
   align-self: flex-start;
-  padding: 4rpx 0;
-  font-size: 19rpx;
-  font-weight: 800;
-  color: #5b4bd6;
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .pa-power-block {
   display: flex;
   flex-direction: column;
-  gap: 6rpx;
-  padding: 10rpx 12rpx;
-  border-radius: 14rpx;
-  background: #fafafa;
-  border: 1rpx solid #f0f0f2;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
   box-sizing: border-box;
 }
 
 .pa-power-block--added {
-  background: #f6fef9;
-  border-color: #bbf7d0;
+  background: $chat-surface;
+  border-color: $chat-ok-border;
+  box-shadow: inset 3px 0 0 $chat-ok-fg;
 }
 
 .pa-power-block--removed {
-  background: #fff7f7;
-  border-color: #fecaca;
+  background: $chat-surface;
+  border-color: $chat-err-border;
+  box-shadow: inset 3px 0 0 $chat-err-fg;
 }
 
 .pa-power-caption {
-  font-size: 17rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #71717a;
+  color: $chat-muted;
 }
 
 .pa-power-caption--added {
-  color: #067647;
+  color: $chat-ok-fg;
 }
 
 .pa-power-caption--removed {
-  color: #b42318;
+  color: $chat-err-fg;
 }
 
 .pa-power-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6rpx;
+  gap: 4px;
 }
 
 .pa-power-chip {
   max-width: 100%;
-  padding: 4rpx 10rpx;
-  border-radius: 999rpx;
-  background: #ffffff;
-  border: 1rpx solid #e4e4e7;
-  font-size: 17rpx;
-  font-weight: 700;
-  color: #3f3f46;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
   box-sizing: border-box;
   word-break: break-word;
 }
 
 .pa-power-chip--added {
-  background: #ecfdf3;
-  border-color: #86efac;
-  color: #067647;
+  @include chat-pill-success;
 }
 
 .pa-power-chip--removed {
-  background: #fef2f2;
-  border-color: #fca5a5;
-  color: #b42318;
+  @include chat-pill-danger;
   text-decoration: line-through;
 }
 
 .pa-expiry {
-  font-size: 18rpx;
-  font-weight: 600;
-  color: #52525b;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .pa-v3-note {
-  font-size: 20rpx;
-  font-weight: 600;
-  line-height: 1.45;
-  color: #52525b;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
 }
 
 .pa-v3-warning {
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
-  padding: 12rpx 14rpx;
-  border-radius: 14rpx;
-  background: #fffbeb;
-  border: 1rpx solid #fde68a;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-warn-bg;
+  border: 1px solid $chat-warn-border;
   box-sizing: border-box;
 }
 
 .pa-v3-warning--red {
-  background: #fef2f2;
-  border-color: #fecaca;
+  background: $chat-err-bg;
+  border-color: $chat-err-border;
 }
 
 .pa-v3-warning-title {
-  font-size: 18rpx;
-  font-weight: 800;
-  color: #92400e;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 700;
+  color: $chat-warn-fg;
 }
 
 .pa-v3-warning--red .pa-v3-warning-title {
-  color: #b42318;
+  color: $chat-err-fg;
 }
 
 .pa-v3-warning-text {
-  font-size: 20rpx;
-  font-weight: 600;
-  line-height: 1.45;
-  color: #78350f;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-warn-fg;
   word-break: break-word;
 }
 
 .pa-v3-warning--red .pa-v3-warning-text {
-  color: #991b1b;
+  color: $chat-err-fg;
 }
 
 .pa-inner-request {
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
-  padding: 12rpx 14rpx;
-  border-radius: 14rpx;
-  background: #fafafa;
-  border: 1rpx solid #f0f0f2;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
   box-sizing: border-box;
 }
 
 .pa-inner-title {
-  font-size: 21rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-inner-line {
-  font-size: 20rpx;
-  line-height: 1.45;
-  color: #52525b;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
   word-break: break-word;
 }
 
-.pa-request-reason-inline {
-  padding: 10rpx 12rpx;
-  border-radius: 12rpx;
-  background: #faf5ff;
-  border: 1rpx solid #ede9fe;
+.pa-inner-schedule-badge {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  background: $chat-blush;
+  border: 1px solid $chat-blush-border;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
   box-sizing: border-box;
+  word-break: break-word;
 }
 
 .pa-delivery-block {
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .pa-delivery-list,
 .pa-failed-list {
   display: flex;
   flex-direction: column;
-  gap: 6rpx;
+  gap: 4px;
 }
 
 .pa-delivered-item {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8rpx;
-  padding: 10rpx 12rpx;
-  border-radius: 12rpx;
-  background: #ecfdf3;
-  border: 1rpx solid #bbf7d0;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  border-left: 3px solid $chat-ok-fg;
   box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .pa-delivered-head {
   display: flex;
   align-items: center;
-  gap: 6rpx;
+  gap: 4px;
   min-width: 0;
 }
 
 .pa-delivered-mark {
-  font-size: 19rpx;
-  font-weight: 800;
-  color: #067647;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 700;
+  color: $chat-ok-fg;
 }
 
 .pa-delivered-name {
-  font-size: 20rpx;
-  font-weight: 800;
-  color: #067647;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-delivery-tag {
-  font-size: 17rpx;
-  font-weight: 700;
-  color: #3f3f46;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
 }
 
 .pa-delivery-tag--saved {
-  color: #067647;
+  color: $chat-ok-fg;
 }
 
 .pa-delivery-tag--warn {
-  color: #b54708;
+  color: $chat-warn-fg;
 }
 
 .pa-failed-item {
-  padding: 10rpx 12rpx;
-  border-radius: 12rpx;
-  background: #fef2f2;
-  border: 1rpx solid #fecaca;
+  padding: 6px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  border: 1px solid $chat-err-border;
+  border-left: 3px solid $chat-err-fg;
   box-sizing: border-box;
 }
 
 .pa-failed-text {
-  font-size: 20rpx;
-  font-weight: 700;
-  line-height: 1.45;
-  color: #b42318;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-err-fg;
   word-break: break-word;
 }
 
 .pa-handed-off {
   align-self: flex-start;
   max-width: 100%;
-  padding: 8rpx 14rpx;
-  border-radius: 999rpx;
-  background: #eff6ff;
-  border: 1rpx solid #bfdbfe;
-  font-size: 19rpx;
-  font-weight: 800;
-  color: #1d4ed8;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
   box-sizing: border-box;
   word-break: break-word;
+  @include chat-pill-neutral;
 }
 
 .pa-schedule-banner {
   display: flex;
   flex-direction: column;
-  gap: 6rpx;
-  padding: 12rpx 14rpx;
-  border-radius: 16rpx;
-  background: #f5f3ff;
-  border: 1rpx solid #ddd6fe;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
   box-sizing: border-box;
 }
 
@@ -4070,23 +4215,23 @@ function sendSuggestion(message: string) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8rpx;
+  gap: 6px;
   min-width: 0;
 }
 
 .pa-schedule-banner-text {
-  font-size: 20rpx;
-  font-weight: 800;
-  line-height: 1.4;
-  color: #4c1d95;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .pa-schedule-chain-text {
-  font-size: 20rpx;
-  font-weight: 700;
-  line-height: 1.4;
-  color: #5b4bd6;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
   word-break: break-word;
 }
 
@@ -4094,85 +4239,61 @@ function sendSuggestion(message: string) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8rpx;
-  padding: 10rpx 12rpx;
-  border-radius: 14rpx;
-  background: #f8fafc;
-  border: 1rpx solid #e2e8f0;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
   box-sizing: border-box;
 }
 
 .pa-schedule-diff-old {
-  font-size: 20rpx;
-  font-weight: 600;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
   text-decoration: line-through;
   word-break: break-word;
 }
 
 .pa-schedule-diff-arrow {
-  font-size: 20rpx;
-  font-weight: 800;
-  color: #5b4bd6;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 700;
+  color: $chat-brand-ink;
 }
 
 .pa-schedule-diff-new {
-  font-size: 20rpx;
-  font-weight: 800;
-  color: #1d4ed8;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink;
   word-break: break-word;
-}
-
-.pa-action-title--inner {
-  margin-top: 4rpx;
-  font-size: 20rpx;
-  color: #5b4bd6;
 }
 
 .pa-inner-action-preview {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 2px;
 }
 
 .pa-group-chip--new {
-  background: #ecfdf3;
-  border-color: #86efac;
-  color: #067647;
-}
-
-.pa-inner-schedule-badge {
-  align-self: flex-start;
-  max-width: 100%;
-  padding: 4rpx 12rpx;
-  border-radius: 999rpx;
-  background: #f5f3ff;
-  border: 1rpx solid #ddd6fe;
-  font-size: 18rpx;
-  font-weight: 800;
-  color: #5b4bd6;
-  box-sizing: border-box;
-  word-break: break-word;
-}
-
-.pa-deeplink--schedule {
-  background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
-  box-shadow: 0 8rpx 18rpx rgba(13, 148, 136, 0.24);
+  @include chat-pill-success;
 }
 
 .pa-mini-spinner {
-  width: 20rpx;
-  height: 20rpx;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  border: 3rpx solid rgba(67, 56, 202, 0.25);
-  border-top-color: #4338ca;
+  border: 2px solid $chat-blush-border;
+  border-top-color: $chat-brand-red;
   animation: pa-spin 0.8s linear infinite;
   flex-shrink: 0;
 }
 
 .pa-mini-spinner--dark {
-  border-color: #d4d4d8;
-  border-top-color: #5b4bd6;
+  border-color: $chat-border;
+  border-top-color: $chat-brand-red;
 }
 
 @keyframes pa-spin {

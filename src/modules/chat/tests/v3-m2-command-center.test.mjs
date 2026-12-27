@@ -609,7 +609,8 @@ test('group escalation, conflict and knowledge action cards render hydrated labe
     assert.match(conflictHtml, /Resolve group conflict/);
     assert.match(conflictHtml, /Robotics Group/);
     assert.match(conflictHtml, /Chandra said Sports Hall; the activity page says Innovation Hall B201\./);
-    assert.match(conflictHtml, /Choose item #201/);
+    assert.match(conflictHtml, /Keep the selected leader answer/);
+    assert.doesNotMatch(conflictHtml, /Choose item #201/);
     assert.match(conflictHtml, /The official venue for the Robotics session is Innovation Hall B201/);
     assert.match(conflictHtml, /Post clarification to group/);
 
@@ -1064,9 +1065,9 @@ test('member_request cards and self drafts coexist per proposalId without markin
     const supersededSelf = stripTags(
         await renderCard(revisedSelf, { ...selfPointer, revision: 1 }),
     );
-    assert.match(supersededSelf, /Superseded by rev 2/);
+    assert.match(supersededSelf, /Superseded by revision 2/);
     const unrelatedMember = stripTags(await renderCard(memberPending));
-    assert.doesNotMatch(unrelatedMember, /Superseded by rev/);
+    assert.doesNotMatch(unrelatedMember, /Superseded by revision/);
 });
 
 test('all 15 V3-M2 fixtures are seeded with execute-only variants and pure fixture builders stay deterministic', () => {
