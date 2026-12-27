@@ -1,7 +1,14 @@
 import type {
+    PatchScheduledActionRequest,
     ProposalDecisionRequest,
     ProposalDetailResponse,
     ProposalVariant,
+    ResumeScheduledActionRequest,
+    ScheduleTriggerWire,
+    ScheduledActionEditRevRequest,
+    ScheduledActionResponse,
+    ScheduledActionsListQuery,
+    ScheduledActionsListResponse,
 } from '../../models/chat.models';
 import { normalizeProposalDetail } from '../../models/chat.models';
 import type {
@@ -92,6 +99,14 @@ import {
     buildV3M2EscalationsReport,
     buildV3M2ExecutionResult,
 } from './v3-m2-fixtures';
+import {
+    buildChainedLaunchScheduleProposal,
+    buildScheduledAlertReply,
+} from './v3-s1-fixtures';
+import {
+    formatShanghaiScheduleLabel,
+    isValidScheduledRunAt,
+} from '../../utils/scheduled-actions';
 import {
     CHAT_DATA_STORAGE_KEY,
     CHAT_ROLE_META,
@@ -195,6 +210,76 @@ function buildPersonalExecutionResult(
     const actionType = typeof firstAction.type === 'string' ? firstAction.type : '';
     const v3Result = buildV3M2ExecutionResult(proposal, variant);
     if (v3Result) return v3Result;
+    if (actionType === 'schedule_action') {
+        const count = proposal.actions.filter(
+            (action) => action && action.type === 'schedule_action',
+        ).length;
+        const ids = Array.from(
+            { length: count },
+            (_, index) => `sa-${proposal.proposal_id}-${index + 1}`,
+        );
+        return {
+            summary:
+                count === 1
+                    ? 'Scheduled 1 action. Review it in Scheduled.'
+                    : `Scheduled ${count} actions. Review them in Scheduled.`,
+            activity_id: null,
+            activity_status: null,
+            created_session_ids: [],
+            created_window_ids: [],
+            assigned_volunteer_student_ids: [],
+            group_conversation_id: null,
+            scheduled_action_ids: ids,
+        };
+    }
+    if (actionType === 'reschedule_scheduled_action') {
+        const id =
+            typeof firstAction.scheduled_action_id === 'string'
+                ? firstAction.scheduled_action_id
+                : '';
+        return {
+            summary: 'Rescheduled the action.',
+            activity_id: null,
+            activity_status: null,
+            created_session_ids: [],
+            created_window_ids: [],
+            assigned_volunteer_student_ids: [],
+            group_conversation_id: null,
+            scheduled_action_ids: id ? [id] : [],
+        };
+    }
+    if (actionType === 'cancel_scheduled_action') {
+        const id =
+            typeof firstAction.scheduled_action_id === 'string'
+                ? firstAction.scheduled_action_id
+                : '';
+        return {
+            summary: 'Cancelled the scheduled action.',
+            activity_id: null,
+            activity_status: null,
+            created_session_ids: [],
+            created_window_ids: [],
+            assigned_volunteer_student_ids: [],
+            group_conversation_id: null,
+            cancelled_scheduled_action_ids: id ? [id] : [],
+        };
+    }
+    if (actionType === 'resume_scheduled_action') {
+        const id =
+            typeof firstAction.scheduled_action_id === 'string'
+                ? firstAction.scheduled_action_id
+                : '';
+        return {
+            summary: 'Resumed the scheduled action.',
+            activity_id: null,
+            activity_status: null,
+            created_session_ids: [],
+            created_window_ids: [],
+            assigned_volunteer_student_ids: [],
+            group_conversation_id: null,
+            resumed_scheduled_action_ids: id ? [id] : [],
+        };
+    }
     if (actionType === 'create_activity_bundle') {
         const title =
             typeof firstAction.title === 'string' && firstAction.title.trim()
@@ -329,6 +414,7 @@ export class MockChatRepository implements ChatRepository {
                         ...parsed,
                         pendingChoices: parsed.pendingChoices ?? {},
                         proposals: parsed.proposals ?? fallback.proposals,
+                        scheduledActions: parsed.scheduledActions ?? fallback.scheduledActions,
                         personalAssistant: parsed.personalAssistant ?? fallback.personalAssistant,
                     };
                 }
@@ -1885,6 +1971,603 @@ export class MockChatRepository implements ChatRepository {
         };
     }
 
+    private requireScheduledAction(scheduledActionId: string): ScheduledActionResponse {
+        const item = this.state.scheduledActions[scheduledActionId];
+        if (!item) {
+            throw personalAssistantError(
+                404,
+                'scheduled_action_not_found',
+                'Scheduled action not found.',
+            );
+        }
+        return item;
+    }
+
+    private assertScheduledEditRev(item: ScheduledActionResponse, expectedEditRev: number): void {
+        if (!Number.isSafeInteger(expectedEditRev) || expectedEditRev !== item.edit_rev) {
+            throw personalAssistantError(
+                409,
+                'stale_scheduled_action',
+                'This scheduled action changed elsewhere. Refresh and try again.',
+                { current_scheduled_action: clone(item) },
+            );
+        }
+    }
+
+    private pushScheduledEvent(
+        item: ScheduledActionResponse,
+        eventType: NonNullable<ScheduledActionResponse['events']>[number]['event_type'],
+        fromStatus: ScheduledActionResponse['status'] | null,
+        toStatus: ScheduledActionResponse['status'],
+        detail: Record<string, unknown> = {},
+    ): void {
+        if (!Array.isArray(item.events)) item.events = [];
+        item.events.push({
+            id: `sae-${item.id}-${item.events.length + 1}`,
+            event_type: eventType,
+            edit_rev: item.edit_rev,
+            from_status: fromStatus,
+            to_status: toStatus,
+            detail,
+            created_at: this.now().toISOString(),
+        });
+    }
+
+    private refreshScheduledRunLabel(item: ScheduledActionResponse): void {
+        item.run_at_local_label = item.run_at
+            ? formatShanghaiScheduleLabel(item.run_at)
+            : null;
+    }
+
+    private applyScheduledTrigger(
+        item: ScheduledActionResponse,
+        trigger: NonNullable<PatchScheduledActionRequest['trigger']>,
+        nowMs: number,
+    ): void {
+        if (trigger.type === 'at_time') {
+            if (!isValidScheduledRunAt(trigger.run_at, nowMs)) {
+                throw personalAssistantError(
+                    422,
+                    'validation_failed',
+                    'Pick a campus time at least 1 minute from now.',
+                );
+            }
+            if (item.trigger_type === 'after_schedule') {
+                item.run_at = trigger.run_at;
+                this.refreshScheduledRunLabel(item);
+                return;
+            }
+            item.trigger_type = 'at_time';
+            item.run_at = trigger.run_at;
+            item.relative_anchor = null;
+            item.offset_minutes = null;
+            this.refreshScheduledRunLabel(item);
+            return;
+        }
+        if (trigger.type === 'relative_to_event') {
+            if (item.trigger_type === 'after_schedule') {
+                throw personalAssistantError(
+                    422,
+                    'validation_failed',
+                    'Waiting chained steps cannot use a relative trigger.',
+                );
+            }
+            const resolved = trigger.expected_resolved_run_at;
+            if (!isValidScheduledRunAt(resolved, nowMs)) {
+                throw personalAssistantError(
+                    422,
+                    'validation_failed',
+                    'The resolved run time is outside the allowed window.',
+                );
+            }
+            item.trigger_type = 'relative_to_event';
+            item.run_at = resolved;
+            item.relative_anchor = trigger.anchor;
+            item.offset_minutes = trigger.offset_minutes;
+            item.linked_activity_id = trigger.activity_id;
+            item.linked_session_id = trigger.session_id ?? null;
+            this.refreshScheduledRunLabel(item);
+            if (item.action_type === 'post_group_notice') {
+                const payload = { ...(item.action_payload ?? {}) };
+                if (!payload.linked_activity_id) {
+                    payload.linked_activity_id = trigger.activity_id;
+                    payload.expected_facts_version =
+                        payload.expected_facts_version ?? 'facts-0000000000000000';
+                }
+                item.action_payload = payload;
+                item.linked_activity_title =
+                    item.linked_activity_title ?? `Activity #${trigger.activity_id}`;
+            }
+            return;
+        }
+        throw personalAssistantError(422, 'validation_failed', 'Unsupported trigger.');
+    }
+
+    private applyScheduledNoticeMutation(
+        item: ScheduledActionResponse,
+        input: { updated_notice_title?: string | null; updated_notice_text?: string },
+    ): boolean {
+        const hasTitle = input.updated_notice_title !== undefined;
+        const hasText = input.updated_notice_text !== undefined;
+        if (!hasTitle && !hasText) return false;
+        if (item.action_type !== 'post_group_notice') {
+            throw personalAssistantError(
+                422,
+                'invalid_patch_for_action',
+                'Only group notices can update notice text.',
+            );
+        }
+        const payload = { ...(item.action_payload ?? {}) };
+        if (hasTitle) {
+            payload.title =
+                typeof input.updated_notice_title === 'string'
+                    ? input.updated_notice_title.trim()
+                    : '';
+        }
+        if (hasText) {
+            payload.text =
+                typeof input.updated_notice_text === 'string'
+                    ? input.updated_notice_text.trim()
+                    : '';
+        }
+        item.action_payload = payload;
+        return true;
+    }
+
+    private cancelScheduledRow(item: ScheduledActionResponse): void {
+        const fromStatus = item.status;
+        const nowIso = this.now().toISOString();
+        item.status = 'cancelled';
+        item.cancelled_at = nowIso;
+        item.pause_reason = null;
+        item.edit_rev += 1;
+        this.pushScheduledEvent(item, 'cancelled', fromStatus, 'cancelled');
+        for (const child of Object.values(this.state.scheduledActions)) {
+            if (
+                !child ||
+                child.id === item.id ||
+                child.depends_on_schedule_id !== item.id ||
+                child.status !== 'waiting_parent'
+            ) {
+                continue;
+            }
+            const childFrom = child.status;
+            child.status = 'cancelled';
+            child.cancelled_at = nowIso;
+            child.pause_reason = null;
+            child.edit_rev += 1;
+            this.pushScheduledEvent(child, 'cancelled', childFrom, 'cancelled', {
+                cascade_from: item.id,
+            });
+        }
+    }
+
+    private applyScheduledProposalEffects(proposal: ProposalDetailResponse): void {
+        const actions = Array.isArray(proposal.actions) ? proposal.actions : [];
+        if (actions.length === 0) return;
+        const firstType = (actions[0] as Record<string, unknown>)?.type;
+        if (firstType === 'schedule_action') {
+            const alignedIds = proposal.execution_result?.scheduled_action_ids ?? [];
+            const byStepRef: Record<string, string> = {};
+            const activityTitleById = new Map<number, string>();
+            const activities = proposal.hydrated_entities?.activities;
+            if (Array.isArray(activities)) {
+                for (const activity of activities) {
+                    if (activity && typeof activity.id === 'number' && typeof activity.title === 'string') {
+                        activityTitleById.set(activity.id, activity.title);
+                    }
+                }
+            }
+            for (let index = 0; index < actions.length; index += 1) {
+                const action = actions[index] as Record<string, unknown>;
+                if (!action || action.type !== 'schedule_action') continue;
+                const trigger =
+                    action.trigger && typeof action.trigger === 'object'
+                        ? (action.trigger as Record<string, unknown>)
+                        : {};
+                const innerAction =
+                    action.action && typeof action.action === 'object'
+                        ? (action.action as Record<string, unknown>)
+                        : {};
+                const id = alignedIds[index] ?? `sa-${proposal.proposal_id}-${index + 1}`;
+                if (this.state.scheduledActions[id]) continue;
+                const triggerType =
+                    trigger.type === 'relative_to_event'
+                        ? 'relative_to_event'
+                        : trigger.type === 'after_schedule'
+                          ? 'after_schedule'
+                          : 'at_time';
+                const stepRef = typeof action.step_ref === 'string' ? action.step_ref.trim() : '';
+                const dependsOnRef =
+                    typeof trigger.depends_on_ref === 'string'
+                        ? trigger.depends_on_ref.trim()
+                        : '';
+                const parentId = dependsOnRef ? byStepRef[dependsOnRef] : undefined;
+                if (stepRef) byStepRef[stepRef] = id;
+                const runAt =
+                    triggerType === 'after_schedule'
+                        ? null
+                        : triggerType === 'relative_to_event'
+                          ? typeof trigger.expected_resolved_run_at === 'string'
+                              ? trigger.expected_resolved_run_at
+                              : null
+                          : typeof trigger.run_at === 'string'
+                            ? trigger.run_at
+                            : null;
+                const linkedActivityId =
+                    typeof trigger.activity_id === 'number'
+                        ? trigger.activity_id
+                        : typeof innerAction.activity_id === 'number'
+                          ? innerAction.activity_id
+                          : typeof innerAction.linked_activity_id === 'number'
+                            ? innerAction.linked_activity_id
+                            : null;
+                const title =
+                    typeof action.title === 'string' && action.title.trim()
+                        ? action.title.trim()
+                        : 'Scheduled action';
+                const item: ScheduledActionResponse = {
+                    id,
+                    org_id: proposal.org_id,
+                    org_name: proposal.org_name,
+                    title,
+                    edit_rev: 1,
+                    action_type:
+                        typeof innerAction.type === 'string' ? innerAction.type : 'schedule_action',
+                    action_payload: clone(innerAction),
+                    trigger_type: triggerType,
+                    run_at: runAt,
+                    run_at_local_label: formatShanghaiScheduleLabel(runAt),
+                    display_timezone: 'Asia/Shanghai',
+                    linked_activity_id: linkedActivityId,
+                    linked_activity_title:
+                        linkedActivityId !== null
+                            ? activityTitleById.get(linkedActivityId) ?? null
+                            : null,
+                    linked_session_id:
+                        typeof trigger.session_id === 'number' ? trigger.session_id : null,
+                    relative_anchor:
+                        triggerType === 'relative_to_event' && typeof trigger.anchor === 'string'
+                            ? trigger.anchor
+                            : null,
+                    offset_minutes:
+                        triggerType === 'relative_to_event' &&
+                        typeof trigger.offset_minutes === 'number'
+                            ? trigger.offset_minutes
+                            : null,
+                    depends_on_schedule_id: parentId ?? null,
+                    depends_on_title: parentId
+                        ? this.state.scheduledActions[parentId]?.title ?? null
+                        : null,
+                    delay_minutes:
+                        typeof trigger.delay_minutes === 'number' ? trigger.delay_minutes : 0,
+                    stale_policy:
+                        action.stale_policy === 'auto_shift_only'
+                            ? 'auto_shift_only'
+                            : 'pause_on_change',
+                    status: triggerType === 'after_schedule' ? 'waiting_parent' : 'pending',
+                    pause_reason: null,
+                    attempts: 0,
+                    max_attempts: 4,
+                    execution_result: null,
+                    error_code: null,
+                    error_message: null,
+                    executed_at: null,
+                    cancelled_at: null,
+                    created_at: this.now().toISOString(),
+                    events: [],
+                };
+                this.pushScheduledEvent(
+                    item,
+                    'created',
+                    null,
+                    item.status,
+                    { trigger_type: triggerType },
+                );
+                this.state.scheduledActions[id] = item;
+            }
+            return;
+        }
+        if (
+            firstType !== 'reschedule_scheduled_action' &&
+            firstType !== 'cancel_scheduled_action' &&
+            firstType !== 'resume_scheduled_action'
+        ) {
+            return;
+        }
+        for (const raw of actions) {
+            const action = raw as Record<string, unknown>;
+            if (!action || typeof action.scheduled_action_id !== 'string') continue;
+            const item = this.state.scheduledActions[action.scheduled_action_id];
+            if (!item) continue;
+            try {
+                if (action.type === 'cancel_scheduled_action') {
+                    if (item.status !== 'cancelled') this.cancelScheduledRow(item);
+                    continue;
+                }
+                if (
+                    action.type === 'reschedule_scheduled_action' &&
+                    (item.status === 'pending' || item.status === 'waiting_parent')
+                ) {
+                    if (item.status === 'waiting_parent' && action.trigger) continue;
+                    if (typeof action.delay_minutes === 'number') {
+                        item.delay_minutes = action.delay_minutes;
+                    }
+                    if (action.trigger && typeof action.trigger === 'object') {
+                        this.applyScheduledTrigger(
+                            item,
+                            action.trigger as NonNullable<PatchScheduledActionRequest['trigger']>,
+                            this.now().getTime(),
+                        );
+                    }
+                    this.applyScheduledNoticeMutation(item, action as {
+                        updated_notice_title?: string | null;
+                        updated_notice_text?: string;
+                    });
+                    item.edit_rev += 1;
+                    this.pushScheduledEvent(
+                        item,
+                        action.trigger ? 'rescheduled' : 'edited',
+                        item.status,
+                        item.status,
+                    );
+                }
+                if (
+                    action.type === 'resume_scheduled_action' &&
+                    item.status === 'paused_stale'
+                ) {
+                    if (action.trigger && typeof action.trigger === 'object') {
+                        this.applyScheduledTrigger(
+                            item,
+                            action.trigger as NonNullable<PatchScheduledActionRequest['trigger']>,
+                            this.now().getTime(),
+                        );
+                    }
+                    this.applyScheduledNoticeMutation(item, action as {
+                        updated_notice_title?: string | null;
+                        updated_notice_text?: string;
+                    });
+                    item.status = 'pending';
+                    item.pause_reason = null;
+                    item.attempts = 0;
+                    item.edit_rev += 1;
+                    this.pushScheduledEvent(item, 'resumed', 'paused_stale', 'pending');
+                }
+            } catch {
+                // Proposal already executed; keep mock state consistent and non-blocking.
+            }
+        }
+    }
+
+    async listScheduledActions(
+        query: ScheduledActionsListQuery = {},
+    ): Promise<ScheduledActionsListResponse> {
+        const items = Object.values(this.state.scheduledActions)
+            .filter((item) => item && typeof item.id === 'string')
+            .filter((item) => {
+                if (query.org_id !== undefined && item.org_id !== query.org_id) return false;
+                if (query.status !== undefined && item.status !== query.status) return false;
+                if (
+                    query.activity_id !== undefined &&
+                    item.linked_activity_id !== query.activity_id
+                ) {
+                    return false;
+                }
+                return true;
+            })
+            .map((item) => clone(item));
+        const total = items.length;
+        const limit =
+            typeof query.limit === 'number' && Number.isSafeInteger(query.limit) && query.limit > 0
+                ? query.limit
+                : 50;
+        return { items: items.slice(0, limit), total };
+    }
+
+    async getScheduledAction(
+        scheduledActionId: string,
+    ): Promise<ScheduledActionResponse | null> {
+        const item = this.state.scheduledActions[scheduledActionId];
+        return item ? clone(item) : null;
+    }
+
+    async patchScheduledAction(
+        scheduledActionId: string,
+        input: PatchScheduledActionRequest,
+    ): Promise<ScheduledActionResponse> {
+        const item = this.requireScheduledAction(scheduledActionId);
+        if (item.status === 'paused_stale') {
+            throw personalAssistantError(
+                409,
+                'schedule_paused_stale',
+                'Resume this paused action instead of editing it.',
+                { current_scheduled_action: clone(item) },
+            );
+        }
+        if (item.status !== 'pending' && item.status !== 'waiting_parent') {
+            throw personalAssistantError(
+                409,
+                'invalid_scheduled_action_state',
+                'This scheduled action can no longer be edited.',
+                { current_scheduled_action: clone(item) },
+            );
+        }
+        this.assertScheduledEditRev(item, input.expected_edit_rev);
+        if (
+            input.trigger === undefined &&
+            input.delay_minutes === undefined &&
+            input.updated_notice_title === undefined &&
+            input.updated_notice_text === undefined
+        ) {
+            throw personalAssistantError(
+                422,
+                'validation_failed',
+                'Provide a new time, delay or notice update.',
+            );
+        }
+        if (input.trigger !== undefined && input.delay_minutes !== undefined) {
+            throw personalAssistantError(
+                422,
+                'validation_failed',
+                'Provide either a trigger or a delay, not both.',
+            );
+        }
+        let rescheduled = false;
+        if (item.status === 'waiting_parent') {
+            if (input.trigger !== undefined) {
+                throw personalAssistantError(
+                    422,
+                    'validation_failed',
+                    'Waiting chained steps cannot take a new trigger.',
+                );
+            }
+            if (input.delay_minutes !== undefined) {
+                if (
+                    !Number.isSafeInteger(input.delay_minutes) ||
+                    input.delay_minutes < 0 ||
+                    input.delay_minutes > 10080
+                ) {
+                    throw personalAssistantError(
+                        422,
+                        'validation_failed',
+                        'Delay must be between 0 and 10080 minutes.',
+                    );
+                }
+                item.delay_minutes = input.delay_minutes;
+            }
+            const noticeChanged = this.applyScheduledNoticeMutation(item, input);
+            if (input.delay_minutes === undefined && !noticeChanged) {
+                throw personalAssistantError(
+                    422,
+                    'validation_failed',
+                    'Provide a delay or notice update.',
+                );
+            }
+            item.edit_rev += 1;
+            this.pushScheduledEvent(item, 'edited', 'waiting_parent', 'waiting_parent');
+            this.save();
+            return clone(item);
+        }
+        if (input.delay_minutes !== undefined) {
+            throw personalAssistantError(
+                422,
+                'validation_failed',
+                'Delay changes only apply to waiting chained steps.',
+            );
+        }
+        if (input.trigger !== undefined) {
+            this.applyScheduledTrigger(item, input.trigger, this.now().getTime());
+            rescheduled = true;
+        }
+        const noticeChanged = this.applyScheduledNoticeMutation(item, input);
+        if (!rescheduled && !noticeChanged) {
+            throw personalAssistantError(
+                422,
+                'validation_failed',
+                'Provide a new time or notice update.',
+            );
+        }
+        item.edit_rev += 1;
+        this.pushScheduledEvent(
+            item,
+            rescheduled ? 'rescheduled' : 'edited',
+            'pending',
+            'pending',
+        );
+        this.save();
+        return clone(item);
+    }
+
+    async resumeScheduledAction(
+        scheduledActionId: string,
+        input: ResumeScheduledActionRequest,
+    ): Promise<ScheduledActionResponse> {
+        const item = this.requireScheduledAction(scheduledActionId);
+        if (item.status !== 'paused_stale') {
+            throw personalAssistantError(
+                409,
+                'scheduled_action_not_paused',
+                'Only paused actions can be resumed.',
+                { current_scheduled_action: clone(item) },
+            );
+        }
+        this.assertScheduledEditRev(item, input.expected_edit_rev);
+        const nowMs = this.now().getTime();
+        const triggerRequired =
+            item.pause_reason === 'trigger_time_passed' ||
+            item.pause_reason === 'anchor_session_deleted' ||
+            (typeof item.run_at === 'string' &&
+                Number.isFinite(Date.parse(item.run_at)) &&
+                Date.parse(item.run_at) <= nowMs + 60_000);
+        if (triggerRequired && !input.trigger) {
+            throw personalAssistantError(
+                422,
+                'validation_failed',
+                'Pick a new campus time before resuming this action.',
+            );
+        }
+        if (input.trigger !== undefined) {
+            this.applyScheduledTrigger(item, input.trigger, nowMs);
+        }
+        this.applyScheduledNoticeMutation(item, input);
+        item.status = 'pending';
+        item.pause_reason = null;
+        item.attempts = 0;
+        item.edit_rev += 1;
+        this.pushScheduledEvent(item, 'resumed', 'paused_stale', 'pending');
+        this.save();
+        return clone(item);
+    }
+
+    async cancelScheduledAction(
+        scheduledActionId: string,
+        input: ScheduledActionEditRevRequest,
+    ): Promise<ScheduledActionResponse> {
+        const item = this.requireScheduledAction(scheduledActionId);
+        if (item.status === 'cancelled') return clone(item);
+        if (
+            item.status !== 'waiting_parent' &&
+            item.status !== 'pending' &&
+            item.status !== 'paused_stale'
+        ) {
+            throw personalAssistantError(
+                409,
+                'invalid_scheduled_action_state',
+                'This scheduled action can no longer be cancelled.',
+                { current_scheduled_action: clone(item) },
+            );
+        }
+        this.assertScheduledEditRev(item, input.expected_edit_rev);
+        this.cancelScheduledRow(item);
+        this.save();
+        return clone(item);
+    }
+
+    async runScheduledActionNow(
+        scheduledActionId: string,
+        input: ScheduledActionEditRevRequest,
+    ): Promise<ScheduledActionResponse> {
+        const item = this.requireScheduledAction(scheduledActionId);
+        if (item.status === 'paused_stale') {
+            throw personalAssistantError(
+                409,
+                'schedule_paused_stale',
+                'Resume this paused action before running it now.',
+                { current_scheduled_action: clone(item) },
+            );
+        }
+        if (item.status !== 'pending') {
+            throw personalAssistantError(
+                409,
+                'scheduled_action_not_runnable',
+                'Only pending actions can be queued to run now.',
+                { current_scheduled_action: clone(item) },
+            );
+        }
+        this.assertScheduledEditRev(item, input.expected_edit_rev);
+        return clone(item);
+    }
+
     async openPersonalAssistantDm(): Promise<PersonalAssistantDmInfo> {
         const viewer = this.getViewer();
         const organizations = mockPersonaOrganizations(this.getViewerRole());
@@ -2051,6 +2734,7 @@ export class MockChatRepository implements ChatRepository {
         };
         proposal.execution_result = buildPersonalExecutionResult(proposal, variant);
         proposal.updated_at = nowIso;
+        this.applyScheduledProposalEffects(proposal);
         if (this.state.personalAssistant.activeProposalId === proposal.proposal_id) {
             this.state.personalAssistant.activeProposalId = null;
         }
@@ -2508,6 +3192,37 @@ export class MockChatRepository implements ChatRepository {
         const lower = text.toLowerCase();
         const powers = this.currentOperationalPowers();
 
+        if (
+            /\b(schedule (?:a |the )?group notice|schedule (?:a |the )?(?:python workshop |workshop )?launch|chained launch|schedule.*publish.*notice)\b/i.test(
+                lower,
+            )
+        ) {
+            if (!powers.has('group_notice.send') || !powers.has('activity.publish')) {
+                this.replyPersonalPermissionNeeded(
+                    'Permission needed',
+                    'You need activity.publish and group_notice.send in this organization to schedule a launch and notice together.',
+                    'Show our upcoming activities',
+                    'Show our upcoming activities',
+                );
+                return;
+            }
+            const proposal = this.applyPersonalPowerScope(
+                buildChainedLaunchScheduleProposal(this.now()),
+            );
+            this.publishPersonalProposal(
+                proposal,
+                '3-step launch: publish Python Workshop, post the notice including the new activity group, and remind before Session 1.',
+            );
+            return;
+        }
+        if (
+            /\b(show my scheduled actions|scheduled alerts?|scheduled notifications?|review scheduled actions?|paused scheduled actions?)\b/i.test(
+                lower,
+            )
+        ) {
+            this.replyPersonal(buildScheduledAlertReply());
+            return;
+        }
         if (/\b(edge cases?|edge states?|show fixtures|show edges)\b/i.test(lower)) {
             this.postPersonalEdgeFixtures();
             return;

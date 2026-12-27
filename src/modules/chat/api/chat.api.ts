@@ -23,6 +23,7 @@ import type {
     MessagingInvitePreviewResponse,
     MessagingTokenResponse,
     OpenDirectResponse,
+    PatchScheduledActionRequest,
     PersonalDmResponse,
     ProposalDecisionRequest,
     ProposalDetailResponse,
@@ -31,6 +32,11 @@ import type {
     ResolveConflictResponse,
     ResolveMessagingGroupsResponse,
     ResolvePrincipalsResponse,
+    ResumeScheduledActionRequest,
+    ScheduledActionEditRevRequest,
+    ScheduledActionResponse,
+    ScheduledActionsListQuery,
+    ScheduledActionsListResponse,
     SearchPrincipalsResponse,
     UpdateAssistantKnowledgeRequest,
     UpdateAssistantKnowledgeResponse,
@@ -151,6 +157,26 @@ export interface CoreMessagingApi {
         proposalId: string,
         input: ProposalDecisionRequest,
     ): Promise<ProposalDetailResponse>;
+    listScheduledActions(
+        query?: ScheduledActionsListQuery,
+    ): Promise<ScheduledActionsListResponse>;
+    getScheduledAction(scheduledActionId: string): Promise<ScheduledActionResponse>;
+    patchScheduledAction(
+        scheduledActionId: string,
+        input: PatchScheduledActionRequest,
+    ): Promise<ScheduledActionResponse>;
+    resumeScheduledAction(
+        scheduledActionId: string,
+        input: ResumeScheduledActionRequest,
+    ): Promise<ScheduledActionResponse>;
+    cancelScheduledAction(
+        scheduledActionId: string,
+        input: ScheduledActionEditRevRequest,
+    ): Promise<ScheduledActionResponse>;
+    runScheduledActionNow(
+        scheduledActionId: string,
+        input: ScheduledActionEditRevRequest,
+    ): Promise<ScheduledActionResponse>;
 }
 
 export function fetchMessagingToken(options?: {
@@ -494,6 +520,93 @@ export function decideProposal(
     });
 }
 
+// Every scheduled-action mutation uses a bounded timeout and never retries on
+// transport errors so optimistic `expected_edit_rev` conflicts stay explicit.
+const SCHEDULED_ACTION_MUTATION_OPTIONS = {
+    timeoutMs: 20_000,
+    retryOnNetworkError: false,
+} as const;
+
+export function listScheduledActions(
+    query: ScheduledActionsListQuery = {},
+): Promise<ScheduledActionsListResponse> {
+    const qs = buildQueryString({
+        org_id: query.org_id,
+        status: query.status,
+        activity_id: query.activity_id,
+        limit: query.limit ?? 50,
+    });
+    return request<ScheduledActionsListResponse>({
+        url: `${MESSAGING_ENDPOINTS.SCHEDULED_ACTIONS}${qs}`,
+        method: 'GET',
+        retryOnNetworkError: false,
+    });
+}
+
+export function getScheduledAction(
+    scheduledActionId: string,
+): Promise<ScheduledActionResponse> {
+    return request<ScheduledActionResponse>({
+        url: MESSAGING_ENDPOINTS.SCHEDULED_ACTION_DETAIL(scheduledActionId),
+        method: 'GET',
+        retryOnNetworkError: false,
+    });
+}
+
+export function patchScheduledAction(
+    scheduledActionId: string,
+    input: PatchScheduledActionRequest,
+): Promise<ScheduledActionResponse> {
+    return request<ScheduledActionResponse>({
+        url: MESSAGING_ENDPOINTS.SCHEDULED_ACTION_DETAIL(scheduledActionId),
+        method: 'PATCH',
+        data: input,
+        ...SCHEDULED_ACTION_MUTATION_OPTIONS,
+    });
+}
+
+export function resumeScheduledAction(
+    scheduledActionId: string,
+    input: ResumeScheduledActionRequest,
+): Promise<ScheduledActionResponse> {
+    return request<ScheduledActionResponse>({
+        url: MESSAGING_ENDPOINTS.SCHEDULED_ACTION_RESUME(scheduledActionId),
+        method: 'POST',
+        data: input,
+        ...SCHEDULED_ACTION_MUTATION_OPTIONS,
+    });
+}
+
+export function cancelScheduledAction(
+    scheduledActionId: string,
+    input: ScheduledActionEditRevRequest,
+): Promise<ScheduledActionResponse> {
+    const payload: ScheduledActionEditRevRequest = {
+        expected_edit_rev: input.expected_edit_rev,
+    };
+    return request<ScheduledActionResponse>({
+        url: MESSAGING_ENDPOINTS.SCHEDULED_ACTION_CANCEL(scheduledActionId),
+        method: 'POST',
+        data: payload,
+        ...SCHEDULED_ACTION_MUTATION_OPTIONS,
+    });
+}
+
+export function runScheduledActionNow(
+    scheduledActionId: string,
+    input: ScheduledActionEditRevRequest,
+): Promise<ScheduledActionResponse> {
+    const payload: ScheduledActionEditRevRequest = {
+        expected_edit_rev: input.expected_edit_rev,
+    };
+    return request<ScheduledActionResponse>({
+        url: MESSAGING_ENDPOINTS.SCHEDULED_ACTION_RUN_NOW(scheduledActionId),
+        method: 'POST',
+        data: payload,
+        ...SCHEDULED_ACTION_MUTATION_OPTIONS,
+    });
+}
+
 export function getMessagingInvitePreview(
     code: string,
 ): Promise<MessagingInvitePreviewResponse> {
@@ -569,4 +682,10 @@ export const defaultCoreMessagingApi: CoreMessagingApi = {
     openPersonalAssistantDm,
     getProposal,
     decideProposal,
+    listScheduledActions,
+    getScheduledAction,
+    patchScheduledAction,
+    resumeScheduledAction,
+    cancelScheduledAction,
+    runScheduledActionNow,
 };

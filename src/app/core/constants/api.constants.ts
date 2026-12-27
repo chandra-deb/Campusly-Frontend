@@ -102,6 +102,16 @@ export const MESSAGING_ENDPOINTS = {
     PROPOSAL_DETAIL: (id: string) => `/messaging/assistant/proposals/${id}`,
     PROPOSAL_DECISIONS: (id: string) =>
         `/messaging/assistant/proposals/${id}/decisions`,
+    // Slice 1 — Core Scheduled Actions (`GET`/`PATCH` share SCHEDULED_ACTION_DETAIL)
+    SCHEDULED_ACTIONS: '/messaging/assistant/scheduled-actions',
+    SCHEDULED_ACTION_DETAIL: (id: string) =>
+        `/messaging/assistant/scheduled-actions/${id}`,
+    SCHEDULED_ACTION_RESUME: (id: string) =>
+        `/messaging/assistant/scheduled-actions/${id}/resume`,
+    SCHEDULED_ACTION_CANCEL: (id: string) =>
+        `/messaging/assistant/scheduled-actions/${id}/cancel`,
+    SCHEDULED_ACTION_RUN_NOW: (id: string) =>
+        `/messaging/assistant/scheduled-actions/${id}/run-now`,
     GROUP_ASSISTANT_ENABLE: (cid: string) =>
         `/messaging/groups/${encodeURIComponent(cid)}/assistant/enable`,
     GROUP_ACTIVITIES: (cid: string) =>

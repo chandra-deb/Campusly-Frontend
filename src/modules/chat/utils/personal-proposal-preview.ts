@@ -1,11 +1,13 @@
 import type {
     GroupDeliveryErrorResponse,
     GroupDeliveryItemResponse,
+    HydratedScheduledActionResponse,
     ProposalHydratedEscalationResponse,
     ProposalHydratedGroupResponse,
     ProposalHydratedKnowledgeResponse,
     ProposalHydratedOrgMemberResponse,
     ProposalHydratedPowerPresetResponse,
+    ScheduledActionStatus,
 } from '../models/chat.models';
 
 const FRIENDLY_POWER_LABELS: Record<string, string> = {
@@ -197,6 +199,64 @@ export function parseHydratedPresets(raw: unknown): ProposalHydratedPowerPresetR
             label: asString(item.label) || friendlyPowerLabel(id),
             direct_powers: asStringList(item.direct_powers),
             effective_powers: asStringList(item.effective_powers),
+        });
+    }
+    return out;
+}
+
+const SCHEDULED_ACTION_STATUSES: ReadonlySet<string> = new Set([
+    'waiting_parent',
+    'pending',
+    'running',
+    'paused_stale',
+    'succeeded',
+    'failed',
+    'cancelled',
+]);
+
+const SCHEDULED_TRIGGER_TYPES: ReadonlySet<string> = new Set([
+    'at_time',
+    'relative_to_event',
+    'after_schedule',
+]);
+
+function scheduledStatus(value: unknown): ScheduledActionStatus | null {
+    return typeof value === 'string' && SCHEDULED_ACTION_STATUSES.has(value)
+        ? (value as ScheduledActionStatus)
+        : null;
+}
+
+export function parseHydratedScheduledActions(
+    raw: unknown,
+): HydratedScheduledActionResponse[] {
+    if (!Array.isArray(raw)) return [];
+    const out: HydratedScheduledActionResponse[] = [];
+    for (let i = 0; i < raw.length; i += 1) {
+        const item = asRecord(raw[i]);
+        if (!item) continue;
+        const id = asString(item.id);
+        if (!id) continue;
+        const status = scheduledStatus(item.status);
+        if (!status) continue;
+        const triggerTypeRaw = asString(item.trigger_type);
+        if (!SCHEDULED_TRIGGER_TYPES.has(triggerTypeRaw)) continue;
+        const editRev = asPositiveInt(item.edit_rev);
+        if (editRev === null) continue;
+        const runAt = asString(item.run_at);
+        const label = asString(item.run_at_local_label);
+        const linkedActivityId = asPositiveInt(item.linked_activity_id);
+        const pauseReason = asString(item.pause_reason);
+        out.push({
+            id,
+            title: asString(item.title) || 'Scheduled action',
+            edit_rev: editRev,
+            action_type: asString(item.action_type),
+            status,
+            trigger_type: triggerTypeRaw as HydratedScheduledActionResponse['trigger_type'],
+            run_at: runAt || null,
+            run_at_local_label: label || null,
+            ...(linkedActivityId !== null ? { linked_activity_id: linkedActivityId } : {}),
+            ...(pauseReason ? { pause_reason: pauseReason } : {}),
         });
     }
     return out;

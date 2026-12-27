@@ -6,7 +6,16 @@
  * whether it is backed by the scripted demo or the live API.
  */
 
-import type { ProposalDecisionRequest, ProposalDetailResponse } from './chat.models';
+import type {
+    PatchScheduledActionRequest,
+    ProposalDecisionRequest,
+    ProposalDetailResponse,
+    ResumeScheduledActionRequest,
+    ScheduledActionEditRevRequest,
+    ScheduledActionResponse,
+    ScheduledActionsListQuery,
+    ScheduledActionsListResponse,
+} from './chat.models';
 
 export interface ProposalDetail extends ProposalDetailResponse {
     missingPowers: string[];
@@ -131,6 +140,7 @@ export interface OrgNoticeMeta {
     orgName: string;
     title?: string;
     proposalId?: string;
+    scheduledActionId?: string;
 }
 
 export interface ChatMessage {
@@ -186,6 +196,7 @@ export type PersonalAssistantMessage =
           body: string;
           activityId?: number;
           proposalId?: string;
+          scheduledActionId?: string;
           suggestions: AssistantSuggestion[];
       };
 
@@ -559,6 +570,24 @@ export interface ChatRepository {
         proposalId: string,
         input: ProposalDecisionRequest,
     ): Promise<ProposalDetail>;
+    listScheduledActions(query?: ScheduledActionsListQuery): Promise<ScheduledActionsListResponse>;
+    getScheduledAction(scheduledActionId: string): Promise<ScheduledActionResponse | null>;
+    patchScheduledAction(
+        scheduledActionId: string,
+        input: PatchScheduledActionRequest,
+    ): Promise<ScheduledActionResponse>;
+    resumeScheduledAction(
+        scheduledActionId: string,
+        input: ResumeScheduledActionRequest,
+    ): Promise<ScheduledActionResponse>;
+    cancelScheduledAction(
+        scheduledActionId: string,
+        input: ScheduledActionEditRevRequest,
+    ): Promise<ScheduledActionResponse>;
+    runScheduledActionNow(
+        scheduledActionId: string,
+        input: ScheduledActionEditRevRequest,
+    ): Promise<ScheduledActionResponse>;
     openActivityGroup(activityId: number): Promise<ChatConversation | null>;
     getActivityGroupPreview(activityId: number): Promise<ActivityGroupPreview | null>;
     createGroupForActivity(
