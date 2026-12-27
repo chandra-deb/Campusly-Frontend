@@ -4,6 +4,7 @@ import type { ChatMember, ChatMessage } from '../models/chat.types';
 import type { DraftSourceChip } from '../utils/draft-sources';
 import { activeMentionQuery, applyMention } from '../utils/chat-text';
 import { formatDuration } from '../utils/chat-time';
+import { CHAT_DATA_SOURCE } from '../data/chat.config';
 import MentionPicker from './mention-picker.vue';
 
 const props = withDefaults(
@@ -49,6 +50,8 @@ const emit = defineEmits<{
   (event: 'voice-transcript', value: string): void;
 }>();
 
+const isMock = CHAT_DATA_SOURCE === 'mock';
+
 const TRANSCRIPTS = [
   'Do we need to bring a laptop?',
   'Can we submit in Java?',
@@ -70,15 +73,15 @@ const estimatedLines = computed(() =>
     return sum + Math.max(1, Math.ceil(line.length / 27));
   }, 0),
 );
-const rawInputHeight = computed(() => estimatedLines.value * 42 + 12);
+const rawInputHeight = computed(() => estimatedLines.value * 22 + 12);
 const draftExpanded = ref(false);
 const draftOverflows = computed(
-  () => props.draftState === 'ready' && rawInputHeight.value > 180,
+  () => props.draftState === 'ready' && rawInputHeight.value > 132,
 );
 const inputHeight = computed(() => {
   const maxHeight =
-    props.draftState === 'ready' ? (draftExpanded.value ? 600 : 180) : 220;
-  return Math.min(maxHeight, Math.max(84, rawInputHeight.value));
+    props.draftState === 'ready' ? (draftExpanded.value ? 280 : 132) : 132;
+  return Math.min(maxHeight, Math.max(44, rawInputHeight.value));
 });
 const canSend = computed(() => hasText.value && !props.disabled && !props.sending);
 const isDraftActive = computed(() => props.draftState !== 'idle');
@@ -153,6 +156,7 @@ function stopRecording() {
 }
 
 function startRecording() {
+  if (!isMock) return;
   if (props.disabled || props.sending) return;
   if (recording.value) {
     stopRecording();
@@ -243,16 +247,22 @@ onUnmounted(() => {
           v-if="draftOverflows"
           class="draft-expand-btn"
           role="button"
+          tabindex="0"
           :aria-label="draftExpanded ? 'Collapse draft' : 'Show full draft'"
           @click="draftExpanded = !draftExpanded"
+          @keydown.enter.prevent="draftExpanded = !draftExpanded"
+          @keydown.space.prevent="draftExpanded = !draftExpanded"
         >
           <text>{{ draftExpanded ? 'Collapse' : 'Expand' }}</text>
         </view>
         <view
           class="draft-discard-btn"
           role="button"
+          tabindex="0"
           :aria-label="draftState === 'drafting' ? 'Cancel drafting' : 'Discard AI draft'"
           @click="emit('dismiss-draft')"
+          @keydown.enter.prevent="emit('dismiss-draft')"
+          @keydown.space.prevent="emit('dismiss-draft')"
         >
           <text>{{ draftState === 'drafting' ? 'Cancel' : 'Discard' }}</text>
         </view>
@@ -261,8 +271,11 @@ onUnmounted(() => {
         v-if="replyTo"
         class="draft-context"
         role="button"
+        tabindex="0"
         aria-label="Jump to the message this replies to"
         @click="emit('jump-to-reply')"
+        @keydown.enter.prevent="emit('jump-to-reply')"
+        @keydown.space.prevent="emit('jump-to-reply')"
       >
         <text class="draft-context-arrow">↳</text>
         <text class="draft-context-name">{{ replyTo.senderName }}:</text>
@@ -276,8 +289,16 @@ onUnmounted(() => {
         <text class="reply-kicker">Replying to {{ replyTo.senderName }}</text>
         <text class="reply-text">{{ replyTo.text }}</text>
       </view>
-      <view class="reply-close" @click="emit('cancel-reply')">
-        <up-icon name="close" size="15" color="#71717a" />
+      <view
+        class="reply-close"
+        role="button"
+        tabindex="0"
+        aria-label="Cancel reply"
+        @click="emit('cancel-reply')"
+        @keydown.enter.prevent="emit('cancel-reply')"
+        @keydown.space.prevent="emit('cancel-reply')"
+      >
+        <up-icon name="close" size="15" color="#57534E" />
       </view>
     </view>
 
@@ -288,7 +309,15 @@ onUnmounted(() => {
         <view v-for="index in 5" :key="index" class="wave-bar" :style="{ animationDelay: `${index * 90}ms` }" />
       </view>
       <text class="recording-hint">Tap mic to stop</text>
-      <view class="recording-cancel" @click="cancelRecording">
+      <view
+        class="recording-cancel"
+        role="button"
+        tabindex="0"
+        aria-label="Cancel recording"
+        @click="cancelRecording"
+        @keydown.enter.prevent="cancelRecording"
+        @keydown.space.prevent="cancelRecording"
+      >
         <text>Cancel</text>
       </view>
     </view>
@@ -319,24 +348,28 @@ onUnmounted(() => {
           :focus="inputFocus"
           :show-confirm-bar="false"
           :cursor-spacing="24"
-          :style="{ height: `${inputHeight}rpx` }"
+          :style="{ height: `${inputHeight}px` }"
           confirm-type="send"
           @input="onInput"
           @confirm="submit"
         />
         <!-- TODO(F8): replace the mock voice capture/transcript with real audio input when available -->
         <view
+          v-if="isMock"
           class="mic-btn"
           :class="{ 'mic-btn--recording': recording, 'mic-btn--busy': transcribing }"
           role="button"
+          tabindex="0"
           :aria-label="recording ? 'Stop recording' : 'Record voice message'"
           @click.stop="onMicTap"
+          @keydown.enter.stop.prevent="onMicTap"
+          @keydown.space.stop.prevent="onMicTap"
         >
           <view v-if="transcribing" class="mic-spinner" />
           <up-icon
             v-else
             name="mic"
-            :color="recording ? '#ffffff' : '#52525b'"
+            :color="recording ? '#FFFFFF' : '#57534E'"
             size="20"
           />
         </view>
@@ -348,13 +381,16 @@ onUnmounted(() => {
           'send-btn--draft': draftState === 'ready',
         }"
         role="button"
+        tabindex="0"
         :aria-label="draftState === 'ready' ? 'Send reply' : 'Send message'"
         @click.stop="submit"
+        @keydown.enter.stop.prevent="submit"
+        @keydown.space.stop.prevent="submit"
       >
         <view v-if="sending" class="send-spinner" />
         <template v-else>
           <text v-if="draftState === 'ready'" class="send-label">Send</text>
-          <up-icon name="arrow-upward" :color="canSend ? '#ffffff' : '#a1a1aa'" size="22" />
+          <up-icon name="arrow-upward" :color="canSend ? '#FFFFFF' : '#6E6862'" size="22" />
         </template>
       </view>
     </view>
@@ -368,8 +404,11 @@ onUnmounted(() => {
             :key="`${source.kind}-${index}`"
             class="draft-source-chip"
             role="button"
+            tabindex="0"
             :aria-label="`View ${source.kindLabel} source: ${source.label}`"
             @click="emit('open-draft-sources')"
+            @keydown.enter.prevent="emit('open-draft-sources')"
+            @keydown.space.prevent="emit('open-draft-sources')"
           >
             <text class="draft-source-icon">{{ source.kind === 'activity' ? '◈' : '✦' }}</text>
             <text class="draft-source-name">{{ source.label }}</text>
@@ -379,8 +418,11 @@ onUnmounted(() => {
             v-if="extraDraftSourceCount > 0"
             class="draft-source-chip draft-source-chip--more"
             role="button"
+            tabindex="0"
             :aria-label="`View all ${draftSources.length} draft sources`"
             @click="emit('open-draft-sources')"
+            @keydown.enter.prevent="emit('open-draft-sources')"
+            @keydown.space.prevent="emit('open-draft-sources')"
           >
             <text>+{{ extraDraftSourceCount }}</text>
           </view>
@@ -391,60 +433,97 @@ onUnmounted(() => {
 </template>
 
 <style scoped lang="scss">
+@import '@/modules/chat/styles/chat-tokens.scss';
+
 .composer-wrap {
+  @include chat-token-vars;
   position: relative;
   flex-shrink: 0;
-  padding: 14rpx 20rpx calc(14rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
-  background: rgba(255, 255, 255, 0.98);
-  border-top: 1rpx solid #efeff1;
+  padding: 10px 16px calc(10px + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  background: $chat-surface;
+  border-top: 1px solid $chat-divider;
+  box-shadow: $chat-elev-lift;
   box-sizing: border-box;
+  font-family: var(--chat-font);
 }
 
 .composer {
   display: flex;
   align-items: flex-end;
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .composer-field {
   flex: 1;
   min-width: 0;
-  min-height: 84rpx;
-  max-height: 640rpx;
+  min-height: 44px;
+  max-height: 280px;
   display: flex;
   align-items: flex-end;
-  gap: 8rpx;
-  padding: 10rpx 10rpx 10rpx 22rpx;
-  border-radius: 28rpx;
-  background: #f4f4f5;
-  border: 1rpx solid transparent;
+  gap: 6px;
+  padding: 4px 4px 4px 14px;
+  border-radius: $chat-radius-pill;
+  background: $chat-soft;
+  border: 1px solid transparent;
   box-sizing: border-box;
   overflow: hidden;
+}
+
+.composer-field:focus-within {
+  border-color: $chat-border;
 }
 
 .composer-field :deep(textarea) {
   word-break: normal !important;
   overflow-wrap: break-word !important;
+  font-family: var(--chat-font);
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  color: $chat-ink;
+}
+
+.composer-field :deep(.uni-textarea-placeholder) {
+  color: $chat-muted;
+  font-size: $chat-text-subhead;
+}
+
+.composer-input :deep(.uni-textarea-wrapper) {
+  width: 100%;
+  height: 100%;
+}
+
+.composer-input :deep(.uni-textarea-textarea) {
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  padding: 11px 0;
+  box-sizing: border-box;
+  background: transparent;
+  border: 0;
+  outline: none;
+  resize: none;
 }
 
 .composer-field--recording {
-  background: #fff5f5;
-  border-color: #fecaca;
+  background: $chat-err-bg;
+  border-color: $chat-err-border;
 }
 
 .composer-field--draft {
-  background: #f7f5ff;
-  border-color: #e7e2ff;
+  background: $chat-blush-subtle;
+  border-color: $chat-blush-border;
 }
 
 .composer-input {
   flex: 1;
   min-width: 0;
-  height: 84rpx;
-  padding: 8rpx 0;
-  font-size: 28rpx;
-  line-height: 1.5;
-  color: #18181b;
+  height: 44px;
+  padding: 0;
+  font-family: $chat-font;
+  font-size: $chat-text-subhead;
+  font-weight: 400;
+  line-height: $chat-text-subhead-line;
+  color: $chat-ink;
   background: transparent;
   box-sizing: border-box;
 }
@@ -453,29 +532,32 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 64rpx;
-  height: 64rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 2rpx 8rpx rgba(24, 24, 27, 0.06);
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .mic-btn--recording {
-  background: #e63946;
-  box-shadow: 0 0 0 8rpx rgba(230, 57, 70, 0.12);
+  background: $chat-brand-red;
+  border-color: $chat-brand-red;
+  box-shadow: 0 0 0 3px rgba(230, 57, 70, 0.12);
 }
 
 .mic-btn--busy {
-  background: #f4f4f5;
+  background: $chat-soft;
 }
 
 .mic-spinner {
-  width: 24rpx;
-  height: 24rpx;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  border: 3rpx solid #d4d4d8;
-  border-top-color: #e63946;
+  border: 2px solid $chat-border;
+  border-top-color: $chat-brand-red;
   animation: spin 0.8s linear infinite;
 }
 
@@ -483,44 +565,48 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 84rpx;
-  height: 84rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #f0f0f2;
+  border: 1px solid $chat-border;
+  background: $chat-soft;
+  box-sizing: border-box;
   transition: background 0.18s ease, transform 0.18s ease;
+  @include chat-focus-ring;
 }
 
 .send-btn--active {
-  background: linear-gradient(135deg, #e63946 0%, #ff6b5e 100%);
-  box-shadow: 0 10rpx 24rpx rgba(230, 57, 70, 0.28);
+  border-color: transparent;
+  background: $chat-gradient-signature;
+  box-shadow: $chat-elev-cta;
 }
 
 .send-btn--active:active {
-  transform: scale(0.94);
+  transform: scale(0.95);
 }
 
 .send-btn--draft {
   width: auto;
-  min-width: 132rpx;
-  padding: 0 20rpx;
-  gap: 6rpx;
-  border-radius: 999rpx;
+  min-width: 88px;
+  padding: 0 16px;
+  gap: 6px;
+  border-radius: $chat-radius-pill;
 }
 
 .send-label {
-  font-size: 24rpx;
-  font-weight: 800;
-  color: #ffffff;
+  font-size: $chat-text-body;
+  font-weight: 700;
+  color: #FFFFFF;
   line-height: 1;
 }
 
 .send-spinner {
-  width: 24rpx;
-  height: 24rpx;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  border: 3rpx solid rgba(255, 255, 255, 0.45);
-  border-top-color: #ffffff;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  border-top-color: #FFFFFF;
   animation: spin 0.8s linear infinite;
 }
 
@@ -528,13 +614,14 @@ onUnmounted(() => {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  margin-bottom: 12rpx;
-  padding: 14rpx 16rpx 14rpx 20rpx;
-  border-radius: 18rpx;
-  background: #fafafa;
-  border: 1rpx solid #efeff1;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 10px 10px 10px 14px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
   overflow: hidden;
+  box-sizing: border-box;
 }
 
 .reply-stripe {
@@ -542,27 +629,30 @@ onUnmounted(() => {
   left: 0;
   top: 0;
   bottom: 0;
-  width: 6rpx;
-  background: #e63946;
+  width: 3px;
+  background: $chat-brand-red;
 }
 
 .reply-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 3rpx;
+  gap: 1px;
   min-width: 0;
 }
 
 .reply-kicker {
-  font-size: 20rpx;
-  font-weight: 800;
-  color: #e63946;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
 }
 
 .reply-text {
-  font-size: 23rpx;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -572,62 +662,68 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44rpx;
-  height: 44rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #f0f0f2;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .draft-head {
   display: flex;
   flex-direction: column;
-  gap: 6rpx;
-  margin-bottom: 10rpx;
-  padding: 0 4rpx;
+  gap: 2px;
+  margin-bottom: 8px;
+  padding: 0 2px;
 }
 
 .draft-head-row {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 8px;
   min-width: 0;
 }
 
 .draft-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6rpx;
+  gap: 4px;
   flex-shrink: 0;
-  padding: 5rpx 12rpx;
-  border-radius: 999rpx;
-  background: #ede9fe;
-  color: #5b4bd6;
+  padding: 4px 10px;
+  border-radius: $chat-radius-pill;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  color: $chat-brand-ink;
 }
 
 .draft-badge--busy {
-  background: #f3f0ff;
+  background: $chat-blush;
 }
 
 .draft-badge-icon {
-  font-size: 18rpx;
+  font-size: $chat-text-meta;
   line-height: 1;
 }
 
 .draft-badge-label {
-  font-size: 20rpx;
-  font-weight: 800;
-  line-height: 1.2;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
 }
 
 .draft-edited-pill {
   flex-shrink: 0;
-  padding: 4rpx 10rpx;
-  border-radius: 999rpx;
-  background: #f4f4f5;
-  color: #52525b;
-  font-size: 18rpx;
-  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
+  color: $chat-neu-fg;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
 }
 
 .draft-hint {
@@ -636,57 +732,75 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 19rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
+}
+
+.draft-expand-btn,
+.draft-discard-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  font-family: $chat-font;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  @include chat-focus-ring;
 }
 
 .draft-expand-btn {
-  flex-shrink: 0;
-  padding: 5rpx 12rpx;
-  border-radius: 999rpx;
-  background: #f3f0ff;
-  font-size: 18rpx;
-  font-weight: 800;
-  color: #5b4bd6;
+  color: $chat-brand-ink;
 }
 
 .draft-expand-btn:active {
-  background: #ede9fe;
+  background: $chat-blush-subtle;
+  border-radius: $chat-radius-sm;
 }
 
 .draft-discard-btn {
-  flex-shrink: 0;
   margin-left: auto;
-  padding: 8rpx 10rpx;
-  border-radius: 12rpx;
-  font-size: 20rpx;
-  font-weight: 800;
-  color: #5b4bd6;
+  color: $chat-err-fg;
 }
 
 .draft-discard-btn:active {
-  background: #f4f0ff;
+  background: $chat-err-bg;
+  border-radius: $chat-radius-sm;
 }
 
 .draft-context {
   display: flex;
   align-items: center;
-  gap: 6rpx;
+  gap: 4px;
   min-width: 0;
-  font-size: 20rpx;
-  line-height: 1.35;
+  min-height: 44px;
+  padding: 0 6px;
+  border-radius: $chat-radius-sm;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  @include chat-focus-ring;
+}
+
+.draft-context:active {
+  background: $chat-soft;
 }
 
 .draft-context-arrow {
   flex-shrink: 0;
-  color: #8b7cf6;
-  font-size: 20rpx;
+  color: $chat-brand-ink;
+  font-size: $chat-text-label;
 }
 
 .draft-context-name {
   flex-shrink: 0;
-  font-weight: 700;
-  color: #52525b;
+  font-weight: 600;
+  color: $chat-ink-secondary;
 }
 
 .draft-context-text {
@@ -695,40 +809,40 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #71717a;
+  color: $chat-muted;
 }
 
 .draft-dots {
   display: flex;
-  gap: 5rpx;
+  gap: 4px;
   align-items: center;
 }
 
 .draft-dots--badge {
-  gap: 4rpx;
-  margin-left: 2rpx;
+  margin-left: 2px;
 }
 
 .draft-dots--badge .draft-dot {
-  width: 6rpx;
-  height: 6rpx;
-  background: #7c6be6;
+  width: 4px;
+  height: 4px;
+  background: $chat-brand-red;
 }
 
 .draft-sources {
   display: flex;
   align-items: center;
-  gap: 10rpx;
-  margin-top: 10rpx;
+  gap: 8px;
+  margin-top: 2px;
   min-width: 0;
 }
 
 .draft-sources-label {
   flex-shrink: 0;
-  font-size: 18rpx;
-  font-weight: 700;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
   letter-spacing: 0.02em;
+  color: $chat-muted;
 }
 
 .draft-sources-scroll {
@@ -740,55 +854,58 @@ onUnmounted(() => {
 .draft-sources-row {
   display: inline-flex;
   align-items: center;
-  gap: 8rpx;
-  padding-right: 4rpx;
+  gap: 4px;
+  padding-right: 4px;
 }
 
 .draft-source-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5rpx;
+  @include chat-chip-hit(34px);
   flex-shrink: 0;
-  padding: 7rpx 12rpx;
-  border-radius: 999rpx;
-  background: #fbfaff;
-  border: 1rpx solid #e7e2ff;
-  color: #4c3fb3;
-  font-size: 19rpx;
-  font-weight: 600;
-  line-height: 1.2;
+  gap: 4px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
+
+  &::before {
+    background: $chat-surface;
+    border-color: $chat-border;
+  }
 }
 
 .draft-source-chip:active {
-  background: #ede9fe;
+  &::before {
+    background: $chat-soft;
+  }
 }
 
 .draft-source-icon {
-  font-size: 15rpx;
-  color: #6d5bd0;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  color: $chat-brand-ink;
 }
 
 .draft-source-name {
-  max-width: 230rpx;
+  max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .draft-source-arrow {
-  font-size: 19rpx;
-  color: #8b7cf6;
+  font-size: $chat-text-label;
+  color: $chat-muted;
 }
 
 .draft-source-chip--more {
-  color: #5b4bd6;
+  color: $chat-brand-ink;
 }
 
 .draft-dot {
-  width: 8rpx;
-  height: 8rpx;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: #a78bfa;
+  background: $chat-brand-red;
   animation: pulse 1.1s ease-in-out infinite;
 }
 
@@ -803,72 +920,79 @@ onUnmounted(() => {
 .recording-bar {
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  margin-bottom: 12rpx;
-  padding: 14rpx 18rpx;
-  border-radius: 18rpx;
-  background: #fff1f2;
-  border: 1rpx solid #fecdd3;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px 10px 8px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-err-bg;
+  border: 1px solid $chat-err-border;
+  box-sizing: border-box;
 }
 
 .recording-bar--calm {
-  background: #faf8ff;
-  border-color: #e9e3ff;
+  background: $chat-blush-subtle;
+  border-color: $chat-blush-border;
 }
 
 .recording-dot {
-  width: 14rpx;
-  height: 14rpx;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: #e63946;
+  background: $chat-brand-red;
   animation: blink 1s ease-in-out infinite;
 }
 
 .recording-label {
-  font-size: 22rpx;
-  font-weight: 700;
-  color: #9f1239;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-err-fg;
 }
 
 .recording-bar--calm .recording-label {
-  color: #5b4bd6;
+  color: $chat-brand-ink;
 }
 
 .recording-wave {
   display: flex;
   align-items: center;
-  gap: 4rpx;
-  height: 26rpx;
+  gap: 2px;
+  height: 16px;
 }
 
 .wave-bar {
-  width: 5rpx;
-  height: 10rpx;
-  border-radius: 4rpx;
-  background: #e63946;
+  width: 3px;
+  height: 6px;
+  border-radius: 2px;
+  background: $chat-brand-red;
   animation: wave 0.9s ease-in-out infinite;
 }
 
 .recording-hint {
   margin-left: auto;
-  font-size: 19rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .recording-cancel {
   flex-shrink: 0;
-  padding: 6rpx 14rpx;
-  border-radius: 999rpx;
-  background: #ffffff;
-  border: 1rpx solid #fecdd3;
-  color: #9f1239;
-  font-size: 19rpx;
-  font-weight: 800;
+  min-height: 44px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: $chat-radius-pill;
+  background: transparent;
+  color: $chat-err-fg;
+  font-size: $chat-text-label;
+  font-weight: 600;
+  @include chat-focus-ring;
 }
 
 .transcribing-dots {
   display: flex;
-  gap: 5rpx;
+  gap: 4px;
 }
 
 @keyframes spin {
@@ -877,7 +1001,7 @@ onUnmounted(() => {
 
 @keyframes pulse {
   0%, 100% { opacity: 0.35; transform: translateY(0); }
-  50% { opacity: 1; transform: translateY(-3rpx); }
+  50% { opacity: 1; transform: translateY(-2px); }
 }
 
 @keyframes blink {
@@ -886,7 +1010,7 @@ onUnmounted(() => {
 }
 
 @keyframes wave {
-  0%, 100% { height: 8rpx; }
-  50% { height: 24rpx; }
+  0%, 100% { height: 5px; }
+  50% { height: 14px; }
 }
 </style>

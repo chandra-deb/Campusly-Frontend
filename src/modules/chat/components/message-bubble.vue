@@ -50,7 +50,7 @@ function openScheduled() {
       v-if="!mine"
       :name="message.senderName"
       :seed="message.senderId"
-      :size="64"
+      :size="30"
     />
     <view class="message-main">
       <view v-if="showSender && !mine" class="sender-row">
@@ -72,7 +72,12 @@ function openScheduled() {
           <view
             v-if="replyTo"
             class="quoted"
+            role="button"
+            tabindex="0"
+            aria-label="Jump to quoted message"
             @click.stop="emit('jump', replyTo.id)"
+            @keydown.enter.stop.prevent="emit('jump', replyTo.id)"
+            @keydown.space.stop.prevent="emit('jump', replyTo.id)"
           >
             <text class="quoted-name">{{ replyTo.senderName }}</text>
             <text class="quoted-text">{{ replyTo.text }}</text>
@@ -86,10 +91,13 @@ function openScheduled() {
               class="notice-scheduled-link"
               data-action="open-scheduled"
               role="button"
+              tabindex="0"
               aria-label="View Scheduled"
               @click.stop="openScheduled"
+              @keydown.enter.stop.prevent="openScheduled"
+              @keydown.space.stop.prevent="openScheduled"
             >
-              <up-icon name="clock" size="12" color="#1d4ed8" />
+              <up-icon name="clock" size="12" color="#C82333" />
               <text>View Scheduled</text>
             </view>
           </view>
@@ -104,7 +112,12 @@ function openScheduled() {
       <view
         v-if="remembered && !message.recalled"
         :class="['remembered', { 'remembered--mine': mine }]"
+        role="button"
+        tabindex="0"
+        aria-label="Undo remembering this message for the assistant"
         @click.stop="emit('undo-knowledge', message)"
+        @keydown.enter.stop.prevent="emit('undo-knowledge', message)"
+        @keydown.space.stop.prevent="emit('undo-knowledge', message)"
       >
         <text class="remembered-spark">✦</text>
         <text class="remembered-label">Remembered for assistant</text>
@@ -115,12 +128,14 @@ function openScheduled() {
 </template>
 
 <style scoped lang="scss">
+@import '@/modules/chat/styles/chat-tokens.scss';
+
 .message-row {
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
-  padding: 0 24rpx;
-  margin-bottom: 20rpx;
+  gap: 10px;
+  padding: 0 16px;
+  margin-bottom: 12px;
   box-sizing: border-box;
 }
 
@@ -131,52 +146,56 @@ function openScheduled() {
 .message-main {
   display: flex;
   flex-direction: column;
-  max-width: 76%;
+  max-width: 78%;
   min-width: 0;
 }
 
 .sender-row {
   display: flex;
   align-items: center;
-  gap: 8rpx;
-  margin: 0 0 6rpx 8rpx;
+  gap: 6px;
+  margin: 0 0 4px 4px;
 }
 
 .sender-name {
-  font-size: 20rpx;
-  font-weight: 700;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
 }
 
 .sender-tag {
-  padding: 2rpx 8rpx;
-  border-radius: 6rpx;
-  background: #fef3c7;
-  color: #92400e;
-  font-size: 16rpx;
-  font-weight: 800;
-  letter-spacing: 0.3rpx;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  background: $chat-warn-bg;
+  border: 1px solid $chat-warn-border;
+  color: $chat-warn-fg;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .bubble {
   position: relative;
-  padding: 18rpx 22rpx;
-  border-radius: 24rpx;
+  padding: 10px 14px;
+  border-radius: $chat-radius-lg;
   box-sizing: border-box;
   transition: box-shadow 0.2s ease;
 }
 
 .bubble--other {
-  background: #ffffff;
-  border: 1rpx solid #efeff1;
-  border-bottom-left-radius: 8rpx;
-  box-shadow: 0 6rpx 18rpx rgba(24, 24, 27, 0.04);
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  border-bottom-left-radius: 4px;
+  box-shadow: $chat-elev-flat;
 }
 
 .bubble--mine {
-  background: linear-gradient(145deg, #e63946 0%, #ef4f4f 100%);
-  border-bottom-right-radius: 8rpx;
-  box-shadow: 0 8rpx 20rpx rgba(230, 57, 70, 0.18);
+  background: $chat-blush;
+  border: 1px solid $chat-blush-border;
+  border-bottom-right-radius: 4px;
+  box-shadow: $chat-elev-flat;
 }
 
 .bubble--highlight {
@@ -185,17 +204,17 @@ function openScheduled() {
 
 .bubble--recalled,
 .bubble--mine.bubble--recalled {
-  background: #f4f4f5;
-  border: 1rpx solid #e4e4e7;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
   box-shadow: none;
 }
 
 .bubble-text {
-  --md-mention-color: #2563eb;
-  --md-mention-agent-color: #5b4bd6;
-  font-size: 28rpx;
-  line-height: 1.48;
-  color: #18181b;
+  --md-mention-color: #{$chat-brand-ink};
+  --md-mention-agent-color: #{$chat-brand-ink};
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-ink;
   word-break: break-word;
 }
 
@@ -203,160 +222,170 @@ function openScheduled() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8rpx;
-  margin-bottom: 10rpx;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 
 .notice-scheduled-link {
   display: inline-flex;
   align-items: center;
-  gap: 4rpx;
-  padding: 4rpx 12rpx;
-  border-radius: 999rpx;
-  background: #ffffff;
-  border: 1rpx solid #bfdbfe;
-  font-size: 17rpx;
-  font-weight: 800;
-  color: #1d4ed8;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: $chat-radius-pill;
+  background: $chat-surface;
+  border: 1px solid $chat-blush-border;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .notice-badge {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  padding: 4rpx 14rpx;
-  border-radius: 999rpx;
-  background: #eff6ff;
-  border: 1rpx solid #bfdbfe;
+  padding: 4px 10px;
+  border-radius: $chat-radius-pill;
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
   box-sizing: border-box;
 }
 
 .notice-badge-text {
-  font-size: 18rpx;
-  font-weight: 800;
-  letter-spacing: 0.2rpx;
-  color: #1d4ed8;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: $chat-neu-fg;
   word-break: break-word;
 }
 
 .bubble--mine .notice-badge {
-  background: rgba(255, 255, 255, 0.18);
-  border-color: rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.62);
+  border-color: $chat-blush-border;
 }
 
 .bubble--mine .notice-badge-text {
-  color: #ffffff;
+  color: $chat-ink-secondary;
 }
 
 .bubble--mine .notice-scheduled-link {
-  background: rgba(255, 255, 255, 0.18);
-  border-color: rgba(255, 255, 255, 0.4);
-  color: #ffffff;
+  background: $chat-surface;
+  border-color: $chat-blush-border;
+  color: $chat-brand-ink;
 }
 
 .bubble--mine .bubble-text {
-  --md-mention-color: #fff1f2;
-  --md-mention-agent-color: #ffffff;
-  color: #ffffff;
+  --md-mention-color: #{$chat-brand-ink};
+  --md-mention-agent-color: #{$chat-brand-ink};
+  color: $chat-ink;
 }
 
 .bubble--mine .bubble-text :deep(.md-mention) {
   text-decoration: underline;
-  text-decoration-color: rgba(255, 255, 255, 0.5);
+  text-decoration-color: $chat-blush-border;
 }
 
 .bubble--mine .bubble-text :deep(.md-link) {
-  background: rgba(255, 255, 255, 0.18);
-  border-color: rgba(255, 255, 255, 0.38);
-  color: #ffffff;
+  color: $chat-brand-ink;
 }
 
-.bubble--mine .bubble-text :deep(.md-link:active) {
-  background: rgba(255, 255, 255, 0.28);
+.bubble--mine .bubble-text :deep(.md-link::before) {
+  background: $chat-surface;
+  border-color: $chat-blush-border;
 }
 
 .bubble--mine .bubble-text :deep(.md-code-inline) {
-  background: rgba(255, 255, 255, 0.2);
-  color: #ffffff;
+  background: rgba(255, 255, 255, 0.62);
+  color: $chat-ink;
 }
 
 .bubble--mine .bubble-text :deep(.md-code-block) {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.62);
+  border-color: $chat-blush-border;
 }
 
 .bubble--mine .bubble-text :deep(.md-code-text) {
-  color: #ffffff;
+  color: $chat-ink;
 }
 
 .bubble--mine .bubble-text :deep(.md-marker) {
-  color: rgba(255, 255, 255, 0.85);
+  color: $chat-muted;
 }
 
 .bubble--mine .bubble-text :deep(.md-quoted) {
-  border-left-color: rgba(255, 255, 255, 0.65);
+  border-left-color: $chat-blush-border;
 }
 
 .bubble--mine .bubble-text :deep(.md-hr) {
-  background: rgba(255, 255, 255, 0.35);
+  background: $chat-blush-border;
 }
 
 .bubble--mine .bubble-text :deep(.md-table) {
-  border-color: rgba(255, 255, 255, 0.3);
+  border-color: $chat-blush-border;
 }
 
 .bubble--mine .bubble-text :deep(.md-tr) {
-  border-bottom-color: rgba(255, 255, 255, 0.25);
+  border-bottom-color: $chat-blush-border;
 }
 
 .bubble--mine .bubble-text :deep(.md-td) {
-  border-right-color: rgba(255, 255, 255, 0.25);
+  border-right-color: $chat-blush-border;
 }
 
 .bubble--mine .bubble-text :deep(.md-tr--head) {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.5);
 }
 
 .bubble--recalled .bubble-text,
 .bubble--mine.bubble--recalled .bubble-text {
-  color: #a1a1aa;
+  color: $chat-muted;
 }
 
 .recalled-text {
-  font-size: 24rpx;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
   font-style: italic;
-  color: #a1a1aa;
+  color: $chat-muted;
 }
 
 .quoted {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
-  margin-bottom: 12rpx;
-  padding: 10rpx 14rpx;
-  border-left: 4rpx solid #e63946;
-  border-radius: 8rpx;
-  background: rgba(24, 24, 27, 0.045);
+  gap: 2px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-left: 3px solid $chat-brand-red;
+  border-radius: $chat-radius-sm;
+  background: $chat-soft;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .bubble--mine .quoted {
-  border-left-color: rgba(255, 255, 255, 0.75);
-  background: rgba(255, 255, 255, 0.14);
+  border-left-color: $chat-brand-red;
+  background: rgba(255, 255, 255, 0.62);
 }
 
 .quoted-name {
-  font-size: 19rpx;
-  font-weight: 800;
-  color: #e63946;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
 }
 
 .bubble--mine .quoted-name {
-  color: #ffe4e6;
+  color: $chat-brand-ink;
 }
 
 .quoted-text {
-  font-size: 21rpx;
-  line-height: 1.35;
-  color: #52525b;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -364,68 +393,93 @@ function openScheduled() {
 }
 
 .bubble--mine .quoted-text {
-  color: #ffe4e6;
+  color: $chat-ink-secondary;
 }
 
 .bubble-meta {
   display: flex;
   align-items: center;
-  gap: 8rpx;
-  margin-top: 5rpx;
-  padding-left: 8rpx;
+  gap: 6px;
+  margin-top: 4px;
+  padding-left: 4px;
 }
 
 .bubble-meta--mine {
   justify-content: flex-end;
-  padding-right: 6rpx;
+  padding-right: 4px;
 }
 
 .bubble-time {
-  font-size: 18rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: $chat-muted;
 }
 
 .remembered {
-  display: flex;
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: 6rpx;
+  gap: 4px;
   align-self: flex-start;
-  margin-top: 6rpx;
-  padding: 4rpx 10rpx 4rpx 8rpx;
-  border-radius: 999rpx;
-  background: rgba(255, 255, 255, 0.72);
-  border: 1rpx solid rgba(24, 24, 27, 0.07);
+  min-height: 44px;
+  margin-top: 0;
+  padding: 0 10px;
+  border: none;
+  background: transparent;
+  border-radius: $chat-radius-pill;
+  box-sizing: border-box;
+  isolation: isolate;
+  @include chat-focus-ring;
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 6px;
+    bottom: 6px;
+    border-radius: $chat-radius-pill;
+    background: $chat-blush-subtle;
+    border: 1px solid $chat-blush-border;
+    z-index: -1;
+  }
 }
 
 .remembered--mine {
   align-self: flex-end;
-  margin-right: 6rpx;
 }
 
 .remembered-spark {
-  font-size: 16rpx;
-  color: #6d5bd0;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  color: $chat-brand-red;
 }
 
 .remembered-label {
-  font-size: 17rpx;
-  font-weight: 600;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
 }
 
 .remembered-action {
-  font-size: 17rpx;
-  font-weight: 800;
-  color: #5b4bd6;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  color: $chat-brand-ink;
 }
 
 .remembered:active {
-  background: #ede9fe;
+  &::before {
+    background: $chat-blush;
+  }
 }
 
 @keyframes bubble-flash {
   0%, 100% { box-shadow: none; }
-  12% { box-shadow: 0 0 0 6rpx rgba(230, 57, 70, 0.22); }
-  50% { box-shadow: 0 0 0 4rpx rgba(230, 57, 70, 0.12); }
+  12% { box-shadow: 0 0 0 3px rgba(230, 57, 70, 0.22); }
+  50% { box-shadow: 0 0 0 2px rgba(230, 57, 70, 0.12); }
 }
 </style>
