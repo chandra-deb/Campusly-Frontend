@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import type {
     GroupDeliveryErrorResponse,
     GroupDeliveryItemResponse,
+    HydratedScheduledActionResponse,
     ProposalDetailResponse,
     ProposalHydratedActivityResponse,
     ProposalHydratedEscalationResponse,
@@ -31,7 +32,14 @@ import {
     parseHydratedKnowledge,
     parseHydratedOrgMembers,
     parseHydratedPresets,
+    parseHydratedScheduledActions,
 } from '../../utils/personal-proposal-preview';
+import {
+    formatShanghaiScheduleLabel,
+    formatWaitingDelayLabel,
+    pauseReasonCopy,
+    relativeTriggerRuleLabel,
+} from '../../utils/scheduled-actions';
 import { formatShortDate, formatTime } from '../../utils/chat-time';
 import ChatAvatar from '../chat-avatar.vue';
 import MarkdownBody from '../markdown-body.vue';
@@ -123,15 +131,20 @@ interface PreviewInnerAction {
     knowledgeLabel: string;
     knowledgeTone: PreviewBadgeTone;
     expiresLabel: string;
+    scheduleBadge: string;
+    newGroupTarget: string;
 }
 
 interface V3ActionCard {
     key: string;
     type: string;
     title: string;
+    innerTitle: string;
+    innerLines: string[];
     modeLabel: string;
     groups: string[];
     groupSummary: string;
+    targetChip: string;
     quoteLabel: string;
     quoteText: string;
     studentText: string;
@@ -153,6 +166,11 @@ interface V3ActionCard {
     warningTone: 'amber' | 'red' | '';
     inner: PreviewInnerAction | null;
     requestReason: string;
+    scheduleStep: string;
+    scheduleHeader: string;
+    scheduleChain: string;
+    scheduleDiffOld: string;
+    scheduleDiffNew: string;
 }
 
 const V3_ACTION_TYPES = new Set<string>([
@@ -171,6 +189,16 @@ const V3_ACTION_TYPES = new Set<string>([
     'revoke_acting_president',
     'add_org_group_leader',
     'submit_president_request',
+    'schedule_action',
+    'reschedule_scheduled_action',
+    'cancel_scheduled_action',
+    'resume_scheduled_action',
+]);
+
+const SCHEDULE_MANAGEMENT_TYPES = new Set<string>([
+    'reschedule_scheduled_action',
+    'cancel_scheduled_action',
+    'resume_scheduled_action',
 ]);
 
 const V3_ACTION_TITLES: Record<string, string> = {
@@ -189,6 +217,10 @@ const V3_ACTION_TITLES: Record<string, string> = {
     revoke_acting_president: 'Revoke acting president',
     add_org_group_leader: 'Add group leader',
     submit_president_request: 'Send request to Organization President',
+    schedule_action: 'Schedule action',
+    reschedule_scheduled_action: 'Reschedule scheduled action',
+    cancel_scheduled_action: 'Cancel scheduled action',
+    resume_scheduled_action: 'Resume scheduled action',
 };
 
 const props = withDefaults(
@@ -219,6 +251,7 @@ const emit = defineEmits<{
     (event: 'retry'): void;
     (event: 'open-activity', activityId: number): void;
     (event: 'open-group', conversationId: string): void;
+    (event: 'open-scheduled', scheduledActionId: string): void;
     (event: 'suggestion', message: string): void;
 }>();
 
@@ -364,6 +397,12 @@ function asStringList(value: unknown): string[] {
         if (typeof item === 'string' && item.trim()) out.push(item.trim());
     }
     return out;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+    return value && typeof value === 'object' && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : null;
 }
 
 function humanizeKey(key: string): string {
@@ -580,6 +619,16 @@ const hydratedPresets = computed<ProposalHydratedPowerPresetResponse[]>(() =>
     parseHydratedPresets(detail.value?.hydrated_entities?.presets),
 );
 
+const hydratedScheduledActions = computed<HydratedScheduledActionResponse[]>(() =>
+    parseHydratedScheduledActions(detail.value?.hydrated_entities?.scheduled_actions),
+);
+
+function hydratedScheduledActionById(id: string): HydratedScheduledActionResponse | null {
+    const trimmed = id.trim();
+    if (!trimmed) return null;
+    return hydratedScheduledActions.value.find((item) => item.id === trimmed) ?? null;
+}
+
 function hydratedGroupName(id: string): string {
     return hydratedGroupNameFor(hydratedGroups.value, id);
 }
@@ -686,9 +735,12 @@ function emptyActionCard(key: string, type: string): V3ActionCard {
         key,
         type,
         title: V3_ACTION_TITLES[type] ?? humanizeKey(type || 'action'),
+        innerTitle: '',
+        innerLines: [],
         modeLabel: '',
         groups: [],
         groupSummary: '',
+        targetChip: '',
         quoteLabel: '',
         quoteText: '',
         studentText: '',
@@ -710,6 +762,11 @@ function emptyActionCard(key: string, type: string): V3ActionCard {
         warningTone: '',
         inner: null,
         requestReason: '',
+        scheduleStep: '',
+        scheduleHeader: '',
+        scheduleChain: '',
+        scheduleDiffOld: '',
+        scheduleDiffNew: '',
     };
 }
 
@@ -721,6 +778,54 @@ function presetPowerList(presetId: string, explicitPowers: string[]): string[] {
             : preset.direct_powers;
     }
     return explicitPowers;
+}
+
+function describeScheduleTriggerWire(
+    trigger: Record<string, unknown> | null,
+): { header: string; chain: string } {
+    if (!trigger) return { header: '', chain: '' };
+    const type = asString(trigger.type);
+    if (type === 'at_time') {
+        const label = formatShanghaiScheduleLabel(asString(trigger.run_at));
+        if (!label) return { header: 'Scheduled', chain: '' };
+        return { header: `Scheduled · ${label}`, chain: '' };
+    }
+    if (type === 'relative_to_event') {
+        const anchor = asString(trigger.anchor);
+        const rawOffset = trigger.offset_minutes;
+        const offset =
+            typeof rawOffset === 'number' && Number.isFinite(rawOffset)
+                ? rawOffset
+                : Number(rawOffset) || 0;
+        let subject = '';
+        if (anchor === 'session_start' || anchor === 'session_end') {
+            subject = hydratedSessionLabel(asPositiveInt(trigger.session_id)) || '';
+        } else if (anchor === 'activity_start' || anchor === 'activity_end') {
+            subject = hydratedActivityTitle(asPositiveInt(trigger.activity_id)) || '';
+        }
+        const rule = relativeTriggerRuleLabel(offset, anchor, subject);
+        const resolved = formatShanghaiScheduleLabel(
+            asString(trigger.expected_resolved_run_at),
+        );
+        return {
+            header: resolved ? `${rule} · ${resolved}` : rule,
+            chain: '',
+        };
+    }
+    if (type === 'after_schedule') {
+        const delay =
+            typeof trigger.delay_minutes === 'number' && Number.isFinite(trigger.delay_minutes)
+                ? Math.max(0, Math.trunc(trigger.delay_minutes))
+                : 0;
+        return {
+            header: '',
+            chain:
+                delay > 0
+                    ? `+${delay} min after previous step`
+                    : 'After previous step',
+        };
+    }
+    return { header: '', chain: '' };
 }
 
 function buildInnerPresidentRequest(
@@ -744,6 +849,8 @@ function buildInnerPresidentRequest(
         knowledgeLabel: '',
         knowledgeTone: 'neutral',
         expiresLabel: '',
+        scheduleBadge: '',
+        newGroupTarget: '',
     };
     if (innerType === 'publish_activity') {
         const activityId = asPositiveInt(requested.activity_id);
@@ -781,23 +888,321 @@ function buildInnerPresidentRequest(
         const knowledge = knowledgeLabelForNotice(requested, noticeTitle);
         inner.knowledgeLabel = knowledge.label;
         inner.knowledgeTone = knowledge.tone;
+    } else if (innerType === 'schedule_action') {
+        const trigger = asRecord(requested.trigger);
+        const scheduledAction = asRecord(requested.action);
+        const scheduledType = asString(scheduledAction?.type);
+        const scheduleTitle = asString(requested.title);
+        inner.title =
+            scheduledType === 'post_group_notice'
+                ? 'Request scheduled notice'
+                : 'Request scheduled publish';
+        const triggerInfo = describeScheduleTriggerWire(trigger);
+        inner.scheduleBadge = triggerInfo.header || triggerInfo.chain;
+        if (scheduledType === 'publish_activity') {
+            const activityId = asPositiveInt(scheduledAction?.activity_id);
+            const target =
+                hydratedActivityLabel(activityId, true) || scheduleTitle || 'activity';
+            inner.lines.push(`Publish ${target}`);
+            if (scheduledAction?.create_group === false) inner.lines.push('No activity group');
+        } else if (scheduledType === 'post_group_notice') {
+            const conversationIds = asStringList(scheduledAction?.conversation_ids);
+            inner.groups = conversationIds.map((id) => hydratedGroupName(id));
+            if (scheduledAction?.include_parent_created_group === true) {
+                inner.newGroupTarget = '+ New activity group (created on publish)';
+            }
+            const noticeTitle = asString(scheduledAction?.title);
+            const noticeText = asString(scheduledAction?.text);
+            inner.previewLabel = 'Notice';
+            inner.previewTitle = noticeTitle;
+            inner.previewText = noticeText;
+            inner.previewLong = previewIsLong(noticeText);
+            const knowledge = knowledgeLabelForNotice(scheduledAction ?? {}, noticeTitle);
+            inner.knowledgeLabel = knowledge.label;
+            inner.knowledgeTone = knowledge.tone;
+        } else if (scheduleTitle) {
+            inner.lines.push(scheduleTitle);
+        }
     }
     return inner;
 }
 
-const v3ActionCards = computed<V3ActionCard[]>(() => {
-    const out: V3ActionCard[] = [];
-    const list = actions.value;
-    for (let index = 0; index < list.length; index += 1) {
-        const action = list[index];
-        if (!action) continue;
-        const type = asString(action.type);
-        if (!V3_ACTION_TYPES.has(type)) continue;
-        const key = `v3-${type}-${index}`;
-        const card = emptyActionCard(key, type);
+function copyV3PreviewFields(target: V3ActionCard, sourceCard: V3ActionCard): void {
+    target.modeLabel = sourceCard.modeLabel;
+    target.groups = sourceCard.groups;
+    target.groupSummary = sourceCard.groupSummary;
+    target.targetChip = sourceCard.targetChip;
+    target.quoteLabel = sourceCard.quoteLabel;
+    target.quoteText = sourceCard.quoteText;
+    target.studentText = sourceCard.studentText;
+    target.studentTitle = sourceCard.studentTitle;
+    target.rows = sourceCard.rows;
+    target.previewLabel = sourceCard.previewLabel;
+    target.previewTitle = sourceCard.previewTitle;
+    target.previewText = sourceCard.previewText;
+    target.previewKey = sourceCard.previewKey;
+    target.previewLong = sourceCard.previewLong;
+    target.badges = sourceCard.badges;
+    target.presetLabel = sourceCard.presetLabel;
+    target.addedPowers = sourceCard.addedPowers;
+    target.removedPowers = sourceCard.removedPowers;
+    target.directPowers = sourceCard.directPowers;
+    target.expiresLabel = sourceCard.expiresLabel;
+    target.noteText = sourceCard.noteText;
+    target.warningText = sourceCard.warningText;
+    target.warningTone = sourceCard.warningTone;
+    target.inner = sourceCard.inner;
+    target.requestReason = sourceCard.requestReason;
+}
+
+function scheduleTargetTitle(hydrated: HydratedScheduledActionResponse | null): string {
+    if (hydrated) return hydrated.title;
+    return 'Scheduled action';
+}
+
+function scheduleCurrentTimeLabel(hydrated: HydratedScheduledActionResponse | null): string {
+    if (!hydrated) return '';
+    if (hydrated.run_at_local_label && hydrated.run_at_local_label.trim()) {
+        return hydrated.run_at_local_label.trim();
+    }
+    const formatted = formatShanghaiScheduleLabel(hydrated.run_at);
+    if (formatted) return formatted;
+    if (hydrated.trigger_type === 'after_schedule') return 'After previous step';
+    return 'Not scheduled yet';
+}
+
+function managementNewTimeLabel(action: Record<string, unknown>): string {
+    const trigger = asRecord(action.trigger);
+    if (trigger) {
+        const info = describeScheduleTriggerWire(trigger);
+        return info.header || info.chain;
+    }
+    if (typeof action.delay_minutes === 'number' && Number.isFinite(action.delay_minutes)) {
+        return formatWaitingDelayLabel(action.delay_minutes);
+    }
+    return '';
+}
+
+function applyNoticePreview(
+    card: V3ActionCard,
+    action: Record<string, unknown>,
+): boolean {
+    const updatedTitle = asString(action.updated_notice_title);
+    const updatedText = asString(action.updated_notice_text);
+    if (!updatedTitle && !updatedText) return false;
+    card.previewLabel = 'Updated notice';
+    card.previewTitle = updatedTitle;
+    card.previewText = updatedText;
+    card.previewLong = previewIsLong(updatedText);
+    return true;
+}
+
+function buildScheduleActionCard(
+    action: Record<string, unknown>,
+    key: string,
+    index: number,
+    depth: number,
+): V3ActionCard {
+    const innerRaw = asRecord(action.action);
+    const innerType = asString(innerRaw?.type);
+    const scheduleTitle = asString(action.title);
+    const card = emptyActionCard(key, 'schedule_action');
+    card.title = scheduleTitle || 'Schedule action';
+
+    const scheduleActions = actions.value.filter(
+        (item) => item && asString(item.type) === 'schedule_action',
+    );
+    const totalSteps = scheduleActions.length;
+    const stepIndex = scheduleActions.findIndex((item) => item === action);
+    const stepNumber = stepIndex >= 0 ? stepIndex + 1 : index + 1;
+    card.scheduleStep = totalSteps > 1 ? `Step ${stepNumber} of ${totalSteps}` : 'Scheduled action';
+
+    if (innerRaw && depth === 0) {
+        if (
+            V3_ACTION_TYPES.has(innerType) &&
+            innerType !== 'schedule_action' &&
+            !SCHEDULE_MANAGEMENT_TYPES.has(innerType)
+        ) {
+            const innerCard = buildV3ActionCardForAction(
+                innerRaw,
+                `${key}-inner`,
+                index,
+                depth + 1,
+            );
+            if (innerCard) {
+                card.innerTitle = innerCard.title;
+                copyV3PreviewFields(card, innerCard);
+            }
+        } else if (innerType === 'create_attendance_window') {
+            const window = buildWindowDetail(innerRaw, `${key}-inner-window`);
+            card.innerTitle = 'Create attendance window';
+            card.innerLines = window
+                ? [
+                      [window.modeLabel, window.timeLabel].filter(Boolean).join(' · '),
+                      window.context,
+                  ].filter((line) => line.length > 0)
+                : [];
+        } else if (innerType === 'assign_session_volunteers') {
+            card.innerTitle = 'Assign session volunteers';
+            card.innerLines = volunteerTextsForAction(innerRaw);
+        } else {
+            const row = innerRaw ? buildOtherActionRow(innerRaw, `${key}-inner`) : null;
+            if (row) {
+                card.innerTitle = row.title;
+                card.innerLines = row.lines;
+            } else if (innerRaw) {
+                card.innerTitle =
+                    V3_ACTION_TITLES[innerType] ?? humanizeKey(innerType || 'action');
+            }
+        }
+    }
+
+    const trigger = asRecord(action.trigger);
+    const triggerType = asString(trigger?.type);
+    if (triggerType === 'after_schedule') {
+        const dependsRef = asString(trigger?.depends_on_ref);
+        const parentIndex = actions.value.findIndex(
+            (candidate, candidateIndex) =>
+                candidateIndex < index &&
+                candidate &&
+                asString(candidate.step_ref) === dependsRef,
+        );
+        const parentAction = parentIndex >= 0 ? actions.value[parentIndex] : null;
+        const parentInner = asRecord(parentAction?.action);
+        const parentTitle =
+            asString(parentAction?.title) ||
+            (parentInner
+                ? V3_ACTION_TITLES[asString(parentInner.type)] ??
+                  humanizeKey(asString(parentInner.type) || 'action')
+                : '') ||
+            'previous step';
+        const parentStep = parentIndex >= 0 ? parentIndex + 1 : Math.max(1, stepNumber - 1);
+        const delay =
+            typeof trigger?.delay_minutes === 'number' && Number.isFinite(trigger.delay_minutes)
+                ? Math.max(0, Math.trunc(trigger.delay_minutes))
+                : 0;
+        card.scheduleChain =
+            delay > 0
+                ? `+${delay} min after Step ${parentStep}: ${parentTitle}`
+                : `After Step ${parentStep}: ${parentTitle}`;
+    } else {
+        const info = describeScheduleTriggerWire(trigger);
+        card.scheduleHeader = info.header;
+        card.scheduleChain = info.chain;
+    }
+    return card;
+}
+
+function buildScheduleManagementCard(
+    action: Record<string, unknown>,
+    key: string,
+    type: string,
+): V3ActionCard {
+    const card = emptyActionCard(key, type);
+    const targetId = asString(action.scheduled_action_id);
+    const hydrated = hydratedScheduledActionById(targetId);
+    const targetTitle = scheduleTargetTitle(hydrated);
+    const oldLabel = scheduleCurrentTimeLabel(hydrated);
+    const newLabel = managementNewTimeLabel(action);
+    const hasTimeChange = Boolean(newLabel) && newLabel !== oldLabel;
+
+    if (type === 'reschedule_scheduled_action') {
+        card.title = `Reschedule ${targetTitle}`;
+        card.rows.push({ key: `${key}-action`, label: 'Action', value: targetTitle });
+        if (oldLabel || newLabel) {
+            card.scheduleDiffOld = oldLabel || 'Not scheduled yet';
+            card.scheduleDiffNew = newLabel || 'Unchanged';
+        }
+        if (hasTimeChange) {
+            card.badges.push({ key: `${key}-kind`, label: 'Rescheduled', tone: 'blue' });
+        } else if (oldLabel) {
+            card.rows.push({
+                key: `${key}-time`,
+                label: 'Scheduled time',
+                value: oldLabel,
+            });
+        }
+        applyNoticePreview(card, action);
+        return card;
+    }
+
+    if (type === 'cancel_scheduled_action') {
+        card.title = `Cancel ${targetTitle}`;
+        card.rows.push({ key: `${key}-action`, label: 'Action', value: targetTitle });
+        if (oldLabel) {
+            card.rows.push({
+                key: `${key}-time`,
+                label: 'Scheduled time',
+                value: oldLabel,
+            });
+        }
+        if (hydrated?.pause_reason) {
+            card.rows.push({
+                key: `${key}-paused`,
+                label: 'Paused because',
+                value: pauseReasonCopy(hydrated.pause_reason),
+            });
+        }
+        card.badges.push({
+            key: `${key}-cascade`,
+            label: 'Waiting steps cancel too',
+            tone: 'amber',
+        });
+        card.warningText = 'Waiting chained steps will also cancel.';
+        card.warningTone = 'amber';
+        return card;
+    }
+
+    card.title = `Resume ${targetTitle}`;
+    card.rows.push({ key: `${key}-action`, label: 'Action', value: targetTitle });
+    if (hydrated?.pause_reason) {
+        card.rows.push({
+            key: `${key}-paused`,
+            label: 'Paused because',
+            value: pauseReasonCopy(hydrated.pause_reason),
+        });
+    }
+    if (hasTimeChange) {
+        card.scheduleDiffOld = oldLabel || 'Not scheduled yet';
+        card.scheduleDiffNew = newLabel;
+    } else if (oldLabel) {
+        card.rows.push({
+            key: `${key}-time`,
+            label: 'Scheduled time',
+            value: oldLabel,
+        });
+    }
+    applyNoticePreview(card, action);
+    card.badges.push({
+        key: `${key}-refresh`,
+        label: 'Refreshes activity version',
+        tone: 'blue',
+    });
+    card.noteText = 'Refreshes the activity snapshot and notice facts when resumed.';
+    return card;
+}
+
+function buildV3ActionCardForAction(
+    action: Record<string, unknown>,
+    key: string,
+    index: number,
+    depth = 0,
+): V3ActionCard | null {
+    const type = asString(action.type);
+    if (!V3_ACTION_TYPES.has(type)) return null;
+    if (type === 'schedule_action') {
+        return buildScheduleActionCard(action, key, index, depth);
+    }
+    if (SCHEDULE_MANAGEMENT_TYPES.has(type)) {
+        return buildScheduleManagementCard(action, key, type);
+    }
+    const card = emptyActionCard(key, type);
         if (type === 'post_group_notice') {
             const conversationIds = asStringList(action.conversation_ids);
             card.groups = conversationIds.map((id) => hydratedGroupName(id));
+            if (action.include_parent_created_group === true) {
+                card.targetChip = '+ New activity group (created on publish)';
+            }
             const resolved = conversationIds
                 .map((id) => findHydratedGroup(hydratedGroups.value, id))
                 .filter((item): item is ProposalHydratedGroupResponse => item !== null);
@@ -822,8 +1227,7 @@ const v3ActionCards = computed<V3ActionCard[]>(() => {
                 label: knowledge.label,
                 tone: knowledge.tone,
             });
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'answer_group_escalation') {
             const groupId = asString(action.group_id);
@@ -851,8 +1255,7 @@ const v3ActionCards = computed<V3ActionCard[]>(() => {
                 label: saveKnowledge ? 'Save to knowledge' : 'Knowledge off',
                 tone: saveKnowledge ? 'green' : 'neutral',
             });
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'resolve_group_conflict') {
             const groupId = asString(action.group_id);
@@ -887,8 +1290,7 @@ const v3ActionCards = computed<V3ActionCard[]>(() => {
                     tone: 'blue',
                 });
             }
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'dismiss_group_escalation') {
             const groupId = asString(action.group_id);
@@ -907,8 +1309,7 @@ const v3ActionCards = computed<V3ActionCard[]>(() => {
                 escalation?.summary ||
                 topic ||
                 `Escalation #${asPositiveInt(action.escalation_id) ?? '?'}`;
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'add_group_knowledge') {
             const groupIds = asStringList(action.group_ids);
@@ -936,8 +1337,7 @@ const v3ActionCards = computed<V3ActionCard[]>(() => {
             card.previewLabel = 'Statement';
             card.previewText = statement;
             card.previewLong = previewIsLong(statement);
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'update_group_knowledge') {
             const groupId = asString(action.group_id);
@@ -986,8 +1386,7 @@ const v3ActionCards = computed<V3ActionCard[]>(() => {
                             : hydratedActivityLabel(activityId, true) || 'None',
                 });
             }
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'remove_group_knowledge') {
             const groupId = asString(action.group_id);
@@ -1000,8 +1399,7 @@ const v3ActionCards = computed<V3ActionCard[]>(() => {
                 label: 'Item',
                 value: `Remove item: ${topic}`,
             });
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'add_org_member') {
             const studentId = asPositiveInt(action.student_id);
@@ -1022,8 +1420,7 @@ const v3ActionCards = computed<V3ActionCard[]>(() => {
                 });
             }
             card.expiresLabel = formatExpiryLabel(action.expires_at);
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'update_org_member_powers') {
             const studentId = asPositiveInt(action.student_id);
@@ -1059,8 +1456,7 @@ const v3ActionCards = computed<V3ActionCard[]>(() => {
                 });
             }
             card.expiresLabel = formatExpiryLabel(action.expires_at);
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'update_org_member_title') {
             const studentId = asPositiveInt(action.student_id);
@@ -1071,32 +1467,28 @@ const v3ActionCards = computed<V3ActionCard[]>(() => {
                 label: 'Title',
                 value: title || 'Cleared',
             });
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'remove_org_member') {
             const studentId = asPositiveInt(action.student_id);
             if (studentId !== null) card.studentText = hydratedStudentLabel(studentId);
             card.warningText = 'Revokes org membership and all delegated powers';
             card.warningTone = 'amber';
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'assign_acting_president') {
             const studentId = asPositiveInt(action.student_id);
             if (studentId !== null) card.studentText = hydratedStudentLabel(studentId);
             card.warningText = 'Grants all current and future operational organization powers';
             card.warningTone = 'amber';
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'revoke_acting_president') {
             const studentId = asPositiveInt(action.student_id);
             if (studentId !== null) card.studentText = hydratedStudentLabel(studentId);
             card.warningText = 'Revokes temporary acting president access';
             card.warningTone = 'amber';
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'add_org_group_leader') {
             const studentId = asPositiveInt(action.student_id);
@@ -1105,17 +1497,28 @@ const v3ActionCards = computed<V3ActionCard[]>(() => {
                 hydratedGroupName(id),
             );
             card.noteText = 'Add/promote as Messaging group leader';
-            out.push(card);
-            continue;
+    return card;
         }
         if (type === 'submit_president_request') {
             card.title = 'Send request to Organization President';
             card.requestReason = asString(action.reason);
             card.inner = buildInnerPresidentRequest(key, action.requested_action);
-            out.push(card);
-            continue;
+    return card;
         }
-        out.push(card);
+    return card;
+}
+
+const v3ActionCards = computed<V3ActionCard[]>(() => {
+    const out: V3ActionCard[] = [];
+    const list = actions.value;
+    for (let index = 0; index < list.length; index += 1) {
+        const action = list[index];
+        if (!action) continue;
+        const type = asString(action.type);
+        if (!V3_ACTION_TYPES.has(type)) continue;
+        const key = `v3-${type}-${index}`;
+        const card = buildV3ActionCardForAction(action, key, index);
+        if (card) out.push(card);
     }
     return out;
 });
@@ -1280,232 +1683,249 @@ const createGroupLabel = computed(() => {
     return action.create_group === false ? 'No activity group' : 'Creates activity group';
 });
 
+function buildWindowDetail(
+    action: Record<string, unknown>,
+    key: string,
+): WindowDetail {
+    const rawMode = asString(action.attendance_mode).toUpperCase();
+    const modeLabel =
+        rawMode === 'VOLUNTEER'
+            ? 'Volunteer QR'
+            : rawMode === 'STATIC_QR'
+              ? 'Static QR'
+              : rawMode || 'Attendance window';
+    const modeKind: WindowDetail['modeKind'] =
+        rawMode === 'VOLUNTEER' ? 'volunteer' : rawMode === 'STATIC_QR' ? 'static' : 'other';
+    const opensAt = asString(action.opens_at);
+    const closesAt = asString(action.closes_at);
+    const duration = asPositiveInt(action.duration_minutes);
+    let timeLabel = '';
+    if (action.is_live === true || (duration !== null && !opensAt && !closesAt)) {
+        timeLabel = `Live · ${duration ?? 30} min`;
+    } else if (opensAt && closesAt) {
+        timeLabel = `${formatLocalDateTime(opensAt)} – ${formatTime(closesAt)}`;
+    } else if (opensAt) {
+        timeLabel = `Opens ${formatLocalDateTime(opensAt)}`;
+    } else {
+        timeLabel = 'Scheduled';
+    }
+    const activityId = asPositiveInt(action.activity_id);
+    const sessionId = asPositiveInt(action.session_id);
+    const contextParts: string[] = [];
+    if (activityId !== null) {
+        contextParts.push(hydratedActivityLabel(activityId, true));
+    }
+    if (sessionId !== null) {
+        contextParts.push(hydratedSessionLabel(sessionId));
+    }
+    return {
+        key,
+        modeLabel,
+        modeKind,
+        timeLabel,
+        context: contextParts.join(' · '),
+    };
+}
+
 const windowDetails = computed<WindowDetail[]>(() => {
     const out: WindowDetail[] = [];
     for (const action of actions.value) {
         if (!action || action.type !== 'create_attendance_window') continue;
-        const rawMode = asString(action.attendance_mode).toUpperCase();
-        const modeLabel =
-            rawMode === 'VOLUNTEER'
-                ? 'Volunteer QR'
-                : rawMode === 'STATIC_QR'
-                  ? 'Static QR'
-                  : rawMode || 'Attendance window';
-        const modeKind: WindowDetail['modeKind'] =
-            rawMode === 'VOLUNTEER' ? 'volunteer' : rawMode === 'STATIC_QR' ? 'static' : 'other';
-        const opensAt = asString(action.opens_at);
-        const closesAt = asString(action.closes_at);
-        const duration = asPositiveInt(action.duration_minutes);
-        let timeLabel = '';
-        if (action.is_live === true || (duration !== null && !opensAt && !closesAt)) {
-            timeLabel = `Live · ${duration ?? 30} min`;
-        } else if (opensAt && closesAt) {
-            timeLabel = `${formatLocalDateTime(opensAt)} – ${formatTime(closesAt)}`;
-        } else if (opensAt) {
-            timeLabel = `Opens ${formatLocalDateTime(opensAt)}`;
-        } else {
-            timeLabel = 'Scheduled';
-        }
-        const activityId = asPositiveInt(action.activity_id);
-        const sessionId = asPositiveInt(action.session_id);
-        const contextParts: string[] = [];
-        if (activityId !== null) {
-            contextParts.push(hydratedActivityLabel(activityId, true));
-        }
-        if (sessionId !== null) {
-            contextParts.push(hydratedSessionLabel(sessionId));
-        }
-        out.push({
-            key: `window-${out.length}`,
-            modeLabel,
-            modeKind,
-            timeLabel,
-            context: contextParts.join(' · '),
-        });
+        out.push(buildWindowDetail(action, `window-${out.length}`));
     }
     return out;
 });
 
+function volunteerTextsForAction(action: Record<string, unknown>): string[] {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const studentIds: number[] = Array.isArray(action.student_ids)
+        ? action.student_ids
+              .map((value) => asPositiveInt(value))
+              .filter((id): id is number => id !== null)
+        : [];
+    for (const studentId of studentIds) {
+        const text = hydratedStudentLabel(studentId);
+        if (!text || seen.has(text)) continue;
+        seen.add(text);
+        out.push(text);
+    }
+    return out;
+}
+
 const volunteerRows = computed<VolunteerRow[]>(() => {
     const out: VolunteerRow[] = [];
     const seen = new Set<string>();
-    const add = (text: string): boolean => {
-        if (!text || seen.has(text)) return false;
-        seen.add(text);
-        out.push({ key: `volunteer-${out.length}`, text });
-        return true;
-    };
     for (const action of actions.value) {
         if (!action || action.type !== 'assign_session_volunteers') continue;
-        const studentIds: number[] = Array.isArray(action.student_ids)
-            ? action.student_ids
-                  .map((value) => asPositiveInt(value))
-                  .filter((id): id is number => id !== null)
-            : [];
-        for (const studentId of studentIds) {
-            add(hydratedStudentLabel(studentId));
+        for (const text of volunteerTextsForAction(action)) {
+            if (!text || seen.has(text)) continue;
+            seen.add(text);
+            out.push({ key: `volunteer-${out.length}`, text });
         }
     }
     return out;
 });
+
+function buildOtherActionRow(
+    action: Record<string, unknown>,
+    key: string,
+): ActionRow | null {
+    const type = asString(action.type);
+    if (
+        type === 'create_activity_bundle' ||
+        type === 'create_attendance_window' ||
+        type === 'assign_session_volunteers' ||
+        V3_ACTION_TYPES.has(type)
+    ) {
+        return null;
+    }
+    if (type === 'update_activity') {
+        const patch =
+            action.patch &&
+            typeof action.patch === 'object' &&
+            !Array.isArray(action.patch)
+                ? (action.patch as Record<string, unknown>)
+                : {};
+        const lines: string[] = [];
+        const keys = Object.keys(patch);
+        for (const key of keys) {
+            const value = formatFieldValue(patch[key]);
+            lines.push(`${humanizeKey(key)}: ${value || 'None'}`);
+        }
+        const activityId = asPositiveInt(action.activity_id);
+        const activityTitle = hydratedActivityTitle(activityId);
+        return {
+            key,
+            title: activityTitle
+                ? `Edit ${activityTitle}`
+                : activityId
+                  ? `Edit activity #${activityId}`
+                  : 'Edit activity',
+            lines: lines.length > 0 ? lines : ['No field changes listed'],
+            override: false,
+        };
+    }
+    if (type === 'add_session' || type === 'update_session') {
+        const raw =
+            action.session &&
+            typeof action.session === 'object' &&
+            !Array.isArray(action.session)
+                ? (action.session as Record<string, unknown>)
+                : action.patch && typeof action.patch === 'object'
+                  ? (action.patch as Record<string, unknown>)
+                  : {};
+        const dateValue = asString(raw.session_date);
+        const start = asString(raw.start_time);
+        const end = asString(raw.end_time);
+        const location = asString(raw.location);
+        const lines: string[] = [];
+        if (dateValue) lines.push(formatSessionDate(dateValue));
+        const range = formatTimeRange(start, end);
+        if (range) lines.push(range);
+        if (location) lines.push(location);
+        const activityId = asPositiveInt(action.activity_id);
+        const sessionId = asPositiveInt(action.session_id);
+        const activityTitle = hydratedActivityTitle(activityId);
+        const sessionNumber = hydratedSessionNumber(sessionId);
+        const title =
+            type === 'add_session'
+                ? activityTitle
+                    ? `Add session to ${activityTitle}`
+                    : activityId
+                      ? `Add session to activity #${activityId}`
+                      : 'Add session'
+                : sessionNumber !== null
+                  ? `Update Session ${sessionNumber}`
+                  : sessionId
+                    ? `Update session #${sessionId}`
+                    : 'Update session';
+        return {
+            key,
+            title,
+            lines: lines.length > 0 ? lines : ['Session details updated'],
+            override: true,
+        };
+    }
+    if (type === 'delete_session') {
+        const sessionId = asPositiveInt(action.session_id);
+        return {
+            key,
+            title: 'Remove session',
+            lines: [sessionId ? hydratedSessionLabel(sessionId) : 'Session removal'],
+            override: false,
+        };
+    }
+    if (type === 'publish_activity') {
+        const activityId = asPositiveInt(action.activity_id);
+        const activityTitle = hydratedActivityTitle(activityId);
+        return {
+            key,
+            title: 'Publish activity',
+            lines: [
+                activityTitle || (activityId ? `Activity #${activityId}` : 'Activity to publish'),
+                action.create_group === false ? 'No activity group' : 'Creates activity group',
+            ],
+            override: false,
+        };
+    }
+    if (
+        type === 'extend_attendance_window' ||
+        type === 'activate_attendance_window' ||
+        type === 'deactivate_attendance_window'
+    ) {
+        const activityId = asPositiveInt(action.activity_id);
+        const activityTitle = hydratedActivityTitle(activityId);
+        const windowId = asPositiveInt(action.window_id);
+        const minutes = asPositiveInt(action.additional_minutes);
+        const isExtend = type === 'extend_attendance_window';
+        return {
+            key,
+            title: isExtend
+                ? 'Extend attendance window'
+                : type === 'activate_attendance_window'
+                  ? 'Activate attendance window'
+                  : 'Deactivate attendance window',
+            lines: [
+                activityTitle,
+                windowId ? `Window #${windowId}` : 'Attendance window',
+                isExtend && minutes ? `+${minutes} minutes` : '',
+            ].filter((line) => line.length > 0),
+            override: false,
+        };
+    }
+    if (type === 'remove_session_volunteer') {
+        const activityId = asPositiveInt(action.activity_id);
+        const sessionId = asPositiveInt(action.session_id);
+        const studentId = asPositiveInt(action.student_id);
+        const contextParts: string[] = [];
+        const activityTitle = hydratedActivityTitle(activityId);
+        if (activityTitle) contextParts.push(activityTitle);
+        if (sessionId !== null) contextParts.push(hydratedSessionLabel(sessionId));
+        return {
+            key,
+            title: 'Remove session volunteer',
+            lines: [
+                studentId !== null ? hydratedStudentLabel(studentId) : 'Volunteer',
+                contextParts.join(' · '),
+            ].filter((line) => line.length > 0),
+            override: false,
+        };
+    }
+    return {
+        key,
+        title: humanizeKey(type || 'action'),
+        lines: [],
+        override: false,
+    };
+}
 
 const otherActionRows = computed<ActionRow[]>(() => {
     const out: ActionRow[] = [];
     for (const action of actions.value) {
         if (!action) continue;
-        const type = asString(action.type);
-        if (
-            type === 'create_activity_bundle' ||
-            type === 'create_attendance_window' ||
-            type === 'assign_session_volunteers' ||
-            V3_ACTION_TYPES.has(type)
-        ) {
-            continue;
-        }
-        if (type === 'update_activity') {
-            const patch =
-                action.patch &&
-                typeof action.patch === 'object' &&
-                !Array.isArray(action.patch)
-                    ? (action.patch as Record<string, unknown>)
-                    : {};
-            const lines: string[] = [];
-            const keys = Object.keys(patch);
-            for (const key of keys) {
-                const value = formatFieldValue(patch[key]);
-                lines.push(`${humanizeKey(key)}: ${value || 'None'}`);
-            }
-            const activityId = asPositiveInt(action.activity_id);
-            const activityTitle = hydratedActivityTitle(activityId);
-            out.push({
-                key: `action-${out.length}`,
-                title: activityTitle
-                    ? `Edit ${activityTitle}`
-                    : activityId
-                      ? `Edit activity #${activityId}`
-                      : 'Edit activity',
-                lines: lines.length > 0 ? lines : ['No field changes listed'],
-                override: false,
-            });
-            continue;
-        }
-        if (type === 'add_session' || type === 'update_session') {
-            const raw =
-                action.session &&
-                typeof action.session === 'object' &&
-                !Array.isArray(action.session)
-                    ? (action.session as Record<string, unknown>)
-                    : action.patch && typeof action.patch === 'object'
-                      ? (action.patch as Record<string, unknown>)
-                      : {};
-            const dateValue = asString(raw.session_date);
-            const start = asString(raw.start_time);
-            const end = asString(raw.end_time);
-            const location = asString(raw.location);
-            const lines: string[] = [];
-            if (dateValue) lines.push(formatSessionDate(dateValue));
-            const range = formatTimeRange(start, end);
-            if (range) lines.push(range);
-            if (location) lines.push(location);
-            const activityId = asPositiveInt(action.activity_id);
-            const sessionId = asPositiveInt(action.session_id);
-            const activityTitle = hydratedActivityTitle(activityId);
-            const sessionNumber = hydratedSessionNumber(sessionId);
-            const title =
-                type === 'add_session'
-                    ? activityTitle
-                        ? `Add session to ${activityTitle}`
-                        : activityId
-                          ? `Add session to activity #${activityId}`
-                          : 'Add session'
-                    : sessionNumber !== null
-                      ? `Update Session ${sessionNumber}`
-                      : sessionId
-                        ? `Update session #${sessionId}`
-                        : 'Update session';
-            out.push({
-                key: `action-${out.length}`,
-                title,
-                lines: lines.length > 0 ? lines : ['Session details updated'],
-                override: true,
-            });
-            continue;
-        }
-        if (type === 'delete_session') {
-            const sessionId = asPositiveInt(action.session_id);
-            out.push({
-                key: `action-${out.length}`,
-                title: 'Remove session',
-                lines: [sessionId ? hydratedSessionLabel(sessionId) : 'Session removal'],
-                override: false,
-            });
-            continue;
-        }
-        if (type === 'publish_activity') {
-            const activityId = asPositiveInt(action.activity_id);
-            const activityTitle = hydratedActivityTitle(activityId);
-            out.push({
-                key: `action-${out.length}`,
-                title: 'Publish activity',
-                lines: [
-                    activityTitle || (activityId ? `Activity #${activityId}` : 'Activity to publish'),
-                    action.create_group === false ? 'No activity group' : 'Creates activity group',
-                ],
-                override: false,
-            });
-            continue;
-        }
-        if (
-            type === 'extend_attendance_window' ||
-            type === 'activate_attendance_window' ||
-            type === 'deactivate_attendance_window'
-        ) {
-            const activityId = asPositiveInt(action.activity_id);
-            const activityTitle = hydratedActivityTitle(activityId);
-            const windowId = asPositiveInt(action.window_id);
-            const minutes = asPositiveInt(action.additional_minutes);
-            const isExtend = type === 'extend_attendance_window';
-            out.push({
-                key: `action-${out.length}`,
-                title: isExtend
-                    ? 'Extend attendance window'
-                    : type === 'activate_attendance_window'
-                      ? 'Activate attendance window'
-                      : 'Deactivate attendance window',
-                lines: [
-                    activityTitle,
-                    windowId ? `Window #${windowId}` : 'Attendance window',
-                    isExtend && minutes ? `+${minutes} minutes` : '',
-                ].filter((line) => line.length > 0),
-                override: false,
-            });
-            continue;
-        }
-        if (type === 'remove_session_volunteer') {
-            const activityId = asPositiveInt(action.activity_id);
-            const sessionId = asPositiveInt(action.session_id);
-            const studentId = asPositiveInt(action.student_id);
-            const contextParts: string[] = [];
-            const activityTitle = hydratedActivityTitle(activityId);
-            if (activityTitle) contextParts.push(activityTitle);
-            if (sessionId !== null) contextParts.push(hydratedSessionLabel(sessionId));
-            out.push({
-                key: `action-${out.length}`,
-                title: 'Remove session volunteer',
-                lines: [
-                    studentId !== null ? hydratedStudentLabel(studentId) : 'Volunteer',
-                    contextParts.join(' · '),
-                ].filter((line) => line.length > 0),
-                override: false,
-            });
-            continue;
-        }
-        out.push({
-            key: `action-${out.length}`,
-            title: humanizeKey(type || 'action'),
-            lines: [],
-            override: false,
-        });
+        const row = buildOtherActionRow(action, `action-${out.length}`);
+        if (row) out.push(row);
     }
     return out;
 });
@@ -1557,6 +1977,12 @@ const updatePowersAction = computed<Record<string, unknown> | null>(() => {
 
 const updatePowersMode = computed(() => normalizePowerMode(updatePowersAction.value?.mode));
 
+const scheduleActionCount = computed(
+    () =>
+        actions.value.filter((action) => action && asString(action.type) === 'schedule_action')
+            .length,
+);
+
 const executeApproveLabel = computed(() => {
     switch (primaryActionType.value) {
         case 'submit_president_request':
@@ -1573,6 +1999,16 @@ const executeApproveLabel = computed(() => {
             return 'Add as Group Leader';
         case 'post_group_notice':
             return 'Approve & Post Notice';
+        case 'schedule_action':
+            return scheduleActionCount.value > 1
+                ? `Schedule ${scheduleActionCount.value} Actions`
+                : 'Schedule Action';
+        case 'reschedule_scheduled_action':
+            return 'Reschedule Action';
+        case 'cancel_scheduled_action':
+            return 'Cancel Scheduled Action';
+        case 'resume_scheduled_action':
+            return 'Resume Action';
         default:
             return 'Approve';
     }
@@ -1681,10 +2117,46 @@ const handedOffProposalId = computed(() => {
     const raw = executionResult.value?.handed_off_proposal_id;
     return typeof raw === 'string' && raw.trim() ? raw.trim() : '';
 });
+const scheduledResultIds = computed<string[]>(() => {
+    const result = executionResult.value;
+    if (!result) return [];
+    const ids: string[] = [];
+    for (const list of [
+        result.scheduled_action_ids,
+        result.resumed_scheduled_action_ids,
+        result.cancelled_scheduled_action_ids,
+    ]) {
+        if (!Array.isArray(list)) continue;
+        for (const item of list) {
+            if (typeof item === 'string' && item.trim() && !ids.includes(item.trim())) {
+                ids.push(item.trim());
+            }
+        }
+    }
+    return ids;
+});
+const hasScheduleProposal = computed(() =>
+    actions.value.some((action) => {
+        const type = action ? asString(action.type) : '';
+        return (
+            type === 'schedule_action' ||
+            type === 'reschedule_scheduled_action' ||
+            type === 'cancel_scheduled_action' ||
+            type === 'resume_scheduled_action'
+        );
+    }),
+);
+const showViewScheduled = computed(
+    () => scheduledResultIds.value.length > 0 || hasScheduleProposal.value,
+);
 
 function openDeliveredGroup(item: GroupDeliveryItemResponse): void {
     const id = item.conversation_id.trim();
     if (id) emit('open-group', id);
+}
+
+function openScheduled(): void {
+    emit('open-scheduled', scheduledResultIds.value[0] ?? '');
 }
 
 function choose(button: ActionButton) {
@@ -1914,6 +2386,45 @@ function sendSuggestion(message: string) {
             >
               <text class="pa-action-title">{{ card.title }}</text>
 
+              <view
+                v-if="card.scheduleStep || card.scheduleHeader || card.scheduleChain"
+                class="pa-schedule-banner"
+              >
+                <view class="pa-schedule-banner-top">
+                  <view v-if="card.scheduleStep" class="pa-v3-pill pa-v3-pill--purple">
+                    <text>{{ card.scheduleStep }}</text>
+                  </view>
+                  <text v-if="card.scheduleHeader" class="pa-schedule-banner-text">
+                    {{ card.scheduleHeader }}
+                  </text>
+                </view>
+                <text v-if="card.scheduleChain" class="pa-schedule-chain-text">
+                  {{ card.scheduleChain }}
+                </text>
+              </view>
+
+              <view
+                v-if="card.scheduleDiffOld || card.scheduleDiffNew"
+                class="pa-schedule-diff"
+              >
+                <text class="pa-schedule-diff-old">{{ card.scheduleDiffOld }}</text>
+                <text class="pa-schedule-diff-arrow">→</text>
+                <text class="pa-schedule-diff-new">{{ card.scheduleDiffNew }}</text>
+              </view>
+
+              <text v-if="card.innerTitle" class="pa-action-title pa-action-title--inner">
+                {{ card.innerTitle }}
+              </text>
+              <view v-if="card.innerLines.length" class="pa-inner-action-preview">
+                <view
+                  v-for="(line, lineIndex) in card.innerLines"
+                  :key="`${card.key}-inner-line-${lineIndex}`"
+                  class="pa-field-row"
+                >
+                  <text class="pa-field-value">{{ line }}</text>
+                </view>
+              </view>
+
               <view v-if="card.modeLabel" class="pa-v3-head-badges">
                 <view class="pa-v3-pill pa-v3-pill--purple">
                   <text>{{ card.modeLabel }}</text>
@@ -1928,14 +2439,23 @@ function sendSuggestion(message: string) {
                 </view>
               </view>
 
-              <view v-if="card.groups.length || card.groupSummary" class="pa-group-block">
-                <view v-if="card.groups.length" class="pa-group-chips">
+              <view
+                v-if="card.groups.length || card.groupSummary || card.targetChip"
+                class="pa-group-block"
+              >
+                <view v-if="card.groups.length || card.targetChip" class="pa-group-chips">
                   <view
                     v-for="(groupName, groupIndex) in card.groups"
                     :key="`${card.key}-group-${groupIndex}`"
                     class="pa-group-chip"
                   >
                     <text>{{ groupName }}</text>
+                  </view>
+                  <view
+                    v-if="card.targetChip"
+                    class="pa-group-chip pa-group-chip--new"
+                  >
+                    <text>{{ card.targetChip }}</text>
                   </view>
                 </view>
                 <text v-if="card.groupSummary" class="pa-group-summary">{{ card.groupSummary }}</text>
@@ -2038,13 +2558,25 @@ function sendSuggestion(message: string) {
 
               <view v-if="card.inner" class="pa-inner-request">
                 <text class="pa-inner-title">{{ card.inner.title }}</text>
-                <view v-if="card.inner.groups.length" class="pa-group-chips">
+                <view v-if="card.inner.scheduleBadge" class="pa-inner-schedule-badge">
+                  <text>{{ card.inner.scheduleBadge }}</text>
+                </view>
+                <view
+                  v-if="card.inner.groups.length || card.inner.newGroupTarget"
+                  class="pa-group-chips"
+                >
                   <view
                     v-for="(groupName, groupIndex) in card.inner.groups"
                     :key="`${card.key}-inner-group-${groupIndex}`"
                     class="pa-group-chip"
                   >
                     <text>{{ groupName }}</text>
+                  </view>
+                  <view
+                    v-if="card.inner.newGroupTarget"
+                    class="pa-group-chip pa-group-chip--new"
+                  >
+                    <text>{{ card.inner.newGroupTarget }}</text>
                   </view>
                 </view>
                 <view v-if="card.inner.powerChips.length" class="pa-power-chips">
@@ -2155,7 +2687,10 @@ function sendSuggestion(message: string) {
             <view v-if="handedOffProposalId" class="pa-handed-off">
               <text>Sent to President for approval</text>
             </view>
-            <view v-if="executionResult?.activity_id || executionResult?.group_conversation_id" class="pa-deeplink-row">
+            <view
+              v-if="executionResult?.activity_id || executionResult?.group_conversation_id || showViewScheduled"
+              class="pa-deeplink-row"
+            >
               <view
                 v-if="executionResult?.activity_id"
                 class="pa-deeplink"
@@ -2170,6 +2705,17 @@ function sendSuggestion(message: string) {
                 @click="openGroup"
               >
                 <text>Open Group</text>
+              </view>
+              <view
+                v-if="showViewScheduled"
+                class="pa-deeplink pa-deeplink--schedule"
+                data-action="view-scheduled"
+                role="button"
+                aria-label="View Scheduled"
+                @click="openScheduled"
+              >
+                <text>View Scheduled</text>
+                <up-icon name="arrow-right" size="13" color="#ffffff" />
               </view>
             </view>
           </view>
@@ -3507,6 +4053,111 @@ function sendSuggestion(message: string) {
   color: #1d4ed8;
   box-sizing: border-box;
   word-break: break-word;
+}
+
+.pa-schedule-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 16rpx;
+  background: #f5f3ff;
+  border: 1rpx solid #ddd6fe;
+  box-sizing: border-box;
+}
+
+.pa-schedule-banner-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
+}
+
+.pa-schedule-banner-text {
+  font-size: 20rpx;
+  font-weight: 800;
+  line-height: 1.4;
+  color: #4c1d95;
+  word-break: break-word;
+}
+
+.pa-schedule-chain-text {
+  font-size: 20rpx;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #5b4bd6;
+  word-break: break-word;
+}
+
+.pa-schedule-diff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx;
+  padding: 10rpx 12rpx;
+  border-radius: 14rpx;
+  background: #f8fafc;
+  border: 1rpx solid #e2e8f0;
+  box-sizing: border-box;
+}
+
+.pa-schedule-diff-old {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #71717a;
+  text-decoration: line-through;
+  word-break: break-word;
+}
+
+.pa-schedule-diff-arrow {
+  font-size: 20rpx;
+  font-weight: 800;
+  color: #5b4bd6;
+}
+
+.pa-schedule-diff-new {
+  font-size: 20rpx;
+  font-weight: 800;
+  color: #1d4ed8;
+  word-break: break-word;
+}
+
+.pa-action-title--inner {
+  margin-top: 4rpx;
+  font-size: 20rpx;
+  color: #5b4bd6;
+}
+
+.pa-inner-action-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+}
+
+.pa-group-chip--new {
+  background: #ecfdf3;
+  border-color: #86efac;
+  color: #067647;
+}
+
+.pa-inner-schedule-badge {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background: #f5f3ff;
+  border: 1rpx solid #ddd6fe;
+  font-size: 18rpx;
+  font-weight: 800;
+  color: #5b4bd6;
+  box-sizing: border-box;
+  word-break: break-word;
+}
+
+.pa-deeplink--schedule {
+  background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
+  box-shadow: 0 8rpx 18rpx rgba(13, 148, 136, 0.24);
 }
 
 .pa-mini-spinner {
