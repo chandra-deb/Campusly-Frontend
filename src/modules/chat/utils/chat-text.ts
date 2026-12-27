@@ -4,13 +4,18 @@ export interface TextSegment {
     assistant: boolean;
 }
 
-const AVATAR_COLORS = [
-    'linear-gradient(145deg, #E63946 0%, #FF8C42 100%)',
-    'linear-gradient(145deg, #2563EB 0%, #38BDF8 100%)',
-    'linear-gradient(145deg, #7C3AED 0%, #C084FC 100%)',
-    'linear-gradient(145deg, #0F766E 0%, #2DD4BF 100%)',
-    'linear-gradient(145deg, #B45309 0%, #FBBF24 100%)',
-    'linear-gradient(145deg, #BE185D 0%, #F472B6 100%)',
+export interface AvatarTone {
+    background: string;
+    foreground: string;
+}
+
+/** Five equal-lightness tonal editorial pastels from the locked visual spec. */
+export const AVATAR_TONES: AvatarTone[] = [
+    { background: '#FDECE8', foreground: '#B53029' }, // Coral
+    { background: '#FDEFD9', foreground: '#9E4A16' }, // Apricot
+    { background: '#E6F5EF', foreground: '#1E6B52' }, // Sage
+    { background: '#E8F1F8', foreground: '#2B5B84' }, // Slate
+    { background: '#EFECE8', foreground: '#57534E' }, // Stone
 ];
 
 export function initials(name: string): string {
@@ -23,12 +28,17 @@ export function initials(name: string): string {
     return parts.map((part) => part[0]?.toUpperCase() ?? '').join('');
 }
 
-export function avatarColor(seed: string): string {
+export function avatarTone(seed: string): AvatarTone {
     let hash = 0;
     for (let index = 0; index < seed.length; index += 1) {
         hash = (hash * 31 + seed.charCodeAt(index)) % 997;
     }
-    return AVATAR_COLORS[hash % AVATAR_COLORS.length] ?? AVATAR_COLORS[0];
+    return AVATAR_TONES[hash % AVATAR_TONES.length] ?? AVATAR_TONES[0];
+}
+
+/** Retained for callers that only need the deterministic avatar swatch colour. */
+export function avatarColor(seed: string): string {
+    return avatarTone(seed).background;
 }
 
 /**

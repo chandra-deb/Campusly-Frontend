@@ -116,7 +116,12 @@ function openInternalLink(url: string | null): void {
               <view
                 v-if="group.link"
                 class="md-link"
+                role="button"
+                tabindex="0"
+                aria-label="Open link"
                 @click.stop="openInternalLink(group.link)"
+                @keydown.enter.stop.prevent="openInternalLink(group.link)"
+                @keydown.space.stop.prevent="openInternalLink(group.link)"
               >
                 <text
                   v-for="(run, runIndex) in group.runs"
@@ -162,7 +167,12 @@ function openInternalLink(url: string | null): void {
                 <view
                   v-if="group.link"
                   class="md-link"
+                  role="button"
+                  tabindex="0"
+                  aria-label="Open link"
                   @click.stop="openInternalLink(group.link)"
+                  @keydown.enter.stop.prevent="openInternalLink(group.link)"
+                  @keydown.space.stop.prevent="openInternalLink(group.link)"
                 >
                   <text
                     v-for="(run, runIndex) in group.runs"
@@ -188,6 +198,8 @@ function openInternalLink(url: string | null): void {
 </template>
 
 <style scoped lang="scss">
+@import '@/modules/chat/styles/chat-tokens.scss';
+
 .md-body {
   display: block;
   width: 100%;
@@ -211,14 +223,14 @@ function openInternalLink(url: string | null): void {
 .md-list-item {
   display: flex;
   align-items: flex-start;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .md-marker {
   flex: 0 0 auto;
-  min-width: 22rpx;
-  color: #71717a;
-  font-weight: 700;
+  min-width: 16px;
+  color: $chat-muted;
+  font-weight: 600;
 }
 
 .md-block-content {
@@ -234,7 +246,7 @@ function openInternalLink(url: string | null): void {
 
 .md-heading {
   margin: 0.55em 0 0.35em;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.3;
   color: inherit;
 }
@@ -244,25 +256,29 @@ function openInternalLink(url: string | null): void {
 }
 
 .md-heading-1 {
-  font-size: 1.28em;
+  font-size: 18px;
+  line-height: 24px;
 }
 
 .md-heading-2 {
-  font-size: 1.18em;
+  font-size: 16px;
+  line-height: 22px;
 }
 
 .md-heading-3 {
-  font-size: 1.1em;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 .md-heading-4,
 .md-heading-5,
 .md-heading-6 {
-  font-size: 1em;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 .md-strong {
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .md-em {
@@ -274,60 +290,82 @@ function openInternalLink(url: string | null): void {
 }
 
 .md-code-inline {
-  padding: 1rpx 6rpx;
-  border-radius: 6rpx;
-  background: rgba(24, 24, 27, 0.07);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.9em;
-  color: inherit;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: $chat-soft;
+  font-family: $chat-mono;
+  font-size: 12px;
+  line-height: 16px;
+  color: $chat-ink;
 }
 
 .md-code-block {
   max-width: 100%;
-  padding: 12rpx 14rpx;
-  border-radius: 10rpx;
-  background: #f4f4f5;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
   overflow-x: auto;
   box-sizing: border-box;
 }
 
 .md-code-text {
   display: block;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.86em;
-  line-height: 1.45;
-  color: #27272a;
+  font-family: $chat-mono;
+  font-size: 12px;
+  line-height: 18px;
+  color: $chat-ink;
   white-space: pre;
 }
 
 .md-quoted {
-  padding-left: 12rpx;
-  border-left: 4rpx solid #d4d4d8;
+  padding-left: 10px;
+  border-left: 3px solid $chat-border;
   color: inherit;
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
 .md-link {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4rpx;
+  gap: 4px;
   max-width: 100%;
-  margin: 0 2rpx;
-  padding: 2rpx 12rpx 2rpx 14rpx;
-  border-radius: 999rpx;
-  background: #eef2ff;
-  border: 1rpx solid #dbe4ff;
-  color: #4338ca;
-  font-size: 0.88em;
-  font-weight: 800;
-  line-height: 1.45;
+  min-height: 44px;
+  margin: -6px 2px;
+  padding: 0 10px;
+  border: none;
+  border-radius: $chat-radius-pill;
+  background: transparent;
+  color: $chat-brand-ink;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
   text-decoration: none;
   vertical-align: baseline;
   box-sizing: border-box;
+  isolation: isolate;
+  @include chat-focus-ring;
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 6px;
+    bottom: 6px;
+    border-radius: $chat-radius-pill;
+    background: $chat-blush;
+    border: 1px solid $chat-blush-border;
+    z-index: -1;
+  }
 }
 
 .md-link:active {
-  background: #e0e7ff;
+  &::before {
+    background: $chat-blush-subtle;
+  }
 }
 
 .md-link-label {
@@ -336,23 +374,23 @@ function openInternalLink(url: string | null): void {
 
 .md-link-arrow {
   flex: 0 0 auto;
-  font-size: 1.1em;
+  font-size: 13px;
   line-height: 1;
 }
 
 .md-mention {
-  color: var(--md-mention-color, #2563eb);
-  font-weight: 700;
+  color: var(--md-mention-color, #{$chat-brand-ink});
+  font-weight: 600;
 }
 
 .md-mention--agent {
-  color: var(--md-mention-agent-color, #5b4bd6);
+  color: var(--md-mention-agent-color, #{$chat-brand-ink});
 }
 
 .md-hr {
-  height: 1rpx;
+  height: 1px;
   margin: 0.6em 0;
-  background: #e4e4e7;
+  background: $chat-divider;
 }
 
 .md-table-wrap {
@@ -364,8 +402,8 @@ function openInternalLink(url: string | null): void {
   display: flex;
   flex-direction: column;
   min-width: 100%;
-  border: 1rpx solid #e4e4e7;
-  border-radius: 8rpx;
+  border: 1px solid $chat-border;
+  border-radius: $chat-radius-sm;
   overflow: hidden;
   box-sizing: border-box;
 }
@@ -373,7 +411,7 @@ function openInternalLink(url: string | null): void {
 .md-tr {
   display: flex;
   align-items: stretch;
-  border-bottom: 1rpx solid #e4e4e7;
+  border-bottom: 1px solid $chat-border;
 }
 
 .md-tr:last-child {
@@ -381,15 +419,17 @@ function openInternalLink(url: string | null): void {
 }
 
 .md-tr--head {
-  background: rgba(24, 24, 27, 0.04);
-  font-weight: 700;
+  background: $chat-soft;
+  font-weight: 600;
 }
 
 .md-td {
   flex: 1 1 0;
-  min-width: 120rpx;
-  padding: 8rpx 10rpx;
-  border-right: 1rpx solid #e4e4e7;
+  min-width: 96px;
+  padding: 6px 8px;
+  border-right: 1px solid $chat-border;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .md-td:last-child {
@@ -397,18 +437,18 @@ function openInternalLink(url: string | null): void {
 }
 
 .md-indent-1 {
-  margin-left: 18rpx;
+  margin-left: 12px;
 }
 
 .md-indent-2 {
-  margin-left: 36rpx;
+  margin-left: 24px;
 }
 
 .md-indent-3 {
-  margin-left: 54rpx;
+  margin-left: 36px;
 }
 
 .md-indent-4 {
-  margin-left: 72rpx;
+  margin-left: 48px;
 }
 </style>

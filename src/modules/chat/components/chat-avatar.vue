@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { avatarColor, initials } from '../utils/chat-text';
+import { avatarTone, initials } from '../utils/chat-text';
+
+let sparkSequence = 0;
 
 const props = withDefaults(
   defineProps<{
@@ -13,84 +15,156 @@ const props = withDefaults(
   }>(),
   {
     seed: '',
-    size: 84,
+    size: 44,
     agent: false,
     group: false,
     ring: false,
   },
 );
 
+const sparkGradientId = `chat-spark-${++sparkSequence}`;
+
+const sizeTier = computed(() => {
+  if (props.size >= 44) return 'list';
+  if (props.size >= 36) return 'header';
+  return 'stream';
+});
+
+const tone = computed(() => avatarTone(props.seed || props.name));
+
 const style = computed(() => {
+  const px = `${props.size}px`;
   if (props.agent) {
     return {
-      width: `${props.size}rpx`,
-      height: `${props.size}rpx`,
-      borderRadius: `${Math.round(props.size * 0.34)}rpx`,
-      fontSize: `${Math.round(props.size * 0.4)}rpx`,
+      width: px,
+      height: px,
     };
   }
   return {
-    width: `${props.size}rpx`,
-    height: `${props.size}rpx`,
-    borderRadius: props.group ? `${Math.round(props.size * 0.32)}rpx` : '50%',
-    fontSize: `${Math.round(props.size * 0.34)}rpx`,
-    background: avatarColor(props.seed || props.name),
+    width: px,
+    height: px,
+    background: tone.value.background,
+    color: tone.value.foreground,
   };
+});
+
+const sparkSize = computed(() => {
+  if (props.size >= 44) return 22;
+  if (props.size >= 36) return 18;
+  return 15;
 });
 </script>
 
 <template>
   <view
     class="chat-avatar"
-    :class="{ 'chat-avatar--agent': agent, 'chat-avatar--ring': ring }"
+    :class="[
+      `chat-avatar--${sizeTier}`,
+      { 'chat-avatar--agent': agent, 'chat-avatar--ring': ring, 'chat-avatar--group': group },
+    ]"
     :style="style"
+    :aria-label="agent ? 'Campusly Assistant' : name"
+    role="img"
   >
-    <text v-if="agent" class="chat-avatar__spark">✦</text>
+    <svg
+      v-if="agent"
+      class="chat-avatar__spark"
+      :width="sparkSize"
+      :height="sparkSize"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient :id="sparkGradientId" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#E63946" />
+          <stop offset="1" stop-color="#FF8C42" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M12 2.5C12.9 7.8 16.2 11.1 21.5 12C16.2 12.9 12.9 16.2 12 21.5C11.1 16.2 7.8 12.9 2.5 12C7.8 11.1 11.1 7.8 12 2.5Z"
+        :fill="`url(#${sparkGradientId})`"
+      />
+    </svg>
     <text v-else class="chat-avatar__text">{{ initials(name) }}</text>
-    <view v-if="agent" class="chat-avatar__badge" />
   </view>
 </template>
 
 <style scoped lang="scss">
+@import '@/modules/chat/styles/chat-tokens.scss';
+
 .chat-avatar {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  color: #ffffff;
+  box-sizing: border-box;
+  font-family: var(--chat-font);
+  font-weight: 700;
+  letter-spacing: 0;
+  overflow: hidden;
+}
+
+.chat-avatar--list {
+  border-radius: 13px;
+  font-size: 15px;
   font-weight: 800;
-  letter-spacing: 0.5rpx;
-  box-shadow: 0 6rpx 16rpx rgba(24, 24, 27, 0.12);
+  line-height: 1;
+}
+
+.chat-avatar--header {
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.chat-avatar--stream {
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.chat-avatar--group {
+  border-radius: 13px;
+}
+
+.chat-avatar--header.chat-avatar--group {
+  border-radius: 10px;
+}
+
+.chat-avatar--stream.chat-avatar--group {
+  border-radius: 9px;
+}
+
+.chat-avatar:not(.chat-avatar--agent):not(.chat-avatar--group) {
+  border-radius: 50%;
 }
 
 .chat-avatar--agent {
-  background: linear-gradient(145deg, #5b4bd6 0%, #8b7cf6 60%, #c4b5fd 100%);
-  color: #ffffff;
-  box-shadow: 0 8rpx 20rpx rgba(91, 75, 214, 0.28);
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  border-radius: 13px;
+}
+
+.chat-avatar--agent.chat-avatar--header {
+  border-radius: 10px;
+}
+
+.chat-avatar--agent.chat-avatar--stream {
+  border-radius: 9px;
 }
 
 .chat-avatar--ring {
-  box-shadow: 0 0 0 4rpx rgba(255, 255, 255, 0.9), 0 6rpx 18rpx rgba(24, 24, 27, 0.16);
+  box-shadow: 0 0 0 2px $chat-surface, 0 0 0 3px $chat-border;
 }
 
 .chat-avatar__spark {
-  font-size: 0.9em;
-  line-height: 1;
+  display: block;
+  flex-shrink: 0;
 }
 
 .chat-avatar__text {
   line-height: 1;
-}
-
-.chat-avatar__badge {
-  position: absolute;
-  right: 2rpx;
-  bottom: 2rpx;
-  width: 16rpx;
-  height: 16rpx;
-  border-radius: 50%;
-  background: #34d399;
-  border: 3rpx solid #ffffff;
 }
 </style>

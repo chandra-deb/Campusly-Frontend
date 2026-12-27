@@ -72,33 +72,48 @@ watch(() => props.activityId, load);
       <view class="group-skeleton-line" />
     </view>
   </view>
-  <view v-else-if="preview" class="group-entry" @click="open">
-    <ChatAvatar :name="preview.title" :seed="preview.conversationId" :size="78" group />
+  <view
+    v-else-if="preview"
+    class="group-entry"
+    role="button"
+    tabindex="0"
+    :aria-label="`Open group ${preview.title}`"
+    @click="open"
+    @keydown.enter.prevent="open"
+    @keydown.space.prevent="open"
+  >
+    <ChatAvatar :name="preview.title" :seed="preview.conversationId" :size="44" group />
     <view class="group-entry-copy">
       <view class="group-entry-kicker-row">
         <text class="group-entry-kicker">Activity group</text>
-        <text v-if="preview.assistantMode !== 'off'" class="group-entry-ai">✦ Assistant</text>
+        <text v-if="preview.assistantMode !== 'off'" class="group-entry-ai">✦ AI</text>
       </view>
       <text class="group-entry-title">{{ preview.title }}</text>
       <text class="group-entry-meta">{{ meta }}</text>
     </view>
     <view class="group-entry-action">
-      <text>{{ opening ? 'Opening…' : 'Open' }}</text>
+      <text>{{ opening ? 'Opening…' : 'Open group' }}</text>
       <up-icon name="arrow-right" size="15" color="#ffffff" />
     </view>
   </view>
 </template>
 
 <style scoped lang="scss">
+@import '@/modules/chat/styles/chat-tokens.scss';
+
 .group-entry {
+  @include chat-token-vars;
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  padding: 20rpx;
-  border-radius: 22rpx;
-  background: #ffffff;
-  border: 1rpx solid #efeff1;
-  box-shadow: 0 10rpx 24rpx rgba(24, 24, 27, 0.05);
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-shadow: $chat-elev-flat;
+  font-family: var(--chat-font);
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .group-entry--loading {
@@ -106,11 +121,11 @@ watch(() => props.activityId, load);
 }
 
 .group-skeleton-avatar {
-  width: 78rpx;
-  height: 78rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
-  border-radius: 24rpx;
-  background: #f0f0f2;
+  border-radius: 13px;
+  background: $chat-soft;
   animation: shimmer 1.3s ease-in-out infinite;
 }
 
@@ -118,65 +133,72 @@ watch(() => props.activityId, load);
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
+  gap: 6px;
 }
 
 .group-skeleton-line {
   width: 70%;
-  height: 18rpx;
-  border-radius: 8rpx;
-  background: #f0f0f2;
+  height: 12px;
+  border-radius: $chat-radius-sm;
+  background: $chat-soft;
   animation: shimmer 1.3s ease-in-out infinite;
 }
 
 .group-skeleton-line--short {
   width: 36%;
-  height: 14rpx;
+  height: 10px;
 }
 
 .group-entry-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .group-entry-kicker-row {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 6px;
 }
 
 .group-entry-kicker {
-  font-size: 19rpx;
-  font-weight: 800;
-  letter-spacing: 1rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #b45309;
+  color: $chat-muted;
 }
 
 .group-entry-ai {
-  padding: 2rpx 8rpx;
-  border-radius: 6rpx;
-  background: #f5f3ff;
-  color: #6d5bd0;
-  font-size: 16rpx;
-  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
+  color: $chat-neu-fg;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
 }
 
 .group-entry-title {
-  font-size: 28rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: $chat-ink;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .group-entry-meta {
-  font-size: 20rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -185,15 +207,21 @@ watch(() => props.activityId, load);
 .group-entry-action {
   display: flex;
   align-items: center;
-  gap: 4rpx;
+  justify-content: center;
+  gap: 4px;
   flex-shrink: 0;
-  padding: 12rpx 18rpx;
-  border-radius: 999rpx;
-  background: linear-gradient(135deg, #e63946 0%, #ff6b5e 100%);
-  color: #ffffff;
-  font-size: 21rpx;
-  font-weight: 800;
-  box-shadow: 0 8rpx 18rpx rgba(230, 57, 70, 0.22);
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: $chat-radius-md;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
+  box-sizing: border-box;
+  white-space: nowrap;
 }
 
 @keyframes shimmer {
