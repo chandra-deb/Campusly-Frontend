@@ -43,9 +43,12 @@ const available = computed(() =>
         <text class="activity-title">{{ activity.title }}</text>
         <text class="activity-meta">{{ activity.dateLabel }} · {{ activity.venue }}</text>
       </view>
-      <text v-if="canManage" class="activity-action activity-action--remove" @click="emit('unlink', activity)">
-        Unlink
-      </text>
+      <button
+        v-if="canManage"
+
+        class="activity-action activity-action--remove"
+        @click="emit('unlink', activity)"
+      >Unlink</button>
       <text v-else class="activity-locked">Linked</text>
     </view>
 
@@ -58,7 +61,7 @@ const available = computed(() =>
           <text class="activity-title">{{ activity.title }}</text>
           <text class="activity-meta">{{ activity.dateLabel }}</text>
         </view>
-        <text class="activity-action" @click="emit('link', activity)">Link</text>
+        <button class="activity-action" @click="emit('link', activity)">Link</button>
       </view>
       <text v-if="!available.length" class="link-empty">
         Nothing else to link. Edit rights come from the activity’s organizers.
@@ -68,174 +71,208 @@ const available = computed(() =>
 </template>
 
 <style scoped lang="scss">
+@import '@/modules/chat/styles/chat-tokens.scss';
+
 .panel-card {
-  background: #ffffff;
-  border-radius: 24rpx;
-  border: 1rpx solid #efeff1;
-  padding: 24rpx;
-  box-shadow: 0 10rpx 24rpx rgba(24, 24, 27, 0.04);
+  display: flex;
+  flex-direction: column;
+  background: $chat-surface;
+  border-radius: $chat-radius-lg;
+  border: 1px solid $chat-border;
+  padding: 16px;
+  box-shadow: $chat-elev-flat;
+  box-sizing: border-box;
 }
 
 .panel-head {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2rpx;
-  margin-bottom: 18rpx;
+  gap: 2px;
+  margin-bottom: 10px;
 }
 
 .panel-title-row {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 8px;
 }
 
 .panel-title {
-  font-size: 28rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .panel-subtitle {
-  font-size: 20rpx;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .panel-empty {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 8rpx 0 12rpx;
+  gap: 10px;
+  padding: 6px 0 10px;
 }
 
 .panel-empty-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44rpx;
-  height: 44rpx;
-  border-radius: 50%;
-  background: #f4f4f5;
-  color: #71717a;
-  font-size: 22rpx;
-  font-weight: 800;
+  width: 32px;
+  height: 32px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  color: $chat-muted;
+  font-size: $chat-text-body;
+  font-weight: 700;
 }
 
 .panel-empty-copy {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 2px;
 }
 
 .panel-empty-title {
-  font-size: 23rpx;
-  font-weight: 700;
-  color: #3f3f46;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .panel-empty-text {
-  font-size: 20rpx;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .activity-row {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 14rpx 0;
-  border-top: 1rpx solid #f4f4f5;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-top: 1px solid $chat-divider;
+  box-sizing: border-box;
 }
 
 .activity-row--available {
-  padding: 10rpx 0;
+  padding: 6px 0;
 }
 
 .activity-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48rpx;
-  height: 48rpx;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
-  border-radius: 14rpx;
-  background: #f4f4f5;
-  color: #52525b;
-  font-size: 22rpx;
-  font-weight: 800;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  color: $chat-muted;
+  font-size: $chat-text-label;
+  font-weight: 600;
 }
 
 .activity-icon--soft {
-  background: #fafafa;
-  color: #71717a;
+  background: $chat-surface;
+  border: 1px solid $chat-divider;
 }
 
 .activity-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .activity-title {
-  font-size: 24rpx;
-  font-weight: 700;
-  color: #27272a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .activity-meta {
-  font-size: 19rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .activity-action {
   flex-shrink: 0;
-  padding: 8rpx 16rpx;
-  border-radius: 999rpx;
-  background: #f5f3ff;
-  color: #5b4bd6;
-  font-size: 20rpx;
-  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: $chat-radius-md;
+  border: 1px solid $chat-blush-border;
+  background: $chat-blush-subtle;
+  color: $chat-brand-ink;
+  font-family: $chat-font;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .activity-action--remove {
-  background: #fafafa;
-  color: #71717a;
+  border-color: $chat-err-border;
+  background: $chat-err-bg;
+  color: $chat-err-fg;
 }
 
 .activity-locked {
-  font-size: 19rpx;
-  color: #71717a;
+  flex-shrink: 0;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .link-block {
-  margin-top: 14rpx;
-  padding-top: 18rpx;
-  border-top: 1rpx solid #f0f0f2;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid $chat-divider;
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
+  gap: 4px;
 }
 
 .link-title {
-  font-size: 23rpx;
-  font-weight: 800;
-  color: #3f3f46;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .link-hint {
-  font-size: 19rpx;
-  color: #71717a;
-  margin-bottom: 4rpx;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
+  margin-bottom: 2px;
 }
 
 .link-empty {
-  padding: 8rpx 0;
-  font-size: 20rpx;
-  line-height: 1.4;
-  color: #71717a;
+  padding: 6px 0;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 </style>

@@ -34,7 +34,12 @@ const emit = defineEmits<{
       v-for="question in questions"
       :key="question.id"
       class="question-row"
+      role="button"
+      tabindex="0"
+      :aria-label="`Open question from ${question.askerName}`"
       @click="emit('jump', question)"
+      @keydown.enter.prevent="emit('jump', question)"
+      @keydown.space.prevent="emit('jump', question)"
     >
       <view :class="['question-mark', { 'question-mark--conflict': question.kind === 'conflict' }]">
         <text>{{ question.kind === 'conflict' ? '!' : '?' }}</text>
@@ -49,8 +54,18 @@ const emit = defineEmits<{
         <text class="question-text">{{ question.questionText }}</text>
         <text v-if="question.note" class="question-note">{{ question.note }}</text>
         <view class="question-actions">
-          <text class="question-open">Go to question</text>
-          <text class="question-dismiss" @click.stop="emit('dismiss', question)">Dismiss</text>
+          <button
+            class="question-open"
+            @click.stop="emit('jump', question)"
+            @keydown.enter.stop.prevent="emit('jump', question)"
+            @keydown.space.stop.prevent="emit('jump', question)"
+          >Go to question</button>
+          <button
+            class="question-dismiss"
+            @click.stop="emit('dismiss', question)"
+            @keydown.enter.stop.prevent="emit('dismiss', question)"
+            @keydown.space.stop.prevent="emit('dismiss', question)"
+          >Dismiss</button>
         </view>
       </view>
     </view>
@@ -58,98 +73,108 @@ const emit = defineEmits<{
 </template>
 
 <style scoped lang="scss">
-@import '@/styles/design-tokens.scss';
+@import '@/modules/chat/styles/chat-tokens.scss';
 
 .panel-card {
-  background: #ffffff;
-  border-radius: 24rpx;
-  border: 1rpx solid #efeff1;
-  padding: 24rpx;
-  box-shadow: 0 10rpx 24rpx rgba(24, 24, 27, 0.04);
+  display: flex;
+  flex-direction: column;
+  background: $chat-surface;
+  border-radius: $chat-radius-lg;
+  border: 1px solid $chat-border;
+  padding: 16px;
+  box-shadow: $chat-elev-flat;
+  box-sizing: border-box;
 }
 
 .panel-head {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2rpx;
-  margin-bottom: 18rpx;
+  gap: 2px;
+  margin-bottom: 10px;
 }
 
 .panel-title-row {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 8px;
 }
 
 .panel-title {
-  font-size: 28rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .panel-count {
-  min-width: 34rpx;
-  height: 34rpx;
-  line-height: 34rpx;
+  min-width: 22px;
+  height: 22px;
+  line-height: 22px;
   text-align: center;
-  padding: 0 8rpx;
-  border-radius: 999rpx;
-  background: #fee2e2;
-  color: #b91c1c;
-  font-size: 19rpx;
-  font-weight: 800;
+  padding: 0 6px;
+  border-radius: $chat-radius-pill;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
   box-sizing: border-box;
+  @include chat-pill-danger;
 }
 
 .panel-subtitle {
-  font-size: 20rpx;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .panel-empty {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 14rpx 0 6rpx;
+  gap: 10px;
+  padding: 10px 0 4px;
 }
 
 .panel-empty-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44rpx;
-  height: 44rpx;
-  border-radius: 50%;
-  background: #ecfdf5;
-  color: #059669;
-  font-size: 22rpx;
-  font-weight: 800;
+  width: 32px;
+  height: 32px;
+  border-radius: $chat-radius-md;
+  font-size: $chat-text-body;
+  font-weight: 700;
+  @include chat-pill-success;
 }
 
 .panel-empty-copy {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 2px;
 }
 
 .panel-empty-title {
-  font-size: 23rpx;
-  font-weight: 700;
-  color: #3f3f46;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .panel-empty-text {
-  font-size: 20rpx;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .question-row {
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
-  padding: 16rpx 0;
-  border-top: 1rpx solid #f4f4f5;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid $chat-divider;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .question-row:first-of-type {
@@ -160,85 +185,105 @@ const emit = defineEmits<{
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48rpx;
-  height: 48rpx;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
-  border-radius: 16rpx;
-  background: #eff6ff;
-  color: #2563eb;
-  font-size: 24rpx;
-  font-weight: 800;
+  border-radius: $chat-radius-md;
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
+  color: $chat-neu-fg;
+  font-size: $chat-text-label;
+  font-weight: 700;
 }
 
 .question-mark--conflict {
-  background: #fff7ed;
-  color: #c2410c;
+  background: $chat-err-bg;
+  border-color: $chat-err-border;
+  color: $chat-err-fg;
 }
 
 .question-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
+  gap: 4px;
   min-width: 0;
 }
 
 .question-meta-row {
   display: flex;
   align-items: center;
-  gap: 6rpx;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
 .question-asker {
-  font-size: 21rpx;
-  font-weight: 700;
-  color: #3f3f46;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
 }
 
 .question-dot,
 .question-time {
-  font-size: 19rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .question-tag {
-  padding: 2rpx 8rpx;
-  border-radius: 6rpx;
-  background: #ffedd5;
-  color: #9a3412;
-  font-size: 16rpx;
-  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  @include chat-pill-danger;
 }
 
 .question-text {
-  font-size: 24rpx;
-  line-height: 1.45;
-  color: #27272a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-ink;
 }
 
 .question-note {
-  font-size: 19rpx;
-  line-height: 1.4;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .question-actions {
   display: flex;
   align-items: center;
-  gap: 22rpx;
-  margin-top: 4rpx;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.question-open,
+.question-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  font-family: $chat-font;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .question-open {
-  font-size: 21rpx;
-  font-weight: 800;
-  color: #e63946;
+  color: $chat-brand-ink;
 }
 
 .question-dismiss {
-  font-size: 21rpx;
-  font-weight: 600;
-  color: #71717a;
+  color: $chat-ink-secondary;
 }
 </style>

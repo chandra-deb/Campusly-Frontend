@@ -28,7 +28,7 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
       </view>
       <view class="panel-head-row">
         <text class="panel-subtitle">Learned from leaders’ messages</text>
-        <text class="panel-add" @click="emit('add')">+ Add</text>
+        <button class="panel-add" @click="emit('add')">+ Add</button>
       </view>
     </view>
 
@@ -51,132 +51,154 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
       <text class="knowledge-statement">{{ item.statement }}</text>
       <view class="knowledge-actions">
         <text v-if="item.sourceKind === 'manual'" class="knowledge-manual">Added manually</text>
-        <text
+        <button
           v-if="item.sourceMessageId"
+
           class="knowledge-source"
           @click="emit('jump', item.sourceMessageId)"
-        >View source</text>
-        <text class="knowledge-edit" @click="emit('edit', item)">Edit</text>
-        <text class="knowledge-remove" @click="emit('remove', item)">Remove</text>
+        >View source</button>
+        <button class="knowledge-edit" @click="emit('edit', item)">Edit</button>
+        <button class="knowledge-remove" @click="emit('remove', item)">Remove</button>
       </view>
     </view>
   </view>
 </template>
 
 <style scoped lang="scss">
+@import '@/modules/chat/styles/chat-tokens.scss';
+
 .panel-card {
-  background: #ffffff;
-  border-radius: 24rpx;
-  border: 1rpx solid #efeff1;
-  padding: 24rpx;
-  box-shadow: 0 10rpx 24rpx rgba(24, 24, 27, 0.04);
+  display: flex;
+  flex-direction: column;
+  background: $chat-surface;
+  border-radius: $chat-radius-lg;
+  border: 1px solid $chat-border;
+  padding: 16px;
+  box-shadow: $chat-elev-flat;
+  box-sizing: border-box;
 }
 
 .panel-head {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2rpx;
-  margin-bottom: 18rpx;
+  gap: 2px;
+  margin-bottom: 10px;
 }
 
 .panel-title-row {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 8px;
 }
 
 .panel-head-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14rpx;
+  gap: 12px;
   width: 100%;
 }
 
 .panel-title {
-  font-size: 28rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .panel-count {
-  min-width: 34rpx;
-  height: 34rpx;
-  line-height: 34rpx;
+  min-width: 22px;
+  height: 22px;
+  line-height: 22px;
   text-align: center;
-  padding: 0 8rpx;
-  border-radius: 999rpx;
-  background: #ede9fe;
-  color: #5b4bd6;
-  font-size: 19rpx;
-  font-weight: 800;
+  padding: 0 6px;
+  border-radius: $chat-radius-pill;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
   box-sizing: border-box;
+  @include chat-pill-neutral;
 }
 
 .panel-count--soft {
-  background: #f4f4f5;
-  color: #52525b;
+  @include chat-pill-neutral;
 }
 
 .panel-subtitle {
-  font-size: 20rpx;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .panel-add {
   flex-shrink: 0;
-  padding: 6rpx 14rpx;
-  border-radius: 999rpx;
-  background: #f5f3ff;
-  color: #5b4bd6;
-  font-size: 19rpx;
-  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: $chat-radius-pill;
+  border: 1px solid $chat-blush-border;
+  background: $chat-blush;
+  color: $chat-brand-ink;
+  font-family: $chat-font;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .panel-empty {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 14rpx 0 6rpx;
+  gap: 10px;
+  padding: 10px 0 4px;
 }
 
 .panel-empty-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44rpx;
-  height: 44rpx;
-  border-radius: 50%;
-  background: #f5f3ff;
-  color: #6d5bd0;
-  font-size: 22rpx;
-  font-weight: 800;
+  width: 32px;
+  height: 32px;
+  border-radius: $chat-radius-md;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  color: $chat-brand-red;
+  font-size: $chat-text-body;
+  font-weight: 700;
 }
 
 .panel-empty-copy {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 2px;
 }
 
 .panel-empty-title {
-  font-size: 23rpx;
-  font-weight: 700;
-  color: #3f3f46;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .panel-empty-text {
-  font-size: 20rpx;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .knowledge-row {
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
-  padding: 18rpx 0;
-  border-top: 1rpx solid #f4f4f5;
+  gap: 6px;
+  padding: 12px 0;
+  border-top: 1px solid $chat-divider;
 }
 
 .knowledge-row:first-of-type {
@@ -186,74 +208,96 @@ const statusLabel = (status: KnowledgeItem['status']): string => {
 .knowledge-top {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .knowledge-topic {
-  padding: 3rpx 10rpx;
-  border-radius: 6rpx;
-  background: #f4f4f5;
-  color: #3f3f46;
-  font-size: 17rpx;
-  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: $chat-radius-sm;
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
+  color: $chat-neu-fg;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
   text-transform: capitalize;
 }
 
 .knowledge-status {
-  padding: 3rpx 10rpx;
-  border-radius: 6rpx;
-  font-size: 16rpx;
-  font-weight: 800;
-  letter-spacing: 0.3rpx;
+  padding: 2px 8px;
+  border-radius: $chat-radius-sm;
+  border: 1px solid transparent;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .knowledge-status--answer {
-  background: #ecfdf5;
-  color: #047857;
+  @include chat-pill-success;
 }
 
 .knowledge-status--pending {
-  background: #fffbeb;
-  color: #b45309;
+  @include chat-pill-warning;
 }
 
 .knowledge-author {
-  font-size: 19rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .knowledge-statement {
-  font-size: 24rpx;
-  line-height: 1.5;
-  color: #27272a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-ink;
 }
 
 .knowledge-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 24rpx;
+  gap: 2px 10px;
 }
 
 .knowledge-manual {
-  font-size: 19rpx;
-  color: #a1a1aa;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
+}
+
+.knowledge-source,
+.knowledge-edit,
+.knowledge-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  font-family: $chat-font;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .knowledge-source,
 .knowledge-edit {
-  font-size: 20rpx;
-  font-weight: 700;
-  color: #2563eb;
-}
-
-.knowledge-edit {
-  color: #5b4bd6;
+  color: $chat-brand-ink;
 }
 
 .knowledge-remove {
-  font-size: 20rpx;
-  font-weight: 600;
-  color: #71717a;
+  padding: 0 10px;
+  border-radius: $chat-radius-md;
+  border: 1px solid $chat-err-border;
+  background: $chat-err-bg;
+  color: $chat-err-fg;
 }
 </style>
