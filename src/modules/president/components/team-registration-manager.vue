@@ -1,37 +1,26 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import type { ActivityRegistrationsResponse } from '@/app/data/models/activity.models';
 import {
   TEAM_STATUSES,
   TEAM_STATUS_LABELS,
-  formatTeamEventType,
   readTeamActorLabel,
   type Team,
   type TeamAdminAction,
   type TeamAdminActionKind,
   type TeamCandidate,
   type TeamEvent,
-  type TeamMember,
-  type TeamScheduleOperation,
 } from '@/app/data/models/team.models';
-import {
-  buildTeamScheduleCorrection,
-  parseTeamError,
-  validateTeamScheduleCorrection,
-  type TeamScheduleCorrectionInput,
-} from '@/app/data/models/team-client';
+import { parseTeamError } from '@/app/data/models/team-client';
 import {
   ambiguousTeamFailure,
   getActivityTeamEvents,
   getTeam,
   getTeamEvents,
   getTeams,
-  prepareCancelActivityMutation,
-  prepareScheduleCorrectionMutation,
   prepareTeamAdminMutation,
   searchTeamCandidates,
-  submitTeamActivityMutation,
   submitTeamMutation,
   type TeamMutation,
 } from '@/app/data/api/teams.api';
@@ -46,7 +35,6 @@ interface ManagerSession {
 }
 
 interface PendingAction {
-  kind: 'team' | 'activity';
   mutation: TeamMutation;
 }
 
@@ -83,7 +71,6 @@ const searching = ref(false);
 const searchError = ref('');
 const statusLabels = TEAM_STATUS_LABELS;
 const statuses = ['', ...TEAM_STATUSES] as string[];
-const scheduleOperations: TeamScheduleOperation[] = ['create', 'update', 'delete'];
 const teams = ref<Team[]>([]);
 const cursor = ref<number | null>(null);
 const status = ref('');
@@ -104,29 +91,6 @@ const auditScope = ref<'team' | 'activity'>('team');
 const auditLoaded = ref(false);
 const pending = ref<PendingAction | null>(null);
 
-const controlsOpen = ref(false);
-const controlTab = ref<'cancel' | 'schedule'>('cancel');
-const cancelReason = ref('');
-const scheduleForm = reactive({
-  reason: '',
-  operation: 'update' as TeamScheduleOperation,
-  sessionId: '',
-  sessionDate: '',
-  startTime: '',
-  endTime: '',
-  location: '',
-  registrationOpen: '',
-  registrationClose: '',
-});
-const showScheduleStartPicker = ref(false);
-const showScheduleEndPicker = ref(false);
-const showRegistrationOpenPicker = ref(false);
-const showRegistrationClosePicker = ref(false);
-const scheduleStartPickerValue = ref(Date.now());
-const scheduleEndPickerValue = ref(Date.now());
-const registrationOpenPickerValue = ref(Date.now());
-const registrationClosePickerValue = ref(Date.now());
-
 let searchSequence = 0;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -136,10 +100,78 @@ function formatDateTime(value?: string | null): string {
   return Number.isNaN(date.getTime()) ? 'TBD' : date.toLocaleString();
 }
 
-function formatPickerDate(value?: string | null): string {
-  if (!value) return 'Choose date & time';
+function formatHistoryTime(value?: string | null): string {
+  if (!value) return 'TBD';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Choose date & time' : date.toLocaleString();
+  if (Number.isNaN(date.getTime())) return 'TBD';
+  return date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function sameInstant(left?: string | null, right?: string | null): boolean {
+  if (!left || !right) return left === right;
+  const leftTime = Date.parse(left);
+  const rightTime = Date.parse(right);
+  if (Number.isNaN(leftTime) || Number.isNaN(rightTime)) return left === right;
+  return leftTime === rightTime;
+}
+
+function historyTimeLabel(event: TeamEvent): string {
+  const effective = formatHistoryTime(event.effective_at);
+  if (sameInstant(event.effective_at, event.recorded_at)) {
+    return `Effective & recorded ${effective}`;
+  }
+  return `Effective ${effective} · Recorded ${formatHistoryTime(event.recorded_at)}`;
+}
+
+const HISTORY_EVENT_LABELS: Record<string, string> = {
+  ADMIN_ADD_MEMBER: 'Member added',
+  ADMIN_REMOVE_MEMBER: 'Member removed',
+  ADMIN_REPLACE_LEADER: 'Team leader replaced',
+  ADMIN_CONFIRM_TEAM: 'Team confirmed',
+  ADMIN_CANCEL_TEAM: 'Team cancelled',
+  ADMIN_REINSTATE_TEAM: 'Team reinstated',
+  SCHEDULE_CORRECTED: 'Schedule corrected',
+  CORRECT_TEAM_SCHEDULE: 'Schedule corrected',
+  ACTIVITY_CANCELLED: 'Activity cancelled',
+  TEAM_ACTIVITY_CANCELLED: 'Activity cancelled',
+};
+
+function historyEventLabel(eventType: string): string {
+  const key = String(eventType || '').toUpperCase();
+  if (HISTORY_EVENT_LABELS[key]) return HISTORY_EVENT_LABELS[key];
+  return key
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/^\w/, (character) => character.toUpperCase());
+}
+
+function historyEventIcon(eventType: string): string {
+  const key = String(eventType || '').toUpperCase();
+  if (key.includes('SCHEDULE')) return 'calendar';
+  if (key.includes('MEMBER') || key.includes('LEADER') || key.includes('TEAM')) return 'account';
+  return 'clock';
+}
+
+function initialsFor(name: string): string {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0]?.[0] ?? ''}${parts[parts.length - 1]?.[0] ?? ''}`.toUpperCase();
+}
+
+function teamAvatarTone(team: Team): 'red' | 'amber' | 'blue' | 'green' {
+  const tones = ['red', 'amber', 'blue', 'green'] as const;
+  return tones[Math.abs(Number(team.team_id) || 0) % tones.length];
+}
+
+function teamLeaderName(team: Team): string {
+  return team.members.find((member) => member.student_id === team.leader_student_id)?.name
+    || 'No leader assigned';
 }
 
 const active = (team: Team): boolean => ['CONFIRMED', 'GRACE', 'WAITLISTED'].includes(team.status);
@@ -246,9 +278,24 @@ const teamSizeSummary = computed(() => {
   const max = props.summary?.team_size_max ?? props.teamSizeMax ?? teams.value[0]?.team_size_max;
   return min && max ? `${min}–${max} members per team` : 'Manage registrations by team';
 });
-const scheduleSessions = computed<ManagerSession[]>(() =>
-  Array.isArray(props.sessions) ? props.sessions : [],
-);
+const waitingLabel = computed(() => (waitingCount.value === 1 ? 'Waiting team' : 'Waiting teams'));
+const teamNamesById = computed(() => {
+  const map = new Map<number, string>();
+  for (const team of teams.value) map.set(team.team_id, team.name);
+  if (selectedTeam.value) map.set(selectedTeam.value.team_id, selectedTeam.value.name);
+  return map;
+});
+const studentNamesById = computed(() => {
+  const map = new Map<number, string>();
+  for (const team of teams.value) {
+    for (const member of team.members) map.set(member.student_id, member.name);
+  }
+  if (selectedTeam.value) {
+    for (const member of selectedTeam.value.members) map.set(member.student_id, member.name);
+  }
+  return map;
+});
+
 function statusLabelFor(value: string): string {
   if (!value) return 'All teams';
   return statusLabels[value as keyof typeof statusLabels] ?? value;
@@ -259,24 +306,33 @@ const emptyTeamsText = computed(() => {
   const label = statusLabels[status.value as keyof typeof statusLabels];
   return label ? `No ${label.toLowerCase()} teams` : 'No teams yet';
 });
-const scheduleOperationLabel = computed(() => {
-  switch (scheduleForm.operation) {
-    case 'create': return 'Create session';
-    case 'delete': return 'Delete session';
-    default: return 'Update session';
-  }
-});
 
-function resetScheduleForm(): void {
-  scheduleForm.reason = '';
-  scheduleForm.operation = 'update';
-  scheduleForm.sessionId = '';
-  scheduleForm.sessionDate = '';
-  scheduleForm.startTime = '';
-  scheduleForm.endTime = '';
-  scheduleForm.location = '';
-  scheduleForm.registrationOpen = '';
-  scheduleForm.registrationClose = '';
+function historyScopeLabel(event: TeamEvent): string {
+  if (event.team_id === null) return 'All teams';
+  return teamNamesById.value.get(event.team_id) || 'Team';
+}
+
+interface HistoryPerson {
+  id: number;
+  name: string;
+  initials: string;
+}
+
+function affectedPeople(event: TeamEvent): HistoryPerson[] {
+  const ids = event.affected_student_ids ?? [];
+  if (ids.length > 2) return [];
+  const people: HistoryPerson[] = [];
+  for (const id of ids) {
+    const name = studentNamesById.value.get(id);
+    if (!name) return [];
+    people.push({ id, name, initials: initialsFor(name) });
+  }
+  return people;
+}
+
+function affectedCountLabel(event: TeamEvent): string {
+  const count = event.affected_student_ids?.length ?? 0;
+  return `${count} ${count === 1 ? 'student' : 'students'} affected`;
 }
 
 function resetActionForm(): void {
@@ -454,7 +510,6 @@ async function applyTeamAction(): Promise<void> {
   });
   if (!confirmed) return;
   pending.value = {
-    kind: 'team',
     mutation: prepareTeamAdminMutation(props.activityId, team, reason.value, action),
   };
   await sendPending();
@@ -467,39 +522,26 @@ async function sendPending(): Promise<void> {
   error.value = '';
   success.value = '';
   try {
-    if (current.kind === 'team') {
-      const updated = await submitTeamMutation(current.mutation);
-      pending.value = null;
-      selectedTeam.value = updated;
-      success.value = 'Team updated. Your reason was saved in its audit history.';
-      selected.value = [];
-      query.value = '';
-      memberId.value = null;
-      if (selectedTeam.value) {
-        sheetTab.value = 'roster';
-        operation.value = active(selectedTeam.value) ? 'add_member' : 'reinstate_team';
-      }
-      auditLoaded.value = false;
-      events.value = [];
-      emit('changed');
-    } else {
-      await submitTeamActivityMutation(current.mutation);
-      pending.value = null;
-      if (current.mutation.url.includes('/cancel')) {
-        success.value = 'Activity cancelled. All active teams were ended and recorded.';
-        cancelReason.value = '';
-      } else {
-        success.value = 'Schedule corrected and team grace deadlines were reconciled.';
-        resetScheduleForm();
-      }
-      emit('changed');
+    const updated = await submitTeamMutation(current.mutation);
+    pending.value = null;
+    selectedTeam.value = updated;
+    success.value = 'Team updated. Your reason was saved in its audit history.';
+    selected.value = [];
+    query.value = '';
+    memberId.value = null;
+    if (selectedTeam.value) {
+      sheetTab.value = 'roster';
+      operation.value = active(selectedTeam.value) ? 'add_member' : 'reinstate_team';
     }
+    auditLoaded.value = false;
+    events.value = [];
+    emit('changed');
   } catch (caught) {
     const info = parseTeamError(caught, 'Action failed');
     error.value = info.message;
     if (!ambiguousTeamFailure(caught)) pending.value = null;
   } finally {
-    if (current.kind === 'team' && selectedTeam.value) {
+    if (selectedTeam.value) {
       try {
         selectedTeam.value = await getTeam(props.activityId, selectedTeam.value.team_id);
       } catch {
@@ -507,133 +549,8 @@ async function sendPending(): Promise<void> {
       }
     }
     busy.value = false;
-    if (current.kind === 'team') await load(false, true);
+    await load(false, true);
   }
-}
-
-async function cancelActivity(): Promise<void> {
-  if (!allowAdminister.value || formDisabled.value || !cancelReason.value.trim()) return;
-  const confirmed = await new Promise<boolean>((resolve) => {
-    uni.showModal({
-      title: 'Cancel activity',
-      content: 'Cancel this activity and end all active team registrations? This cannot be undone.',
-      confirmColor: '#E63946',
-      success: (result) => resolve(Boolean(result.confirm)),
-      fail: () => resolve(false),
-    });
-  });
-  if (!confirmed) return;
-  pending.value = {
-    kind: 'activity',
-    mutation: prepareCancelActivityMutation(props.activityId, cancelReason.value),
-  };
-  await sendPending();
-}
-
-function setScheduleOperation(next: TeamScheduleOperation): void {
-  if (formDisabled.value) return;
-  scheduleForm.operation = next;
-  if (next === 'create') scheduleForm.sessionId = '';
-  if (next === 'delete') {
-    scheduleForm.startTime = '';
-    scheduleForm.endTime = '';
-    scheduleForm.location = '';
-    scheduleForm.sessionDate = '';
-  }
-}
-
-function chooseScheduleSession(session: ManagerSession): void {
-  if (formDisabled.value) return;
-  scheduleForm.sessionId = String(session.id);
-  scheduleForm.sessionDate = session.session_date || session.start_time.slice(0, 10);
-  scheduleForm.startTime = session.start_time;
-  scheduleForm.endTime = session.end_time;
-  scheduleForm.location = session.location ?? '';
-}
-
-function openSchedulePicker(target: 'start' | 'end' | 'open' | 'close'): void {
-  if (formDisabled.value) return;
-  const current = target === 'start' ? scheduleForm.startTime
-    : target === 'end' ? scheduleForm.endTime
-      : target === 'open' ? scheduleForm.registrationOpen
-        : scheduleForm.registrationClose;
-  const parsed = current ? Date.parse(current) : Date.now();
-  const value = Number.isFinite(parsed) ? parsed : Date.now();
-  if (target === 'start') {
-    scheduleStartPickerValue.value = value;
-    showScheduleStartPicker.value = true;
-  } else if (target === 'end') {
-    scheduleEndPickerValue.value = value;
-    showScheduleEndPicker.value = true;
-  } else if (target === 'open') {
-    registrationOpenPickerValue.value = value;
-    showRegistrationOpenPicker.value = true;
-  } else {
-    registrationClosePickerValue.value = value;
-    showRegistrationClosePicker.value = true;
-  }
-}
-
-function confirmSchedulePicker(target: 'start' | 'end' | 'open' | 'close'): void {
-  const value = target === 'start' ? scheduleStartPickerValue.value
-    : target === 'end' ? scheduleEndPickerValue.value
-      : target === 'open' ? registrationOpenPickerValue.value
-        : registrationClosePickerValue.value;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return;
-  const iso = date.toISOString();
-  if (target === 'start') {
-    scheduleForm.startTime = iso;
-    scheduleForm.sessionDate = iso.slice(0, 10);
-    showScheduleStartPicker.value = false;
-  } else if (target === 'end') {
-    scheduleForm.endTime = iso;
-    showScheduleEndPicker.value = false;
-  } else if (target === 'open') {
-    scheduleForm.registrationOpen = iso;
-    showRegistrationOpenPicker.value = false;
-  } else {
-    scheduleForm.registrationClose = iso;
-    showRegistrationClosePicker.value = false;
-  }
-}
-
-async function submitScheduleCorrection(): Promise<void> {
-  if (!allowAdminister.value || isChildTeamActivity.value || formDisabled.value) return;
-  const startTime = scheduleForm.startTime.trim();
-  const input: TeamScheduleCorrectionInput = {
-    reason: scheduleForm.reason,
-    operation: scheduleForm.operation,
-    session_id: scheduleForm.sessionId || null,
-    session_date: scheduleForm.sessionDate.trim() || startTime.slice(0, 10),
-    start_time: startTime,
-    end_time: scheduleForm.endTime.trim(),
-    location: scheduleForm.location,
-    registration_open: scheduleForm.registrationOpen.trim() || null,
-    registration_close: scheduleForm.registrationClose.trim() || null,
-  };
-  const validation = validateTeamScheduleCorrection(input);
-  if (validation) {
-    error.value = validation;
-    return;
-  }
-  const correction = buildTeamScheduleCorrection(input);
-  const confirmed = await new Promise<boolean>((resolve) => {
-    uni.showModal({
-      title: 'Apply schedule correction',
-      content: 'This audited correction will reconcile all active teams on the activity. Continue?',
-      confirmColor: '#E63946',
-      success: (result) => resolve(Boolean(result.confirm)),
-      fail: () => resolve(false),
-    });
-  });
-  if (!confirmed) return;
-  error.value = '';
-  pending.value = {
-    kind: 'activity',
-    mutation: prepareScheduleCorrectionMutation(props.activityId, correction),
-  };
-  await sendPending();
 }
 
 function openHost(): void {
@@ -685,39 +602,49 @@ defineExpose({ reload: () => load(false) });
         <text class="eyebrow">ACTIVITY ROSTER</text>
         <text class="page-title">Team registrations</text>
       </view>
-      <up-button
+      <button
         v-if="allowAdminister"
-        size="small"
-        type="primary"
-        plain
-        class="inline-button"
+        class="history-pill"
+        aria-label="Activity history"
         :disabled="busy || Boolean(pending)"
         @click="openHistory('activity')"
       >
-        History
-      </up-button>
+        <up-icon name="clock" size="14" color="#344054" />
+        <text>History</text>
+      </button>
     </view>
 
     <view class="summary-card">
-      <text class="summary-title">{{ activityTitle }}</text>
-      <view class="summary-stats">
-        <view class="stat-item">
-          <text class="stat-value">{{ confirmedCount }}<text class="stat-limit"> / {{ teamLimit ?? '∞' }}</text></text>
-          <text class="hint">Confirmed teams</text>
-        </view>
-        <view class="stat-item">
-          <text class="stat-value">{{ waitingCount }}</text>
-          <text class="hint">Waiting teams</text>
-        </view>
-        <view class="stat-item">
-          <text class="stat-value">{{ memberCount }}</text>
-          <text class="hint">Members</text>
+      <view class="summary-top">
+        <view class="summary-title-wrap">
+          <text class="summary-title">{{ activityTitle }}</text>
+          <text
+            v-if="activityStatus"
+            class="tiny-pill"
+            :class="activityStatus === 'PUBLISHED' ? 'published' : 'draft'"
+          >{{ activityStatus }}</text>
         </view>
       </view>
-      <text class="hint">{{ teamSizeSummary }}</text>
-      <text v-if="teamGraceSeconds" class="hint">
-        Grace period {{ Math.max(1, Math.round(teamGraceSeconds / 60)) }} minutes
-      </text>
+      <view class="summary-meta">
+        <text class="mini-meta">{{ teamSizeSummary }}</text>
+        <text v-if="teamGraceSeconds" class="mini-meta">
+          Grace period {{ Math.max(1, Math.round(teamGraceSeconds / 60)) }} minutes
+        </text>
+      </view>
+      <view class="summary-stats">
+        <view class="stat">
+          <text class="stat-value">{{ confirmedCount }}<text class="stat-limit"> / {{ teamLimit ?? '∞' }}</text></text>
+          <text class="stat-label">Confirmed teams</text>
+        </view>
+        <view class="stat">
+          <text class="stat-value">{{ waitingCount }}</text>
+          <text class="stat-label">{{ waitingLabel }}</text>
+        </view>
+        <view class="stat">
+          <text class="stat-value">{{ memberCount }}</text>
+          <text class="stat-label">Members</text>
+        </view>
+      </view>
     </view>
 
     <view v-if="!allowAdminister" class="notice" role="status">
@@ -733,181 +660,6 @@ defineExpose({ reload: () => load(false) });
       <view v-if="pending && !showSheet" class="notice" role="status">
         <text>An update needs confirmation. Retry the same action safely.</text>
         <up-button size="small" :loading="busy" :disabled="busy" @click="sendPending">Retry same action</up-button>
-      </view>
-
-      <view class="controls-card">
-        <view class="controls-head">
-          <view class="heading-copy">
-            <text class="section-label">Team controls</text>
-            <text class="hint">Audited activity cancellation and schedule corrections</text>
-          </view>
-          <up-button
-            size="small"
-            plain
-            class="inline-button"
-            :disabled="formDisabled"
-            @click="controlsOpen = !controlsOpen"
-          >
-            {{ controlsOpen ? 'Hide' : 'Open' }}
-          </up-button>
-        </view>
-
-        <view v-if="controlsOpen" class="controls-body">
-          <view class="control-tabs" role="tablist">
-            <view
-              class="control-tab"
-              :class="{ active: controlTab === 'cancel' }"
-              role="button"
-              aria-label="Cancel activity"
-              @click="controlTab = 'cancel'"
-            >
-              Cancel activity
-            </view>
-            <view
-              class="control-tab"
-              :class="{ active: controlTab === 'schedule' }"
-              role="button"
-              aria-label="Schedule correction"
-              @click="controlTab = 'schedule'"
-            >
-              Schedule correction
-            </view>
-          </view>
-
-          <view v-if="controlTab === 'cancel'" class="control-panel">
-            <text class="notice error">
-              Cancelling ends the registration of every active team and cascades to linked roles on the Host.
-            </text>
-            <view class="field-group">
-              <text class="section-label">Reason for cancelling activity</text>
-              <up-textarea
-                v-model="cancelReason"
-                :maxlength="1000"
-                :disabled="formDisabled"
-                placeholder="Explain why this activity is being cancelled"
-              />
-              <text class="hint">Required. Saved in the activity team history.</text>
-            </view>
-            <up-button
-              type="primary"
-              :loading="busy"
-              :disabled="formDisabled || !cancelReason.trim()"
-              @click="cancelActivity"
-            >
-              Cancel activity
-            </up-button>
-          </view>
-
-          <view v-else class="control-panel">
-            <view v-if="isChildTeamActivity" class="notice" role="status">
-              <text>Sessions and schedule corrections are managed on the Host activity.</text>
-              <up-button size="small" plain @click="openHost">Open Host activity</up-button>
-            </view>
-            <template v-else>
-              <view class="field-group">
-                <text class="section-label">Operation</text>
-                <view class="chip-row">
-                  <view
-                    v-for="option in scheduleOperations"
-                    :key="option"
-                    class="choice-chip"
-                    :class="{ selected: scheduleForm.operation === option }"
-                    role="button"
-                    :aria-label="`${option} session`"
-                    @click="setScheduleOperation(option)"
-                  >
-                    <text>{{ option === 'create' ? 'Create session' : option === 'update' ? 'Update session' : 'Delete session' }}</text>
-                  </view>
-                </view>
-              </view>
-
-              <view v-if="scheduleSessions.length" class="field-group">
-                <text class="section-label">Existing sessions</text>
-                <view class="chip-row">
-                  <view
-                    v-for="session in scheduleSessions"
-                    :key="session.id"
-                    class="choice-chip"
-                    :class="{ selected: String(scheduleForm.sessionId) === String(session.id) }"
-                    role="button"
-                    @click="chooseScheduleSession(session)"
-                  >
-                    <text>Session {{ session.session_number ?? session.id }} · {{ formatDateTime(session.start_time) }}</text>
-                  </view>
-                </view>
-              </view>
-
-              <view v-if="scheduleForm.operation !== 'create'" class="field-group">
-                <text class="section-label">Session ID</text>
-                <up-input
-                  v-model="scheduleForm.sessionId"
-                  type="number"
-                  :disabled="formDisabled"
-                  placeholder="Select a session or enter its ID"
-                  border="surround"
-                />
-              </view>
-
-              <template v-if="scheduleForm.operation !== 'delete'">
-                <view class="picker-field" @click="openSchedulePicker('start')">
-                  <view class="picker-copy">
-                    <text class="picker-label">Start time</text>
-                    <text class="picker-value" :class="{ placeholder: !scheduleForm.startTime }">{{ formatPickerDate(scheduleForm.startTime) }}</text>
-                  </view>
-                  <up-icon name="clock" color="#667085" size="18" />
-                </view>
-                <view class="picker-field" @click="openSchedulePicker('end')">
-                  <view class="picker-copy">
-                    <text class="picker-label">End time</text>
-                    <text class="picker-value" :class="{ placeholder: !scheduleForm.endTime }">{{ formatPickerDate(scheduleForm.endTime) }}</text>
-                  </view>
-                  <up-icon name="clock" color="#667085" size="18" />
-                </view>
-                <text class="hint">Session date is derived from the start time ({{ scheduleForm.sessionDate || 'set start time first' }}).</text>
-                <view class="field-group">
-                  <text class="section-label">Location (optional)</text>
-                  <up-input v-model="scheduleForm.location" :disabled="formDisabled" placeholder="e.g. Hall A" border="surround" />
-                </view>
-                <view class="picker-field" @click="openSchedulePicker('open')">
-                  <view class="picker-copy">
-                    <text class="picker-label">Registration opens (optional)</text>
-                    <text class="picker-value" :class="{ placeholder: !scheduleForm.registrationOpen }">{{ formatPickerDate(scheduleForm.registrationOpen) }}</text>
-                  </view>
-                  <up-icon name="calendar" color="#667085" size="18" />
-                </view>
-                <view class="picker-field" @click="openSchedulePicker('close')">
-                  <view class="picker-copy">
-                    <text class="picker-label">Registration closes (optional)</text>
-                    <text class="picker-value" :class="{ placeholder: !scheduleForm.registrationClose }">{{ formatPickerDate(scheduleForm.registrationClose) }}</text>
-                  </view>
-                  <up-icon name="calendar" color="#667085" size="18" />
-                </view>
-              </template>
-
-              <view class="field-group">
-                <text class="section-label">Reason for this correction</text>
-                <up-textarea
-                  v-model="scheduleForm.reason"
-                  :maxlength="1000"
-                  :disabled="formDisabled"
-                  placeholder="Explain why the schedule is being corrected"
-                />
-                <text class="hint">Required. Saved in the activity team history.</text>
-              </view>
-
-              <text v-if="error" class="error hint" role="alert">{{ error }}</text>
-
-              <up-button
-                type="primary"
-                :loading="busy"
-                :disabled="formDisabled"
-                @click="submitScheduleCorrection"
-              >
-                {{ scheduleOperationLabel }}
-              </up-button>
-            </template>
-          </view>
-        </view>
       </view>
 
       <scroll-view scroll-x class="status-tabs">
@@ -927,8 +679,11 @@ defineExpose({ reload: () => load(false) });
       </scroll-view>
 
       <view class="list-toolbar">
-        <text class="hint">{{ teams.length }} {{ teams.length === 1 ? 'team' : 'teams' }} shown{{ cursor ? ' · More available' : '' }}</text>
-        <up-button size="mini" plain class="inline-button" :loading="busy && !showSheet" :disabled="busy" @click="refresh">Refresh</up-button>
+        <text class="teams-count">{{ teams.length }} {{ teams.length === 1 ? 'team' : 'teams' }} shown{{ cursor ? ' · More available' : '' }}</text>
+        <button class="refresh-btn" :disabled="busy" aria-label="Refresh teams" @click="refresh">
+          <up-icon name="reload" size="12" color="#5D6472" />
+          <text>{{ busy && !showSheet ? 'Refreshing…' : 'Refresh' }}</text>
+        </button>
       </view>
 
       <view v-if="busy && !teams.length" class="empty-state" role="status">
@@ -936,32 +691,36 @@ defineExpose({ reload: () => load(false) });
         <text class="hint">Loading teams…</text>
       </view>
 
-      <view
-        v-for="team in teams"
-        :key="team.team_id"
-        class="team-card"
-        role="button"
-        :aria-label="`View ${team.name}`"
-        @click="openTeam(team)"
-      >
-        <view class="avatar">{{ team.name.slice(0, 1).toUpperCase() }}</view>
-        <view class="team-copy">
-          <view class="name-row">
-            <text class="team-name">{{ team.name }}</text>
-            <text class="badge" :class="`badge-${team.status.toLowerCase()}`">{{ statusLabels[team.status] }}</text>
+      <view v-else class="team-list">
+        <view
+          v-for="team in teams"
+          :key="team.team_id"
+          class="team-card"
+          role="button"
+          :aria-label="`View ${team.name}`"
+          @click="openTeam(team)"
+        >
+          <view class="avatar" :class="`avatar-${teamAvatarTone(team)}`">{{ initialsFor(team.name) }}</view>
+          <view class="team-copy">
+            <view class="name-row">
+              <text class="team-name">{{ team.name }}</text>
+              <text class="badge" :class="`badge-${team.status.toLowerCase()}`">{{ statusLabels[team.status] }}</text>
+            </view>
+            <view class="team-sub">
+              <up-icon name="account" size="12" color="#667085" />
+              <text>{{ teamLeaderName(team) }} · {{ team.member_count }} {{ team.member_count === 1 ? 'member' : 'members' }}</text>
+            </view>
+            <view v-if="team.status === 'GRACE' && team.grace_expires_at" class="team-alert amber">
+              <up-icon name="clock" size="12" color="#B54708" />
+              <text>Add members by {{ formatDateTime(team.grace_expires_at) }}</text>
+            </view>
+            <view v-else-if="team.status === 'WAITLISTED'" class="team-alert blue">
+              <up-icon name="list" size="12" color="#175CD3" />
+              <text>Queue #{{ team.queue_position ?? '—' }} · {{ team.promotion_eligible ? 'Eligible for a place' : 'Needs members' }}</text>
+            </view>
           </view>
-          <text class="hint">
-            {{ team.members.find((member) => member.student_id === team.leader_student_id)?.name || 'No leader assigned' }}
-            · {{ team.member_count }} {{ team.member_count === 1 ? 'member' : 'members' }}
-          </text>
-          <text v-if="team.status === 'GRACE' && team.grace_expires_at" class="warning-copy">
-            Add members by {{ formatDateTime(team.grace_expires_at) }}
-          </text>
-          <text v-else-if="team.status === 'WAITLISTED'" class="hint">
-            Queue #{{ team.queue_position ?? '—' }} · {{ team.promotion_eligible ? 'Eligible for a place' : 'Needs members' }}
-          </text>
+          <up-icon name="arrow-right" color="#98A2B3" size="16" />
         </view>
-        <up-icon name="arrow-right" color="#999999" size="16" />
       </view>
 
       <view v-if="!busy && !error && !teams.length" class="empty-state">
@@ -971,6 +730,14 @@ defineExpose({ reload: () => load(false) });
       <up-button v-if="cursor !== null" type="primary" plain :loading="busy" :disabled="busy" @click="load(true)">
         Load more teams
       </up-button>
+
+      <view class="roster-footnote">
+        <text>Sessions are managed on the Host activity</text>
+        <button v-if="isChildTeamActivity" class="host-link-btn" @click="openHost">
+          <text>Open Host activity</text>
+          <up-icon name="arrow-right" size="11" color="#B42318" />
+        </button>
+      </view>
     </template>
 
     <!-- Native uni confirmations and toasts use z-index 999 on H5. -->
@@ -991,14 +758,14 @@ defineExpose({ reload: () => load(false) });
               {{ statusLabels[selectedTeam.status] }} · {{ selectedTeam.member_count }} members
             </text>
           </view>
-          <up-button
+          <button
             :disabled="busy"
             class="close-button"
             aria-label="Close team details"
             @click="closeSheet"
           >
-            <up-icon name="close" size="20" />
-          </up-button>
+            <up-icon name="close" size="16" color="#475467" />
+          </button>
         </view>
 
         <view v-if="!activityHistory && selectedTeam" class="sheet-tabs">
@@ -1032,20 +799,50 @@ defineExpose({ reload: () => load(false) });
                 <up-button plain @click="history(false, activityHistory ? 'activity' : 'team')">Retry history</up-button>
               </view>
               <text v-else-if="!events.length" class="hint">No history yet.</text>
-              <view v-for="event in events" :key="event.id" class="history-entry">
+              <view
+                v-for="event in events"
+                :key="event.id"
+                class="history-entry"
+                :class="{ 'history-entry-override': event.is_administrative_override }"
+              >
                 <view class="history-head">
-                  <text class="section-label">{{ formatTeamEventType(event.event_type) }}</text>
+                  <view class="history-title-wrap">
+                    <view class="history-icon">
+                      <up-icon
+                        :name="historyEventIcon(event.event_type)"
+                        size="15"
+                        :color="event.is_administrative_override ? '#B54708' : '#475467'"
+                      />
+                    </view>
+                    <view class="history-title-copy">
+                      <text class="history-title">{{ historyEventLabel(event.event_type) }}</text>
+                      <text class="history-scope">{{ historyScopeLabel(event) }} · by {{ readTeamActorLabel(event) }}</text>
+                    </view>
+                  </view>
                   <text v-if="event.is_administrative_override" class="badge badge-override">Override</text>
                 </view>
-                <text class="hint">
-                  {{ event.team_id === null ? 'Activity' : `Team #${event.team_id}` }} · {{ readTeamActorLabel(event) }}
+                <text v-if="event.reason" class="history-reason">
+                  <text class="history-reason-label">Reason:</text> {{ event.reason }}
                 </text>
-                <text class="hint">Effective {{ formatDateTime(event.effective_at) }}</text>
-                <text class="hint">Recorded {{ formatDateTime(event.recorded_at) }}</text>
-                <text v-if="event.affected_student_ids.length" class="hint">
-                  Students: {{ event.affected_student_ids.join(', ') }}
-                </text>
-                <text v-if="event.reason" class="history-reason">{{ event.reason }}</text>
+                <view class="history-meta">
+                  <up-icon name="clock" size="12" color="#98A2B3" />
+                  <text>{{ historyTimeLabel(event) }}</text>
+                </view>
+                <view v-if="event.affected_student_ids.length" class="history-affected">
+                  <template v-if="affectedPeople(event).length">
+                    <text class="history-affected-label">{{ affectedPeople(event).length === 1 ? 'Student' : 'Students' }}</text>
+                    <view v-for="person in affectedPeople(event)" :key="person.id" class="person-chip">
+                      <view class="person-avatar"><text>{{ person.initials }}</text></view>
+                      <text>{{ person.name }}</text>
+                    </view>
+                  </template>
+                  <template v-else>
+                    <text class="history-affected-label">Affected</text>
+                    <view class="person-chip person-chip-count">
+                      <text>{{ affectedCountLabel(event) }}</text>
+                    </view>
+                  </template>
+                </view>
               </view>
               <up-button v-if="eventCursor !== null" plain :disabled="busy" @click="history(true)">
                 Load more history
@@ -1207,35 +1004,6 @@ defineExpose({ reload: () => load(false) });
         </view>
       </view>
     </up-popup>
-
-    <up-datetime-picker
-      v-model:show="showScheduleStartPicker"
-      v-model="scheduleStartPickerValue"
-      mode="datetime"
-      title="Session start time"
-      @confirm="confirmSchedulePicker('start')"
-    />
-    <up-datetime-picker
-      v-model:show="showScheduleEndPicker"
-      v-model="scheduleEndPickerValue"
-      mode="datetime"
-      title="Session end time"
-      @confirm="confirmSchedulePicker('end')"
-    />
-    <up-datetime-picker
-      v-model:show="showRegistrationOpenPicker"
-      v-model="registrationOpenPickerValue"
-      mode="datetime"
-      title="Registration opens"
-      @confirm="confirmSchedulePicker('open')"
-    />
-    <up-datetime-picker
-      v-model:show="showRegistrationClosePicker"
-      v-model="registrationClosePickerValue"
-      mode="datetime"
-      title="Registration closes"
-      @confirm="confirmSchedulePicker('close')"
-    />
   </view>
 </template>
 
@@ -1245,7 +1013,7 @@ defineExpose({ reload: () => load(false) });
 .manager {
   display: flex;
   flex-direction: column;
-  gap: $spacing-sm;
+  gap: 24rpx;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -1269,9 +1037,7 @@ defineExpose({ reload: () => load(false) });
 .list-toolbar,
 .student-row,
 .switch-row,
-.picker-field,
-.controls-head,
-.controls-head .heading-copy {
+.picker-field {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1281,10 +1047,15 @@ defineExpose({ reload: () => load(false) });
 
 .page-heading,
 .sheet-heading,
-.controls-head,
 .name-row,
 .list-toolbar {
   flex-wrap: wrap;
+}
+
+.page-heading {
+  align-items: flex-start;
+  gap: 16rpx;
+  padding: 0 2rpx;
 }
 
 .heading-copy,
@@ -1295,9 +1066,9 @@ defineExpose({ reload: () => load(false) });
   min-width: 0;
 }
 
-.controls-head .heading-copy {
-  align-items: flex-start;
-  flex: 1 1 220rpx;
+.heading-copy {
+  flex: 1;
+  gap: 4rpx;
 }
 
 .team-copy {
@@ -1312,280 +1083,186 @@ defineExpose({ reload: () => load(false) });
 }
 
 .eyebrow {
-  font-size: $label-sm-size;
-  font-weight: $label-bold-weight;
-  letter-spacing: 1.5rpx;
-  color: $text-secondary;
+  display: block;
+  font-size: 20rpx;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  line-height: 1.4;
+  color: #7b8392;
 }
 
 .page-title {
-  font-size: $h2-size;
-  font-weight: $h3-weight;
-  line-height: $h2-line;
+  display: block;
+  font-size: 40rpx;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+  color: #1a1a1a;
+  overflow-wrap: anywhere;
 }
 
-.summary-card,
-.team-card,
-.controls-card {
+.history-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  height: 60rpx;
+  margin: 4rpx 0 0;
+  padding: 0 20rpx;
+  border: 1rpx solid #e4e7ec;
+  border-radius: 18rpx;
+  background: #fff;
+  color: #344054;
+  font-family: $font-family;
+  font-size: 22rpx;
+  font-weight: 750;
+  line-height: 1;
+  box-shadow: 0 2rpx 8rpx rgba(16, 24, 40, 0.04);
+}
+
+.history-pill::after,
+.refresh-btn::after,
+.host-link-btn::after {
+  border: 0;
+}
+
+.history-pill[disabled] {
+  opacity: 0.5;
+}
+
+.summary-card {
+  display: flex;
+  flex-direction: column;
+  padding: 26rpx 28rpx 24rpx;
+  border: 1rpx solid #eaecf0;
+  border-radius: 32rpx;
   background: $surface;
-  border-radius: $radius-lg;
-  box-shadow: $shadow-ambient;
-  padding: $spacing-md;
+  box-shadow: 0 4rpx 14rpx rgba(16, 24, 40, 0.045);
+  min-width: 0;
+}
+
+.summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  min-width: 0;
+}
+
+.summary-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
   min-width: 0;
 }
 
 .summary-title {
-  display: block;
-  font-size: $body-lg-size;
-  font-weight: $h3-weight;
+  font-size: 30rpx;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  color: #1a1a1a;
   overflow-wrap: anywhere;
+}
+
+.tiny-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  font-size: 17rpx;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 1.4;
+}
+
+.tiny-pill.published {
+  background: #e7f7ee;
+  color: #127a43;
+}
+
+.tiny-pill.draft {
+  background: #fff4e5;
+  color: #b54708;
+}
+
+.summary-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 14rpx;
+}
+
+.mini-meta {
+  display: inline-flex;
+  align-items: center;
+  padding: 6rpx 12rpx;
+  border-radius: 12rpx;
+  background: #f4f5f7;
+  color: #5d6472;
+  font-size: 19rpx;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
 .summary-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: $spacing-xs;
-  margin: $spacing-md 0;
+  grid-template-columns: 1.1fr 0.9fr 0.9fr;
+  gap: 12rpx;
+  margin-top: 20rpx;
+  padding-top: 18rpx;
+  border-top: 1rpx solid #f0f2f4;
 }
 
-.stat-item {
-  min-width: 0;
+.stat {
   display: flex;
   flex-direction: column;
   gap: 4rpx;
+  min-width: 0;
 }
 
 .stat-value {
   display: block;
-  font-size: $h2-size;
-  font-weight: $h3-weight;
-  overflow-wrap: anywhere;
+  font-size: 40rpx;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  color: #1a1a1a;
 }
 
 .stat-limit {
-  font-size: $body-md-size;
-  font-weight: $body-md-weight;
-  color: $text-secondary;
+  font-size: 23rpx;
+  font-weight: 700;
+  color: #98a2b3;
+  letter-spacing: 0;
+}
+
+.stat-label {
+  display: block;
+  font-size: 19rpx;
+  font-weight: 650;
+  line-height: 1.35;
+  color: #667085;
 }
 
 .hint {
   display: block;
-  font-size: $label-bold-size;
-  line-height: 1.6;
+  font-size: 20rpx;
+  font-weight: 600;
+  line-height: 1.55;
   color: $text-secondary;
   overflow-wrap: anywhere;
 }
 
 .section-label {
   display: block;
-  font-size: $body-md-size;
-  font-weight: $label-bold-weight;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.status-tabs {
-  width: 100%;
-  max-width: 100%;
-  white-space: nowrap;
-}
-
-.tabs-row {
-  display: inline-flex;
-  gap: $spacing-xs;
-  padding: $spacing-xs;
-  background: $surface;
-  border-radius: $radius-lg;
-}
-
-.status-tab {
-  flex-shrink: 0;
-  padding: $spacing-xs $spacing-sm;
-  border: 1px solid $border;
-  border-radius: $radius-md;
-  font-size: $label-bold-size;
-  color: $text-secondary;
-}
-
-.status-tab.selected {
-  background: $sunset-gradient;
-  color: $text-on-primary;
-  border-color: transparent;
-}
-
-.team-card {
-  display: flex;
-  gap: $spacing-sm;
-  align-items: center;
-  border: 1px solid $border;
-}
-
-.avatar {
-  width: 72rpx;
-  height: 72rpx;
-  flex-shrink: 0;
-  border-radius: $radius-full;
-  background: rgba($primary, 0.1);
-  border: 1px solid rgba($primary, 0.3);
-  color: $primary;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: $body-lg-size;
-  font-weight: $h3-weight;
-}
-
-.team-name {
-  font-size: $body-lg-size;
-  font-weight: $h3-weight;
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.name-row {
-  justify-content: flex-start;
-}
-
-.badge {
-  flex-shrink: 0;
-  padding: 4rpx 12rpx;
-  border-radius: $radius-full;
-  background: $surface-container-low;
-  color: $text-secondary;
-  font-size: $label-sm-size;
-  font-weight: $label-bold-weight;
-  max-width: 100%;
-}
-
-.badge-confirmed {
-  background: rgba($success, 0.1);
-  color: #166534;
-}
-
-.badge-grace,
-.badge-waitlisted {
-  background: rgba($warning, 0.1);
-  color: #92400e;
-}
-
-.badge-override {
-  background: rgba($info, 0.1);
-  color: #1e3a8a;
-}
-
-.warning-copy {
-  font-size: $label-bold-size;
-  color: #92400e;
-  line-height: 1.5;
-}
-
-.empty-state {
-  padding: $spacing-xl 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: $spacing-sm;
-}
-
-.controls-head {
-  justify-content: space-between;
-}
-
-.controls-body,
-.control-panel {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-sm;
-  margin-top: $spacing-sm;
-  min-width: 0;
-}
-
-.control-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $spacing-xs;
-  padding: 8rpx;
-  border-radius: $radius-md;
-  background: $surface-container-low;
-}
-
-.control-tab {
-  flex: 1 1 180rpx;
-  text-align: center;
-  padding: 16rpx 8rpx;
-  font-size: $body-md-size;
-  color: $text-secondary;
-  border-radius: $radius;
-}
-
-.control-tab.active {
-  background: $surface;
-  color: $primary;
+  font-size: 22rpx;
   font-weight: 700;
-  box-shadow: $shadow-ambient;
-}
-
-.chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $spacing-xs;
-}
-
-.choice-chip {
-  padding: 12rpx 20rpx;
-  border-radius: $radius-full;
-  background: $surface-container-low;
-  color: $text-secondary;
-  font-size: $label-bold-size;
-  border: 1px solid $border;
-  min-width: 0;
+  line-height: 1.5;
+  color: #344054;
   overflow-wrap: anywhere;
-}
-
-.choice-chip.selected {
-  background: $sunset-gradient;
-  color: $text-on-primary;
-  border-color: transparent;
-}
-
-.field-group {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-xs;
-  min-width: 0;
-}
-
-.picker-field {
-  border: 1px solid $border;
-  border-radius: $radius;
-  padding: $spacing-sm;
-  font-size: $body-md-size;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.picker-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 4rpx;
-  min-width: 0;
-  flex: 1;
-}
-
-.picker-label {
-  font-size: $label-sm-size;
-  color: $text-secondary;
-}
-
-.picker-value {
-  font-size: $body-md-size;
-  color: $text-primary;
-  overflow-wrap: anywhere;
-}
-
-.picker-value.placeholder {
-  color: $text-hint;
 }
 
 .notice {
@@ -1593,10 +1270,10 @@ defineExpose({ reload: () => load(false) });
   flex-direction: column;
   gap: $spacing-xs;
   background: rgba($warning, 0.1);
-  border-radius: $radius;
-  padding: $spacing-sm;
-  font-size: $label-bold-size;
-  line-height: 1.6;
+  border-radius: 20rpx;
+  padding: 18rpx 20rpx;
+  font-size: 21rpx;
+  line-height: 1.55;
   color: #92400e;
   overflow-wrap: anywhere;
 }
@@ -1611,37 +1288,445 @@ defineExpose({ reload: () => load(false) });
   background: rgba($success, 0.1);
 }
 
-.history-entry {
-  border-left: 2px solid $border;
-  padding: 0 0 $spacing-sm $spacing-sm;
+.status-tabs {
+  width: 100%;
+  max-width: 100%;
+  white-space: nowrap;
+  margin-top: -4rpx;
+}
+
+.tabs-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 2rpx 2rpx 4rpx;
+}
+
+.status-tab {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 56rpx;
+  padding: 0 16rpx;
+  border: 1rpx solid #eaecf0;
+  border-radius: 999rpx;
+  background: #fff;
+  color: #475467;
+  font-size: 20rpx;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.status-tab.selected {
+  background: #fff1ed;
+  border-color: #f8b4a8;
+  color: #b42318;
+  box-shadow: 0 2rpx 6rpx rgba(230, 57, 70, 0.08);
+}
+
+.list-toolbar {
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  padding: 0 2rpx;
+}
+
+.teams-count {
+  font-size: 20rpx;
+  font-weight: 650;
+  line-height: 1.4;
+  color: #7b8392;
+}
+
+.refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 4rpx 0;
+  border: none;
+  background: transparent;
+  color: #5d6472;
+  font-family: $font-family;
+  font-size: 20rpx;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.refresh-btn[disabled] {
+  opacity: 0.5;
+}
+
+.empty-state {
+  padding: $spacing-xl 0;
   display: flex;
   flex-direction: column;
-  gap: 6rpx;
+  align-items: center;
+  gap: $spacing-sm;
+}
+
+.team-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.team-card {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 18rpx 18rpx 18rpx 20rpx;
+  border: 1rpx solid #eaecf0;
+  border-radius: 28rpx;
+  background: $surface;
+  box-shadow: 0 4rpx 14rpx rgba(16, 24, 40, 0.04);
   min-width: 0;
+}
+
+.avatar {
+  width: 68rpx;
+  height: 68rpx;
+  flex-shrink: 0;
+  border-radius: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22rpx;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+
+.avatar-red {
+  background: #fff1ed;
+  color: #c1121f;
+}
+
+.avatar-amber {
+  background: #fff4e5;
+  color: #b54708;
+}
+
+.avatar-blue {
+  background: #eef4ff;
+  color: #175cd3;
+}
+
+.avatar-green {
+  background: #e7f7ee;
+  color: #127a43;
+}
+
+.name-row {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8rpx;
+  flex-wrap: wrap;
+}
+
+.team-name {
+  font-size: 26rpx;
+  font-weight: 800;
+  letter-spacing: -0.005em;
+  line-height: 1.3;
+  color: #1a1a1a;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background: #f2f4f7;
+  color: #475467;
+  font-size: 17rpx;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.badge-confirmed {
+  background: #e7f7ee;
+  color: #127a43;
+}
+
+.badge-grace {
+  background: #fff4e5;
+  color: #b54708;
+}
+
+.badge-waitlisted {
+  background: #eef4ff;
+  color: #175cd3;
+}
+
+.badge-cancelled,
+.badge-withdrawn,
+.badge-expired {
+  background: #f2f4f7;
+  color: #475467;
+}
+
+.badge-override {
+  background: #fff4e5;
+  color: #b54708;
+  font-size: 16rpx;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.team-sub {
+  display: flex;
+  align-items: flex-start;
+  gap: 6rpx;
+  font-size: 20rpx;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #667085;
+  min-width: 0;
+}
+
+.team-sub text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.team-sub :deep(.u-icon),
+.team-alert :deep(.u-icon) {
+  flex-shrink: 0;
+  margin-top: 4rpx;
+}
+
+.team-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 6rpx;
+  font-size: 19rpx;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.team-alert.amber {
+  color: #b54708;
+}
+
+.team-alert.blue {
+  color: #175cd3;
+}
+
+.team-alert text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.roster-footnote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx 12rpx;
+  padding: 8rpx 4rpx 4rpx;
+  font-size: 19rpx;
+  font-weight: 650;
+  line-height: 1.45;
+  color: #7b8392;
+  text-align: center;
+}
+
+.host-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4rpx;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #b42318;
+  font-family: $font-family;
+  font-size: 19rpx;
+  font-weight: 750;
+  line-height: 1.4;
+}
+
+.history-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+  padding: 18rpx 20rpx;
+  border: 1rpx solid #eaecf0;
+  border-radius: 24rpx;
+  background: #fff;
+  box-shadow: 0 4rpx 12rpx rgba(16, 24, 40, 0.035);
+  min-width: 0;
+}
+
+.history-entry-override {
+  border-color: #fde3c3;
+  background: #fffdf9;
 }
 
 .history-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: $spacing-xs;
+  gap: 10rpx;
 }
 
-.history-entry .section-label {
-  text-transform: capitalize;
+.history-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  flex: 1 1 300rpx;
+  min-width: 0;
+}
+
+.history-icon {
+  width: 54rpx;
+  height: 54rpx;
+  border-radius: 16rpx;
+  background: #f4f5f7;
+  color: #475467;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.history-entry-override .history-icon {
+  background: #fff1d6;
+  color: #b54708;
+}
+
+.history-title-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  min-width: 0;
+}
+
+.history-title {
+  display: block;
+  font-size: 24rpx;
+  font-weight: 800;
+  line-height: 1.3;
+  color: #1a1a1a;
+  overflow-wrap: anywhere;
+}
+
+.history-scope {
+  display: block;
+  font-size: 19rpx;
+  font-weight: 650;
+  line-height: 1.4;
+  color: #667085;
+  overflow-wrap: anywhere;
 }
 
 .history-reason {
-  font-size: $body-md-size;
-  line-height: 1.6;
+  display: block;
+  background: #f8f9fb;
+  border-left: 6rpx solid #fdb022;
+  border-radius: 12rpx;
+  padding: 10rpx 14rpx;
+  font-size: 20rpx;
+  font-weight: 550;
+  line-height: 1.5;
+  color: #344054;
   overflow-wrap: anywhere;
+}
+
+.history-entry:not(.history-entry-override) .history-reason {
+  border-left-color: #d5d9e0;
+  background: #fafbfc;
+}
+
+.history-reason-label {
+  font-weight: 800;
+  color: #475467;
+}
+
+.history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6rpx;
+  font-size: 19rpx;
+  font-weight: 650;
+  line-height: 1.4;
+  color: #667085;
+}
+
+.history-meta :deep(.u-icon) {
+  flex-shrink: 0;
+}
+
+.history-affected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6rpx;
+}
+
+.history-affected-label {
+  font-size: 19rpx;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #7b8392;
+}
+
+.person-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  max-width: 100%;
+  padding: 3rpx 12rpx 3rpx 6rpx;
+  border-radius: 999rpx;
+  background: #f2f4f7;
+  color: #344054;
+  font-size: 18rpx;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.person-chip text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.person-chip-count {
+  padding: 3rpx 12rpx;
+  color: #475467;
+}
+
+.person-avatar {
+  width: 28rpx;
+  height: 28rpx;
+  border-radius: 50%;
+  background: #e4e7ec;
+  color: #475467;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 13rpx;
+  font-weight: 800;
+  line-height: 1;
 }
 
 .team-sheet {
   background: $surface;
-  border-radius: 24rpx 24rpx 0 0;
-  padding: 28rpx 0 calc(24rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  border-radius: 32rpx 32rpx 0 0;
+  padding: 24rpx 0 calc(24rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
   max-width: 100%;
   box-sizing: border-box;
 }
@@ -1650,99 +1735,154 @@ defineExpose({ reload: () => load(false) });
   width: 70rpx;
   height: 8rpx;
   border-radius: $radius-full;
-  background: $border;
+  background: #d5d9e0;
   margin: 0 auto 22rpx;
 }
 
 .sheet-heading {
-  padding: 0 32rpx 24rpx;
+  padding: 0 32rpx 20rpx;
 }
 
 .sheet-title {
-  font-size: 34rpx;
+  font-size: 36rpx;
   font-weight: 800;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
 .close-button {
   flex-shrink: 0;
-  width: 64rpx;
-  height: 64rpx;
+  width: 60rpx;
+  height: 60rpx;
   margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #f4f5f7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.close-button::after {
   border: 0;
+}
+
+.close-button[disabled] {
+  opacity: 0.5;
 }
 
 .sheet-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: $spacing-xs;
-  margin: 0 32rpx 24rpx;
+  margin: 0 32rpx 22rpx;
   padding: 8rpx;
-  border-radius: $radius-md;
-  background: $surface-container-low;
+  border-radius: 20rpx;
+  background: #f4f5f7;
 }
 
 .sheet-tab {
   flex: 1 1 120rpx;
   text-align: center;
-  padding: 16rpx 8rpx;
-  font-size: $body-md-size;
-  color: $text-secondary;
-  border-radius: $radius;
+  padding: 14rpx 8rpx;
+  border-radius: 14rpx;
+  font-size: 23rpx;
+  color: #667085;
 }
 
 .sheet-tab.active {
   background: $surface;
   color: $primary;
   font-weight: 700;
-  box-shadow: $shadow-ambient;
+  box-shadow: 0 2rpx 8rpx rgba(16, 24, 40, 0.06);
 }
 
 .sheet-scroll {
-  height: 52vh;
+  height: 58vh;
   max-width: 100%;
 }
 
 .sheet-content {
   display: flex;
   flex-direction: column;
-  gap: $spacing-md;
+  gap: 18rpx;
   padding: 0 32rpx 24rpx;
   min-width: 0;
 }
 
 .roster-summary {
-  padding: $spacing-md;
-  border-radius: $radius-md;
-  background: $surface-container-low;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  padding: 18rpx 20rpx;
+  border: 1rpx solid #eef0f3;
+  border-radius: 20rpx;
+  background: #f8f9fb;
   min-width: 0;
 }
 
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+  min-width: 0;
+}
+
+.picker-field {
+  border: 1rpx solid #e4e7ec;
+  border-radius: 18rpx;
+  padding: 16rpx 18rpx;
+  font-size: 24rpx;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .student-row {
-  padding: $spacing-sm 0;
-  border-bottom: 1px solid $divider;
   justify-content: flex-start;
   flex-wrap: wrap;
+  padding: 14rpx 0;
+  border-bottom: 1rpx solid #f0f2f4;
+}
+
+.student-row .avatar {
+  width: 60rpx;
+  height: 60rpx;
+  border-radius: 18rpx;
+  background: #fff1ed;
+  color: #c1121f;
+  font-size: 21rpx;
 }
 
 .unavailable {
   opacity: 0.55;
 }
 
+.switch-row {
+  gap: 12rpx;
+}
+
 .sheet-footer {
-  padding: 24rpx 32rpx 0;
-  border-top: 1px solid $divider;
+  padding: 20rpx 32rpx 0;
+  border-top: 1rpx solid #f0f2f4;
 }
 
 @media screen and (max-width: 360px) {
-  .summary-card,
-  .team-card,
-  .controls-card {
-    padding: $spacing-sm;
+  .manager {
+    gap: 20rpx;
   }
 
-  .manager {
-    gap: $spacing-xs;
+  .summary-card {
+    padding: 22rpx 22rpx 20rpx;
+  }
+
+  .team-card {
+    padding: 16rpx;
+    gap: 14rpx;
+  }
+
+  .history-entry {
+    padding: 16rpx;
   }
 
   .sheet-content {
