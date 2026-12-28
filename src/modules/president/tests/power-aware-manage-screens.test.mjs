@@ -67,6 +67,7 @@ function makeHarness(pagePath, roles, extra = {}) {
     },
     '@/app/core/services/president-shortcut.service': shortcut,
     '../components/president-volunteer-manager.vue': volunteerStub,
+    '../components/activity-registration-settings.vue': { default: { props: ['activity', 'canEdit'], setup: () => () => null } },
     uni: {
       showToast: (opts) => calls.toasts.push(opts.title),
       navigateTo: (opts) => calls.navigate.push(opts.url),

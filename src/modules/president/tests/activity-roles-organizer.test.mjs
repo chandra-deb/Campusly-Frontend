@@ -561,6 +561,7 @@ function makePresidentHarness({ detail = hostDetail(), presidentApi = {}, activi
         },
         '@/app/core/services/president-shortcut.service': { rememberPresidentShortcut() {}, removePresidentShortcut() {}, hasPresidentShortcut: () => true },
         '../components/president-volunteer-manager.vue': { default: { props: ['sessionId', 'orgId', 'trigger'], setup: () => () => null } },
+        '../components/activity-registration-settings.vue': { default: { props: ['activity', 'canEdit'], setup: () => () => null } },
         uni: {
             showToast: (opts) => calls.toasts.push(opts.title),
             showModal: (opts) => { calls.modals.push(opts.title); opts.success?.({ confirm: true }); },
@@ -935,6 +936,7 @@ test('authorized roles can publish a draft child directly but lack of publish po
         },
         '@/app/core/services/president-shortcut.service': { rememberPresidentShortcut() {}, removePresidentShortcut() {}, hasPresidentShortcut: () => true },
         '../components/president-volunteer-manager.vue': { default: { props: ['sessionId', 'orgId', 'trigger'], setup: () => () => null } },
+        '../components/activity-registration-settings.vue': { default: { props: ['activity', 'canEdit'], setup: () => () => null } },
         uni: { showToast() {}, showModal() {}, navigateTo() {}, navigateBack() {}, redirectTo() {}, reLaunch() {}, stopPullDownRefresh() {}, setClipboardData() {} },
     });
     await page.fire('onLoad', { activityId: 1 });

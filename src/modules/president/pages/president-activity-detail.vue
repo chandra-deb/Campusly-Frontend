@@ -52,6 +52,7 @@ import {
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
 import PresidentVolunteerManager from '../components/president-volunteer-manager.vue';
+import ActivityRegistrationSettings from '../components/activity-registration-settings.vue';
 import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
 import type { ChatConversation } from '@/modules/chat/models/chat.types';
 
@@ -73,6 +74,7 @@ interface SessionRoleState {
 
 const { load, org, hasPower } = usePresidentOrg();
 const canPublish = computed(() => hasPower('activity.publish'));
+const canEditActivity = computed(() => hasPower('activity.edit'));
 const canEditSessions = computed(() => hasPower('activity.edit'));
 const canManageRoles = computed(() => hasPower('activity.edit'));
 const canReadRegistrations = computed(() => hasPower('registration.read'));
@@ -84,6 +86,17 @@ const canManageVolunteers = computed(() => hasPower('volunteer.manage'));
 const canViewSpecialChecks = computed(() => org.value?.role === 'PRESIDENT');
 const canViewBlocks = computed(() => org.value?.role === 'PRESIDENT');
 const activity = ref<ActivityDetailWithSessions | null>(null);
+const teamCapacityBadge = computed(() => {
+  const current = activity.value;
+  if (!current || current.registration_mode !== 'TEAM') return '';
+  const confirmed = current.confirmed_team_count ?? 0;
+  const limit = current.max_teams;
+  const members = current.registered_member_count ?? 0;
+  const size = current.team_size_min && current.team_size_max
+    ? ` · ${current.team_size_min}–${current.team_size_max} members each`
+    : '';
+  return `${confirmed} / ${limit ?? 'Unlimited'} teams · ${members} members${size}`;
+});
 const hostRolesEditable = computed(() =>
   activity.value?.parent_activity_id == null &&
   ['DRAFT', 'PUBLISHED', 'ACTIVE'].includes(activity.value?.status ?? ''),
@@ -1033,6 +1046,14 @@ function openAttendanceRoster() {
   go(APP_ROUTES.PRESIDENT_ROSTER, `activityId=${activityId}`);
 }
 
+function openRegistrations() {
+  if (!canReadRegistrations.value || !activity.value) return;
+  const parentQuery = activity.value.parent_activity_id
+    ? `&parentActivityId=${activity.value.parent_activity_id}`
+    : '';
+  go(APP_ROUTES.PRESIDENT_REGISTRATIONS, `activityId=${activity.value.id}${parentQuery}`);
+}
+
 function publish() {
   if (!canPublish.value) return;
   if (!activity.value || !activity.value.sessions.length) {
@@ -1234,12 +1255,13 @@ onUnload(() => {
           <text class="tag">{{ activity?.status }}</text>
           <text v-if="isChildActivity && activity?.role_label" class="child-role-badge">{{ activity.role_label }}</text>
           <text v-if="activity?.entry_mode === 'WALK_IN'" class="walk-in-badge">Walk-in</text>
+          <text v-if="activity?.registration_mode === 'TEAM'" class="team-capacity-badge">{{ teamCapacityBadge }}</text>
         </view>
         <up-button v-if="activity?.status === 'DRAFT' && canPublish" type="primary" size="small" :disabled="publishing" :loading="publishing" @click="publish">Publish</up-button>
       </view>
 
       <view class="links">
-        <up-button v-if="canReadRegistrations" :plain="true" @click="go(APP_ROUTES.PRESIDENT_REGISTRATIONS, `activityId=${id}`)">Registrations</up-button>
+        <up-button v-if="canReadRegistrations" :plain="true" @click="openRegistrations">{{ activity?.registration_mode === 'TEAM' ? 'Manage Teams' : 'Registrations' }}</up-button>
         <up-button v-if="canRoster" :plain="true" :disabled="!activity" @click="openAttendanceRoster">Attendance roster</up-button>
         <up-button v-if="canViewSpecialChecks" :plain="true" :disabled="!id" @click="go(APP_ROUTES.PRESIDENT_SPECIAL_CHECKS, `activityId=${id}`)">Special Checks</up-button>
         <up-button :plain="true" :disabled="activity?.status !== 'PUBLISHED'" @click="copyActivityLink">
@@ -1260,6 +1282,13 @@ onUnload(() => {
       </view>
 
       <ActivityGroupCard v-if="id" :activity-id="id" @open="openGroupChat" />
+
+      <ActivityRegistrationSettings
+        v-if="activity && activity.status === 'DRAFT' && canEditActivity"
+        :activity="activity"
+        :can-edit="canEditActivity"
+        @changed="refresh"
+      />
 
       <view v-if="activity && !isChildActivity" class="roles-section">
         <view class="section-head roles-section-head">
@@ -1960,13 +1989,21 @@ onUnload(() => {
   margin: 0;
 }
 
-.child-role-badge {
+.child-role-badge,
+.team-capacity-badge {
   font-size: 19rpx;
   padding: 6rpx 12rpx;
   border-radius: 20rpx;
   background: #fff1e9;
   color: #a34418;
   font-weight: 700;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.team-capacity-badge {
+  background: rgba($primary, 0.1);
+  color: $primary-dark;
 }
 
 .child-host-banner {
