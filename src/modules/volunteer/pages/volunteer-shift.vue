@@ -214,8 +214,27 @@ function readErrorDetails(error: unknown): Record<string, unknown> {
     return error instanceof ApiError ? extractErrorDetails(error.data) : {};
 }
 
+function roleErrorMessage(code: string): string {
+    switch (code) {
+        case 'ROLE_NOT_ELIGIBLE_FOR_SESSION':
+            return 'This student is not eligible for this session in their current role.';
+        case 'CANCELLED_FROM_EVENT':
+            return 'This student was removed from the event by an organizer and cannot check in.';
+        case 'ALREADY_IN_OTHER_ROLE':
+            return 'This student already has an active role in this event. Only one active role is allowed.';
+        case 'VOLUNTEER_VERIFICATION_REQUIRED':
+            return 'Volunteer verification is required before attendance can be marked.';
+        default:
+            return '';
+    }
+}
+
 function readErrorMessage(error: unknown): string {
     if (error instanceof ApiError) {
+        const mappedRoleMessage = roleErrorMessage(readErrorCode(error));
+        if (mappedRoleMessage) {
+            return mappedRoleMessage;
+        }
         const data = error.data;
         if (typeof data === 'object' && data !== null) {
             const message = (data as { message?: unknown }).message;
@@ -399,7 +418,8 @@ function applyMarkError(error: unknown): void {
         // Local time may still consider it open; let the window predicates resync.
         reselectWindowIfNeeded();
     }
-    markError.value = readErrorMessage(error) || 'Could not mark attendance. Please try again.';
+    const mappedRoleMessage = roleErrorMessage(code);
+    markError.value = mappedRoleMessage || readErrorMessage(error) || 'Could not mark attendance. Please try again.';
 }
 
 function currentBaseUrl(): string {
