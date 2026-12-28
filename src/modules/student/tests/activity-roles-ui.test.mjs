@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ref } from 'vue';
 import { harness } from './social-harness.mjs';
-import { pageHarness, flush } from '../../volunteer/tests/special-check-harness.mjs';
+import { pageHarness, flush, deferred } from '../../volunteer/tests/special-check-harness.mjs';
 
 const participantRole = {
     id: 1,
@@ -579,6 +579,258 @@ test('walk-in card falls back to schedule guidance when there is no upcoming ses
     await flush();
     const html = await renderDetailHarness(h);
     assert.match(html, /Check the session schedule for check-in times/i);
+});
+
+test('cancelled_from_event persists across reload and role switches', async () => {
+  const cancelledStatus = registrationStatus({
+    cancelled_from_event: true,
+    actions: {
+      can_register: false,
+      can_apply: false,
+      can_withdraw: false,
+      can_join_waitlist: false,
+      can_leave_waitlist: false,
+    },
+  });
+  const cancelledAudience = audienceDetail({
+    id: 2,
+    registration_status: cancelledStatus,
+  });
+  const cancelledHost = inactiveHostDetail({
+    id: 1,
+    registration_status: { ...cancelledStatus },
+  });
+  const { h } = mountDetail({
+    first: cancelledAudience,
+    byId: { 1: cancelledHost, 2: cancelledAudience },
+  });
+  await h.fire('onLoad', { id: '2' });
+  await flush();
+  let html = await renderDetailHarness(h);
+  assert.match(html, /removed from this event by an organizer/i);
+  assert.equal(h.state.cancelledFromEvent.value, true);
+  assert.equal(h.state.ctaConfig.value.text, 'Registration Unavailable');
+  assert.equal(h.state.ctaConfig.value.disabled, true);
+
+  await h.state.loadActivityDetail(2, { silent: true });
+  await flush();
+  html = await renderDetailHarness(h);
+  assert.match(html, /removed from this event by an organizer/i);
+  assert.equal(h.state.cancelledFromEvent.value, true);
+
+  assert.equal(await h.state.selectRole(1), true);
+  await flush();
+  html = await renderDetailHarness(h);
+  assert.match(html, /removed from this event by an organizer/i);
+  assert.equal(h.state.cancelledFromEvent.value, true);
+});
+
+test('unselected Host overview shows cluster_sessions while the selected role shows only its eligible sessions', async () => {
+  const hostSessions = hostDetail().sessions;
+  const childOnlySession = {
+    id: 503,
+    start_time: '2099-12-30T19:00:00',
+    end_time: '2099-12-30T20:00:00',
+    location: 'Child Only Studio',
+    status: 'SCHEDULED',
+    applies_to_all_roles: false,
+    eligible_activity_ids: [2],
+  };
+  const hostOverview = inactiveHostDetail({
+    sessions: hostSessions,
+    cluster_sessions: [...hostSessions, childOnlySession],
+  });
+  const audience = audienceDetail({
+    sessions: [hostSessions[1]],
+  });
+  const { h } = mountDetail({ first: hostOverview, byId: { 1: hostOverview, 2: audience } });
+  await h.fire('onLoad', { id: '1' });
+  await flush();
+  let html = await renderDetailHarness(h);
+  assert.match(html, /Child Only Studio/);
+  assert.match(html, />3 Sessions</);
+  assert.equal(h.state.hasActiveRole.value, false);
+
+  h.state.chooseRole(h.state.clusterRoles.value.find((role) => role.id === 2));
+  await flush();
+  html = await renderDetailHarness(h);
+  assert.doesNotMatch(html, /Child Only Studio/);
+  assert.match(html, />1 Session</);
+  assert.equal(h.state.hasActiveRole.value, true);
+});
+
+test('child role detail surfaces a role-specific description that differs from the Host', async () => {
+  const child = audienceDetail({
+    description: 'Watch the live final demos and vote for your favorite team.',
+  });
+  const { h } = mountDetail({ first: child, byId: { 1: hostDetail(), 2: child } });
+  await h.fire('onLoad', { id: '2' });
+  await flush();
+  const html = await renderDetailHarness(h);
+  assert.match(html, /class="section-card role-description-card"/);
+  assert.match(html, /Watch the live final demos and vote for your favorite team\./);
+  assert.match(html, /Shared event description/);
+  assert.match(html, /Annual Hackathon 2099/);
+  assert.doesNotMatch(html, /Watch Live/);
+
+  const sameDescriptionChild = audienceDetail({ description: 'Shared event description' });
+  const same = mountDetail({ first: sameDescriptionChild, byId: { 1: hostDetail(), 2: sameDescriptionChild } });
+  await same.h.fire('onLoad', { id: '2' });
+  await flush();
+  const sameHtml = await renderDetailHarness(same.h);
+  assert.doesNotMatch(sameHtml, /role-description-card/);
+});
+
+test('role switching is blocked while an action is in flight and stale completions do not mutate state', async () => {
+  const pendingRegister = deferred();
+  const first = hostDetail();
+  const second = audienceDetail({ id: 2 });
+  const { h, calls } = mountDetail({
+    first,
+    byId: { 1: first, 2: second },
+    register: async () => pendingRegister.promise,
+  });
+  await h.fire('onLoad', { id: '1' });
+  await flush();
+  assert.equal(h.state.activeRoleId.value, 1);
+
+  const action = h.state.registerAction(1);
+  await flush();
+  assert.equal(h.state.isActionLoading.value, true);
+  assert.equal(await h.state.selectRole(2), false);
+  assert.deepEqual(calls.details, [1]);
+  const pendingHtml = await renderDetailHarness(h);
+  assert.match(pendingHtml, /class="role-chip-change"[^>]*disabled/);
+  h.state.openRolePicker();
+  assert.equal(h.state.showRolePicker.value, false);
+
+  pendingRegister.resolve({
+    status: 'REGISTERED',
+    ticket_number: 1,
+    registered_at: '2099-12-01T00:00:00Z',
+    activity_id: 1,
+    student_id: 1,
+    message: 'Registered',
+    is_priority_activity: false,
+    is_student_priority: false,
+    used_member_invite: false,
+  });
+  await action;
+  await flush();
+  assert.equal(h.state.isActionLoading.value, false);
+  assert.equal(h.state.detail.value.registration_status.actions.can_withdraw, false);
+
+  const staleRegister = deferred();
+  const staleMount = mountDetail({
+    first,
+    byId: { 1: first, 2: second },
+    register: async () => staleRegister.promise,
+  });
+  await staleMount.h.fire('onLoad', { id: '1' });
+  await flush();
+  const staleAction = staleMount.h.state.registerAction(1);
+  await flush();
+  staleMount.h.state.detail.value = audienceDetail({
+    id: 2,
+    registration_status: registrationStatus(),
+  });
+  staleRegister.resolve({
+    status: 'REGISTERED',
+    ticket_number: 2,
+    registered_at: '2099-12-01T00:00:00Z',
+    activity_id: 1,
+    student_id: 1,
+    message: 'Registered',
+    is_priority_activity: false,
+    is_student_priority: false,
+    used_member_invite: false,
+  });
+  await staleAction;
+  await flush();
+  assert.equal(staleMount.h.state.detail.value.id, 2);
+  assert.equal(staleMount.h.state.detail.value.registration_status.user_state, 'NOT_REGISTERED');
+});
+
+test('stale withdraw and leave-waitlist completions do not mutate local state', async () => {
+  const host = hostDetail();
+  const sentinelStatus = registrationStatus({
+    user_state: 'WAITLISTED',
+    waitlist_position: 2,
+    actions: {
+      can_register: false,
+      can_apply: false,
+      can_withdraw: false,
+      can_join_waitlist: false,
+      can_leave_waitlist: true,
+    },
+    other_active_role: null,
+  });
+
+  const deferredWithdraw = deferred();
+  const pendingWithdraw = pageHarness('src/modules/student/pages/activity-detail.vue', {
+    '@/app/data/api/activities.api': {
+      getActivityDetailForStudent: async (id) => (id === 1 ? host : audienceDetail({ id: 2 })),
+      withdrawFromActivity: async () => deferredWithdraw.promise,
+      leaveWaitlist: async () => {},
+      registerForActivity: async () => ({}),
+      getRegistrationQuestionnaire: async () => ({}),
+    },
+    '@/app/data/api/http.client': { ApiError: class ApiError extends Error { constructor(message, statusCode, data) { super(message); this.statusCode = statusCode; this.data = data; } } },
+    '@/app/store/auth.store': { useAuthStore: () => ({}) },
+    '@/app/core/services/token.service': { getStoredUserEmail: () => null },
+    '../components/application-form-modal.vue': { default: { setup: () => () => null } },
+    uni: {
+      showToast() {},
+      navigateTo() {},
+      showModal: (o) => o.success?.({ confirm: true }),
+    },
+  });
+  await pendingWithdraw.fire('onLoad', { id: '1' });
+  await flush();
+  const withdrawAction = pendingWithdraw.state.withdrawAction(1);
+  await flush();
+  const withdrawSentinel = audienceDetail({ id: 2, registration_status: { ...sentinelStatus } });
+  pendingWithdraw.state.detail.value = withdrawSentinel;
+  deferredWithdraw.resolve();
+  await withdrawAction;
+  await flush();
+  assert.equal(pendingWithdraw.state.detail.value.id, 2);
+  assert.equal(pendingWithdraw.state.detail.value.registration_status.user_state, 'WAITLISTED');
+  assert.equal(pendingWithdraw.state.detail.value.registration_status.actions.can_leave_waitlist, true);
+
+  const waitlistHost = audienceDetail({
+    id: 2,
+    registration_status: {
+      ...sentinelStatus,
+      user_state: 'WAITLISTED',
+    },
+  });
+  const deferredLeave = deferred();
+  const pendingLeave = pageHarness('src/modules/student/pages/activity-detail.vue', {
+    '@/app/data/api/activities.api': {
+      getActivityDetailForStudent: async () => waitlistHost,
+      withdrawFromActivity: async () => {},
+      leaveWaitlist: async () => deferredLeave.promise,
+      registerForActivity: async () => ({}),
+      getRegistrationQuestionnaire: async () => ({}),
+    },
+    '@/app/data/api/http.client': { ApiError: class ApiError extends Error { constructor(message, statusCode, data) { super(message); this.statusCode = statusCode; this.data = data; } } },
+    '@/app/store/auth.store': { useAuthStore: () => ({}) },
+    '@/app/core/services/token.service': { getStoredUserEmail: () => null },
+    '../components/application-form-modal.vue': { default: { setup: () => () => null } },
+    uni: { showToast() {}, navigateTo() {}, showModal: (o) => o.success?.({ confirm: true }) },
+  });
+  await pendingLeave.fire('onLoad', { id: '2' });
+  await flush();
+  const leaveAction = pendingLeave.state.leaveWaitlistAction(2);
+  await flush();
+  const leaveSentinel = audienceDetail({ id: 2, registration_status: { ...sentinelStatus } });
+  pendingLeave.state.detail.value = leaveSentinel;
+  deferredLeave.resolve();
+  await leaveAction;
+  await flush();
+  assert.equal(pendingLeave.state.detail.value.registration_status.user_state, 'WAITLISTED');
+  assert.equal(pendingLeave.state.detail.value.registration_status.actions.can_leave_waitlist, true);
 });
 
 test('role picker sheet is mobile-safe and role cards use full-width wrapping layout', () => {

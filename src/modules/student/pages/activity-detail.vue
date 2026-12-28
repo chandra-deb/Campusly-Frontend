@@ -72,6 +72,15 @@ const clusterRoles = computed<RelatedRoleSummary[]>(() =>
 );
 const isMultiRoleEvent = computed(() => clusterRoles.value.length > 1);
 const hasActiveRole = computed(() => !isMultiRoleEvent.value || selectedRoleId.value !== null);
+const roleSpecificDescription = computed(() => {
+  const current = detail.value;
+  if (!current || !hasActiveRole.value) return '';
+  if (current.parent_activity_id == null && !current.parent_summary) return '';
+  const description = current.description?.trim() ?? '';
+  if (!description) return '';
+  const shared = sharedEventHeader.value.description?.trim() ?? '';
+  return description === shared ? '' : description;
+});
 const activeRoleId = computed<number | null>(() => {
   if (isMultiRoleEvent.value) return selectedRoleId.value;
   return detail.value?.id ?? selectedRoleId.value ?? null;
@@ -314,8 +323,17 @@ const nextUpcomingSession = computed(() => {
   return future[0] ?? null;
 });
 
+const scheduleSessions = computed<ActivitySession[]>(() => {
+  const current = detail.value;
+  if (!current) return [];
+  if (!hasActiveRole.value && current.cluster_sessions?.length) {
+    return current.cluster_sessions;
+  }
+  return current.sessions ?? [];
+});
+
 const sortedSessions = computed(() => {
-  const sessions = detail.value?.sessions ?? [];
+  const sessions = scheduleSessions.value;
   return [...sessions].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
 });
 
@@ -877,8 +895,9 @@ async function loadActivityDetail(targetId: number, options?: { silent?: boolean
     }
     detail.value = nextDetail;
     selectedRoleId.value = nextSelectedRoleId;
+    activityId.value = nextDetail.id;
     errorOtherActiveRole.value = null;
-    cancelledFromEvent.value = false;
+    cancelledFromEvent.value = nextDetail.registration_status?.cancelled_from_event === true;
     roleSwitchError.value = '';
     clockNow.value = Date.now();
   } catch (error) {
@@ -902,14 +921,14 @@ function refreshPage() {
 }
 
 function openRolePicker() {
-  if (!isMultiRoleEvent.value) return;
+  if (!isMultiRoleEvent.value || isActionLoading.value) return;
   roleSwitchError.value = '';
   rolePickerSelectedId.value = null;
   showRolePicker.value = true;
 }
 
 async function chooseRole(role: RelatedRoleSummary) {
-  if (role.status === 'DRAFT' || isRoleSwitching.value) return;
+  if (role.status === 'DRAFT' || isRoleSwitching.value || isActionLoading.value) return;
   rolePickerSelectedId.value = role.id;
   roleSwitchError.value = '';
   const selected = await selectRole(role.id);
@@ -921,7 +940,7 @@ async function chooseRole(role: RelatedRoleSummary) {
 
 async function selectRole(target: number | RelatedRoleSummary): Promise<boolean> {
   const targetId = typeof target === 'number' ? target : target.id;
-  if (!targetId || isRoleSwitching.value) {
+  if (!targetId || isRoleSwitching.value || isActionLoading.value) {
     return false;
   }
   if (targetId === detail.value?.id && selectedRoleId.value === targetId) {
@@ -940,7 +959,7 @@ async function selectRole(target: number | RelatedRoleSummary): Promise<boolean>
     selectedRoleId.value = nextDetail.id;
     activityId.value = nextDetail.id;
     errorOtherActiveRole.value = null;
-    cancelledFromEvent.value = false;
+    cancelledFromEvent.value = nextDetail.registration_status?.cancelled_from_event === true;
     clockNow.value = Date.now();
     return true;
   } catch (error) {
@@ -1092,6 +1111,9 @@ async function registerAction(targetId: number) {
   try {
     isActionLoading.value = true;
     const result = await registerForActivity(targetId, inviteTokenFor(targetId) || undefined);
+    if (detail.value?.id !== targetId) {
+      return;
+    }
 
     const nextState = registrationResultState(result);
     updateRegistrationStatus(nextState, {
@@ -1127,22 +1149,24 @@ async function registerAction(targetId: number) {
         ? (error as { data?: unknown }).data
         : undefined);
     const errorCode = extractActivityErrorCode(errorData);
-    if (errorCode === 'CANCELLED_FROM_EVENT') {
-      cancelledFromEvent.value = true;
-      return;
-    }
-    if (errorCode === 'ALREADY_IN_OTHER_ROLE') {
-      const details = extractActivityErrorDetails(errorData);
-      const activeActivityId = Number(details.active_activity_id);
-      const activeRoleLabel = typeof details.active_role_label === 'string'
-        ? details.active_role_label.trim()
-        : '';
-      if (activeActivityId > 0 && activeRoleLabel) {
-        errorOtherActiveRole.value = {
-          activity_id: activeActivityId,
-          role_label: activeRoleLabel,
-          user_state: 'REGISTERED',
-        };
+    if (detail.value?.id === targetId) {
+      if (errorCode === 'CANCELLED_FROM_EVENT') {
+        cancelledFromEvent.value = true;
+        return;
+      }
+      if (errorCode === 'ALREADY_IN_OTHER_ROLE') {
+        const details = extractActivityErrorDetails(errorData);
+        const activeActivityId = Number(details.active_activity_id);
+        const activeRoleLabel = typeof details.active_role_label === 'string'
+          ? details.active_role_label.trim()
+          : '';
+        if (activeActivityId > 0 && activeRoleLabel) {
+          errorOtherActiveRole.value = {
+            activity_id: activeActivityId,
+            role_label: activeRoleLabel,
+            user_state: 'REGISTERED',
+          };
+        }
       }
     }
 
@@ -1203,6 +1227,9 @@ async function withdrawAction(targetId: number) {
   try {
     isActionLoading.value = true;
     await withdrawFromActivity(targetId);
+    if (detail.value?.id !== targetId) {
+      return;
+    }
 
     updateRegistrationStatus('PREVIOUSLY_WITHDRAWN');
     await loadActivityDetail(targetId, { silent: true });
@@ -1241,6 +1268,9 @@ async function leaveWaitlistAction(targetId: number) {
   try {
     isActionLoading.value = true;
     await leaveWaitlist(targetId);
+    if (detail.value?.id !== targetId) {
+      return;
+    }
 
     updateRegistrationStatus('NOT_REGISTERED');
     await loadActivityDetail(targetId, { silent: true });
@@ -1796,7 +1826,20 @@ onLoad((query = {}) => {
       <view v-if="isMultiRoleEvent && hasActiveRole" class="role-chip-row">
         <text class="role-chip-caption">Role:</text>
         <text class="role-chip-name">{{ activeRoleLabel }} · {{ activeRoleMode }}</text>
-        <button class="role-chip-change" aria-label="Change role" @click="openRolePicker">Change</button>
+        <button
+          class="role-chip-change"
+          aria-label="Change role"
+          :disabled="isActionLoading"
+          :aria-disabled="isActionLoading ? 'true' : 'false'"
+          @click="openRolePicker"
+        >Change</button>
+      </view>
+
+      <view v-if="roleSpecificDescription" class="section-card role-description-card">
+        <view class="section-head">
+          <text class="section-title">{{ activeRoleLabel ? `${activeRoleLabel} details` : 'Role details' }}</text>
+        </view>
+        <text class="body-text">{{ roleSpecificDescription }}</text>
       </view>
 
       <view v-if="otherActiveRole" class="section-card role-notice role-notice-info" role="status">
@@ -2311,6 +2354,10 @@ onLoad((query = {}) => {
 
 .role-chip-change::after {
   border: 0;
+}
+
+.role-chip-change:disabled {
+  opacity: 0.45;
 }
 
 .role-picker-sheet {
