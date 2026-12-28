@@ -24,7 +24,7 @@ fixtures; no backend or real user data is used.
    Sprint 2025** pill and highlighted overridden fields.
 5. `05-attendance-report.webp` — Read-only attendance report card with four
    metric tiles and follow-up quick-reply chips.
-6. `06-volunteer-disambiguation-bundle.webp` — `Rahim` disambiguation chips,
+6. `06-volunteer-disambiguation-bundle.webp` — `Krishna` disambiguation chips,
    followed by the bundled **Volunteer QR** window + volunteers
    (`Name · University ID · Department`) Proposal Card.
 7. `07-proposal-executed-and-edges.webp` — Executed **Approved · Published**

@@ -55,20 +55,20 @@ test('Shanghai date formatting is deterministic for audit rows and expiry badges
 
 test('audit entries describe grants and revocations in readable local time', () => {
   const granted = M.formatAuditEntry({
-    id: 1, student_id: 88, student_name: 'Rahim Ahmed', university_id: 'STU-1', power: 'attendance.manage',
+    id: 1, student_id: 88, student_name: 'Krishna Roy', university_id: 'STU-1', power: 'attendance.manage',
     granted_by_user_id: 'u1', granted_by_name: 'Chandra', granted_at: '2026-12-25T10:00:00Z', expires_at: '2027-01-15T15:59:59Z',
     revoked_by_user_id: null, revoked_by_name: null, revoked_at: null, revoke_reason: null,
   }, CATALOG);
   assert.equal(granted.action, 'granted');
-  assert.equal(granted.text, 'Chandra granted Manage attendance windows to Rahim Ahmed · Dec 25, 18:00 · Expires Jan 15');
+  assert.equal(granted.text, 'Chandra granted Manage attendance windows to Krishna Roy · Dec 25, 18:00 · Expires Jan 15');
 
   const revoked = M.formatAuditEntry({
-    id: 2, student_id: 88, student_name: 'Rahim Ahmed', university_id: 'STU-1', power: 'attendance.manage',
+    id: 2, student_id: 88, student_name: 'Krishna Roy', university_id: 'STU-1', power: 'attendance.manage',
     granted_by_user_id: 'u1', granted_by_name: 'Chandra', granted_at: '2026-12-25T10:00:00Z', expires_at: null,
     revoked_by_user_id: 'u1', revoked_by_name: 'Chandra', revoked_at: '2026-12-26T01:12:00Z', revoke_reason: 'member_removed',
   }, CATALOG);
   assert.equal(revoked.action, 'revoked');
-  assert.equal(revoked.text, 'Chandra revoked Manage attendance windows from Rahim Ahmed (member removed) · Dec 26, 09:12');
+  assert.equal(revoked.text, 'Chandra revoked Manage attendance windows from Krishna Roy (member removed) · Dec 26, 09:12');
 });
 
 test('wire mappers tolerate envelopes and nullable members', () => {
@@ -76,14 +76,14 @@ test('wire mappers tolerate envelopes and nullable members', () => {
     data: {
       org_id: 12,
       can_manage_members: true,
-      president: { student_id: 10, university_id: 'STU-10', name: 'Lin Wei', display_title: null, assigned_at: '2026-09-01T00:00:00Z' },
+      president: { student_id: 10, university_id: 'STU-10', name: 'Shiva', display_title: null, assigned_at: '2026-09-01T00:00:00Z' },
       acting_presidents: [],
-      members: [{ student_id: 88, university_id: 'STU-88', name: 'Rahim', department: 'CST', year: 3, display_title: 'Ops', is_also_acting_president: true, assigned_at: null, direct_powers: [{ power: 'attendance.manage', granted_at: 't', expires_at: null }], effective_powers: ['activity.read_internal', 'attendance.manage', 'attendance.read_stats'] }],
+      members: [{ student_id: 88, university_id: 'STU-88', name: 'Krishna', department: 'CST', year: 3, display_title: 'Ops', is_also_acting_president: true, assigned_at: null, direct_powers: [{ power: 'attendance.manage', granted_at: 't', expires_at: null }], effective_powers: ['activity.read_internal', 'attendance.manage', 'attendance.read_stats'] }],
     },
   });
   assert.equal(mapped.org_id, 12);
   assert.equal(mapped.can_manage_members, true);
-  assert.equal(mapped.president?.name, 'Lin Wei');
+  assert.equal(mapped.president?.name, 'Shiva');
   assert.equal(mapped.members[0].is_also_acting_president, true);
   assert.equal(mapped.members[0].direct_powers[0].power, 'attendance.manage');
   assert.deepEqual(M.mapOrgMemberListResponse(null), { org_id: 0, can_manage_members: false, president: null, acting_presidents: [], members: [] });

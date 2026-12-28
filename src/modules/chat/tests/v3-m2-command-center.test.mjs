@@ -114,21 +114,21 @@ test('parsePersonalAssistantMetadata carries member_request origin and requester
         {
             v: 2,
             kind: 'proposal',
-            headline: 'Request from Rahim Ahmed',
+            headline: 'Request from Krishna Roy',
             body: 'Approve publishing Photography Walk.',
             proposalId: 'p-2',
             revision: 1,
             proposalKind: 'publish_activity',
             summary: 'Photography Walk',
             origin: 'member_request',
-            requestedByName: '  Rahim Ahmed  ',
+            requestedByName: '  Krishna Roy  ',
             suggestions: [],
         },
         'fallback',
     );
     assert.deepEqual(parsed, {
         kind: 'proposal',
-        headline: 'Request from Rahim Ahmed',
+        headline: 'Request from Krishna Roy',
         body: 'Approve publishing Photography Walk.',
         proposalId: 'p-2',
         revision: 1,
@@ -136,7 +136,7 @@ test('parsePersonalAssistantMetadata carries member_request origin and requester
         summary: 'Photography Walk',
         suggestions: [],
         origin: 'member_request',
-        requestedByName: 'Rahim Ahmed',
+        requestedByName: 'Krishna Roy',
     });
 
     const self = parsePersonalAssistantMetadata(
@@ -260,16 +260,16 @@ test('hydrated group parsing preserves distinct group_id vs conversation_id and 
 
 test('power diff calculator handles preset replace, additive, revoke, revoke-without-baseline and fallback presets', () => {
     const presets = fixtures.V3_M2_PRESETS;
-    const rahimBaseline = {
-        directPowers: fixtures.V3_M2_MEMBER_RAHIM.direct_powers,
-        effectivePowers: fixtures.V3_M2_MEMBER_RAHIM.effective_powers,
+    const krishnaBaseline = {
+        directPowers: fixtures.V3_M2_MEMBER_KRISHNA.direct_powers,
+        effectivePowers: fixtures.V3_M2_MEMBER_KRISHNA.effective_powers,
     };
 
     const replace = preview.computePowerDiff({
         mode: 'replace',
         presetId: 'event_ops',
         presets,
-        baseline: rahimBaseline,
+        baseline: krishnaBaseline,
     });
     assert.equal(replace.modeLabel, 'Replace powers');
     assert.equal(replace.presetLabel, 'Event Ops');
@@ -287,7 +287,7 @@ test('power diff calculator handles preset replace, additive, revoke, revoke-wit
         mode: 'add',
         powers: ['group_notice.send', 'activity.create'],
         presets,
-        baseline: rahimBaseline,
+        baseline: krishnaBaseline,
     });
     assert.equal(additive.modeLabel, 'Add powers');
     assert.deepEqual(additive.added, ['group_notice.send']);
@@ -297,7 +297,7 @@ test('power diff calculator handles preset replace, additive, revoke, revoke-wit
         mode: 'revoke',
         powers: ['activity.edit', 'group_notice.send'],
         presets,
-        baseline: rahimBaseline,
+        baseline: krishnaBaseline,
     });
     assert.equal(revoke.modeLabel, 'Revoke powers');
     assert.deepEqual(revoke.added, []);
@@ -430,9 +430,9 @@ test('power diff excludes derived personal_assistant.use and expands explicit Co
         presetId: 'event_ops',
         presets: presetWithDerived,
         baseline: {
-            directPowers: [...fixtures.V3_M2_MEMBER_RAHIM.direct_powers, 'personal_assistant.use'],
+            directPowers: [...fixtures.V3_M2_MEMBER_KRISHNA.direct_powers, 'personal_assistant.use'],
             effectivePowers: [
-                ...fixtures.V3_M2_MEMBER_RAHIM.effective_powers,
+                ...fixtures.V3_M2_MEMBER_KRISHNA.effective_powers,
                 'personal_assistant.use',
             ],
         },
@@ -531,7 +531,7 @@ test('message-bubble renders the subtle Official Notice badge once without dupli
         id: 'm-notice-1',
         conversationId: 'g-code-sprint',
         senderId: 'u-lin',
-        senderName: 'Lin Wei',
+        senderName: 'Shiva',
         senderKind: 'human',
         text: '**Venue Change**\n\nMeet in Innovation Hall B201.',
         createdAt: '2026-12-26T09:00:00Z',
@@ -644,7 +644,7 @@ test('org delegation cards render student rows, presets, power diffs, expiry, ti
 
     const addHtml = stripTags(await renderCard(fixtures.buildAddOrgMemberProposal(now)));
     assert.match(addHtml, /Add organization member/);
-    assert.match(addHtml, /Sara Khan · STU-2023-0041 · CST/);
+    assert.match(addHtml, /Sita · STU-2023-0041 · CST/);
     assert.match(addHtml, /Workshop Coordinator/);
     assert.match(addHtml, /Preset: Activity Drafter/);
     assert.match(addHtml, /Create draft activities/);
@@ -656,7 +656,7 @@ test('org delegation cards render student rows, presets, power diffs, expiry, ti
     const powersHtml = await renderCard(powersProposal);
     const powersText = stripTags(powersHtml);
     assert.match(powersText, /Update member powers/);
-    assert.match(powersText, /Rahim Ahmed · STU-2023-0012 · CST/);
+    assert.match(powersText, /Krishna Roy · STU-2023-0012 · CST/);
     assert.match(powersText, /Replace powers/);
     assert.match(powersText, /Preset: Event Ops/);
     assert.match(powersText, /\+ Added/);
@@ -706,7 +706,7 @@ test('org delegation cards render student rows, presets, power diffs, expiry, ti
 
     const memberRequestPowers = JSON.parse(JSON.stringify(powersProposal));
     memberRequestPowers.origin = 'member_request';
-    memberRequestPowers.requested_by_name = 'Rahim Ahmed';
+    memberRequestPowers.requested_by_name = 'Krishna Roy';
     const memberRequestText = stripTags(await renderCard(memberRequestPowers));
     assert.match(memberRequestText, /Grant Permission/);
     assert.doesNotMatch(memberRequestText, /Update Powers/);
@@ -722,7 +722,7 @@ test('org delegation cards render student rows, presets, power diffs, expiry, ti
 
     const titleText = stripTags(await renderCard(fixtures.buildUpdateOrgMemberTitleProposal(now)));
     assert.match(titleText, /Update member title/);
-    assert.match(titleText, /Sara Khan · STU-2023-0041 · CST/);
+    assert.match(titleText, /Sita · STU-2023-0041 · CST/);
     assert.match(titleText, /Media Lead/);
 
     const cleared = JSON.parse(JSON.stringify(fixtures.buildUpdateOrgMemberTitleProposal(now)));
@@ -732,12 +732,12 @@ test('org delegation cards render student rows, presets, power diffs, expiry, ti
 
     const removeText = stripTags(await renderCard(fixtures.buildRemoveOrgMemberProposal(now)));
     assert.match(removeText, /Remove organization member/);
-    assert.match(removeText, /Sara Khan · STU-2023-0041 · CST/);
+    assert.match(removeText, /Sita · STU-2023-0041 · CST/);
     assert.match(removeText, /Revokes org membership and all delegated powers/);
 
     const assignText = stripTags(await renderCard(fixtures.buildAssignActingPresidentProposal(now)));
     assert.match(assignText, /Assign acting president/);
-    assert.match(assignText, /Mei Zhang · STU-2023-0025 · AI/);
+    assert.match(assignText, /Saraswati · STU-2023-0025 · AI/);
     assert.match(assignText, /Grants all current and future operational organization powers/);
     assert.match((await renderCard(fixtures.buildAssignActingPresidentProposal(now))), /pa-v3-warning/);
 
@@ -745,12 +745,12 @@ test('org delegation cards render student rows, presets, power diffs, expiry, ti
         await renderCard(fixtures.buildRevokeActingPresidentProposal(now)),
     );
     assert.match(revokeActingText, /Revoke acting president/);
-    assert.match(revokeActingText, /Mei Zhang · STU-2023-0025 · AI/);
+    assert.match(revokeActingText, /Saraswati · STU-2023-0025 · AI/);
     assert.match(revokeActingText, /Revokes temporary acting president access/);
 
     const leaderText = stripTags(await renderCard(fixtures.buildAddOrgGroupLeaderProposal(now)));
     assert.match(leaderText, /Add group leader/);
-    assert.match(leaderText, /Sara Khan · STU-2023-0041 · CST/);
+    assert.match(leaderText, /Sita · STU-2023-0041 · CST/);
     assert.match(leaderText, /Python Workshop Group/);
     assert.match(leaderText, /Robotics Group/);
     assert.match(leaderText, /Add\/promote as Messaging group leader/);
@@ -829,7 +829,7 @@ test('member_request cards render Request from banner, reason, Decline labels an
     const pending = fixtures.buildInboundMemberRequestPublishProposal(now);
     const html = await renderCard(pending);
     const text = stripTags(html);
-    assert.match(text, /Request from Rahim Ahmed/);
+    assert.match(text, /Request from Krishna Roy/);
     assert.match(text, /Request reason/);
     assert.match(
         text,
@@ -843,7 +843,7 @@ test('member_request cards render Request from banner, reason, Decline labels an
     const declined = fixtures.buildInboundMemberRequestDeclinedProposal(now);
     const declinedHtml = await renderCard(declined);
     const declinedText = stripTags(declinedHtml);
-    assert.match(declinedText, /Request from Rahim Ahmed/);
+    assert.match(declinedText, /Request from Krishna Roy/);
     assert.match(declinedText, /Request reason/);
     assert.match(declinedText, /Please grant me group_notice\.send/);
     assert.match(declinedText, /Declined/);
@@ -853,7 +853,7 @@ test('member_request cards render Request from banner, reason, Decline labels an
 
     const leader = fixtures.buildInboundMemberRequestLeaderProposal(now);
     const leaderText = stripTags(await renderCard(leader));
-    assert.match(leaderText, /Request from Rahim Ahmed/);
+    assert.match(leaderText, /Request from Krishna Roy/);
     assert.match(leaderText, /Add as Group Leader/);
 
     // Placeholder hydration shows the requester name even before details load.
@@ -863,11 +863,11 @@ test('member_request cards render Request from banner, reason, Decline labels an
             cardProps(null, {
                 ...pointerFor(pending),
                 origin: 'member_request',
-                requestedByName: 'Rahim Ahmed',
+                requestedByName: 'Krishna Roy',
             }, { loading: true }),
         ),
     );
-    assert.match(placeholder, /Request from Rahim Ahmed/);
+    assert.match(placeholder, /Request from Krishna Roy/);
     assert.match(placeholder, /Loading live approval details/);
 });
 
@@ -1120,7 +1120,7 @@ test('all 15 V3-M2 fixtures are seeded with execute-only variants and pure fixtu
 test('personal starter chips accept snake_case can_manage_members organizations as well', async () => {
     const repo = {
         source: 'mock',
-        getViewer: () => ({ id: 'u-lin', name: 'Lin Wei' }),
+        getViewer: () => ({ id: 'u-lin', name: 'Shiva' }),
         async getRoom() {
             return {
                 conversation: {
@@ -1147,7 +1147,7 @@ test('personal starter chips accept snake_case can_manage_members organizations 
                 activities: [],
                 knowledge: [],
                 viewerStatuses: [],
-                viewer: { id: 'u-lin', name: 'Lin Wei' },
+                viewer: { id: 'u-lin', name: 'Shiva' },
             };
         },
         async loadOlderMessages() { return []; },
@@ -1192,7 +1192,7 @@ test('personal starter chips accept snake_case can_manage_members organizations 
         '../data/chat.repository': { getChatRepository: () => repo },
         '../data/chat.session': {
             useChatSession: () => ({
-                viewer: { value: { id: 'u-lin', name: 'Lin Wei' } },
+                viewer: { value: { id: 'u-lin', name: 'Shiva' } },
                 role: { value: 'president' },
             }),
         },

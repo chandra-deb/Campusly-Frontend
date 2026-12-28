@@ -5,7 +5,7 @@ import { harness } from '../../student/tests/social-harness.mjs';
 const { render } = harness();
 const MEMBERS = [
   { id: 'u-chandra', name: 'Chandra Deb', role: 'leader', joinedAt: '' },
-  { id: 'u-ayesha', name: 'Ayesha Rahman', role: 'member', joinedAt: '' },
+  { id: 'u-ayesha', name: 'Arjun', role: 'member', joinedAt: '' },
   { id: 'agent-assistant', name: 'Assistant', role: 'member', isAgent: true, joinedAt: '' },
 ];
 

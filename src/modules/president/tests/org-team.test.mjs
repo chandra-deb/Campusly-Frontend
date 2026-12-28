@@ -41,15 +41,15 @@ const catalog = {
   ],
 };
 const baseMembers = [
-  { student_id: 88, university_id: 'STU-88', name: 'Rahim Ahmed', department: 'CST', year: 3, display_title: 'Event Ops Lead', is_also_acting_president: false, assigned_at: '2026-12-25T10:00:00Z', direct_powers: [{ power: 'attendance.manage', granted_at: '2026-12-25T10:00:00Z', expires_at: null }, { power: 'registration.read', granted_at: '2026-12-25T10:00:00Z', expires_at: null }, { power: 'volunteer.manage', granted_at: '2026-12-25T10:00:00Z', expires_at: null }], effective_powers: ['activity.read_internal', 'attendance.manage', 'attendance.read_stats', 'registration.read', 'volunteer.manage'] },
-  { student_id: 42, university_id: 'STU-42', name: 'Sarah Lin', department: 'CST', year: 3, display_title: null, is_also_acting_president: true, assigned_at: '2026-12-20T08:00:00Z', direct_powers: [], effective_powers: [] },
-  { student_id: 92, university_id: 'STU-92', name: 'Mei Zhang', department: 'AI', year: 3, display_title: 'Applications Lead', is_also_acting_president: false, assigned_at: '2026-12-22T09:00:00Z', direct_powers: [{ power: 'registration.review', granted_at: '2026-12-22T09:00:00Z', expires_at: '2027-01-15T15:59:59Z' }], effective_powers: ['activity.read_internal', 'registration.read', 'registration.review'] },
-  { student_id: 93, university_id: 'STU-93', name: 'Tom Chen', department: 'CST', year: 2, display_title: null, is_also_acting_president: false, assigned_at: '2026-12-24T11:00:00Z', direct_powers: [{ power: 'activity.create', granted_at: '2026-12-24T11:00:00Z', expires_at: null }, { power: 'attendance.manage', granted_at: '2026-12-24T11:00:00Z', expires_at: null }], effective_powers: ['activity.create', 'activity.read_internal', 'attendance.manage', 'attendance.read_stats'] },
-  { student_id: 94, university_id: 'STU-94', name: 'Arjun Patel', department: 'ME', year: 3, display_title: null, is_also_acting_president: false, assigned_at: '2026-12-23T13:00:00Z', direct_powers: [], effective_powers: [] },
+  { student_id: 88, university_id: 'STU-88', name: 'Krishna Roy', department: 'CST', year: 3, display_title: 'Event Ops Lead', is_also_acting_president: false, assigned_at: '2026-12-25T10:00:00Z', direct_powers: [{ power: 'attendance.manage', granted_at: '2026-12-25T10:00:00Z', expires_at: null }, { power: 'registration.read', granted_at: '2026-12-25T10:00:00Z', expires_at: null }, { power: 'volunteer.manage', granted_at: '2026-12-25T10:00:00Z', expires_at: null }], effective_powers: ['activity.read_internal', 'attendance.manage', 'attendance.read_stats', 'registration.read', 'volunteer.manage'] },
+  { student_id: 42, university_id: 'STU-42', name: 'Siddhartha Goutam', department: 'CST', year: 3, display_title: null, is_also_acting_president: true, assigned_at: '2026-12-20T08:00:00Z', direct_powers: [], effective_powers: [] },
+  { student_id: 92, university_id: 'STU-92', name: 'Saraswati', department: 'AI', year: 3, display_title: 'Applications Lead', is_also_acting_president: false, assigned_at: '2026-12-22T09:00:00Z', direct_powers: [{ power: 'registration.review', granted_at: '2026-12-22T09:00:00Z', expires_at: '2027-01-15T15:59:59Z' }], effective_powers: ['activity.read_internal', 'registration.read', 'registration.review'] },
+  { student_id: 93, university_id: 'STU-93', name: 'Vishnu', department: 'CST', year: 2, display_title: null, is_also_acting_president: false, assigned_at: '2026-12-24T11:00:00Z', direct_powers: [{ power: 'activity.create', granted_at: '2026-12-24T11:00:00Z', expires_at: null }, { power: 'attendance.manage', granted_at: '2026-12-24T11:00:00Z', expires_at: null }], effective_powers: ['activity.create', 'activity.read_internal', 'attendance.manage', 'attendance.read_stats'] },
+  { student_id: 94, university_id: 'STU-94', name: 'Abhimanyu', department: 'ME', year: 3, display_title: null, is_also_acting_president: false, assigned_at: '2026-12-23T13:00:00Z', direct_powers: [], effective_powers: [] },
 ];
 const auditEntries = [
-  { id: 1, student_id: 88, student_name: 'Rahim Ahmed', university_id: 'STU-88', power: 'attendance.manage', granted_by_user_id: 'u1', granted_by_name: 'Lin Wei', granted_at: '2026-12-25T10:00:00Z', expires_at: '2027-01-15T15:59:59Z', revoked_by_user_id: null, revoked_by_name: null, revoked_at: null, revoke_reason: null },
-  { id: 2, student_id: 93, student_name: 'Tom Chen', university_id: 'STU-93', power: 'activity.publish', granted_by_user_id: 'u1', granted_by_name: 'Lin Wei', granted_at: '2026-12-24T11:00:00Z', expires_at: null, revoked_by_user_id: 'u1', revoked_by_name: 'Lin Wei', revoked_at: '2026-12-26T01:12:00Z', revoke_reason: 'member_removed' },
+  { id: 1, student_id: 88, student_name: 'Krishna Roy', university_id: 'STU-88', power: 'attendance.manage', granted_by_user_id: 'u1', granted_by_name: 'Shiva', granted_at: '2026-12-25T10:00:00Z', expires_at: '2027-01-15T15:59:59Z', revoked_by_user_id: null, revoked_by_name: null, revoked_at: null, revoke_reason: null },
+  { id: 2, student_id: 93, student_name: 'Vishnu', university_id: 'STU-93', power: 'activity.publish', granted_by_user_id: 'u1', granted_by_name: 'Shiva', granted_at: '2026-12-24T11:00:00Z', expires_at: null, revoked_by_user_id: 'u1', revoked_by_name: 'Shiva', revoked_at: '2026-12-26T01:12:00Z', revoke_reason: 'member_removed' },
 ];
 
 function makeHarness(options = {}) {
@@ -60,14 +60,14 @@ function makeHarness(options = {}) {
     getOrgMembers: async (orgId) => ({
       org_id: orgId,
       can_manage_members: options.canManage ?? true,
-      president: { student_id: 10, university_id: 'STU-10', name: 'Lin Wei', display_title: null, assigned_at: '2026-09-01T00:00:00Z' },
+      president: { student_id: 10, university_id: 'STU-10', name: 'Shiva', display_title: null, assigned_at: '2026-09-01T00:00:00Z' },
       acting_presidents: [],
       members: members.map((m) => ({ ...m })),
     }),
     getOrgPowerAudit: async (orgId) => ({ org_id: orgId, entries: auditEntries }),
     addOrgMember: async (orgId, body) => {
       calls.addMember.push([orgId, body]);
-      const student = { student_id: body.student_id, university_id: 'STU-88', name: 'Rahim Ahmed', department: 'CST', year: 3 };
+      const student = { student_id: body.student_id, university_id: 'STU-88', name: 'Krishna Roy', department: 'CST', year: 3 };
       members = [...members, { ...student, display_title: body.display_title ?? null, is_also_acting_president: false, assigned_at: null, direct_powers: [], effective_powers: [] }];
       return members.at(-1);
     },
@@ -114,10 +114,10 @@ test('Members tab renders president, member count, preset/custom labels, expiry 
   await boot(h);
   const html = await h.html();
   assert.match(html, /President/);
-  assert.match(html, /Lin Wei/);
+  assert.match(html, /Shiva/);
   assert.match(html, /5 members/);
   assert.match(html, /\+ Add Member/);
-  assert.match(html, /Rahim Ahmed/);
+  assert.match(html, /Krishna Roy/);
   assert.match(html, /Event Ops/);
   assert.match(html, /Applications Reviewer/);
   assert.match(html, /Expires Jan 15/);
@@ -151,7 +151,7 @@ test('Add Member creates a preset member with title and preset payload', async (
   h.state.openAddSheet();
   await flush();
   assert.equal(h.state.showAddSheet.value, true);
-  h.state.selectAddStudent({ student_id: 88, university_id: 'STU-88', name: 'Rahim Ahmed', department: 'CST', year: 3 });
+  h.state.selectAddStudent({ student_id: 88, university_id: 'STU-88', name: 'Krishna Roy', department: 'CST', year: 3 });
   h.state.addDisplayTitle.value = '  Event Ops Lead  ';
   h.state.selectAddPreset('event_ops');
   h.state.addCustomizeOpen.value = true;
@@ -177,7 +177,7 @@ test('Add Member supports custom power toggles and 30-day expiry', async () => {
   await boot(h);
   h.state.openAddSheet();
   await flush();
-  h.state.selectAddStudent({ student_id: 88, university_id: 'STU-88', name: 'Rahim Ahmed' });
+  h.state.selectAddStudent({ student_id: 88, university_id: 'STU-88', name: 'Krishna Roy' });
   h.state.toggleAddPower('registration.read');
   h.state.toggleAddPower('attendance.manage');
   h.state.selectAddExpiry('30d');
@@ -198,7 +198,7 @@ test('Edit Member saves changed title and power preset, and blocks removing acti
   h.state.openEditMember(baseMembers[3]);
   await flush();
   let html = await h.html();
-  assert.match(html, /Tom Chen/);
+  assert.match(html, /Vishnu/);
   assert.match(html, /Save Changes/);
   h.state.editDisplayTitle.value = 'Event Coordinator';
   h.state.selectEditPreset('event_manager');
@@ -258,8 +258,8 @@ test('Change History renders Shanghai-local grant and revocation rows', async ()
   await flush();
   const html = await h.html();
   assert.match(html, /Change History \(Audit\)/);
-  assert.match(html, /Lin Wei granted Manage attendance windows to Rahim Ahmed · Dec 25, 18:00 · Expires Jan 15/);
-  assert.match(html, /Lin Wei revoked Publish activities from Tom Chen \(member removed\) · Dec 26, 09:12/);
+  assert.match(html, /Shiva granted Manage attendance windows to Krishna Roy · Dec 25, 18:00 · Expires Jan 15/);
+  assert.match(html, /Shiva revoked Publish activities from Vishnu \(member removed\) · Dec 26, 09:12/);
 });
 
 test('mock org-team adapter supports search, add, update, power replacement, audit and acting removal guard', async () => {
@@ -270,7 +270,7 @@ test('mock org-team adapter supports search, add, update, power replacement, aud
   assert.ok(seed.members.some((m) => m.is_also_acting_president));
   assert.ok(seed.members.some((m) => m.direct_powers.length === 0));
 
-  const found = await mock.searchStudents('Rahim', 20);
+  const found = await mock.searchStudents('Krishna', 20);
   assert.ok(found.length >= 2);
 
   const added = await mock.addOrgMember(12, {
@@ -280,7 +280,7 @@ test('mock org-team adapter supports search, add, update, power replacement, aud
     powers: null,
     expires_at: '2027-02-01T00:00:00Z',
   });
-  assert.equal(added.name, 'Karim Hossain');
+  assert.equal(added.name, 'Kartikeya');
   assert.equal(added.direct_powers.length, 3);
   assert.ok(added.effective_powers.includes('personal_assistant.use'));
 

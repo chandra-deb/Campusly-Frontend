@@ -24,7 +24,7 @@ function makeMessage(overrides = {}) {
         id: 'm-1',
         conversationId: 'dm-1',
         senderId: 'u2',
-        senderName: 'Daniel Wu',
+        senderName: 'Krishna Roy',
         senderKind: 'human',
         text: 'Question?',
         createdAt: '2026-12-23T01:00:00Z',
@@ -39,7 +39,7 @@ function makeRoom(conversationId, messages) {
         conversation: {
             id: conversationId,
             kind: 'direct',
-            title: 'Daniel Wu',
+            title: 'Krishna Roy',
             subtitle: 'Direct message',
             lastMessage: messages[messages.length - 1]?.text ?? '',
             lastMessageAt: null,
@@ -59,7 +59,7 @@ function makeRoom(conversationId, messages) {
         activities: [],
         knowledge: [],
         viewerStatuses: [],
-        viewer: { id: 'u1', name: 'Grace Lin' },
+        viewer: { id: 'u1', name: 'Parvati' },
     };
 }
 
@@ -135,7 +135,7 @@ function createFakeRepo({
                 id: 'sent-1',
                 conversationId: input.conversationId,
                 senderId: 'u1',
-                senderName: 'Grace Lin',
+                senderName: 'Parvati',
                 text: input.text,
                 seq: 3,
             });
@@ -152,7 +152,7 @@ function setupRoom(repo, source = 'api') {
         '../data/chat.repository': { getChatRepository: () => repo },
         '../data/chat.session': {
             useChatSession: () => ({
-                viewer: { value: { id: 'u1', name: 'Grace Lin' } },
+                viewer: { value: { id: 'u1', name: 'Parvati' } },
                 role: { value: 'leader' },
             }),
         },
@@ -421,7 +421,7 @@ test('Draft reply stores structured sources and Discard can be undone', async ()
         state.drafts[0].resolve({
             outcome: 'answer',
             text: 'Bring a laptop with Python 3.12 installed.',
-            sourceLabel: 'From Campus Tech Meetup 2026 · Lin Wei · 25 Dec · Campus Tech Meetup 2026',
+            sourceLabel: 'From Campus Tech Meetup 2026 · Shiva · 25 Dec · Campus Tech Meetup 2026',
             sources: [
                 {
                     kind: 'activity',
@@ -430,7 +430,7 @@ test('Draft reply stores structured sources and Discard can be undone', async ()
                 },
                 {
                     kind: 'knowledge',
-                    label: 'Lin Wei · 25 Dec · Campus Tech Meetup 2026',
+                    label: 'Shiva · 25 Dec · Campus Tech Meetup 2026',
                     groupId: 'grp-1',
                 },
             ],
@@ -445,7 +445,7 @@ test('Draft reply stores structured sources and Discard can be undone', async ()
             s.draftSourceChips.value.map((chip) => [chip.kindLabel, chip.label]),
             [
                 ['Activity', 'Campus Tech Meetup 2026'],
-                ['Knowledge', 'Lin Wei · 25 Dec'],
+                ['Knowledge', 'Shiva · 25 Dec'],
             ],
         );
 
@@ -473,7 +473,7 @@ test('group sections keep non-adjacent question targets so compact assistant car
             id: 'q-1',
             conversationId: 'grp-q',
             senderId: 'u2',
-            senderName: 'Ayesha Rahman',
+            senderName: 'Arjun',
             seq: 1,
             text: 'Do we need to bring our own laptops?',
         }),
@@ -481,7 +481,7 @@ test('group sections keep non-adjacent question targets so compact assistant car
             id: 'q-2',
             conversationId: 'grp-q',
             senderId: 'u2',
-            senderName: 'Ayesha Rahman',
+            senderName: 'Arjun',
             seq: 2,
             text: 'Is lunch provided during the bootcamp?',
         }),
@@ -534,8 +534,8 @@ test('group sections keep non-adjacent question targets so compact assistant car
         description: 'Questions and updates for Code Sprint 2026.',
         memberCount: 3,
         members: [
-            { id: 'u1', name: 'Grace Lin', role: 'leader', joinedAt: '2026-12-23T00:00:00Z' },
-            { id: 'u2', name: 'Ayesha Rahman', role: 'member', joinedAt: '2026-12-23T00:00:00Z' },
+            { id: 'u1', name: 'Parvati', role: 'leader', joinedAt: '2026-12-23T00:00:00Z' },
+            { id: 'u2', name: 'Arjun', role: 'member', joinedAt: '2026-12-23T00:00:00Z' },
             {
                 id: 'agent-assistant',
                 name: 'Assistant',
@@ -576,7 +576,7 @@ test('group rooms never show the Personal Assistant typing indicator', async () 
             id: 'm-1',
             conversationId: 'grp-1',
             senderId: 'u2',
-            senderName: 'Daniel Wu',
+            senderName: 'Krishna Roy',
             seq: 1,
         }),
     ]);
@@ -592,8 +592,8 @@ test('group rooms never show the Personal Assistant typing indicator', async () 
         description: 'Official Q&A chat',
         memberCount: 3,
         members: [
-            { id: 'u1', name: 'Grace Lin', role: 'leader', joinedAt: '2026-12-23T00:00:00Z' },
-            { id: 'u2', name: 'Daniel Wu', role: 'member', joinedAt: '2026-12-23T00:00:00Z' },
+            { id: 'u1', name: 'Parvati', role: 'leader', joinedAt: '2026-12-23T00:00:00Z' },
+            { id: 'u2', name: 'Krishna Roy', role: 'member', joinedAt: '2026-12-23T00:00:00Z' },
             {
                 id: 'agent-assistant',
                 name: 'Assistant',

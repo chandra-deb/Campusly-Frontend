@@ -141,7 +141,7 @@ Returns all marks, **newest first**, with who marked them and how.
       "year": 3,
       "method": "QR_SCAN",
       "marked_at": "2026-11-16T15:02:11Z",
-      "marked_by_name": "Alice",
+      "marked_by_name": "Radha",
       "is_valid": true
     }
   ]
@@ -202,7 +202,7 @@ The student's "Marked Special" history across all activities, newest first.
       "activity_title": "Annual Hackathon",
       "method": "QR_SCAN",
       "marked_at": "2026-11-16T15:02:11Z",
-      "marked_by_name": "Alice"
+      "marked_by_name": "Radha"
     }
   ]
 }
@@ -263,7 +263,7 @@ Response — `ScanSpecialQrResponse` (same shape for both outcomes):
   },
   "method": "QR_SCAN",
   "marked_at": "2026-11-16T15:02:11Z",
-  "marked_by_name": "Alice"
+  "marked_by_name": "Radha"
 }
 ```
 

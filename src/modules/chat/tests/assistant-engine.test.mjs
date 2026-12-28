@@ -18,7 +18,7 @@ function contextFor(groupId, overrides = {}) {
     activities,
     knowledge: overrides.knowledge ?? state.knowledge,
     openQuestions: overrides.openQuestions ?? state.openQuestions,
-    askerName: overrides.askerName ?? 'Ayesha Rahman',
+    askerName: overrides.askerName ?? 'Arjun',
     pendingQuestion: overrides.pendingQuestion,
   };
 }
@@ -93,7 +93,7 @@ test('a student’s own registration status is pointed at the activity bar', () 
 
 test('another student’s information is declined in place', () => {
   const reply = engine.decideAssistantReply(
-    'What is Rahim’s registration status?',
+    'What is Raam’s registration status?',
     codeSprint,
   );
   assert.equal(reply.outcome, 'decline');
@@ -194,7 +194,7 @@ test('off mode stays silent even when mentioned', () => {
 
 test('a message aimed at a human peer is left alone', () => {
   assert.equal(
-    engine.decideAssistantReply('@Tom are you coming?', codeSprint),
+    engine.decideAssistantReply('@Vishnu are you coming?', codeSprint),
     null,
   );
 });
@@ -219,7 +219,7 @@ test('leader chatter is not learned, but a direct reply to an escalation is', ()
       conversationId: 'g-code-sprint',
       questionMessageId: 'm-java',
       questionText: 'Can we submit in Java?',
-      askerName: 'Ayesha Rahman',
+      askerName: 'Arjun',
       kind: 'question',
       status: 'open',
       createdAt: now.toISOString(),

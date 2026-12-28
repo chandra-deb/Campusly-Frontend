@@ -34,7 +34,7 @@ export const CHAT_ROLE_META = [
     {
         role: 'student' as const,
         label: 'Student',
-        name: 'Ayesha Rahman',
+        name: 'Arjun',
         hint: 'See groups as a member, ask questions and watch the assistant reply.',
     },
     {
@@ -46,25 +46,25 @@ export const CHAT_ROLE_META = [
     {
         role: 'president' as const,
         label: 'President',
-        name: 'Lin Wei',
+        name: 'Shiva',
         hint: 'CESS president. Full Org Team management and Personal Assistant access.',
     },
     {
         role: 'member_drafter' as const,
         label: 'Activity Drafter',
-        name: 'Rahim Uddin',
+        name: 'Raam',
         hint: 'Delegated member with activity.create + activity.edit. Scoped Personal Assistant drafts only.',
     },
     {
         role: 'member_ops' as const,
         label: 'Event Ops',
-        name: 'Fatima Noor',
+        name: 'Lakshmi',
         hint: 'Delegated member with attendance windows, roster stats and volunteer management.',
     },
     {
         role: 'group_assistant' as const,
         label: 'Group Assistant Member',
-        name: 'Tom Chen',
+        name: 'Vishnu',
         hint: 'Org member with group_assistant.manage but not a Messaging group manager.',
     },
 ];

@@ -868,7 +868,7 @@ test('room.vue and inbox expose Scheduled navigation entry and starter chip deep
         },
         '../data/chat.session': {
             useChatSession: () => ({
-                viewer: { value: { id: 'u-lin', name: 'Lin Wei' } },
+                viewer: { value: { id: 'u-lin', name: 'Shiva' } },
                 role: { value: 'president' },
             }),
         },
@@ -879,7 +879,7 @@ test('room.vue and inbox expose Scheduled navigation entry and starter chip deep
     };
     const room = {
         source: 'mock',
-        getViewer: () => ({ id: 'u-lin', name: 'Lin Wei' }),
+        getViewer: () => ({ id: 'u-lin', name: 'Shiva' }),
         async getRoom() {
             return {
                 conversation: {
@@ -906,7 +906,7 @@ test('room.vue and inbox expose Scheduled navigation entry and starter chip deep
                 activities: [],
                 knowledge: [],
                 viewerStatuses: [],
-                viewer: { id: 'u-lin', name: 'Lin Wei' },
+                viewer: { id: 'u-lin', name: 'Shiva' },
             };
         },
         async loadOlderMessages() {
@@ -970,7 +970,7 @@ test('room.vue and inbox expose Scheduled navigation entry and starter chip deep
                 id: 'sent-1',
                 conversationId: input.conversationId,
                 senderId: 'u-lin',
-                senderName: 'Lin Wei',
+                senderName: 'Shiva',
                 senderKind: 'human',
                 text: input.text,
                 createdAt: new Date().toISOString(),
@@ -1025,7 +1025,7 @@ test('room.vue and inbox expose Scheduled navigation entry and starter chip deep
         '../data/chat.repository': {
             getChatRepository: () => ({
                 source: 'mock',
-                getViewer: () => ({ id: 'u-lin', name: 'Lin Wei' }),
+                getViewer: () => ({ id: 'u-lin', name: 'Shiva' }),
                 async listConversations() {
                     return [];
                 },
@@ -1051,7 +1051,7 @@ test('room.vue and inbox expose Scheduled navigation entry and starter chip deep
             useChatSession: () => ({
                 role: Vue.ref('president'),
                 meta: Vue.ref({ label: 'President' }),
-                viewer: Vue.ref({ id: 'u-lin', name: 'Lin Wei' }),
+                viewer: Vue.ref({ id: 'u-lin', name: 'Shiva' }),
             }),
         },
         '../data/chat.config': {

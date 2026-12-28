@@ -563,7 +563,7 @@ const demoHints = computed(() => {
       'Can we submit in Java?',
       'Is the deadline Thursday or Friday?',
       'Am I registered?',
-      'What is Rahim’s registration status?',
+      'What is Krishna Roy’s registration status?',
       'When does Debate Cup registration close?',
     ],
     'g-finals': [

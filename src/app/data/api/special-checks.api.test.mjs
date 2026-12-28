@@ -150,7 +150,7 @@ const listRaw = {
         year: 3,
         method: 'QR_SCAN',
         marked_at: '2026-11-16T15:02:11Z',
-        marked_by_name: 'Alice',
+        marked_by_name: 'Radha',
         is_valid: true,
     }],
 };
@@ -168,7 +168,7 @@ const listMapped = {
         year: 3,
         method: 'QR_SCAN',
         markedAt: '2026-11-16T15:02:11Z',
-        markedByName: 'Alice',
+        markedByName: 'Radha',
         isValid: true,
     }],
 };
@@ -197,7 +197,7 @@ const historyRaw = {
         activity_title: 'Annual Hackathon',
         method: 'QR_SCAN',
         marked_at: '2026-11-16T15:02:11Z',
-        marked_by_name: 'Alice',
+        marked_by_name: 'Radha',
     }],
 };
 const historyMapped = {
@@ -207,7 +207,7 @@ const historyMapped = {
         activityTitle: 'Annual Hackathon',
         method: 'QR_SCAN',
         markedAt: '2026-11-16T15:02:11Z',
-        markedByName: 'Alice',
+        markedByName: 'Radha',
     }],
 };
 const statusRaw = {
@@ -238,7 +238,7 @@ const markedRaw = {
     },
     method: 'QR_SCAN',
     marked_at: '2026-11-16T15:02:11Z',
-    marked_by_name: 'Alice',
+    marked_by_name: 'Radha',
 };
 const markedMapped = {
     status: 'MARKED',
@@ -252,7 +252,7 @@ const markedMapped = {
     },
     method: 'QR_SCAN',
     markedAt: '2026-11-16T15:02:11Z',
-    markedByName: 'Alice',
+    markedByName: 'Radha',
 };
 // The search body has its OWN top-level `query`/`results`/`total`. A shared
 // `unwrapApiPayload` would strip `results`, so the mapped assertion below

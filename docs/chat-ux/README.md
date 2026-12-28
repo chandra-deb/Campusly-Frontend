@@ -33,7 +33,7 @@ describe the current behavior.
 4. Use the try-a-question dock: laptop → answer from the activity page;
    certificates → not decided; Java → answer from what the leader said;
    deadline → organizers confirming; Debate Cup → public details only;
-   Rahim's registration → decline; @Tom … → the assistant stays silent.
+   Raam's registration → decline; @Vishnu … → the assistant stays silent.
 5. Ask “Can we submit in Java?” in **CESS Members** → answered from Code Sprint
    2026's knowledge in the same organization, cited as
    `Chandra · 13 Dec · Code Sprint 2026` with no cross-room jump.

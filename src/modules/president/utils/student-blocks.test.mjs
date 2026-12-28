@@ -119,11 +119,11 @@ test('expiryPreset returns 23:59 local time in the future', () => {
 });
 
 test('student display helpers', () => {
-  assert.equal(initialsOf('Amina Yusuf'), 'AY');
+  assert.equal(initialsOf('Yamuna'), 'YA');
   assert.equal(initialsOf('Li'), 'LI');
   assert.equal(initialsOf('   '), '?');
-  const student = { name: 'Amina Yusuf', university_id: '20240117', department: 'Computer Science' };
-  assert.equal(matchesStudentQuery(student, 'amina'), true);
+  const student = { name: 'Yamuna', university_id: '20240117', department: 'Computer Science' };
+  assert.equal(matchesStudentQuery(student, 'yamuna'), true);
   assert.equal(matchesStudentQuery(student, '2024'), true);
   assert.equal(matchesStudentQuery(student, 'physics'), false);
   assert.equal(matchesStudentQuery(student, '  '), true);
@@ -155,7 +155,7 @@ test('response mappers tolerate nulls and missing fields', () => {
   const candidates = mapBlockCandidatesResponse({
     source_activity_ids: [1, 2],
     total: 1,
-    candidates: [{ student_id: 17, university_id: '20240117', name: 'Amina', department: null, year: 3, registered_activity_ids: [1, 2], already_blocked: true }],
+    candidates: [{ student_id: 17, university_id: '20240117', name: 'Yamuna', department: null, year: 3, registered_activity_ids: [1, 2], already_blocked: true }],
   });
   assert.equal(candidates.candidates[0].already_blocked, true);
   assert.equal(candidates.candidates[0].department, null);

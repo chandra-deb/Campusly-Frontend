@@ -65,7 +65,7 @@ import {
     CORE_FACT_TOPICS,
     buildPersonalAttendanceReport,
     buildPersonalCloneProposal,
-    buildPersonalRahimDisambiguation,
+    buildPersonalKrishnaDisambiguation,
     buildPersonalVolunteerBundleProposal,
     buildPersonalWorkshopProposal,
     buildPersonalWorkshopRevision,
@@ -80,7 +80,7 @@ import {
     isPersonalAssistantTweakPrompt,
     isPersonalAssistantVolunteerPrompt,
     isSocialChatter,
-    mentionsAmbiguousRahim,
+    mentionsAmbiguousKrishna,
     personalAssistantProposalReply,
     readLeaderStatement,
     resolveVolunteerStudent,
@@ -3090,11 +3090,11 @@ export class MockChatRepository implements ChatRepository {
         this.emitSeededProposalCards([
             {
                 id: 'mock-prop-org-powers-1',
-                body: 'Review the power diff for Rahim Ahmed before granting Event Ops.',
+                body: 'Review the power diff for Krishna Roy before granting Event Ops.',
             },
             {
                 id: 'mock-prop-org-acting-1',
-                body: 'High-risk change: assign Mei Zhang as acting president.',
+                body: 'High-risk change: assign Saraswati as acting president.',
             },
         ]);
     }
@@ -3103,15 +3103,15 @@ export class MockChatRepository implements ChatRepository {
         this.emitSeededProposalCards([
             {
                 id: 'mock-prop-member-req-publish-pending',
-                body: 'Rahim Ahmed asked you to approve publishing Photography Walk.',
+                body: 'Krishna Roy asked you to approve publishing Photography Walk.',
             },
             {
                 id: 'mock-prop-member-req-leader-pending',
-                body: 'Rahim Ahmed asked for Messaging group leader access to Robotics Group.',
+                body: 'Krishna Roy asked for Messaging group leader access to Robotics Group.',
             },
             {
                 id: 'mock-prop-member-req-declined-1',
-                body: 'Previously declined member request from Rahim Ahmed.',
+                body: 'Previously declined member request from Krishna Roy.',
             },
         ]);
     }
@@ -3144,7 +3144,7 @@ export class MockChatRepository implements ChatRepository {
             PERSONAL_ASSISTANT_CONVERSATION_ID,
             'u-lin',
             p2,
-            'Request from Rahim Ahmed — review and approve or decline.',
+            'Request from Krishna Roy — review and approve or decline.',
         );
     }
 
@@ -3393,16 +3393,16 @@ export class MockChatRepository implements ChatRepository {
                 this.publishVolunteerBundleProposal([resolved, ...others]);
                 return;
             }
-            if (mentionsAmbiguousRahim(text)) {
-                this.replyPersonal(buildPersonalRahimDisambiguation());
+            if (mentionsAmbiguousKrishna(text)) {
+                this.replyPersonal(buildPersonalKrishnaDisambiguation());
                 return;
             }
             this.state.personalAssistant.pendingDisambiguation = null;
         }
 
-        if (mentionsAmbiguousRahim(text)) {
+        if (mentionsAmbiguousKrishna(text)) {
             this.state.personalAssistant.pendingDisambiguation = { originalText: text };
-            this.replyPersonal(buildPersonalRahimDisambiguation());
+            this.replyPersonal(buildPersonalKrishnaDisambiguation());
             return;
         }
 
@@ -3500,7 +3500,7 @@ export class MockChatRepository implements ChatRepository {
             this.replyPersonal({
                 kind: 'reply',
                 headline: 'Not checked in',
-                body: '16 registered students have not checked in yet: Ayesha Rahman · STU-2023-0004, Tom Chen · STU-2023-0019, and 14 more.',
+                body: '16 registered students have not checked in yet: Arjun · STU-2023-0004, Vishnu · STU-2023-0019, Siddhartha Goutam · STU-2023-0021, and 13 more.',
                 activityId: 101,
                 suggestions: [],
             });
@@ -3520,16 +3520,20 @@ export class MockChatRepository implements ChatRepository {
             this.replyPersonal({
                 kind: 'reply',
                 headline: 'Assign volunteers',
-                body: 'Who should I assign? Name one or more students, for example Rahim and Sara.',
+                body: 'Who should I assign? Name one or more students, for example Krishna, Sita, or Siddhartha Goutam.',
                 activityId: 101,
                 suggestions: [
                     {
-                        label: 'Assign Rahim',
-                        message: 'Make Rahim a volunteer for today’s session',
+                        label: 'Assign Krishna',
+                        message: 'Make Krishna a volunteer for today’s session',
                     },
                     {
-                        label: 'Assign Sara',
-                        message: 'Make Sara a volunteer for today’s session',
+                        label: 'Assign Sita',
+                        message: 'Make Sita a volunteer for today’s session',
+                    },
+                    {
+                        label: 'Assign Siddhartha Goutam',
+                        message: 'Make Siddhartha Goutam a volunteer for today’s session',
                     },
                 ],
             });

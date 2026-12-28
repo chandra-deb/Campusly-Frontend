@@ -32,8 +32,8 @@ function makeDetail(overrides = {}) {
       description: 'Weekly problem sets',
       memberCount: 2,
       members: [
-        { id: 'u-tom', name: 'Tom Chen', role: 'member', joinedAt: '2026-12-15T09:00:00Z' },
-        { id: 'u-manager', name: 'Alice Chen', role: 'leader', joinedAt: '2026-12-15T09:00:00Z' },
+        { id: 'u-tom', name: 'Vishnu', role: 'member', joinedAt: '2026-12-15T09:00:00Z' },
+        { id: 'u-manager', name: 'Radha', role: 'leader', joinedAt: '2026-12-15T09:00:00Z' },
       ],
       leaderIds: ['u-manager'],
       adminIds: ['u-manager'],
@@ -48,16 +48,16 @@ function makeDetail(overrides = {}) {
       { id: 101, orgId: 'org-12', title: 'Code Sprint 2026', status: 'PUBLISHED', description: '', dateLabel: '26 Dec 2026', venue: 'Hall B201', publicFacts: [], editableBy: ['u-manager'] },
     ],
     knowledge: [
-      { id: 'k1', conversationId: 'g-1', topic: 'laptop', statement: 'Bring a laptop', authorId: 'u-manager', authorName: 'Alice', createdAt: '2026-12-22T10:00:00Z', status: 'answer' },
+      { id: 'k1', conversationId: 'g-1', topic: 'laptop', statement: 'Bring a laptop', authorId: 'u-manager', authorName: 'Radha', createdAt: '2026-12-22T10:00:00Z', status: 'answer' },
     ],
     openQuestions: [
-      { id: 'q1', conversationId: 'g-1', questionMessageId: 'm1', questionText: 'Is there a dress code?', askerName: 'Bob', kind: 'question', status: 'open', createdAt: '2026-12-22T10:00:00Z' },
+      { id: 'q1', conversationId: 'g-1', questionMessageId: 'm1', questionText: 'Is there a dress code?', askerName: 'Krishna Roy', kind: 'question', status: 'open', createdAt: '2026-12-22T10:00:00Z' },
     ],
     conflicts: [],
     linkableActivities: [
       { id: 102, orgId: 'org-12', title: 'Code Sprint Finals', status: 'PUBLISHED', description: '', dateLabel: '27 Dec 2026', venue: 'Hall B201', publicFacts: [], editableBy: ['u-manager'] },
     ],
-    viewer: { id: 'u-tom', name: 'Tom Chen' },
+    viewer: { id: 'u-tom', name: 'Vishnu' },
     assistantUnavailable: false,
     ...overrides,
   };

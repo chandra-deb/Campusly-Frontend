@@ -278,13 +278,13 @@ test('attendance report returns four metric tiles and follow-up chips', async ()
     );
 });
 
-test('ambiguous Rahim disambiguates first, then a chip tap builds a bundled volunteer window', async () => {
+test('ambiguous Krishna disambiguates first, then a chip tap builds a bundled volunteer window', async () => {
     const repo = makeRepo();
     await repo.setViewerRole('president');
 
     const disambiguation = await send(
         repo,
-        'Create an attendance window from 2:00 to 2:30 and make Rahim and Sara volunteers',
+        'Create an attendance window from 2:00 to 2:30 and make Krishna and Sita volunteers',
     );
     const reply = disambiguation.personalAssistant;
     assert.equal(reply.kind, 'reply');
@@ -292,8 +292,8 @@ test('ambiguous Rahim disambiguates first, then a chip tap builds a bundled volu
     assert.deepEqual(
         reply.suggestions.map((item) => item.label),
         [
-            'Rahim Ahmed · STU-2023-0012 · CST',
-            'Rahim Khan · STU-2022-0104 · AI',
+            'Krishna Roy · STU-2023-0012 · CST',
+            'Krishna Murthi · STU-2022-0104 · AI',
         ],
     );
 
@@ -327,7 +327,7 @@ test('ambiguous Rahim disambiguates first, then a chip tap builds a bundled volu
         proposal.hydrated_entities.students.map(
             (student) => `${student.name} · ${student.university_id} · ${student.department}`,
         ),
-        ['Rahim Ahmed · STU-2023-0012 · CST', 'Sara Khan · STU-2023-0041 · CST'],
+        ['Krishna Roy · STU-2023-0012 · CST', 'Sita · STU-2023-0041 · CST'],
     );
     assert.deepEqual(proposal.allowed_variants, ['execute']);
 
@@ -404,11 +404,11 @@ test('mock scenario builders are pure and exported for fixtures', () => {
     assert.equal(proposal.preferred_variant, 'draft');
     assert.equal(seed.PERSONAL_ASSISTANT_CONVERSATION_ID, PA_ID);
 
-    const bothRahims = assistant.collectVolunteerStudents(
-        'Assign Rahim Ahmed and Rahim Khan as volunteers',
+    const bothKrishnas = assistant.collectVolunteerStudents(
+        'Assign Krishna Roy and Krishna Murthi as volunteers',
     );
     assert.deepEqual(
-        bothRahims.map((student) => student.studentId),
+        bothKrishnas.map((student) => student.studentId),
         [88, 89],
     );
 });
@@ -637,7 +637,7 @@ test('proposal card renders loading placeholder, edge statuses, blockers and vol
 
     const bundle = assistant.buildPersonalVolunteerBundleProposal(
         new Date(NOW),
-        [assistant.MOCK_VOLUNTEER_STUDENTS.rahimAhmed, assistant.MOCK_VOLUNTEER_STUDENTS.sara],
+        [assistant.MOCK_VOLUNTEER_STUDENTS.krishnaRoy, assistant.MOCK_VOLUNTEER_STUDENTS.sita],
     );
     const bundleHtml = await renderCard({
         message: baseMessage({ ...pointer, proposalId: bundle.proposal_id, revision: 1 }),
@@ -651,17 +651,17 @@ test('proposal card renders loading placeholder, edge statuses, blockers and vol
     assert.match(bundleHtml, /Volunteer QR/);
     assert.match(bundleHtml, /Live · 30 min/);
     assert.match(bundleHtml, /Code Sprint 2026 · Session 1/);
-    assert.match(bundleHtml, /Rahim Ahmed · STU-2023-0012 · CST/);
-    assert.match(bundleHtml, /Sara Khan · STU-2023-0041 · CST/);
-    assert.equal((bundleHtml.match(/Rahim Ahmed · STU-2023-0012 · CST/g) ?? []).length, 1);
-    assert.equal((bundleHtml.match(/Sara Khan · STU-2023-0041 · CST/g) ?? []).length, 1);
+    assert.match(bundleHtml, /Krishna Roy · STU-2023-0012 · CST/);
+    assert.match(bundleHtml, /Sita · STU-2023-0041 · CST/);
+    assert.equal((bundleHtml.match(/Krishna Roy · STU-2023-0012 · CST/g) ?? []).length, 1);
+    assert.equal((bundleHtml.match(/Sita · STU-2023-0041 · CST/g) ?? []).length, 1);
     assert.doesNotMatch(bundleHtml, /Student #88/);
     assert.match(bundleHtml, /Approve/);
 });
 
 test('proposal card hydrates volunteer identities from detail hydrated_entities', async () => {
     const base = assistant.buildPersonalVolunteerBundleProposal(new Date(NOW), [
-        assistant.MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
+        assistant.MOCK_VOLUNTEER_STUDENTS.krishnaRoy,
     ]);
     const proposal = {
         ...base,
@@ -671,7 +671,7 @@ test('proposal card hydrates volunteer identities from detail hydrated_entities'
                 {
                     student_id: 88,
                     university_id: 'STU-2023-0012',
-                    name: 'Rahim Ahmed',
+                    name: 'Krishna Roy',
                     department: 'CST',
                     year: 3,
                 },
@@ -698,14 +698,14 @@ test('proposal card hydrates volunteer identities from detail hydrated_entities'
         forbidden: false,
     });
 
-    assert.match(html, /Rahim Ahmed · STU-2023-0012 · CST/);
+    assert.match(html, /Krishna Roy · STU-2023-0012 · CST/);
     assert.doesNotMatch(html, /Student #88/);
 });
 
 test('canonical volunteer bundle and remove-session-volunteer render hydrated labels without duplicates', async () => {
     const bundle = assistant.buildPersonalVolunteerBundleProposal(new Date(NOW), [
-        assistant.MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
-        assistant.MOCK_VOLUNTEER_STUDENTS.sara,
+        assistant.MOCK_VOLUNTEER_STUDENTS.krishnaRoy,
+        assistant.MOCK_VOLUNTEER_STUDENTS.sita,
     ]);
     assert.equal('volunteers' in bundle.actions[1], false);
     assert.equal('students' in bundle.actions[1], false);
@@ -733,14 +733,14 @@ test('canonical volunteer bundle and remove-session-volunteer render hydrated la
         forbidden: false,
     });
     assert.match(bundleHtml, /Code Sprint 2026 · Session 1/);
-    assert.match(bundleHtml, /Rahim Ahmed · STU-2023-0012 · CST/);
-    assert.match(bundleHtml, /Sara Khan · STU-2023-0041 · CST/);
-    assert.equal((bundleHtml.match(/Rahim Ahmed · STU-2023-0012 · CST/g) ?? []).length, 1);
-    assert.equal((bundleHtml.match(/Sara Khan · STU-2023-0041 · CST/g) ?? []).length, 1);
+    assert.match(bundleHtml, /Krishna Roy · STU-2023-0012 · CST/);
+    assert.match(bundleHtml, /Sita · STU-2023-0041 · CST/);
+    assert.equal((bundleHtml.match(/Krishna Roy · STU-2023-0012 · CST/g) ?? []).length, 1);
+    assert.equal((bundleHtml.match(/Sita · STU-2023-0041 · CST/g) ?? []).length, 1);
 
     const removal = assistant.buildPersonalRemoveVolunteerProposal(
         new Date(NOW),
-        assistant.MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
+        assistant.MOCK_VOLUNTEER_STUDENTS.krishnaRoy,
     );
     assert.deepEqual(Object.keys(removal.actions[0]).sort(), [
         'activity_id',
@@ -769,7 +769,7 @@ test('canonical volunteer bundle and remove-session-volunteer render hydrated la
         forbidden: false,
     });
     assert.match(removalHtml, /Remove session volunteer/);
-    assert.match(removalHtml, /Rahim Ahmed · STU-2023-0012 · CST/);
+    assert.match(removalHtml, /Krishna Roy · STU-2023-0012 · CST/);
     assert.match(removalHtml, /Code Sprint 2026 · Session 1/);
     assert.doesNotMatch(removalHtml, /Student #88/);
     assert.doesNotMatch(removalHtml, /Session #501/);
@@ -777,11 +777,11 @@ test('canonical volunteer bundle and remove-session-volunteer render hydrated la
 
 test('proposal card falls back cleanly when hydrated_entities is missing or empty', async () => {
     const bundle = assistant.buildPersonalVolunteerBundleProposal(new Date(NOW), [
-        assistant.MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
+        assistant.MOCK_VOLUNTEER_STUDENTS.krishnaRoy,
     ]);
     const includeRemoval = assistant.buildPersonalRemoveVolunteerProposal(
         new Date(NOW),
-        assistant.MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
+        assistant.MOCK_VOLUNTEER_STUDENTS.krishnaRoy,
     );
     const pointerFor = (proposal) => ({
         kind: 'proposal',
@@ -806,7 +806,7 @@ test('proposal card falls back cleanly when hydrated_entities is missing or empt
         });
         assert.match(bundleHtml, /Linked activity · Session/);
         assert.match(bundleHtml, /Student/);
-        assert.doesNotMatch(bundleHtml, /Rahim Ahmed/);
+        assert.doesNotMatch(bundleHtml, /Krishna Roy/);
         assert.doesNotMatch(bundleHtml, /#101|#501|#88/);
 
         const removalHtml = await renderCard({
@@ -820,7 +820,7 @@ test('proposal card falls back cleanly when hydrated_entities is missing or empt
         });
         assert.match(removalHtml, /Student/);
         assert.match(removalHtml, /Session/);
-        assert.doesNotMatch(removalHtml, /Rahim Ahmed · STU-2023-0012/);
+        assert.doesNotMatch(removalHtml, /Krishna Roy · STU-2023-0012/);
         assert.doesNotMatch(removalHtml, /Code Sprint 2026/);
         assert.doesNotMatch(removalHtml, /#88|#501/);
     }
@@ -829,7 +829,7 @@ test('proposal card falls back cleanly when hydrated_entities is missing or empt
 test('proposal card uses hydrated activity and session labels on other actions', async () => {
     const proposal = {
         ...assistant.buildPersonalVolunteerBundleProposal(new Date(NOW), [
-            assistant.MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
+            assistant.MOCK_VOLUNTEER_STUDENTS.krishnaRoy,
         ]),
         proposal_id: 'mock-prop-hydrated-actions',
         kind: 'update_activity',
@@ -945,7 +945,7 @@ test('clone proposal card shows Based on pill and highlighted overrides; report/
     assert.match(reportHtml, /Extend window 15m/);
     assert.match(reportHtml, /Open Activity/);
 
-    const replyPointer = assistant.buildPersonalRahimDisambiguation();
+    const replyPointer = assistant.buildPersonalKrishnaDisambiguation();
     const replyHtml = await render(
         'modules/chat/components/personal-assistant/personal-reply.vue',
         {
@@ -956,8 +956,8 @@ test('clone proposal card shows Based on pill and highlighted overrides; report/
         },
     );
     assert.match(replyHtml, /Which student\?/);
-    assert.match(replyHtml, /Rahim Ahmed · STU-2023-0012 · CST/);
-    assert.match(replyHtml, /Rahim Khan · STU-2022-0104 · AI/);
+    assert.match(replyHtml, /Krishna Roy · STU-2023-0012 · CST/);
+    assert.match(replyHtml, /Krishna Murthi · STU-2022-0104 · AI/);
 });
 
 test('proposal card shows partial power revocation banner with disabled approval but Cancel enabled', async () => {
@@ -1024,7 +1024,7 @@ test('member_drafter persona gets a scoped Personal Assistant DM with draft-only
     const info = await repo.openPersonalAssistantDm();
     assert.equal(info.eligible, true);
     assert.equal(info.conversationId, seed.PERSONAL_ASSISTANT_DRAFTER_CONVERSATION_ID);
-    assert.equal(info.agentSub, 'pa-u-rahim');
+    assert.equal(info.agentSub, 'pa-u-krishna');
     assert.equal(info.organizations.length, 1);
     assert.equal(info.organizations[0].role, 'MEMBER');
     assert.equal(info.organizations[0].displayTitle, 'Activity Drafter');

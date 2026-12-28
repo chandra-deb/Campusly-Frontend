@@ -42,9 +42,9 @@ test('scores are parsed as finite numbers or null', () => {
 test('import rows skip blanks, map id/score, and dedupe by student id', () => {
   const matrix = [
     ['Student ID', 'Name', 'Score'],
-    ['S1', 'Alice', '90'],
+    ['S1', 'Radha', '90'],
     ['', 'Blank', '70'],
-    ['S2', 'Bob', ''],
+    ['S2', 'Krishna Roy', ''],
     ['S1', 'Duplicate', '60'],
   ];
   assert.deepEqual(buildImportRows(matrix, 0, 2), [
@@ -55,14 +55,14 @@ test('import rows skip blanks, map id/score, and dedupe by student id', () => {
 
 test('import rows without a score column keep score null', () => {
   assert.deepEqual(
-    buildImportRows([['Student ID', 'Name'], ['S1', 'Alice']], 0, -1),
+    buildImportRows([['Student ID', 'Name'], ['S1', 'Radha']], 0, -1),
     [{ studentId: 'S1', score: null, sourceRow: 2 }],
   );
 });
 
 const candidates = [
-  { studentId: 'S1', score: 90, sourceRow: 2, name: 'Alice', department: 'CS', attendance: 'full', alreadyMarked: false },
-  { studentId: 'S2', score: 70, sourceRow: 3, name: 'Bob', department: 'CS', attendance: 'partial', alreadyMarked: true },
+  { studentId: 'S1', score: 90, sourceRow: 2, name: 'Radha', department: 'CS', attendance: 'full', alreadyMarked: false },
+  { studentId: 'S2', score: 70, sourceRow: 3, name: 'Krishna Roy', department: 'CS', attendance: 'partial', alreadyMarked: true },
   { studentId: 'S3', score: null, sourceRow: 4, name: 'Cara', department: 'EE', attendance: 'none', alreadyMarked: false },
 ];
 

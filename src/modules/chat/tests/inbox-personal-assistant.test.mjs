@@ -66,7 +66,7 @@ function createFakeRepo() {
     const repo = {
         source: 'mock',
         getViewer() {
-            return { id: 'u-lin', name: 'Lin Wei' };
+            return { id: 'u-lin', name: 'Shiva' };
         },
         async listConversations() {
             return state.conversations.map((item) => ({ ...item }));
@@ -95,7 +95,7 @@ function setupInbox(repo) {
     const session = {
         role: Vue.ref('president'),
         meta: Vue.ref({ label: 'President' }),
-        viewer: Vue.ref({ id: 'u-lin', name: 'Lin Wei' }),
+        viewer: Vue.ref({ id: 'u-lin', name: 'Shiva' }),
     };
     const h = harness({
         '../data/chat.repository': { getChatRepository: () => repo },

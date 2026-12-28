@@ -102,7 +102,7 @@ test('parsePersonalAssistantMetadata validates metadata v2 union and ignores v1/
                 body: 'Tap one.',
                 activityId: 101,
                 proposalId: 'prop-1',
-                suggestions: [{ label: 'Rahim Ahmed · STU-2023-0012 · CST', message: 'Use Rahim Ahmed' }],
+                suggestions: [{ label: 'Krishna Roy · STU-2023-0012 · CST', message: 'Use Krishna Roy' }],
             },
             'fallback',
         ),
@@ -112,7 +112,7 @@ test('parsePersonalAssistantMetadata validates metadata v2 union and ignores v1/
             body: 'Tap one.',
             activityId: 101,
             proposalId: 'prop-1',
-            suggestions: [{ label: 'Rahim Ahmed · STU-2023-0012 · CST', message: 'Use Rahim Ahmed' }],
+            suggestions: [{ label: 'Krishna Roy · STU-2023-0012 · CST', message: 'Use Krishna Roy' }],
         },
     );
 
@@ -228,7 +228,7 @@ test('ApiChatRepository maps personal DM responses, returns null on proposal 404
     };
     const repo = new ApiChatRepository({
         coreApi,
-        getViewer: () => ({ id: 'u-pres-1', name: 'Lin Wei' }),
+        getViewer: () => ({ id: 'u-pres-1', name: 'Shiva' }),
         getAccessToken: () => 'core-token',
         refreshCoreAccessToken: async () => 'core-token',
         onSessionInvalid: () => {},
@@ -296,7 +296,7 @@ test('mapPersonalDmResponse widens roles and preserves display title and powers 
     const mapped = mapPersonalDmResponse({
         eligible: true,
         conversation_id: 'dm-pa',
-        agent_sub: 'pa-u-rahim',
+        agent_sub: 'pa-u-krishna',
         assistant_name: 'Campusly Assistant',
         default_timezone: 'Asia/Shanghai',
         organizations: [
@@ -351,7 +351,7 @@ test('getProposal and decideProposal expose missing_powers and missingPowers def
     };
     const repo = new ApiChatRepository({
         coreApi,
-        getViewer: () => ({ id: 'u-pres-1', name: 'Lin Wei' }),
+        getViewer: () => ({ id: 'u-pres-1', name: 'Shiva' }),
         getAccessToken: () => 'core-token',
         refreshCoreAccessToken: async () => 'core-token',
         onSessionInvalid: () => {},

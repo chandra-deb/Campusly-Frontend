@@ -385,7 +385,7 @@ test('PersonalProposalCard renders the 5th member-request schedule inner variant
         inner: 'publish_activity',
     });
     const publishText = stripTags(await renderCard(publishProp));
-    assert.match(publishText, /Request from Rahim Ahmed|Send request to Organization President/);
+    assert.match(publishText, /Request from Krishna Roy|Send request to Organization President/);
     assert.match(publishText, /Request scheduled publish/);
     assert.match(publishText, /Scheduled · Mon 28 Dec, 10:00/);
     assert.match(publishText, /Publish Python Workshop/);
@@ -478,7 +478,7 @@ test('PersonalReply and MessageBubble surface View Scheduled deep-link chips for
             id: 'm-notice-scheduled',
             conversationId: 'g-code-sprint',
             senderId: 'u-lin',
-            senderName: 'Lin Wei',
+            senderName: 'Shiva',
             senderKind: 'human',
             text: '**Code Sprint Venue Reminder**\n\nMeet at Innovation Hall B201.',
             createdAt: new Date(FIXED_NOW).toISOString(),

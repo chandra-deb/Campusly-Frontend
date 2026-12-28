@@ -11,12 +11,12 @@ test('draft sources become de-duplicated chips with clean labels', () => {
             { kind: 'activity', label: 'From AI & Python Bootcamp', activityId: 2 },
             {
                 kind: 'knowledge',
-                label: 'Lin Wei · 25 Dec · AI & Python Bootcamp',
+                label: 'Shiva · 25 Dec · AI & Python Bootcamp',
                 groupId: 'grp-1',
             },
             {
                 kind: 'knowledge',
-                label: 'Lin Wei · 25 Dec · AI & Python Bootcamp',
+                label: 'Shiva · 25 Dec · AI & Python Bootcamp',
                 groupId: 'grp-1',
             },
         ],
@@ -42,8 +42,8 @@ test('draft sources become de-duplicated chips with clean labels', () => {
             {
                 kind: 'knowledge',
                 kindLabel: 'Knowledge',
-                label: 'Lin Wei · 25 Dec',
-                detail: 'Lin Wei · 25 Dec · AI & Python Bootcamp',
+                label: 'Shiva · 25 Dec',
+                detail: 'Shiva · 25 Dec · AI & Python Bootcamp',
                 activityId: null,
             },
         ],
@@ -53,10 +53,10 @@ test('draft sources become de-duplicated chips with clean labels', () => {
 test('legacy source label falls back to one cleaned chip and collapses repeats', () => {
     const chips = normalizeDraftSources(
         [],
-        'From AI & Python Bootcamp · Lin Wei · 25 Dec · AI & Python Bootcamp',
+        'From AI & Python Bootcamp · Shiva · 25 Dec · AI & Python Bootcamp',
     );
     assert.equal(chips.length, 1);
     assert.equal(chips[0].kindLabel, 'Source');
-    assert.equal(chips[0].label, 'AI & Python Bootcamp · Lin Wei · 25 Dec');
+    assert.equal(chips[0].label, 'AI & Python Bootcamp · Shiva · 25 Dec');
     assert.deepEqual(normalizeDraftSources(undefined, ''), []);
 });

@@ -330,7 +330,7 @@ export type ConflictKind = 'leader-vs-leader' | 'leader-vs-core';
 
 export interface ConflictOption {
     id: string;
-    /** "Chandra", "Lin" or "Activity page". */
+    /** "Chandra", "Shiva" or "Activity page". */
     label: string;
     value: string;
     authorId?: string;

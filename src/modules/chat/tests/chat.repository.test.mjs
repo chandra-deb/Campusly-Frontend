@@ -502,7 +502,7 @@ test('mention-only and auto modes gate replies, and off silences everything', as
 
 test('a message aimed at a human peer gets no assistant reply', async () => {
   const repo = makeRepo();
-  const { reply } = await ask(repo, 'g-code-sprint', '@Tom are you coming?');
+  const { reply } = await ask(repo, 'g-code-sprint', '@Vishnu are you coming?');
   assert.equal(reply, undefined);
 });
 

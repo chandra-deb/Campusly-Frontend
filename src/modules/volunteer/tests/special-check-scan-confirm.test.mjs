@@ -127,7 +127,7 @@ test('an already-marked preview shows the original mark time and cannot be marke
         previewSpecialQr: async () => eligible({
             status: 'ALREADY_MARKED',
             markedAt: '2026-11-16T15:02:11Z',
-            markedByName: 'Alice',
+            markedByName: 'Radha',
         }),
     });
     await ready(h);

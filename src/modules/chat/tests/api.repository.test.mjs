@@ -586,11 +586,11 @@ function makeFakeCoreApi(getActiveUserId, clock) {
     const principals = new Map([
         [
             'user-alice',
-            { id: 'user-alice', display_name: 'Alice Chen', avatar_url: null, kind: 'human', org: 'CESS' },
+            { id: 'user-alice', display_name: 'Radha', avatar_url: null, kind: 'human', org: 'CESS' },
         ],
         [
             'user-bob',
-            { id: 'user-bob', display_name: 'Bob Li', avatar_url: null, kind: 'human', org: 'Robotics' },
+            { id: 'user-bob', display_name: 'Krishna Roy', avatar_url: null, kind: 'human', org: 'Robotics' },
         ],
     ]);
 
@@ -774,7 +774,7 @@ function makeFakeCoreApi(getActiveUserId, clock) {
                     group_name: 'Algorithms Study',
                     description: 'Weekly problem sets',
                     member_count: 2,
-                    manager_names: ['Alice Chen'],
+                    manager_names: ['Radha'],
                     already_member: false,
                 };
             },
@@ -1141,7 +1141,7 @@ test('epoch-fenced tokenProvider blocks cross-account post-logout flush and logo
     const engine = makeFakeEngineState();
     const ws = createFakeWsTransport();
 
-    let activeUser = { id: 'user-alice', name: 'Alice Chen' };
+    let activeUser = { id: 'user-alice', name: 'Radha' };
     let accessToken = 'core-token-alice';
     const core = makeFakeCoreApi(() => activeUser.id, clock);
 
@@ -1157,7 +1157,7 @@ test('epoch-fenced tokenProvider blocks cross-account post-logout flush and logo
         getCurrentAuthEpoch: currentAuthEpoch,
     });
 
-    // Warm up Alice's session and enter room
+    // Warm up Radha's session and enter room
     await repo.listConversations();
     await repo.getRoom(CONV_GROUP);
     await repo.enterRoom(CONV_GROUP);
@@ -1172,7 +1172,7 @@ test('epoch-fenced tokenProvider blocks cross-account post-logout flush and logo
     const tokenCallsBeforeLogout = core.calls.filter((c) => c.op === 'fetchMessagingToken').length;
     assert.equal(tokenCallsBeforeLogout, 1);
 
-    // Logout Alice and immediately log in Bob (simulating rapid account switch during ReadSeqSyncer stop flush)
+    // Logout Radha and immediately log in Krishna Roy (simulating rapid account switch during ReadSeqSyncer stop flush)
     accessToken = null;
     activeUser = { id: null, name: null };
     notifyAuthSessionChange({ type: 'logout', prevUserId: 'user-alice', nextUserId: null });
@@ -1183,9 +1183,9 @@ test('epoch-fenced tokenProvider blocks cross-account post-logout flush and logo
     assert.equal(storage.data.get(`${CURSOR_STORAGE_PREFIX}user-bob:${CONV_GROUP}`), '5');
     assert.equal(storage.data.has(`${CHAT_CACHE_KEY_PREFIX}user-bob`), true);
 
-    // Immediately switch to Bob while Alice's old session dispose/ReadSeqSyncer stop settles
+    // Immediately switch to Krishna Roy while Radha's old session dispose/ReadSeqSyncer stop settles
     accessToken = 'core-token-bob';
-    activeUser = { id: 'user-bob', name: 'Bob Li' };
+    activeUser = { id: 'user-bob', name: 'Krishna Roy' };
     notifyAuthSessionChange({ type: 'login', prevUserId: null, nextUserId: 'user-bob' });
 
     await new Promise((r) => setImmediate(r));
@@ -1202,7 +1202,7 @@ test('epoch-fenced tokenProvider blocks cross-account post-logout flush and logo
         'stop-time ReadSeqSyncer flush must actually attempt POST /read',
     );
 
-    // Alice's disposed session MUST NOT have minted a token under Bob's credentials!
+    // Radha's disposed session MUST NOT have minted a token under Krishna Roy's credentials!
     const tokenCallsAfterSwitch = core.calls.filter((c) => c.op === 'fetchMessagingToken');
     assert.equal(
         tokenCallsAfterSwitch.length,
@@ -1219,7 +1219,7 @@ test('Core-outage degraded continuity: Engine messaging succeeds with zero block
     const engine = makeFakeEngineState();
     const ws = createFakeWsTransport();
 
-    const activeUser = { id: 'user-alice', name: 'Alice Chen' };
+    const activeUser = { id: 'user-alice', name: 'Radha' };
     const core = makeFakeCoreApi(() => activeUser.id, clock);
 
     const repo = new ApiChatRepository({
@@ -1237,7 +1237,7 @@ test('Core-outage degraded continuity: Engine messaging succeeds with zero block
     // 1. Prime session & cache while Core is healthy
     const initialInbox = await repo.listConversations();
     assert.equal(initialInbox.find((c) => c.id === CONV_GROUP).title, 'Algorithms Study');
-    assert.equal(initialInbox.find((c) => c.id === CONV_DM).title, 'Bob Li');
+    assert.equal(initialInbox.find((c) => c.id === CONV_DM).title, 'Krishna Roy');
 
     // Add an older message seq=1 and newer seq=2 so loadOlderMessages has data
     engine.messagesByRoom.set(CONV_GROUP, [
@@ -1271,7 +1271,7 @@ test('Core-outage degraded continuity: Engine messaging succeeds with zero block
     const room = await repo.getRoom(CONV_GROUP);
     assert.equal(room.conversation.title, 'Algorithms Study');
     assert.equal(room.messages.length, 2);
-    assert.equal(room.messages[1].senderName, 'Bob Li');
+    assert.equal(room.messages[1].senderName, 'Krishna Roy');
     assert.equal(room.assistantUnavailable, true);
     assert.equal(
         nonAssistantCoreCallCount(),
@@ -1294,7 +1294,7 @@ test('Core-outage degraded continuity: Engine messaging succeeds with zero block
     assert.equal(sent.seq, 3);
     assert.equal(nonAssistantCoreCallCount(), coreCallCountAfterGetRoom, 'sendMessage makes 0 Core calls');
 
-    // Live WS hint for a message from Bob succeeds with ZERO Core calls
+    // Live WS hint for a message from Krishna Roy succeeds with ZERO Core calls
     engine.messagesByRoom.get(CONV_GROUP).push({
         id: 'msg-4',
         seq: 4,
@@ -1413,7 +1413,7 @@ test('reply_to_seq, human-only @mentions, recallMessage, and live WS tombstone u
     const engine = makeFakeEngineState();
     const ws = createFakeWsTransport();
 
-    const activeUser = { id: 'user-alice', name: 'Alice Chen' };
+    const activeUser = { id: 'user-alice', name: 'Radha' };
     const core = makeFakeCoreApi(() => activeUser.id, clock);
 
     const repo = new ApiChatRepository({
@@ -1438,11 +1438,11 @@ test('reply_to_seq, human-only @mentions, recallMessage, and live WS tombstone u
 
     const sent = await repo.sendMessage({
         conversationId: CONV_GROUP,
-        text: 'Hey @Bob Li and @assistant please review this!',
+        text: 'Hey @Krishna Roy and @assistant please review this!',
         replyToId: 'msg-1',
     });
     assert.equal(sent.replyToId, 'msg-1');
-    assert.deepEqual(sent.mentions, ['Bob Li']);
+    assert.deepEqual(sent.mentions, ['Krishna Roy']);
 
     const sendCall = engine.calls.find(
         (c) => c.method === 'POST' && c.url.endsWith(`/v1/conversations/${CONV_GROUP}/messages`),
@@ -1492,7 +1492,7 @@ test('deleteGroup routes exclusively through Core and never invokes Engine delet
     const engine = makeFakeEngineState();
     const ws = createFakeWsTransport();
 
-    const activeUser = { id: 'user-alice', name: 'Alice Chen' };
+    const activeUser = { id: 'user-alice', name: 'Radha' };
     const core = makeFakeCoreApi(() => activeUser.id, clock);
 
     const repo = new ApiChatRepository({
@@ -1569,7 +1569,7 @@ test('auth.store.ts login and logout notify session-lifecycle bus synchronously 
                 refresh_token: 'refresh-tok',
                 token_type: 'bearer',
             }),
-            meRequest: async () => ({ id: 'user-alice', name: 'Alice' }),
+            meRequest: async () => ({ id: 'user-alice', name: 'Radha' }),
             registerStudentRequest: async () => ({ message: 'ok' }),
             resendVerificationRequest: async () => ({ message: 'ok' }),
             verifyEmailRequest: async () => ({ message: 'ok' }),
@@ -1622,7 +1622,7 @@ test('getRoom before enterRoom seeds RoomSyncer with zero full-history replay an
         },
     ]);
 
-    const activeUser = { id: 'user-alice', name: 'Alice Chen' };
+    const activeUser = { id: 'user-alice', name: 'Radha' };
     const core = makeFakeCoreApi(() => activeUser.id, clock);
     const repo = new ApiChatRepository({
         coreApi: core.api,
@@ -1642,7 +1642,7 @@ test('getRoom before enterRoom seeds RoomSyncer with zero full-history replay an
     // Correct call order: getRoom() seeds messages/cursor BEFORE enterRoom()
     const room = await repo.getRoom(CONV_GROUP);
     assert.equal(room.messages.length, 2);
-    assert.equal(room.messages[0].senderName, 'Bob Li');
+    assert.equal(room.messages[0].senderName, 'Krishna Roy');
     assert.equal(room.messages[1].recalled, true);
 
     await repo.enterRoom(CONV_GROUP);
@@ -1655,7 +1655,7 @@ test('getRoom before enterRoom seeds RoomSyncer with zero full-history replay an
 
     // Re-calling getRoom() while room is active must preserve enriched names and tombstones
     const roomAgain = await repo.getRoom(CONV_GROUP);
-    assert.equal(roomAgain.messages[0].senderName, 'Bob Li');
+    assert.equal(roomAgain.messages[0].senderName, 'Krishna Roy');
     assert.equal(roomAgain.messages[1].recalled, true);
 
     // Ref-counted enterRoom/exitRoom: second enter + first exit keeps syncer open; second exit closes it
@@ -1674,7 +1674,7 @@ test('fenced Core 401 triggers single refreshAccessToken within same epoch, pres
     const engine = makeFakeEngineState();
     const ws = createFakeWsTransport();
 
-    const activeUser = { id: 'user-alice', name: 'Alice Chen' };
+    const activeUser = { id: 'user-alice', name: 'Radha' };
     let coreAccess = 'expired-core-token';
     const core = makeFakeCoreApi(() => activeUser.id, clock);
     let refreshCount = 0;
@@ -1766,7 +1766,7 @@ test('fenced Core 401 triggers single refreshAccessToken within same epoch, pres
     ]);
     const older = await repo.loadOlderMessages(CONV_GROUP, 2);
     assert.equal(older.length, 1);
-    assert.equal(older[0].senderName, 'Bob Li');
+    assert.equal(older[0].senderName, 'Krishna Roy');
 
     await repo.dispose();
 });
@@ -1777,7 +1777,7 @@ test('failed enterRoom rolls back ref count so retry plus single exitRoom stops 
     const engine = makeFakeEngineState();
     const ws = createFakeWsTransport();
 
-    const activeUser = { id: 'user-alice', name: 'Alice Chen' };
+    const activeUser = { id: 'user-alice', name: 'Radha' };
     const core = makeFakeCoreApi(() => activeUser.id, clock);
     let failToken = true;
     const baseFetch = core.api.fetchMessagingToken.bind(core.api);
@@ -1952,7 +1952,7 @@ test('parses AI engine message.metadata into AssistantReply and emits @assistant
         httpTransport: engine.http,
         wsTransport: ws.transport,
         clock,
-        getViewer: () => ({ id: 'user-alice', name: 'Alice' }),
+        getViewer: () => ({ id: 'user-alice', name: 'Radha' }),
         getAccessToken: () => 'core-token-alice',
         subscribeAuthSessionChange: onAuthSessionChange,
         getCurrentAuthEpoch: currentAuthEpoch,
@@ -2057,7 +2057,7 @@ function createApiRepoFixture(options = {}) {
     const storage = createFakeUniStorage();
     const engine = makeFakeEngineState();
     const ws = createFakeWsTransport();
-    const activeUser = { id: 'user-alice', name: 'Alice Chen' };
+    const activeUser = { id: 'user-alice', name: 'Radha' };
     const core = makeFakeCoreApi(() => activeUser.id, clock);
     const repo = new ApiChatRepository({
         coreApi: core.api,
@@ -2182,7 +2182,7 @@ test('M2 knowledge: paginates next_cursor, creates/edits/deletes manual items an
     assert.equal(listCalls[0].arg.query.cursor, undefined);
     assert.equal(listCalls[1].arg.query.cursor, 200);
     assert.equal(room.knowledge.length, 205);
-    assert.equal(room.knowledge[0].authorName, 'Alice Chen');
+    assert.equal(room.knowledge[0].authorName, 'Radha');
     assert.equal(room.knowledge[0].sourceKind, 'chat');
     assert.equal(room.knowledge[0].sourceMessageId, 'msg-src-1');
     assert.equal(room.knowledge[1].sourceKind, 'manual');
@@ -2444,7 +2444,7 @@ test('M2 escalations: separates questions/conflicts, resolves principals, redact
                     summary: 'Room B201 vs Main Auditorium A101',
                     leader_quote: 'Main Auditorium A101',
                     leader_message_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-                    leader_name: 'Bob',
+                    leader_name: 'Krishna Roy',
                     core_field: null,
                     core_value: null,
                 },
@@ -2470,7 +2470,7 @@ test('M2 escalations: separates questions/conflicts, resolves principals, redact
                     summary: 'Core says Innovation Hall B201',
                     leader_quote: 'Sports Hall',
                     leader_message_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-                    leader_name: 'Bob',
+                    leader_name: 'Krishna Roy',
                     core_field: 'Venue',
                     core_value: 'Innovation Hall B201',
                 },
@@ -2486,7 +2486,7 @@ test('M2 escalations: separates questions/conflicts, resolves principals, redact
     await repo.getRoom(CONV_GROUP);
     const detail = await repo.getGroupDetail(CONV_GROUP);
     assert.equal(detail.knowledge.length, 1);
-    assert.equal(detail.knowledge[0].authorName, 'Alice Chen');
+    assert.equal(detail.knowledge[0].authorName, 'Radha');
 
     assert.equal(detail.openQuestions.length, 2);
     const foodQuestion = detail.openQuestions.find((item) => item.id === '10');
@@ -2510,14 +2510,14 @@ test('M2 escalations: separates questions/conflicts, resolves principals, redact
     assert.equal(lvl.conflictDetails.summary, 'Room B201 vs Main Auditorium A101');
     const localOption = lvl.conflictDetails.options.find((item) => item.id === '4');
     assert.ok(localOption);
-    assert.equal(localOption.label, 'Alice Chen');
+    assert.equal(localOption.label, 'Radha');
     assert.equal(localOption.isLocal, true);
     assert.equal(localOption.isActive, true);
     assert.equal(localOption.messageId, 'msg-local-conflict');
     assert.equal(localOption.sourceKind, 'chat');
     const foreignOption = lvl.conflictDetails.options.find((item) => item.id === '5');
     assert.ok(foreignOption);
-    assert.equal(foreignOption.label, 'Bob Li');
+    assert.equal(foreignOption.label, 'Krishna Roy');
     assert.equal(foreignOption.isLocal, false);
     assert.equal(foreignOption.isActive, true);
     assert.equal(foreignOption.messageId, undefined);
@@ -2539,7 +2539,7 @@ test('M2 escalations: separates questions/conflicts, resolves principals, redact
     assert.equal(lvc.conflictDetails.coreField, 'Venue');
     assert.equal(lvc.conflictDetails.coreValue, 'Innovation Hall B201');
     assert.equal(lvc.conflictDetails.summary, 'Core says Innovation Hall B201');
-    assert.equal(lvc.askerName, 'Bob');
+    assert.equal(lvc.askerName, 'Krishna Roy');
     assert.ok(
         core.calls.some(
             (c) =>

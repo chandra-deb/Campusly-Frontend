@@ -228,14 +228,14 @@ test('mock gateways cover official notice badge, notice delivery receipts, zero-
             (pointer) =>
                 pointer?.kind === 'proposal' &&
                 pointer.origin === 'member_request' &&
-                pointer.requestedByName === 'Rahim Ahmed',
+                pointer.requestedByName === 'Krishna Roy',
         );
     assert.ok(inboundPointer);
     const inboundProposal = await repo.getProposal(inboundPointer.proposalId);
     assert.equal(inboundProposal.origin, 'member_request');
-    assert.equal(inboundProposal.requested_by_name, 'Rahim Ahmed');
+    assert.equal(inboundProposal.requested_by_name, 'Krishna Roy');
     const inboundCard = stripTags(await renderCard(inboundProposal));
-    assert.match(inboundCard, /Request from Rahim Ahmed/);
+    assert.match(inboundCard, /Request from Krishna Roy/);
     assert.match(inboundCard, /Approve & Publish/);
     assert.match(inboundCard, /Decline/);
 

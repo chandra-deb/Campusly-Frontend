@@ -269,7 +269,7 @@ test('ApiChatRepository proxies scheduled-action methods and returns null for un
     };
     const repo = new ApiChatRepository({
         coreApi,
-        getViewer: () => ({ id: 'u-lin', name: 'Lin Wei' }),
+        getViewer: () => ({ id: 'u-lin', name: 'Shiva' }),
         getAccessToken: () => 'core-token',
         refreshCoreAccessToken: async () => 'core-token',
         onSessionInvalid: () => {},

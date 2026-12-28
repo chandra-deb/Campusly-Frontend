@@ -47,10 +47,10 @@ export const V3_M2_GROUPS: ProposalHydratedGroupResponse[] = [
     V3_M2_GROUP_DESIGN,
 ];
 
-export const V3_M2_STUDENT_RAHIM: ProposalHydratedStudentResponse = {
+export const V3_M2_STUDENT_KRISHNA: ProposalHydratedStudentResponse = {
     student_id: 88,
     university_id: 'STU-2023-0012',
-    name: 'Rahim Ahmed',
+    name: 'Krishna Roy',
     department: 'CST',
     year: 3,
 };
@@ -58,7 +58,7 @@ export const V3_M2_STUDENT_RAHIM: ProposalHydratedStudentResponse = {
 export const V3_M2_STUDENT_SARA: ProposalHydratedStudentResponse = {
     student_id: 90,
     university_id: 'STU-2023-0041',
-    name: 'Sara Khan',
+    name: 'Sita',
     department: 'CST',
     year: 3,
 };
@@ -66,15 +66,24 @@ export const V3_M2_STUDENT_SARA: ProposalHydratedStudentResponse = {
 export const V3_M2_STUDENT_MEI: ProposalHydratedStudentResponse = {
     student_id: 92,
     university_id: 'STU-2023-0025',
-    name: 'Mei Zhang',
+    name: 'Saraswati',
     department: 'AI',
     year: 3,
 };
 
+export const V3_M2_STUDENT_SIDDHARTHA: ProposalHydratedStudentResponse = {
+    student_id: 95,
+    university_id: 'STU-2023-0021',
+    name: 'Siddhartha Goutam',
+    department: 'IET',
+    year: 4,
+};
+
 export const V3_M2_STUDENTS: ProposalHydratedStudentResponse[] = [
-    V3_M2_STUDENT_RAHIM,
+    V3_M2_STUDENT_KRISHNA,
     V3_M2_STUDENT_SARA,
     V3_M2_STUDENT_MEI,
+    V3_M2_STUDENT_SIDDHARTHA,
 ];
 
 export const V3_M2_PRESET_ACTIVITY_DRAFTER: ProposalHydratedPowerPresetResponse = {
@@ -139,7 +148,7 @@ export const V3_M2_PRESETS: ProposalHydratedPowerPresetResponse[] = [
     V3_M2_PRESET_EVENT_MANAGER,
 ];
 
-export const V3_M2_MEMBER_RAHIM: ProposalHydratedOrgMemberResponse = {
+export const V3_M2_MEMBER_KRISHNA: ProposalHydratedOrgMemberResponse = {
     student_id: 88,
     display_title: 'Activity Drafter',
     is_acting_president: false,
@@ -164,7 +173,7 @@ export const V3_M2_MEMBER_MEI: ProposalHydratedOrgMemberResponse = {
 };
 
 export const V3_M2_ORG_MEMBERS: ProposalHydratedOrgMemberResponse[] = [
-    V3_M2_MEMBER_RAHIM,
+    V3_M2_MEMBER_KRISHNA,
     V3_M2_MEMBER_SARA,
     V3_M2_MEMBER_MEI,
 ];
@@ -642,16 +651,16 @@ export function buildUpdateOrgMemberPowersProposal(
     return fixture(now, {
         proposal_id: proposalId,
         kind: 'update_org_member_powers',
-        title: 'Update Rahim Ahmed powers',
-        summary: 'Rahim Ahmed · Activity Drafter → Event Ops',
+        title: 'Update Krishna Roy powers',
+        summary: 'Krishna Roy · Activity Drafter → Event Ops',
         hydrated_entities: {
             activities: [],
             sessions: [],
-            students: [V3_M2_STUDENT_RAHIM],
+            students: [V3_M2_STUDENT_KRISHNA],
             groups: [],
             escalations: [],
             knowledge_items: [],
-            org_members: [V3_M2_MEMBER_RAHIM],
+            org_members: [V3_M2_MEMBER_KRISHNA],
             presets: V3_M2_PRESETS,
         },
         actions: [
@@ -673,8 +682,8 @@ export function buildAssignActingPresidentProposal(
     return fixture(now, {
         proposal_id: proposalId,
         kind: 'assign_acting_president',
-        title: 'Assign Mei Zhang as acting president',
-        summary: 'Mei Zhang · Grants all current and future operational powers',
+        title: 'Assign Saraswati as acting president',
+        summary: 'Saraswati · Grants all current and future operational powers',
         hydrated_entities: {
             activities: [],
             sessions: [],
@@ -701,8 +710,8 @@ export function buildAddOrgMemberProposal(
     return fixture(now, {
         proposal_id: proposalId,
         kind: 'add_org_member',
-        title: 'Add Sara Khan to CESS team',
-        summary: 'Sara Khan · Activity Drafter · Workshop Coordinator',
+        title: 'Add Sita to CESS team',
+        summary: 'Sita · Activity Drafter · Workshop Coordinator',
         hydrated_entities: {
             activities: [],
             sessions: [],
@@ -732,8 +741,8 @@ export function buildUpdateOrgMemberTitleProposal(
     return fixture(now, {
         proposal_id: proposalId,
         kind: 'update_org_member_title',
-        title: 'Update Sara Khan title',
-        summary: 'Sara Khan · Title: Media Lead',
+        title: 'Update Sita title',
+        summary: 'Sita · Title: Media Lead',
         hydrated_entities: {
             activities: [],
             sessions: [],
@@ -761,8 +770,8 @@ export function buildRemoveOrgMemberProposal(
     return fixture(now, {
         proposal_id: proposalId,
         kind: 'remove_org_member',
-        title: 'Remove Sara Khan from CESS team',
-        summary: 'Sara Khan · Revokes org membership and delegated powers',
+        title: 'Remove Sita from CESS team',
+        summary: 'Sita · Revokes org membership and delegated powers',
         hydrated_entities: {
             activities: [],
             sessions: [],
@@ -789,8 +798,8 @@ export function buildRevokeActingPresidentProposal(
     return fixture(now, {
         proposal_id: proposalId,
         kind: 'revoke_acting_president',
-        title: 'Revoke Mei Zhang acting president access',
-        summary: 'Mei Zhang · Revokes temporary acting president access',
+        title: 'Revoke Saraswati acting president access',
+        summary: 'Saraswati · Revokes temporary acting president access',
         hydrated_entities: {
             activities: [],
             sessions: [],
@@ -822,8 +831,8 @@ export function buildAddOrgGroupLeaderProposal(
     return fixture(now, {
         proposal_id: proposalId,
         kind: 'add_org_group_leader',
-        title: 'Make Sara Khan a group leader',
-        summary: 'Sara Khan · 2 groups · Add/promote as Messaging group leader',
+        title: 'Make Sita a group leader',
+        summary: 'Sita · 2 groups · Add/promote as Messaging group leader',
         hydrated_entities: {
             activities: [],
             sessions: [],
@@ -913,13 +922,13 @@ export function buildInboundMemberRequestPublishProposal(
         proposal_id: proposalId,
         conversation_id: PRESIDENT_PA_CONVERSATION_ID,
         origin: 'member_request',
-        requested_by_user_id: 'u-rahim',
-        requested_by_name: 'Rahim Ahmed',
+        requested_by_user_id: 'u-krishna',
+        requested_by_name: 'Krishna Roy',
         request_reason:
             'Photography Walk is ready — I need your approval to publish it to students before registration closes.',
         kind: 'publish_activity',
         title: 'Publish Photography Walk',
-        summary: 'Rahim Ahmed · Photography Walk (Draft)',
+        summary: 'Krishna Roy · Photography Walk (Draft)',
         hydrated_entities: {
             activities: [{ id: 104, title: 'Photography Walk', status: 'DRAFT' }],
             sessions: [],
@@ -949,21 +958,21 @@ export function buildInboundMemberRequestLeaderProposal(
         proposal_id: proposalId,
         conversation_id: PRESIDENT_PA_CONVERSATION_ID,
         origin: 'member_request',
-        requested_by_user_id: 'u-rahim',
-        requested_by_name: 'Rahim Ahmed',
+        requested_by_user_id: 'u-krishna',
+        requested_by_name: 'Krishna Roy',
         request_reason:
             'I help run the Robotics workshop and need leader access to post updates to the group.',
         kind: 'add_org_group_leader',
-        title: 'Add Rahim Ahmed as group leader',
-        summary: 'Rahim Ahmed · Robotics Group · Group leader access',
+        title: 'Add Krishna Roy as group leader',
+        summary: 'Krishna Roy · Robotics Group · Group leader access',
         hydrated_entities: {
             activities: [],
             sessions: [],
-            students: [V3_M2_STUDENT_RAHIM],
+            students: [V3_M2_STUDENT_KRISHNA],
             groups: [V3_M2_GROUP_ROBOTICS],
             escalations: [],
             knowledge_items: [],
-            org_members: [V3_M2_MEMBER_RAHIM],
+            org_members: [V3_M2_MEMBER_KRISHNA],
             presets: V3_M2_PRESETS,
         },
         actions: [
@@ -984,13 +993,13 @@ export function buildInboundMemberRequestDeclinedProposal(
         proposal_id: proposalId,
         conversation_id: PRESIDENT_PA_CONVERSATION_ID,
         origin: 'member_request',
-        requested_by_user_id: 'u-rahim',
-        requested_by_name: 'Rahim Ahmed',
+        requested_by_user_id: 'u-krishna',
+        requested_by_name: 'Krishna Roy',
         request_reason:
             'Please grant me group_notice.send so I can post the workshop reminder.',
         kind: 'update_org_member_powers',
-        title: 'Grant group_notice.send to Rahim Ahmed',
-        summary: 'Rahim Ahmed · Add power: Publish group notices',
+        title: 'Grant group_notice.send to Krishna Roy',
+        summary: 'Krishna Roy · Add power: Publish group notices',
         status: 'cancelled',
         decision: {
             decision: 'cancel',
@@ -1000,11 +1009,11 @@ export function buildInboundMemberRequestDeclinedProposal(
         hydrated_entities: {
             activities: [],
             sessions: [],
-            students: [V3_M2_STUDENT_RAHIM],
+            students: [V3_M2_STUDENT_KRISHNA],
             groups: [],
             escalations: [],
             knowledge_items: [],
-            org_members: [V3_M2_MEMBER_RAHIM],
+            org_members: [V3_M2_MEMBER_KRISHNA],
             presets: V3_M2_PRESETS,
         },
         actions: [
@@ -1032,9 +1041,9 @@ export function buildInboundMemberRequestFromSubmit(
             : {};
     const innerType = typeof requested.type === 'string' ? requested.type : '';
     const requesterName =
-        source.conversation_id === DRAFTER_PA_CONVERSATION_ID ? 'Rahim Ahmed' : 'Org member';
+        source.conversation_id === DRAFTER_PA_CONVERSATION_ID ? 'Krishna Roy' : 'Org member';
     const requesterUserId =
-        source.conversation_id === DRAFTER_PA_CONVERSATION_ID ? 'u-rahim' : 'u-member';
+        source.conversation_id === DRAFTER_PA_CONVERSATION_ID ? 'u-krishna' : 'u-member';
     const reason = typeof sourceAction.reason === 'string' ? sourceAction.reason : '';
     let kind = 'publish_activity';
     let title = source.title.replace(/^Ask President to /i, '');
@@ -1050,7 +1059,7 @@ export function buildInboundMemberRequestFromSubmit(
         };
     } else if (innerType === 'grant_org_member_powers') {
         kind = 'update_org_member_powers';
-        title = 'Grant organization powers to Rahim Ahmed';
+        title = 'Grant organization powers to Krishna Roy';
         action = {
             type: 'update_org_member_powers',
             student_id: 88,
@@ -1061,7 +1070,7 @@ export function buildInboundMemberRequestFromSubmit(
         };
     } else if (innerType === 'add_org_group_leader') {
         kind = 'add_org_group_leader';
-        title = 'Add Rahim Ahmed as group leader';
+        title = 'Add Krishna Roy as group leader';
         action = {
             type: 'add_org_group_leader',
             student_id: 88,
@@ -1090,7 +1099,7 @@ export function buildInboundMemberRequestFromSubmit(
         hydrated_entities: source.hydrated_entities ?? {
             activities: [{ id: 104, title: 'Photography Walk', status: 'DRAFT' }],
             sessions: [],
-            students: [V3_M2_STUDENT_RAHIM],
+            students: [V3_M2_STUDENT_KRISHNA],
             groups: V3_M2_GROUPS,
             escalations: [],
             knowledge_items: [],

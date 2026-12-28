@@ -801,47 +801,54 @@ export interface MockVolunteerStudent {
 }
 
 export const MOCK_VOLUNTEER_STUDENTS: Record<
-    'rahimAhmed' | 'rahimKhan' | 'sara' | 'karim',
+    'krishnaRoy' | 'krishnaMurthi' | 'sita' | 'kartikeya' | 'siddharthaGoutam',
     MockVolunteerStudent
 > = {
-    rahimAhmed: {
+    krishnaRoy: {
         studentId: 88,
         universityId: 'STU-2023-0012',
-        name: 'Rahim Ahmed',
+        name: 'Krishna Roy',
         department: 'CST',
         year: 3,
     },
-    rahimKhan: {
+    krishnaMurthi: {
         studentId: 89,
         universityId: 'STU-2022-0104',
-        name: 'Rahim Khan',
+        name: 'Krishna Murthi',
         department: 'AI',
         year: 4,
     },
-    sara: {
+    sita: {
         studentId: 90,
         universityId: 'STU-2023-0041',
-        name: 'Sara Khan',
+        name: 'Sita',
         department: 'CST',
         year: 3,
     },
-    karim: {
+    kartikeya: {
         studentId: 91,
         universityId: 'STU-2024-0007',
-        name: 'Karim Hossain',
+        name: 'Kartikeya',
         department: 'EIE',
         year: 2,
     },
+    siddharthaGoutam: {
+        studentId: 95,
+        universityId: 'STU-2023-0021',
+        name: 'Siddhartha Goutam',
+        department: 'IET',
+        year: 4,
+    },
 };
 
-export const MOCK_RAHIM_CHIPS: AssistantSuggestion[] = [
+export const MOCK_KRISHNA_CHIPS: AssistantSuggestion[] = [
     {
-        label: 'Rahim Ahmed · STU-2023-0012 · CST',
-        message: 'Use Rahim Ahmed (STU-2023-0012)',
+        label: 'Krishna Roy · STU-2023-0012 · CST',
+        message: 'Use Krishna Roy (STU-2023-0012)',
     },
     {
-        label: 'Rahim Khan · STU-2022-0104 · AI',
-        message: 'Use Rahim Khan (STU-2022-0104)',
+        label: 'Krishna Murthi · STU-2022-0104 · AI',
+        message: 'Use Krishna Murthi (STU-2022-0104)',
     },
 ];
 
@@ -1226,24 +1233,27 @@ export function isPersonalAssistantApproveText(text: string): boolean {
     return /\b(approve|publish(?: it)?|go ahead|looks good|do it|confirm)\b/i.test(text);
 }
 
-export function mentionsAmbiguousRahim(text: string): boolean {
+export function mentionsAmbiguousKrishna(text: string): boolean {
     const lower = text.toLowerCase();
-    if (!/\brahim\b/.test(lower)) return false;
+    if (!/\bkrishna\b/.test(lower)) return false;
     if (lower.includes('stu-2023-0012') || lower.includes('stu-2022-0104')) return false;
-    if (/\brahim\s+ahmed\b/.test(lower) || /\brahim\s+khan\b/.test(lower)) return false;
+    if (/\bkrishna\s+roy\b/.test(lower) || /\bkrishna\s+murthi\b/.test(lower)) return false;
     return true;
 }
 
 export function resolveVolunteerStudent(text: string): MockVolunteerStudent | null {
     const lower = text.toLowerCase();
-    if (lower.includes('stu-2023-0012') || /\brahim ahmed\b/.test(lower)) {
-        return MOCK_VOLUNTEER_STUDENTS.rahimAhmed;
+    if (lower.includes('stu-2023-0012') || /\bkrishna roy\b/.test(lower)) {
+        return MOCK_VOLUNTEER_STUDENTS.krishnaRoy;
     }
-    if (lower.includes('stu-2022-0104') || /\brahim khan\b/.test(lower)) {
-        return MOCK_VOLUNTEER_STUDENTS.rahimKhan;
+    if (lower.includes('stu-2022-0104') || /\bkrishna murthi\b/.test(lower)) {
+        return MOCK_VOLUNTEER_STUDENTS.krishnaMurthi;
     }
-    if (/\bsara\b/.test(lower)) return MOCK_VOLUNTEER_STUDENTS.sara;
-    if (/\bkarim\b/.test(lower)) return MOCK_VOLUNTEER_STUDENTS.karim;
+    if (/\bsita\b/.test(lower)) return MOCK_VOLUNTEER_STUDENTS.sita;
+    if (/\bkartikeya\b/.test(lower)) return MOCK_VOLUNTEER_STUDENTS.kartikeya;
+    if (/\bsiddhartha\b/.test(lower) || /\bsiddhartha goutam\b/.test(lower)) {
+        return MOCK_VOLUNTEER_STUDENTS.siddharthaGoutam;
+    }
     return null;
 }
 
@@ -1253,14 +1263,17 @@ export function collectVolunteerStudents(text: string): MockVolunteerStudent[] {
     const push = (student: MockVolunteerStudent) => {
         if (!out.some((item) => item.studentId === student.studentId)) out.push(student);
     };
-    if (lower.includes('stu-2023-0012') || /\brahim ahmed\b/.test(lower)) {
-        push(MOCK_VOLUNTEER_STUDENTS.rahimAhmed);
+    if (lower.includes('stu-2023-0012') || /\bkrishna roy\b/.test(lower)) {
+        push(MOCK_VOLUNTEER_STUDENTS.krishnaRoy);
     }
-    if (lower.includes('stu-2022-0104') || /\brahim khan\b/.test(lower)) {
-        push(MOCK_VOLUNTEER_STUDENTS.rahimKhan);
+    if (lower.includes('stu-2022-0104') || /\bkrishna murthi\b/.test(lower)) {
+        push(MOCK_VOLUNTEER_STUDENTS.krishnaMurthi);
     }
-    if (/\bsara\b/.test(lower)) push(MOCK_VOLUNTEER_STUDENTS.sara);
-    if (/\bkarim\b/.test(lower)) push(MOCK_VOLUNTEER_STUDENTS.karim);
+    if (/\bsita\b/.test(lower)) push(MOCK_VOLUNTEER_STUDENTS.sita);
+    if (/\bkartikeya\b/.test(lower)) push(MOCK_VOLUNTEER_STUDENTS.kartikeya);
+    if (/\bsiddhartha\b/.test(lower) || /\bsiddhartha goutam\b/.test(lower)) {
+        push(MOCK_VOLUNTEER_STUDENTS.siddharthaGoutam);
+    }
     return out;
 }
 
@@ -1365,16 +1378,16 @@ export function buildPersonalAttendanceReport(): Extract<
     };
 }
 
-export function buildPersonalRahimDisambiguation(): Extract<
+export function buildPersonalKrishnaDisambiguation(): Extract<
     PersonalAssistantMessage,
     { kind: 'reply' }
 > {
     return {
         kind: 'reply',
         headline: 'Which student?',
-        body: 'I found 2 students named Rahim. Tap one to assign as volunteer:',
+        body: 'I found 2 students named Krishna. Tap one to assign as volunteer:',
         activityId: 101,
-        suggestions: MOCK_RAHIM_CHIPS,
+        suggestions: MOCK_KRISHNA_CHIPS,
     };
 }
 
@@ -1413,7 +1426,7 @@ export function buildPersonalVolunteerBundleProposal(
     students: MockVolunteerStudent[],
     proposalId = 'mock-prop-volunteer-1',
 ): ProposalDetailResponse {
-    const safeStudents = students.length > 0 ? students : [MOCK_VOLUNTEER_STUDENTS.rahimAhmed];
+    const safeStudents = students.length > 0 ? students : [MOCK_VOLUNTEER_STUDENTS.krishnaRoy];
     return baseProposal(now, {
         proposal_id: proposalId,
         revision: 1,
@@ -1446,7 +1459,7 @@ export function buildPersonalVolunteerBundleProposal(
 
 export function buildPersonalRemoveVolunteerProposal(
     now: Date,
-    student: MockVolunteerStudent = MOCK_VOLUNTEER_STUDENTS.rahimAhmed,
+    student: MockVolunteerStudent = MOCK_VOLUNTEER_STUDENTS.krishnaRoy,
     proposalId = 'mock-prop-remove-volunteer-1',
 ): ProposalDetailResponse {
     return baseProposal(now, {

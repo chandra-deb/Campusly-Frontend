@@ -23,7 +23,7 @@ const actingPresidentRole = { ...realPresidentRole, is_acting: true, can_manage_
 const currentActing = {
   student_id: 42,
   university_id: 'STU-42',
-  name: 'Alice Zhang',
+  name: 'Radha',
   assigned_by_user_id: 'user-9',
   assigned_at: '2026-12-16T08:30:00Z',
 };
@@ -37,7 +37,7 @@ const secondActing = {
 const searchResult = {
   student_id: 43,
   university_id: 'STU-43',
-  name: 'Bob Li',
+  name: 'Krishna Roy',
   department: 'Computer Science',
   year: 2,
 };
@@ -115,7 +115,7 @@ function makeHarness(options = {}) {
     getOrgMembers: async (orgId) => ({
       org_id: orgId,
       can_manage_members: canManage,
-      president: { student_id: 10, university_id: 'STU-10', name: 'Lin Wei', display_title: null, assigned_at: '2026-09-01T00:00:00Z' },
+      president: { student_id: 10, university_id: 'STU-10', name: 'Shiva', display_title: null, assigned_at: '2026-09-01T00:00:00Z' },
       acting_presidents: actingPresidents.map((item) => ({ ...item })),
       members: members.map((item) => ({ ...item })),
     }),
@@ -228,7 +228,7 @@ test('acting presidents list shows name, university ID, assigned time, and indiv
   await openActingTab(h);
 
   const html = await h.html();
-  assert.match(html, /Alice Zhang/);
+  assert.match(html, /Radha/);
   assert.match(html, /STU-42/);
   assert.match(html, /Carol Wu/);
   assert.match(html, /STU-44/);
@@ -247,7 +247,7 @@ test('acting presidents can view the list but get no modify controls', async () 
   await openActingTab(h);
 
   html = await h.html();
-  assert.match(html, /Alice Zhang/);
+  assert.match(html, /Radha/);
   assert.match(html, /Carol Wu/);
   assert.match(html, /Only the organization’s real president can change the acting president/);
   assert.doesNotMatch(html, /Assign acting president/);
@@ -266,11 +266,11 @@ test('real president can search, select, and add another acting president withou
   let html = await h.html();
   assert.match(html, /Enter at least 2 characters/);
 
-  await runSearch(h, 'Bob');
+  await runSearch(h, 'Krishna Roy');
   assert.equal(h.calls.search.length, 1);
-  assert.equal(h.calls.search[0][0], 'Bob');
+  assert.equal(h.calls.search[0][0], 'Krishna Roy');
   html = await h.html();
-  assert.match(html, /Bob Li/);
+  assert.match(html, /Krishna Roy/);
   assert.match(html, /STU-43/);
 
   h.state.selectActingStudent(searchResult);
@@ -282,15 +282,15 @@ test('real president can search, select, and add another acting president withou
   await flush();
   assert.deepEqual(h.calls.assign, [[2, 43]]);
   assert.deepEqual(h.state.actingPresidents.value.map((item) => item.student_id), [42, 43]);
-  assert.match(h.state.actingFeedback.value.message, /Bob Li is now acting president/);
+  assert.match(h.state.actingFeedback.value.message, /Krishna Roy is now acting president/);
   assert.equal(h.state.actingAssignOpen.value, false);
   assert.equal(h.state.actingQuery.value, '');
   assert.equal(h.state.actingSelectedStudent.value, null);
   assert.equal(h.state.actingSearchResults.value.length, 0);
   assert.equal(h.state.actingHasSearched.value, false);
   html = await h.html();
-  assert.match(html, /Alice Zhang/);
-  assert.match(html, /Bob Li/);
+  assert.match(html, /Radha/);
+  assert.match(html, /Krishna Roy/);
   assert.match(html, /Assign acting president/);
 });
 
@@ -306,7 +306,7 @@ test('selecting a student who is already an acting president shows an explanator
   await boot(h);
   await openActingTab(h);
   await openAssignPanel(h);
-  await runSearch(h, 'Alice');
+  await runSearch(h, 'Radha');
   h.state.selectActingStudent({
     student_id: currentActing.student_id,
     university_id: currentActing.university_id,
@@ -331,7 +331,7 @@ test('assignment errors are shown gracefully and keep the search/selection open'
     await boot(h);
     await openActingTab(h);
     await openAssignPanel(h);
-    await runSearch(h, 'Bob');
+    await runSearch(h, 'Krishna Roy');
     h.state.selectActingStudent(searchResult);
     await flush();
     await h.state.assignActingPresident();
@@ -372,7 +372,7 @@ test('individual remove requires confirmation, targets that student, supports lo
   await flush();
   assert.equal(h.state.actingRevokingStudentId.value, secondActing.student_id);
   let html = await h.html();
-  assert.match(html, /Alice Zhang/);
+  assert.match(html, /Radha/);
   assert.match(html, /Carol Wu/);
 
   pending.resolve({ org_id: 2, acting_presidents: [currentActing] });
@@ -383,7 +383,7 @@ test('individual remove requires confirmation, targets that student, supports lo
   assert.deepEqual(h.state.actingPresidents.value.map((item) => item.student_id), [currentActing.student_id]);
   assert.match(h.state.actingFeedback.value.message, /Carol Wu.*removed/i);
   html = await h.html();
-  assert.match(html, /Alice Zhang/);
+  assert.match(html, /Radha/);
   assert.doesNotMatch(html, /<text class="member-name">Carol Wu<\/text>/);
 });
 
@@ -435,7 +435,7 @@ test('remove all requires confirmation, supports loading, and clears the list on
   const confirmation = h.calls.modals[1].success({ confirm: true, cancel: false });
   await flush();
   assert.equal(h.state.actingRevokingAll.value, true);
-  assert.match(await h.html(), /Alice Zhang/);
+  assert.match(await h.html(), /Radha/);
 
   pending.resolve({ org_id: 2, acting_presidents: [] });
   await confirmation;

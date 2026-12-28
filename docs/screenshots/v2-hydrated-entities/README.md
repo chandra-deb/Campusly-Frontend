@@ -9,8 +9,8 @@ fixtures; no backend or real user data is used.
 
 | Screenshot | What it shows |
 | --- | --- |
-| `01-volunteer-bundle-hydrated.png` | Live mock flow: `Create an attendance window…` builds the canonical bundled proposal. The card resolves `Code Sprint 2026 · Session 1` and both volunteers (`Rahim Ahmed · STU-2023-0012 · CST`, `Sara Khan · STU-2023-0041 · CST`) from top-level `hydrated_entities`, with canonical ID-only actions. |
-| `02-remove-volunteer-hydrated.png` | Canonical `remove_session_volunteer` proposal fixture: the action contains only `{ type, activity_id, session_id, student_id }`; the card resolves `Rahim Ahmed · STU-2023-0012 · CST` and `Code Sprint 2026 · Session 1` from `hydrated_entities`. |
+| `01-volunteer-bundle-hydrated.png` | Live mock flow: `Create an attendance window…` builds the canonical bundled proposal. The card resolves `Code Sprint 2026 · Session 1` and both volunteers (`Krishna Roy · STU-2023-0012 · CST`, `Sita · STU-2023-0041 · CST`) from top-level `hydrated_entities`, with canonical ID-only actions. |
+| `02-remove-volunteer-hydrated.png` | Canonical `remove_session_volunteer` proposal fixture: the action contains only `{ type, activity_id, session_id, student_id }`; the card resolves `Krishna Roy · STU-2023-0012 · CST` and `Code Sprint 2026 · Session 1` from `hydrated_entities`. |
 
 The mock repository and builders now match the frozen wire contract:
 `buildPersonalVolunteerBundleProposal` and `buildPersonalRemoveVolunteerProposal`

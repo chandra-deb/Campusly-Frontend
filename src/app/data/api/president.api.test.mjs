@@ -5,7 +5,7 @@ import { harness } from '../../../modules/student/tests/social-harness.mjs';
 const actingPresident = {
   student_id: 42,
   university_id: 'STU-42',
-  name: 'Alice Zhang',
+  name: 'Radha',
   assigned_by_user_id: 'user-9',
   assigned_at: '2026-12-16T08:30:00Z',
 };

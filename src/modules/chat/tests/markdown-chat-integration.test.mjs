@@ -61,7 +61,7 @@ test('compact assistant replies quote a non-adjacent question and skip adjacent 
     const question = baseMessage({
         id: 'm-q',
         senderId: 'u-1',
-        senderName: 'Ayesha Rahman',
+        senderName: 'Arjun',
         senderKind: 'human',
         text: 'Do we need to bring our own laptops with Python installed?',
     });
@@ -87,7 +87,7 @@ test('compact assistant replies quote a non-adjacent question and skip adjacent 
     assert.match(quoted, /↳/);
     assert.match(
         quoted,
-        /Ayesha Rahman: “Do we need to bring our own laptops with Python installed\?”/,
+        /Arjun: “Do we need to bring our own laptops with Python installed\?”/,
     );
 
     const adjacent = await render('modules/chat/components/assistant-reply.vue', {
@@ -109,7 +109,7 @@ test('human message bubbles render markdown and preserve mention highlighting', 
     const html = await render('modules/chat/components/message-bubble.vue', {
         message: baseMessage({
             senderId: 'u-1',
-            senderName: 'Lin',
+            senderName: 'Shiva',
             senderKind: 'human',
             text: '**Hello** @Assistant and [details](/modules/chat/pages/room?conversationId=c-2)',
             mentions: [],
@@ -199,7 +199,7 @@ test('external markdown links stay non-clickable in message bubbles', async () =
     const html = await render('modules/chat/components/message-bubble.vue', {
         message: baseMessage({
             senderId: 'u-1',
-            senderName: 'Lin',
+            senderName: 'Shiva',
             senderKind: 'human',
             text: '[site](https://example.com/modules/chat/pages/room)',
         }),

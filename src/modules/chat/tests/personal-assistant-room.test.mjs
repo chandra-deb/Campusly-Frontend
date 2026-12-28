@@ -114,7 +114,7 @@ function makeRoom(messages = []) {
         activities: [],
         knowledge: [],
         viewerStatuses: [],
-        viewer: { id: 'u-lin', name: 'Lin Wei' },
+        viewer: { id: 'u-lin', name: 'Shiva' },
     };
 }
 
@@ -137,7 +137,7 @@ function createFakeRepo({
     const repo = {
         source: 'mock',
         getViewer() {
-            return { id: 'u-lin', name: 'Lin Wei' };
+            return { id: 'u-lin', name: 'Shiva' };
         },
         async getRoom() {
             return makeRoom(messages);
@@ -208,7 +208,7 @@ function createFakeRepo({
                 id: 'sent-1',
                 conversationId: input.conversationId,
                 senderId: 'u-lin',
-                senderName: 'Lin Wei',
+                senderName: 'Shiva',
                 senderKind: 'human',
                 text: input.text,
                 createdAt: '2026-12-23T09:10:00Z',
@@ -232,7 +232,7 @@ function setupRoom(repo, source = 'mock') {
         '../data/chat.repository': { getChatRepository: () => repo },
         '../data/chat.session': {
             useChatSession: () => ({
-                viewer: { value: { id: 'u-lin', name: 'Lin Wei' } },
+                viewer: { value: { id: 'u-lin', name: 'Shiva' } },
                 role: { value: 'president' },
             }),
         },
@@ -903,7 +903,7 @@ function personalDmFixture(organizations) {
     return {
         eligible: organizations.length > 0,
         conversationId: organizations.length > 0 ? PA_ID : null,
-        agentSub: organizations.length > 0 ? 'pa-u-rahim' : null,
+        agentSub: organizations.length > 0 ? 'pa-u-krishna' : null,
         assistantName: 'Campusly Assistant',
         defaultTimezone: 'Asia/Shanghai',
         organizations,
