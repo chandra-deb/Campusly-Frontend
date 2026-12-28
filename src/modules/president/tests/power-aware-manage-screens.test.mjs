@@ -130,15 +130,21 @@ test('Activity Drafter detail skips session windows and stats and hides publish 
   assert.equal(h.calls.windows.length, 0);
   assert.equal(h.calls.stats.length, 0);
   assert.doesNotMatch(html, />Publish</);
-  assert.match(html, />\+ Add</);
-  assert.match(html, />Edit</);
-  assert.match(html, />Delete</);
+  assert.match(html, />\+ Add session</);
+  assert.match(html, /aria-label="Session actions"/);
   assert.doesNotMatch(html, />Registrations</);
   assert.doesNotMatch(html, />Attendance roster</);
-  assert.doesNotMatch(html, />Special Checks</);
-  assert.doesNotMatch(html, />Block students</);
+  assert.doesNotMatch(html, /aria-label="More actions"/);
   assert.doesNotMatch(html, /<PresidentVolunteerManager/);
-  assert.match(html, /Attendance isn’t available for your role\./);
+  assert.doesNotMatch(html, /Attendance isn’t available for your role\./);
+  assert.doesNotMatch(html, /Start attendance|Open attendance|Show QR/);
+
+  h.state.openSessionActions(h.state.sessions.value[0]);
+  await flush();
+  const sheetHtml = await h.html();
+  assert.match(sheetHtml, />Edit session</);
+  assert.match(sheetHtml, />Delete session</);
+  assert.doesNotMatch(sheetHtml, /Session roles/);
 });
 
 test('Event Ops detail shows roster and volunteer controls but hides president-only and edit/publish controls', async () => {
@@ -150,11 +156,18 @@ test('Event Ops detail shows roster and volunteer controls but hides president-o
   assert.ok(h.calls.stats.length > 0);
   assert.match(html, />Registrations</);
   assert.match(html, />Attendance roster</);
-  assert.match(html, /<PresidentVolunteerManager/);
+  assert.doesNotMatch(html, /aria-label="More actions"/);
+  assert.doesNotMatch(html, /<PresidentVolunteerManager/);
   assert.doesNotMatch(html, />Publish</);
-  assert.doesNotMatch(html, />\+ Add</);
-  assert.doesNotMatch(html, />Special Checks</);
-  assert.doesNotMatch(html, />Block students</);
+  assert.doesNotMatch(html, />\+ Add session</);
+
+  h.state.openSessionActions(h.state.sessions.value[0]);
+  await flush();
+  const sheetHtml = await h.html();
+  assert.match(sheetHtml, /<PresidentVolunteerManager/);
+  assert.match(sheetHtml, />Attendance windows</);
+  assert.doesNotMatch(sheetHtml, />Edit session</);
+  assert.doesNotMatch(sheetHtml, />Delete session</);
 });
 
 test('Real president detail shows publish, session editing, special checks and blocks', async () => {
@@ -163,10 +176,26 @@ test('Real president detail shows publish, session editing, special checks and b
   await flush();
   const html = await h.html();
   assert.match(html, />Publish</);
-  assert.match(html, />\+ Add</);
+  assert.match(html, />\+ Add session</);
   assert.match(html, />Registrations</);
   assert.match(html, />Attendance roster</);
-  assert.match(html, />Special Checks</);
-  assert.match(html, />Block students</);
-  assert.match(html, /<PresidentVolunteerManager/);
+  assert.match(html, /aria-label="More actions"/);
+  assert.doesNotMatch(html, /<PresidentVolunteerManager/);
+  assert.doesNotMatch(html, />Special Checks</);
+  assert.doesNotMatch(html, />Block students</);
+
+  h.state.showMoreActions.value = true;
+  await flush();
+  const moreHtml = await h.html();
+  assert.match(moreHtml, />Special Checks</);
+  assert.match(moreHtml, />Block students</);
+  h.state.showMoreActions.value = false;
+  await flush();
+
+  h.state.openSessionActions(h.state.sessions.value[0]);
+  await flush();
+  const sheetHtml = await h.html();
+  assert.match(sheetHtml, /<PresidentVolunteerManager/);
+  assert.match(sheetHtml, />Edit session</);
+  assert.match(sheetHtml, />Delete session</);
 });

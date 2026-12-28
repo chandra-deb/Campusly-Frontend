@@ -530,7 +530,7 @@ const orgRole = {
 };
 
 function makePresidentHarness({ detail = hostDetail(), presidentApi = {}, activitiesApi = {}, uni: uniOverrides = {} } = {}) {
-    const calls = { createRole: [], linkRole: [], unlinkRole: [], setSessionRoles: [], getActivities: [], getActivityRoles: [], publish: [], windows: [], stats: [], navigate: [], toasts: [], modals: [] };
+    const calls = { createRole: [], linkRole: [], unlinkRole: [], setSessionRoles: [], getActivities: [], getActivityRoles: [], publish: [], windows: [], stats: [], navigate: [], toasts: [], modals: [], clipboard: [] };
     const h = pageHarness('src/modules/president/pages/president-activity-detail.vue', {
         '@/app/data/api/auth.api': {
             meRequest: async () => ({ id: 'user-1', organization_roles: [orgRole] }),
@@ -570,7 +570,7 @@ function makePresidentHarness({ detail = hostDetail(), presidentApi = {}, activi
             redirectTo() {},
             reLaunch() {},
             stopPullDownRefresh() {},
-            setClipboardData() {},
+            setClipboardData: (opts) => calls.clipboard.push(opts.data),
             ...uniOverrides,
         },
     });
@@ -586,14 +586,29 @@ test('host organizer detail renders Roles, child unlink, and session role eligib
         'up-tag': { props: ['text'], setup: () => () => null },
     });
     assert.match(html, /class="roles-section"/);
-    assert.match(html, />\+ Add Role</);
-    assert.match(html, /Link Existing Activity/);
-    assert.match(html, /Host/);
+    assert.match(html, />Manage roles</);
+    assert.match(html, /HOST/);
     assert.match(html, /Audience/);
-    assert.match(html, />Unlink</);
+    assert.match(html, /class="role-chips"/);
     assert.match(html, /All roles/);
-    assert.match(html, /Session roles/);
-    assert.match(html, /class="role-check-row[^"]*"[^>]*role="checkbox"|role="checkbox"[^>]*class="role-check-row/);
+    assert.match(html, /aria-label="Session actions"/);
+
+    h.state.openManageRoles();
+    await flush();
+    let sheetHtml = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.match(sheetHtml, />\+ Add role</);
+    assert.match(sheetHtml, /Link Existing Activity/);
+    assert.match(sheetHtml, />Unlink</);
+    h.state.showManageRoles.value = false;
+    await flush();
+
+    h.state.openSessionActions(h.state.sessions.value[0]);
+    await flush();
+    sheetHtml = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.match(sheetHtml, /Session roles/);
+    assert.match(sheetHtml, /All roles/);
+    assert.match(sheetHtml, /class="role-check-row[^"]*"[^>]*role="checkbox"|role="checkbox"[^>]*class="role-check-row/);
+    h.state.closeSessionActions();
 
     const firstSession = h.state.activity.value.sessions[0];
     await h.state.toggleSessionAllRoles(firstSession);
@@ -614,6 +629,42 @@ test('host organizer detail renders Roles, child unlink, and session role eligib
     await h.state.toggleSessionAllRoles(h.state.activity.value.sessions[0]);
     await flush();
     assert.deepEqual(h.calls.setSessionRoles.at(-1), [1, 501, { applies_to_all_roles: true, activity_ids: [] }]);
+});
+
+test('more actions sheet keeps share, special checks and blocks accessible without cluttering the page', async () => {
+    const h = makePresidentHarness();
+    await h.fire('onLoad', { activityId: 1 });
+    await flush();
+    let html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.doesNotMatch(html, /Special Checks: an organizer-only flag/);
+    assert.doesNotMatch(html, /Share activity/);
+    assert.match(html, /aria-label="More actions"/);
+
+    h.state.showMoreActions.value = true;
+    await flush();
+    html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.match(html, /Share activity/);
+    assert.match(html, /Special Checks/);
+    assert.match(html, /Block students/);
+
+    h.state.shareFromMoreActions();
+    await flush();
+    assert.match(h.calls.clipboard.at(-1), /\/activity\?id=1$/);
+    assert.equal(h.state.showMoreActions.value, false);
+
+    h.state.specialChecksFromMoreActions();
+    await flush();
+    assert.match(h.calls.navigate.at(-1), /president-special-checks\?activityId=1$/);
+
+    h.state.blockStudentsFromMoreActions();
+    await flush();
+    assert.match(h.calls.navigate.at(-1), /president-block-create\?activityId=1$/);
+
+    h.state.handleRoleChipTap(draftAudienceRole);
+    assert.match(h.calls.navigate.at(-1), /president-activity-detail\?activityId=2$/);
+    h.state.showManageRoles.value = false;
+    h.state.handleRoleChipTap(participantRole);
+    assert.equal(h.state.showManageRoles.value, true);
 });
 
 test('add role defaults all Host sessions checked and submits the frozen payload', async () => {
@@ -870,8 +921,12 @@ test('host publish offers publish_children choice and per-role publish for draft
     await h2.fire('onLoad', { activityId: 1 });
     await flush();
     const html2 = await h2.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
-    assert.match(html2, />Publish</);
+    assert.doesNotMatch(html2, />Publish</);
     assert.equal(h2.calls.publish.length, 0);
+    h2.state.openManageRoles();
+    await flush();
+    const manageHtml = await h2.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.match(manageHtml, />Publish</);
     await h2.state.publishChildRole(draftAudienceRole);
     await flush();
     assert.deepEqual(h2.calls.publish.at(-1), [2, undefined]);
@@ -922,7 +977,11 @@ test('authorized roles can publish a draft child directly but lack of publish po
     await h.fire('onLoad', { activityId: 1 });
     await flush();
     const html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
-    assert.match(html, />Publish</);
+    assert.doesNotMatch(html, />Publish</);
+    h.state.openManageRoles();
+    await flush();
+    const manageHtml = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.match(manageHtml, />Publish</);
 
     // Swap the org role powers through the auth api mock override.
     const page = pageHarness('src/modules/president/pages/president-activity-detail.vue', {
@@ -943,6 +1002,10 @@ test('authorized roles can publish a draft child directly but lack of publish po
     await flush();
     const restrictedHtml = await page.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
     assert.doesNotMatch(restrictedHtml, />Publish</);
+    page.state.openManageRoles();
+    await flush();
+    const restrictedManageHtml = await page.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.doesNotMatch(restrictedManageHtml, />Publish</);
 });
 
 test('terminal host hides Unlink and blocks unlink attempts', async () => {
@@ -972,13 +1035,17 @@ test('past sessions hide role eligibility controls and reject toggles', async ()
     const h = makePresidentHarness({ detail: hostDetail({ sessions: [...hostSessions(), pastSession] }) });
     await h.fire('onLoad', { activityId: 1 });
     await flush();
-    const html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
-    const pastStart = html.indexOf('class="session-card session-past"');
+    const baseHtml = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    const pastStart = baseHtml.indexOf('class="session-card session-past"');
     assert.ok(pastStart >= 0);
-    const nextCard = html.indexOf('class="session-card', pastStart + 10);
-    const pastCard = html.slice(pastStart, nextCard > 0 ? nextCard : html.length);
-    assert.doesNotMatch(pastCard, /role-check-row/);
-    assert.doesNotMatch(pastCard, /Session roles/);
+    assert.doesNotMatch(baseHtml, /role-check-row/);
+
+    h.state.openSessionActions(pastSession);
+    await flush();
+    const pastSheetHtml = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.match(pastSheetHtml, /Session 3/);
+    assert.doesNotMatch(pastSheetHtml, /role-check-row/);
+    assert.doesNotMatch(pastSheetHtml, /Session roles/);
 
     await h.state.toggleSessionAllRoles(pastSession);
     await h.state.toggleSessionRole(pastSession, 2);
@@ -1123,8 +1190,15 @@ test('terminal host activities keep the Roles summary read-only', async () => {
     await flush();
     const html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
     assert.match(html, /class="roles-section"/);
-    assert.doesNotMatch(html, />\+ Add Role</);
+    assert.doesNotMatch(html, />\+ Add role</);
     assert.doesNotMatch(html, /Link Existing Activity/);
+    h.state.openManageRoles();
+    await flush();
+    const sheetHtml = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.doesNotMatch(sheetHtml, />\+ Add role</);
+    assert.doesNotMatch(sheetHtml, /Link Existing Activity/);
+    assert.doesNotMatch(sheetHtml, />Unlink</);
+    assert.doesNotMatch(sheetHtml, />Publish</);
 });
 
 test('child organizer detail explains sessions are managed on Host and links back to Host', async () => {

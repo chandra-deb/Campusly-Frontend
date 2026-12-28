@@ -135,7 +135,9 @@ test('team activity detail shows team counts and opens team management for host 
   await host.fire('onLoad', { activityId: 101 });
   await flush();
   let html = await render(host);
-  assert.match(html, /5 \/ 12 teams · 18 members · 2–4 members each/);
+  assert.match(html, /5 \/ 12 teams/);
+  assert.match(html, /18 members/);
+  assert.match(html, /2–4 members each/);
   assert.match(html, />Manage Teams</);
   assert.doesNotMatch(html, />Registrations</);
   host.state.openRegistrations();
