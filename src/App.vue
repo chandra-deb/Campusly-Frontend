@@ -199,6 +199,11 @@ page {
 body,
 uni-app {
   background: $background;
+  font-family: $font-family;
+}
+
+page {
+  font-family: $font-family;
 }
 
 uni-page {
