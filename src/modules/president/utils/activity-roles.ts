@@ -28,9 +28,10 @@ export interface CreateRoleFormValues {
     hasWaitlist: boolean;
     waitlistMax?: string;
     requiresApproval: boolean;
+    approvalQuestionLabel?: string;
     eligibleSessionIds: number[];
-    hostRegistrationOpen?: string | null;
-    hostRegistrationClose?: string | null;
+    registrationOpen?: string | null;
+    registrationClose?: string | null;
 }
 
 export interface LinkRoleFormValues {
@@ -68,6 +69,23 @@ function validateOptionalPositiveInt(value: string | undefined, label: string): 
     return '';
 }
 
+function validateRoleRegistrationWindow(
+    registrationOpen?: string | null,
+    registrationClose?: string | null,
+): string {
+    const openText = (registrationOpen ?? '').trim();
+    const closeText = (registrationClose ?? '').trim();
+    if (!openText || !closeText) {
+        return 'Set both registration open and close times.';
+    }
+    const openMs = Date.parse(openText);
+    const closeMs = Date.parse(closeText);
+    if (!Number.isFinite(openMs)) return 'Registration open time is invalid.';
+    if (!Number.isFinite(closeMs)) return 'Registration close time is invalid.';
+    if (openMs >= closeMs) return 'Registration open must be before close.';
+    return '';
+}
+
 export function validateCreateRoleForm(form: CreateRoleFormValues): string {
     const roleLabel = form.roleLabel.trim();
     if (!roleLabel) return 'Role label is required.';
@@ -82,24 +100,20 @@ export function validateCreateRoleForm(form: CreateRoleFormValues): string {
     if (title && title.length < 3) return 'Title must be at least 3 characters.';
     if (title.length > 255) return 'Title must be 255 characters or fewer.';
 
-    const numericFields: Array<[string | undefined, string]> = [
-        [form.teamSizeMin, 'Minimum team size'],
-        [form.teamSizeMax, 'Maximum team size'],
-        [form.maxTeams, 'Maximum teams'],
-        [form.maxWaitlistedTeams, 'Maximum waitlisted teams'],
-        [form.maxParticipants, 'Maximum participants'],
-    ];
-    if (form.hasWaitlist) {
-        numericFields.push([form.waitlistMax, 'Waitlist size']);
-    }
-    for (const [value, label] of numericFields) {
-        const error = validateOptionalPositiveInt(value, label);
-        if (error) return error;
-    }
-
     if (form.entryMode === 'WALK_IN') return '';
 
     if (form.registrationMode === 'TEAM') {
+        const minError = validateOptionalPositiveInt(form.teamSizeMin, 'Minimum team size');
+        if (minError) return minError;
+        const maxError = validateOptionalPositiveInt(form.teamSizeMax, 'Maximum team size');
+        if (maxError) return maxError;
+        const maxTeamsError = validateOptionalPositiveInt(form.maxTeams, 'Maximum teams');
+        if (maxTeamsError) return maxTeamsError;
+        if (form.hasWaitlist) {
+            const waitlistedTeamsError = validateOptionalPositiveInt(form.maxWaitlistedTeams, 'Maximum waitlisted teams');
+            if (waitlistedTeamsError) return waitlistedTeamsError;
+        }
+
         const min = parsePositiveInt(form.teamSizeMin);
         const max = parsePositiveInt(form.teamSizeMax);
         if (min === null) return 'Minimum team size is required.';
@@ -107,9 +121,29 @@ export function validateCreateRoleForm(form: CreateRoleFormValues): string {
         if (min > max) {
             return 'Team size minimum cannot be greater than maximum.';
         }
-        if (!form.hasWaitlist && (form.maxWaitlistedTeams ?? '').trim()) {
-            return 'Enable the waitlist before setting its team limit.';
+    } else {
+        const maxParticipantsError = validateOptionalPositiveInt(form.maxParticipants, 'Maximum participants');
+        if (maxParticipantsError) return maxParticipantsError;
+        if (form.hasWaitlist) {
+            const waitlistMaxError = validateOptionalPositiveInt(form.waitlistMax, 'Waitlist size');
+            if (waitlistMaxError) return waitlistMaxError;
         }
+        if (form.requiresApproval && !(form.approvalQuestionLabel ?? '').trim()) {
+            return 'Add at least one application question for approval.';
+        }
+    }
+
+    return validateRoleRegistrationWindow(form.registrationOpen, form.registrationClose);
+}
+
+export function validateLinkRoleForm(form: LinkRoleFormValues): string {
+    if (!form.childActivityId) return 'Select an activity to link.';
+    const roleLabel = form.roleLabel.trim();
+    if (!roleLabel) return 'Role label is required.';
+    if (roleLabel.length > 60) return 'Role label must be 60 characters or fewer.';
+    if (!form.hostHasRoleLabel) {
+        const hostRoleLabel = (form.hostRoleLabel ?? '').trim();
+        if (hostRoleLabel.length > 60) return 'Host role label must be 60 characters or fewer.';
     }
     return '';
 }
@@ -134,6 +168,18 @@ export function buildCreateActivityRolePayload(form: CreateRoleFormValues): Crea
     const isWalkIn = entryMode === 'WALK_IN';
     const isTeam = !isWalkIn && registrationMode === 'TEAM';
     const waitlistEnabled = !isWalkIn && form.hasWaitlist === true;
+    const requiresApproval = !isWalkIn && !isTeam && form.requiresApproval === true;
+    const approvalQuestionLabel = (form.approvalQuestionLabel ?? '').trim();
+    const questionnaireSchema = requiresApproval && approvalQuestionLabel
+        ? {
+            questions: [{
+                id: 'question_1',
+                type: 'text',
+                label: approvalQuestionLabel,
+                required: true,
+            }],
+        }
+        : {};
     const title = (form.title ?? '').trim();
     const description = (form.description ?? '').trim();
     const eligibleSessionIds = form.eligibleSessionIds.length
@@ -153,11 +199,11 @@ export function buildCreateActivityRolePayload(form: CreateRoleFormValues): Crea
         waitlist_max: !isWalkIn && !isTeam && waitlistEnabled
             ? parsePositiveInt(form.waitlistMax)
             : null,
-        requires_approval: isWalkIn || isTeam ? false : form.requiresApproval === true,
-        questionnaire_schema: {},
+        requires_approval: requiresApproval,
+        questionnaire_schema: questionnaireSchema,
         reviewer_emails: [],
-        registration_open: isWalkIn ? null : (form.hostRegistrationOpen ?? null),
-        registration_close: isWalkIn ? null : (form.hostRegistrationClose ?? null),
+        registration_open: isWalkIn ? null : ((form.registrationOpen ?? '').trim() || null),
+        registration_close: isWalkIn ? null : ((form.registrationClose ?? '').trim() || null),
         priority_departments: [],
         priority_academic_levels: [],
         required_platform_for_competition: null,
@@ -199,13 +245,15 @@ export function filterLinkableActivities(
     activities: ActivitySummary[],
     hostActivityId: number,
     orgId: number | null | undefined,
+    hostStatus?: string | null,
 ): ActivitySummary[] {
+    const hostIsDraft = hostStatus === 'DRAFT';
     return activities.filter((activity) =>
         activity.id !== hostActivityId &&
         (orgId == null || activity.org_id === orgId) &&
         activity.parent_activity_id == null &&
         (activity.related_roles?.length ?? 0) === 0 &&
-        (activity.status === 'DRAFT' || activity.status === 'PUBLISHED'),
+        (activity.status === 'DRAFT' || (activity.status === 'PUBLISHED' && !hostIsDraft)),
     );
 }
 

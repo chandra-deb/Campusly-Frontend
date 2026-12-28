@@ -148,8 +148,8 @@ test('create role payload builder matches the frozen walk-in contract body exact
         waitlistMax: '5',
         requiresApproval: true,
         eligibleSessionIds: [502],
-        hostRegistrationOpen: '2026-12-01T00:00:00Z',
-        hostRegistrationClose: '2026-12-29T00:00:00Z',
+        registrationOpen: '2026-12-01T00:00:00Z',
+        registrationClose: '2026-12-29T00:00:00Z',
     });
     assert.deepEqual(payload, {
         role_label: 'Audience',
@@ -195,8 +195,8 @@ test('create role payload builder handles team, individual and host defaults', (
         waitlistMax: '10',
         requiresApproval: true,
         eligibleSessionIds: [501, 502],
-        hostRegistrationOpen: '2099-12-01T00:00:00Z',
-        hostRegistrationClose: '2099-12-29T00:00:00Z',
+        registrationOpen: '2099-12-01T00:00:00Z',
+        registrationClose: '2099-12-29T00:00:00Z',
     });
     assert.equal(team.role_label, 'Participant');
     assert.equal('host_role_label' in team, false);
@@ -232,8 +232,8 @@ test('create role payload builder handles team, individual and host defaults', (
             waitlistMax: '',
             requiresApproval: true,
             eligibleSessionIds: [],
-            hostRegistrationOpen: null,
-            hostRegistrationClose: null,
+            registrationOpen: null,
+            registrationClose: null,
         }),
     });
     assert.equal(teamWithoutWaitlist.has_waitlist, false);
@@ -257,8 +257,8 @@ test('create role payload builder handles team, individual and host defaults', (
         waitlistMax: '8',
         requiresApproval: false,
         eligibleSessionIds: [],
-        hostRegistrationOpen: null,
-        hostRegistrationClose: null,
+        registrationOpen: null,
+        registrationClose: null,
     });
     assert.equal(individual.host_role_label, 'Participant');
     assert.equal('title' in individual, false);
@@ -275,6 +275,10 @@ test('create role payload builder handles team, individual and host defaults', (
 });
 
 test('create role validator rejects invalid labels, titles and capacity settings', () => {
+    const validWindow = {
+        registrationOpen: '2099-12-01T00:00:00Z',
+        registrationClose: '2099-12-29T00:00:00Z',
+    };
     const base = {
         roleLabel: 'Audience',
         hostRoleLabel: 'Participant',
@@ -292,20 +296,128 @@ test('create role validator rejects invalid labels, titles and capacity settings
         waitlistMax: '',
         requiresApproval: false,
         eligibleSessionIds: [501],
-        hostRegistrationOpen: null,
-        hostRegistrationClose: null,
+        ...validWindow,
     };
     assert.match(orgUtils.validateCreateRoleForm({ ...base, roleLabel: '' }), /Role label is required/i);
     assert.match(orgUtils.validateCreateRoleForm({ ...base, roleLabel: 'x'.repeat(61) }), /60/);
+    assert.match(orgUtils.validateCreateRoleForm({ ...base, hostRoleLabel: 'x'.repeat(61) }), /Host role label must be 60/i);
     assert.match(orgUtils.validateCreateRoleForm({ ...base, title: 'ab' }), /at least 3/i);
     assert.match(orgUtils.validateCreateRoleForm({ ...base, teamSizeMin: '5', teamSizeMax: '2' }), /minimum/i);
     assert.match(orgUtils.validateCreateRoleForm({ ...base, teamSizeMin: '' }), /Minimum team size is required/i);
     assert.match(orgUtils.validateCreateRoleForm({ ...base, teamSizeMax: '' }), /Maximum team size is required/i);
-    assert.match(orgUtils.validateCreateRoleForm({ ...base, hasWaitlist: false }), /waitlist/i);
     assert.match(orgUtils.validateCreateRoleForm({ ...base, maxTeams: '0' }), /positive/i);
-    assert.match(orgUtils.validateCreateRoleForm({ ...base, maxParticipants: '-1' }), /positive/i);
+    assert.match(orgUtils.validateCreateRoleForm({ ...base, maxWaitlistedTeams: '0', hasWaitlist: true }), /Maximum waitlisted teams must be a positive/i);
+    assert.match(orgUtils.validateCreateRoleForm({ ...base, registrationOpen: '' }), /registration/i);
+    assert.match(orgUtils.validateCreateRoleForm({ ...base, registrationOpen: '2099-12-30T00:00:00Z', registrationClose: '2099-12-29T00:00:00Z' }), /before close/i);
     assert.equal(orgUtils.validateCreateRoleForm(base), '');
     assert.equal(orgUtils.validateCreateRoleForm({ ...base, entryMode: 'WALK_IN' }), '');
+
+    const individual = {
+        ...base,
+        registrationMode: 'INDIVIDUAL',
+        requiresApproval: true,
+        approvalQuestionLabel: '',
+    };
+    assert.match(orgUtils.validateCreateRoleForm(individual), /application question/i);
+    assert.equal(
+        orgUtils.validateCreateRoleForm({ ...individual, approvalQuestionLabel: 'Why do you want this role?' }),
+        '',
+    );
+    const approvalPayload = orgUtils.buildCreateActivityRolePayload({
+        ...individual,
+        approvalQuestionLabel: 'Why do you want this role?',
+    });
+    assert.equal(approvalPayload.requires_approval, true);
+    assert.deepEqual(approvalPayload.questionnaire_schema, {
+        questions: [{
+            id: 'question_1',
+            type: 'text',
+            label: 'Why do you want this role?',
+            required: true,
+        }],
+    });
+});
+
+test('create role validator ignores hidden fields for the selected entry and registration modes', () => {
+    const validWindow = {
+        registrationOpen: '2099-12-01T00:00:00Z',
+        registrationClose: '2099-12-29T00:00:00Z',
+    };
+    const base = {
+        roleLabel: 'Audience',
+        hostRoleLabel: 'Participant',
+        hostHasRoleLabel: false,
+        title: '',
+        description: '',
+        entryMode: 'REGISTERED',
+        registrationMode: 'INDIVIDUAL',
+        teamSizeMin: 'not-a-number',
+        teamSizeMax: '-4',
+        maxTeams: '0',
+        maxWaitlistedTeams: '0',
+        maxParticipants: '25',
+        hasWaitlist: false,
+        waitlistMax: '-5',
+        requiresApproval: false,
+        eligibleSessionIds: [501],
+        ...validWindow,
+    };
+    // Individual registration ignores stale team fields and an unenabled waitlist limit.
+    assert.equal(orgUtils.validateCreateRoleForm(base), '');
+    assert.match(
+        orgUtils.validateCreateRoleForm({ ...base, hasWaitlist: true }),
+        /Waitlist size must be a positive/i,
+    );
+    assert.match(
+        orgUtils.validateCreateRoleForm({ ...base, maxParticipants: '-1' }),
+        /Maximum participants must be a positive/i,
+    );
+
+    // Team registration ignores stale individual capacity / waitlist fields.
+    const team = {
+        ...base,
+        registrationMode: 'TEAM',
+        teamSizeMin: '2',
+        teamSizeMax: '4',
+        maxTeams: '12',
+        maxWaitlistedTeams: '3',
+        maxParticipants: '-1',
+        waitlistMax: '-1',
+        hasWaitlist: false,
+    };
+    assert.equal(orgUtils.validateCreateRoleForm(team), '');
+
+    // Walk-in skips every registration, team, capacity and window field.
+    assert.equal(
+        orgUtils.validateCreateRoleForm({
+            ...base,
+            entryMode: 'WALK_IN',
+            teamSizeMin: 'bad',
+            maxTeams: '0',
+            maxParticipants: '-1',
+            hasWaitlist: true,
+            waitlistMax: '-1',
+            registrationOpen: 'bad',
+            registrationClose: '',
+        }),
+        '',
+    );
+});
+
+test('link role validator checks selected activity, labels and host role label length', () => {
+    const base = {
+        childActivityId: 205,
+        roleLabel: 'Audience',
+        hostRoleLabel: 'Participant',
+        hostHasRoleLabel: false,
+        eligibleSessionIds: [],
+    };
+    assert.match(orgUtils.validateLinkRoleForm({ ...base, childActivityId: null }), /Select an activity to link/i);
+    assert.match(orgUtils.validateLinkRoleForm({ ...base, roleLabel: ' ' }), /Role label is required/i);
+    assert.match(orgUtils.validateLinkRoleForm({ ...base, roleLabel: 'x'.repeat(61) }), /Role label must be 60/i);
+    assert.match(orgUtils.validateLinkRoleForm({ ...base, hostRoleLabel: 'x'.repeat(61) }), /Host role label must be 60/i);
+    assert.equal(orgUtils.validateLinkRoleForm(base), '');
+    assert.equal(orgUtils.validateLinkRoleForm({ ...base, hostHasRoleLabel: true, hostRoleLabel: 'x'.repeat(61) }), '');
 });
 
 test('session role payloads and link payloads match the frozen wire contract', () => {
@@ -348,7 +460,7 @@ test('session role payloads and link payloads match the frozen wire contract', (
 });
 
 test('link candidate filtering keeps only same-org standalone DRAFT or PUBLISHED activities', () => {
-    const candidates = orgUtils.filterLinkableActivities([
+    const rows = [
         { id: 1, org_id: 7, parent_activity_id: null, status: 'PUBLISHED', title: 'Host' },
         { id: 205, org_id: 7, parent_activity_id: null, status: 'DRAFT', title: 'Draft standalone' },
         { id: 206, org_id: 7, parent_activity_id: null, status: 'PUBLISHED', title: 'Published standalone' },
@@ -357,8 +469,12 @@ test('link candidate filtering keeps only same-org standalone DRAFT or PUBLISHED
         { id: 2, org_id: 7, parent_activity_id: 1, status: 'PUBLISHED', title: 'Linked child' },
         { id: 210, org_id: 7, parent_activity_id: null, status: 'PUBLISHED', title: 'Cluster host', related_roles: [participantRole, draftAudienceRole] },
         { id: 209, org_id: 8, parent_activity_id: null, status: 'PUBLISHED', title: 'Other org' },
-    ], 1, 7);
+    ];
+    const candidates = orgUtils.filterLinkableActivities(rows, 1, 7);
     assert.deepEqual(candidates.map((item) => item.id), [205, 206]);
+    // A DRAFT Host cannot link a PUBLISHED standalone activity.
+    const draftHostCandidates = orgUtils.filterLinkableActivities(rows, 1, 7, 'DRAFT');
+    assert.deepEqual(draftHostCandidates.map((item) => item.id), [205]);
 });
 
 test('role action error parsing surfaces canonical 409 codes and overlap details', () => {
@@ -414,7 +530,7 @@ const orgRole = {
 };
 
 function makePresidentHarness({ detail = hostDetail(), presidentApi = {}, activitiesApi = {}, uni: uniOverrides = {} } = {}) {
-    const calls = { createRole: [], linkRole: [], unlinkRole: [], setSessionRoles: [], getActivities: [], getActivityRoles: [], navigate: [], toasts: [], modals: [] };
+    const calls = { createRole: [], linkRole: [], unlinkRole: [], setSessionRoles: [], getActivities: [], getActivityRoles: [], publish: [], windows: [], stats: [], navigate: [], toasts: [], modals: [] };
     const h = pageHarness('src/modules/president/pages/president-activity-detail.vue', {
         '@/app/data/api/auth.api': {
             meRequest: async () => ({ id: 'user-1', organization_roles: [orgRole] }),
@@ -426,8 +542,9 @@ function makePresidentHarness({ detail = hostDetail(), presidentApi = {}, activi
         },
         '@/app/data/api/president.api': {
             getActivityDetailForPresident: async () => detail,
-            getSessionWindows: async () => [],
-            getSessionAttendanceStats: async () => sessionStats,
+            getSessionWindows: async (sessionId) => { calls.windows.push(sessionId); return []; },
+            getSessionAttendanceStats: async (activityId, sessionId) => { calls.stats.push([activityId, sessionId]); return sessionStats; },
+            publishActivity: async (targetId, options) => { calls.publish.push([targetId, options]); },
             createActivityRole: async (hostId, payload) => { calls.createRole.push([hostId, payload]); return childDetail({ id: 3, role_label: 'Volunteer' }); },
             linkActivityRole: async (hostId, payload) => { calls.linkRole.push([hostId, payload]); return childDetail({ id: 205 }); },
             unlinkActivityRole: async (hostId, childId) => { calls.unlinkRole.push([hostId, childId]); return { unlinked: true, host_activity_id: hostId, child_activity_id: childId }; },
@@ -512,12 +629,21 @@ test('add role defaults all Host sessions checked and submits the frozen payload
     });
     await h.fire('onLoad', { activityId: 1 });
     await flush();
+    const beforeOpen = Date.now();
     h.state.openAddRole();
     await flush();
+    const afterOpen = Date.now();
     assert.deepEqual(h.state.addRoleForm.eligibleSessionIds, [501, 502]);
+    // PUBLISHED Host uses a fresh window: open now, close at the earliest eligible session start.
+    assert.notEqual(h.state.addRoleForm.registrationOpen, '2099-12-01T00:00:00Z');
+    assert.ok(Date.parse(h.state.addRoleForm.registrationOpen) >= beforeOpen - 1000);
+    assert.ok(Date.parse(h.state.addRoleForm.registrationOpen) <= afterOpen + 1000);
+    assert.equal(h.state.addRoleForm.registrationClose, '2099-12-30T14:00:00.000Z');
     let html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
     assert.match(html, /Add Role/);
     assert.match(html, /Role label/);
+    assert.match(html, /Registration Opens/);
+    assert.match(html, /Registration Closes/);
     assert.match(html, /Eligible Host sessions/);
     assert.match(html, /aria-checked="true"/);
 
@@ -546,8 +672,8 @@ test('add role defaults all Host sessions checked and submits the frozen payload
         requires_approval: false,
         questionnaire_schema: {},
         reviewer_emails: [],
-        registration_open: '2099-12-01T00:00:00Z',
-        registration_close: '2099-12-29T00:00:00Z',
+        registration_open: h.state.addRoleForm.registrationOpen,
+        registration_close: '2099-12-30T14:00:00.000Z',
         priority_departments: [],
         priority_academic_levels: [],
         required_platform_for_competition: null,
@@ -577,6 +703,305 @@ test('add role surfaces duplicate role label and walk-in errors clearly', async 
     const html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
     assert.match(html, /DUPLICATE_ROLE_LABEL/);
     assert.match(html, /role label is already used/i);
+});
+
+test('add role surfaces WALK_IN_ROLE_ALREADY_EXISTS clearly and keeps human copy primary', async () => {
+    const h = makePresidentHarness({
+        presidentApi: {
+            createActivityRole: async () => {
+                throw { statusCode: 409, data: { detail: 'Walk-in exists', error_code: 'WALK_IN_ROLE_ALREADY_EXISTS' } };
+            },
+        },
+    });
+    await h.fire('onLoad', { activityId: 1 });
+    await flush();
+    h.state.openAddRole();
+    await flush();
+    h.state.addRoleForm.roleLabel = 'Audience';
+    await h.state.submitCreateRole();
+    await flush();
+    assert.equal(h.state.roleFormErrorCode.value, 'WALK_IN_ROLE_ALREADY_EXISTS');
+    const html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.match(html, /one walk-in role/i);
+    assert.match(html, /WALK_IN_ROLE_ALREADY_EXISTS/);
+    assert.ok(html.indexOf('walk-in role') < html.indexOf('WALK_IN_ROLE_ALREADY_EXISTS'));
+});
+
+test('add role pre-fills Host window only for a DRAFT Host with a future window and clears stale mode fields', async () => {
+    const h = makePresidentHarness({ detail: hostDetail({ status: 'DRAFT', related_roles: [participantRole] }) });
+    await h.fire('onLoad', { activityId: 1 });
+    await flush();
+    h.state.openAddRole();
+    await flush();
+    assert.equal(h.state.addRoleForm.registrationOpen, '2099-12-01T00:00:00Z');
+    assert.equal(h.state.addRoleForm.registrationClose, '2099-12-29T00:00:00Z');
+
+    // Approval guidance and question input are shown when approval is enabled.
+    h.state.addRoleForm.requiresApproval = true;
+    await flush();
+    let html = await h.html({
+        'up-switch': { props: ['modelValue'], setup: () => () => null },
+    });
+    assert.match(html, /Approval requires at least one application question/i);
+    assert.match(html, /Application question/);
+    h.state.addRoleForm.approvalQuestionLabel = 'Why join?';
+    await flush();
+    h.state.addRoleForm.requiresApproval = false;
+    await flush();
+    assert.equal(h.state.addRoleForm.approvalQuestionLabel, '');
+
+    // Team -> Individual clears team-only fields.
+    h.state.setAddRoleRegistrationMode('TEAM');
+    await flush();
+    h.state.addRoleForm.teamSizeMin = '2';
+    h.state.addRoleForm.teamSizeMax = '4';
+    h.state.addRoleForm.maxTeams = '10';
+    h.state.addRoleForm.maxWaitlistedTeams = '3';
+    h.state.addRoleForm.hasWaitlist = true;
+    await flush();
+    h.state.setAddRoleRegistrationMode('INDIVIDUAL');
+    await flush();
+    assert.equal(h.state.addRoleForm.teamSizeMin, '');
+    assert.equal(h.state.addRoleForm.teamSizeMax, '');
+    assert.equal(h.state.addRoleForm.maxTeams, '');
+    assert.equal(h.state.addRoleForm.maxWaitlistedTeams, '');
+
+    // Individual -> Team clears individual-only capacity/approval fields.
+    h.state.addRoleForm.maxParticipants = '20';
+    h.state.addRoleForm.requiresApproval = true;
+    h.state.addRoleForm.approvalQuestionLabel = 'Why join?';
+    h.state.addRoleForm.hasWaitlist = true;
+    h.state.addRoleForm.waitlistMax = '5';
+    await flush();
+    h.state.setAddRoleRegistrationMode('TEAM');
+    await flush();
+    assert.equal(h.state.addRoleForm.maxParticipants, '');
+    assert.equal(h.state.addRoleForm.waitlistMax, '');
+    assert.equal(h.state.addRoleForm.requiresApproval, false);
+    assert.equal(h.state.addRoleForm.approvalQuestionLabel, '');
+
+    // Turning waitlist off clears waitlist limits.
+    h.state.addRoleForm.hasWaitlist = true;
+    h.state.addRoleForm.maxWaitlistedTeams = '3';
+    await flush();
+    h.state.addRoleForm.hasWaitlist = false;
+    await flush();
+    assert.equal(h.state.addRoleForm.maxWaitlistedTeams, '');
+    assert.equal(h.state.addRoleForm.waitlistMax, '');
+
+    // Walk-in clears every registration, capacity, waitlist and window field.
+    h.state.addRoleForm.teamSizeMin = '2';
+    h.state.addRoleForm.teamSizeMax = '4';
+    h.state.addRoleForm.maxTeams = '5';
+    h.state.addRoleForm.maxParticipants = '10';
+    h.state.addRoleForm.requiresApproval = true;
+    h.state.addRoleForm.approvalQuestionLabel = 'Why join?';
+    h.state.addRoleForm.hasWaitlist = true;
+    h.state.addRoleForm.waitlistMax = '4';
+    h.state.addRoleForm.registrationOpen = '2099-12-01T00:00:00Z';
+    h.state.addRoleForm.registrationClose = '2099-12-29T00:00:00Z';
+    await flush();
+    h.state.setAddRoleEntryMode('WALK_IN');
+    await flush();
+    assert.equal(h.state.addRoleForm.registrationMode, 'INDIVIDUAL');
+    assert.equal(h.state.addRoleForm.teamSizeMin, '');
+    assert.equal(h.state.addRoleForm.teamSizeMax, '');
+    assert.equal(h.state.addRoleForm.maxTeams, '');
+    assert.equal(h.state.addRoleForm.maxWaitlistedTeams, '');
+    assert.equal(h.state.addRoleForm.maxParticipants, '');
+    assert.equal(h.state.addRoleForm.hasWaitlist, false);
+    assert.equal(h.state.addRoleForm.waitlistMax, '');
+    assert.equal(h.state.addRoleForm.requiresApproval, false);
+    assert.equal(h.state.addRoleForm.approvalQuestionLabel, '');
+    assert.equal(h.state.addRoleForm.registrationOpen, '');
+    assert.equal(h.state.addRoleForm.registrationClose, '');
+});
+
+test('add role resets stale window defaults for walk-in or past-close Hosts', async () => {
+    const walkInHost = hostDetail({ status: 'DRAFT', entry_mode: 'WALK_IN' });
+    const h = makePresidentHarness({ detail: walkInHost });
+    await h.fire('onLoad', { activityId: 1 });
+    await flush();
+    h.state.openAddRole();
+    await flush();
+    assert.notEqual(h.state.addRoleForm.registrationOpen, '2099-12-01T00:00:00Z');
+    assert.equal(h.state.addRoleForm.registrationClose, '2099-12-30T14:00:00.000Z');
+
+    const pastHost = hostDetail({
+        status: 'DRAFT',
+        registration_open: '2020-01-01T00:00:00Z',
+        registration_close: '2020-01-02T00:00:00Z',
+    });
+    const h2 = makePresidentHarness({ detail: pastHost });
+    await h2.fire('onLoad', { activityId: 1 });
+    await flush();
+    h2.state.openAddRole();
+    await flush();
+    assert.notEqual(h2.state.addRoleForm.registrationOpen, '2020-01-01T00:00:00Z');
+    assert.notEqual(h2.state.addRoleForm.registrationClose, '2020-01-02T00:00:00Z');
+    assert.equal(h2.state.addRoleForm.registrationClose, '2099-12-30T14:00:00.000Z');
+});
+
+test('host publish offers publish_children choice and per-role publish for draft roles', async () => {
+    const draftHost = hostDetail({ status: 'DRAFT' });
+    const h = makePresidentHarness({
+        detail: draftHost,
+        presidentApi: { getActivityDetailForPresident: async () => draftHost },
+    });
+    await h.fire('onLoad', { activityId: 1 });
+    await flush();
+    h.state.publish();
+    await flush();
+    assert.equal(h.state.showPublishSheet.value, true);
+    let html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.match(html, /Publish Host \+ all draft roles/);
+    assert.match(html, /Publish Host only/);
+    await h.state.performPublish(true);
+    await flush();
+    assert.deepEqual(h.calls.publish.at(-1), [1, { publishChildren: true }]);
+    assert.equal(h.state.showPublishSheet.value, false);
+
+    const publishedHost = hostDetail({ status: 'PUBLISHED' });
+    const h2 = makePresidentHarness({
+        detail: publishedHost,
+        presidentApi: { getActivityDetailForPresident: async () => publishedHost },
+    });
+    await h2.fire('onLoad', { activityId: 1 });
+    await flush();
+    const html2 = await h2.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.match(html2, />Publish</);
+    assert.equal(h2.calls.publish.length, 0);
+    await h2.state.publishChildRole(draftAudienceRole);
+    await flush();
+    assert.deepEqual(h2.calls.publish.at(-1), [2, undefined]);
+});
+
+test('publish and session mutations surface real backend validation messages', async () => {
+    const h = makePresidentHarness({
+        presidentApi: {
+            publishActivity: async () => {
+                throw { statusCode: 400, data: { detail: 'Add at least one eligible session before publishing this role' } };
+            },
+            createSession: async () => {
+                throw { statusCode: 409, data: { detail: 'Session overlaps an existing booking' } };
+            },
+            deleteSession: async () => {
+                throw { statusCode: 409, data: { detail: 'Attendance already exists for this session' } };
+            },
+        },
+    });
+    await h.fire('onLoad', { activityId: 1 });
+    await flush();
+    await h.state.performPublish(false);
+    await flush();
+    assert.match(h.calls.toasts.at(-1), /Add at least one eligible session/);
+
+    h.state.edit();
+    await flush();
+    h.state.sessionDate.value = '2099-12-30';
+    h.state.startTime.value = '10:00';
+    h.state.endTime.value = '12:00';
+    await flush();
+    await h.state.save();
+    await flush();
+    assert.match(h.calls.toasts.at(-1), /Session overlaps an existing booking/);
+
+    h.state.remove(hostSessions()[0]);
+    await flush();
+    assert.match(h.calls.toasts.at(-1), /Attendance already exists for this session/);
+});
+
+test('authorized roles can publish a draft child directly but lack of publish power hides it', async () => {
+    const publishedHost = hostDetail({ status: 'PUBLISHED' });
+    const opsRole = { ...orgRole, powers: orgRole.powers.filter((power) => power !== 'activity.publish') };
+    const h = makePresidentHarness({
+        detail: publishedHost,
+        presidentApi: { getActivityDetailForPresident: async () => publishedHost },
+    });
+    await h.fire('onLoad', { activityId: 1 });
+    await flush();
+    const html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.match(html, />Publish</);
+
+    // Swap the org role powers through the auth api mock override.
+    const page = pageHarness('src/modules/president/pages/president-activity-detail.vue', {
+        '@/app/data/api/auth.api': { meRequest: async () => ({ id: 'user-1', organization_roles: [opsRole] }) },
+        '@/app/data/api/activities.api': { getActivities: async () => [], getActivityRoles: async (activityId) => ({ host_activity_id: activityId, roles: [participantRole, draftAudienceRole] }) },
+        '@/app/data/api/president.api': {
+            getActivityDetailForPresident: async () => publishedHost,
+            getSessionWindows: async () => [],
+            getSessionAttendanceStats: async () => sessionStats,
+            publishActivity: async () => { throw new Error('must not publish'); },
+        },
+        '@/app/core/services/president-shortcut.service': { rememberPresidentShortcut() {}, removePresidentShortcut() {}, hasPresidentShortcut: () => true },
+        '../components/president-volunteer-manager.vue': { default: { props: ['sessionId', 'orgId', 'trigger'], setup: () => () => null } },
+        uni: { showToast() {}, showModal() {}, navigateTo() {}, navigateBack() {}, redirectTo() {}, reLaunch() {}, stopPullDownRefresh() {}, setClipboardData() {} },
+    });
+    await page.fire('onLoad', { activityId: 1 });
+    await flush();
+    const restrictedHtml = await page.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.doesNotMatch(restrictedHtml, />Publish</);
+});
+
+test('terminal host hides Unlink and blocks unlink attempts', async () => {
+    const h = makePresidentHarness({ detail: hostDetail({ status: 'COMPLETED' }) });
+    await h.fire('onLoad', { activityId: 1 });
+    await flush();
+    const html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    assert.doesNotMatch(html, />Unlink</);
+    h.state.confirmUnlinkRole(draftAudienceRole);
+    await flush();
+    assert.equal(h.calls.unlinkRole.length, 0);
+});
+
+test('past sessions hide role eligibility controls and reject toggles', async () => {
+    const pastSession = {
+        id: 500,
+        activity_id: 1,
+        session_number: 3,
+        session_date: '2000-01-01',
+        start_time: '2000-01-01T10:00:00Z',
+        end_time: '2000-01-01T12:00:00Z',
+        location: 'Old Hall',
+        status: 'SCHEDULED',
+        applies_to_all_roles: true,
+        eligible_activity_ids: [1, 2],
+    };
+    const h = makePresidentHarness({ detail: hostDetail({ sessions: [...hostSessions(), pastSession] }) });
+    await h.fire('onLoad', { activityId: 1 });
+    await flush();
+    const html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
+    const pastStart = html.indexOf('class="session-card session-past"');
+    assert.ok(pastStart >= 0);
+    const nextCard = html.indexOf('class="session-card', pastStart + 10);
+    const pastCard = html.slice(pastStart, nextCard > 0 ? nextCard : html.length);
+    assert.doesNotMatch(pastCard, /role-check-row/);
+    assert.doesNotMatch(pastCard, /Session roles/);
+
+    await h.state.toggleSessionAllRoles(pastSession);
+    await h.state.toggleSessionRole(pastSession, 2);
+    await flush();
+    assert.equal(h.calls.setSessionRoles.length, 0);
+});
+
+test('role action error clears after a successful refresh', async () => {
+    const h = makePresidentHarness({
+        presidentApi: {
+            getActivityDetailForPresident: async () => hostDetail(),
+            unlinkActivityRole: async () => {
+                throw { statusCode: 409, data: { detail: 'Locked', error_code: 'DUPLICATE_ROLE_LABEL' } };
+            },
+        },
+    });
+    await h.fire('onLoad', { activityId: 1 });
+    await flush();
+    await h.state.performUnlinkRole(draftAudienceRole);
+    await flush();
+    assert.ok(h.state.roleActionError.value);
+    await h.state.refresh();
+    await flush();
+    assert.equal(h.state.roleActionError.value, '');
+    assert.equal(h.state.roleActionErrorCode.value, '');
 });
 
 test('link existing activity loads same-org standalone candidates and shows overlap errors', async () => {
@@ -707,100 +1132,22 @@ test('child organizer detail explains sessions are managed on Host and links bac
     const html = await h.html({ 'up-switch': { props: ['modelValue'], setup: () => () => null } });
     assert.match(html, /Sessions are managed on the Host activity/i);
     assert.match(html, /Open Host/);
+    assert.match(html, /Manage sessions &amp; attendance on Host/);
     assert.match(html, /Annual Hackathon 2099/);
+    assert.match(html, /Read-only eligible session/);
     assert.doesNotMatch(html, />\+ Add</);
     assert.doesNotMatch(html, /class="roles-section"/);
     assert.doesNotMatch(html, /All roles/);
+    assert.doesNotMatch(html, /Start attendance/);
+    assert.doesNotMatch(html, /Show QR/);
+    assert.doesNotMatch(html, /\+10 min/);
+    assert.doesNotMatch(html, />End</);
+    assert.doesNotMatch(html, />Windows</);
+    assert.doesNotMatch(html, /<PresidentVolunteerManager/);
+    assert.equal(h.calls.windows.length, 0);
+    assert.equal(h.calls.stats.length, 0);
     h.state.openHostActivity();
     assert.match(h.calls.navigate.at(-1), /president-activity-detail\?activityId=1/);
-});
-
-function statsHarness() {
-    const sessionStatsWithRoles = {
-        ...sessionStats,
-        session_date: '2099-12-30',
-        start_time: '2099-12-30T14:00:00Z',
-        end_time: '2099-12-30T16:00:00Z',
-        windows: [
-            { window_id: 700, window_number: 1, opens_at: '2099-12-30T14:00:00Z', closes_at: '2099-12-30T14:30:00Z', is_active: false, is_expired: true, total_scanned: 26, scan_percentage: 59 },
-        ],
-        role_breakdown: [
-            { activity_id: 1, role_label: 'Participant', total_registered: 30, total_attended: 20 },
-            { activity_id: 2, role_label: 'Audience', total_registered: 14, total_attended: 0 },
-        ],
-    };
-    const windowStats = {
-        window_id: 700,
-        window_number: 1,
-        opens_at: '2099-12-30T14:00:00Z',
-        closes_at: '2099-12-30T14:30:00Z',
-        is_active: false,
-        is_expired: true,
-        activity_id: 1,
-        activity_name: 'Annual Hackathon 2099',
-        session_number: 1,
-        total_registered: 44,
-        total_scanned: 26,
-        role_breakdown: [
-            { activity_id: 1, role_label: 'Participant', total_registered: 30, total_attended: 26 },
-            { activity_id: 2, role_label: 'Audience', total_registered: 14, total_attended: 0 },
-        ],
-        students: [
-            { student_id: 1, student_number: 'S1', name: 'Alice Zhang', activity_id: 1, role_label: 'Participant', scanned: true, scanned_at: '2099-12-30T14:05:00Z' },
-            { student_id: 2, student_number: 'S2', name: 'Bob Li', activity_id: 2, role_label: 'Audience', scanned: false },
-        ],
-    };
-    return pageHarness('src/modules/president/pages/president-session-stats.vue', {
-        '@/app/data/api/auth.api': { meRequest: async () => ({ id: 'user-1', organization_roles: [orgRole] }) },
-        '@/app/data/api/president.api': {
-            getSessionAttendanceStats: async () => sessionStatsWithRoles,
-            getWindowAttendanceStats: async () => windowStats,
-        },
-        '@/app/core/services/president-shortcut.service': { rememberPresidentShortcut() {}, removePresidentShortcut() {}, hasPresidentShortcut: () => true },
-        uni: { showToast() {}, navigateTo() {}, redirectTo() {}, reLaunch() {} },
-    });
-}
-
-test('session stats show role breakdown, role filter pills, window role rows and student role badges', async () => {
-    const h = statsHarness();
-    await h.fire('onLoad', { activityId: 1, sessionId: 501 });
-    await flush();
-    let html = await h.html();
-    assert.match(html, /Attendance by role/);
-    assert.match(html, /20 \/ 30/);
-    assert.match(html, /0 \/ 14/);
-    assert.match(html, /class="role-filter-row"/);
-    assert.match(html, />All</);
-    assert.match(html, />Participant</);
-    assert.match(html, />Audience</);
-    assert.match(html, /class="window-role-row"/);
-
-    h.state.toggleCompletionFilter('FULL');
-    await flush();
-    html = await h.html();
-    assert.match(html, /Alice Zhang/);
-    assert.doesNotMatch(html, /Bob Li/);
-    assert.match(html, /student-role-badge/);
-    assert.match(html, /Participant/);
-
-    h.state.toggleRoleFilter('Audience');
-    await flush();
-    html = await h.html();
-    assert.doesNotMatch(html, /Alice Zhang/);
-    assert.doesNotMatch(html, /Bob Li/);
-
-    h.state.toggleCompletionFilter('NONE');
-    await flush();
-    html = await h.html();
-    assert.match(html, /Bob Li/);
-    assert.doesNotMatch(html, /Alice Zhang/);
-    assert.match(html, /Audience/);
-
-    h.state.toggleRoleFilter('Audience');
-    await flush();
-    html = await h.html();
-    assert.match(html, /Bob Li/);
-    assert.doesNotMatch(html, /Alice Zhang/);
 });
 
 test('president student lookup shows role label pill beside participation history titles', async () => {

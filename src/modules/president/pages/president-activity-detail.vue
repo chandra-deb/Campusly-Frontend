@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onLoad, onUnload } from '@dcloudio/uni-app';
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import {
   activateAttendanceWindow,
   createActivityRole,
@@ -38,6 +38,7 @@ import {
   roleModeLabel,
   roleSeatsLabel,
 } from '@/app/data/models/activity-roles';
+import { extractActivityErrorMessage } from '@/app/data/models/activity.models';
 import {
   buildCreateActivityRolePayload,
   buildLinkActivityRolePayload,
@@ -46,6 +47,7 @@ import {
   parseRoleActionError,
   validateCreateRoleForm,
   validateHostSessionSelection,
+  validateLinkRoleForm,
 } from '../utils/activity-roles';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { bounceOutOfPresidentArea, handlePresidentApiError, usePresidentOrg } from '../composables/use-president-org';
@@ -116,8 +118,18 @@ const addRoleForm = reactive({
   hasWaitlist: false,
   waitlistMax: '',
   requiresApproval: false,
+  approvalQuestionLabel: '',
   eligibleSessionIds: [] as number[],
+  registrationOpen: '',
+  registrationClose: '',
 });
+const showAddRoleOpenPicker = ref(false);
+const showAddRoleClosePicker = ref(false);
+const addRoleOpenPickerValue = ref(Date.now());
+const addRoleClosePickerValue = ref(Date.now());
+const addRoleMinDate = ref(Date.now());
+const showPublishSheet = ref(false);
+const publishing = ref(false);
 const showLinkRole = ref(false);
 const savingLinkRole = ref(false);
 const linkRoleLoading = ref(false);
@@ -168,6 +180,19 @@ const clusterHasWalkIn = computed(() =>
 const showSessionRoleControls = computed(() =>
   !isChildActivity.value && clusterRoles.value.length > 1,
 );
+const draftChildRoles = computed(() =>
+  clusterRoles.value.filter((role) => role.id !== activity.value?.id && role.status === 'DRAFT'),
+);
+const hostSupportsChildPublishing = computed(() =>
+  activity.value?.status === 'PUBLISHED' || activity.value?.status === 'ACTIVE',
+);
+function canPublishChildRole(role: RelatedRoleSummary): boolean {
+  return canPublish.value &&
+    hostRolesEditable.value &&
+    hostSupportsChildPublishing.value &&
+    role.id !== activity.value?.id &&
+    role.status === 'DRAFT';
+}
 
 function stateFor(session: PresidentActivitySession): SessionState {
   const existing = sessionStates[session.id];
@@ -206,6 +231,13 @@ function formatSession(session: PresidentActivitySession): string {
 
 async function loadSessionData(session: PresidentActivitySession) {
   const state = stateFor(session);
+  if (isChildActivity.value) {
+    state.loading = false;
+    state.statsError = false;
+    state.windows = [];
+    state.stats = null;
+    return;
+  }
   if (!canReadAttendance.value) {
     state.loading = false;
     state.statsError = false;
@@ -281,6 +313,7 @@ async function saveSessionRoles(
   next: { appliesToAll: boolean; selectedActivityIds: number[] },
 ) {
   if (!canEditSessions.value || !activity.value) return;
+  if (sessionPhase(session) === 'past') return;
   const state = roleStateFor(session);
   if (state.saving) return;
   const previous = {
@@ -323,6 +356,7 @@ async function saveSessionRoles(
 
 function toggleSessionAllRoles(session: PresidentActivitySession) {
   if (!canEditSessions.value) return;
+  if (sessionPhase(session) === 'past') return;
   const state = roleStateFor(session);
   if (state.saving) return;
   const roleIds = clusterRoles.value.map((role) => role.id);
@@ -335,6 +369,7 @@ function toggleSessionAllRoles(session: PresidentActivitySession) {
 
 function toggleSessionRole(session: PresidentActivitySession, roleId: number) {
   if (!canEditSessions.value) return;
+  if (sessionPhase(session) === 'past') return;
   const state = roleStateFor(session);
   if (state.saving || state.appliesToAll) return;
   const selected = new Set(state.selectedActivityIds);
@@ -362,10 +397,81 @@ async function refreshRolesFromApi() {
   }
 }
 
+function parseDateMs(value?: string | null): number | null {
+  if (!value) return null;
+  const parsed = new Date(value).getTime();
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function earliestUpcomingSessionStartIso(): string {
+  const now = Date.now();
+  const starts = sessions.value
+    .map((session) => parseDateMs(session.start_time))
+    .filter((value): value is number => value !== null && value > now)
+    .sort((a, b) => a - b);
+  return starts.length ? new Date(starts[0]).toISOString() : '';
+}
+
+function defaultRoleRegistrationWindow(): { open: string; close: string } {
+  const host = activity.value;
+  const now = Date.now();
+  const hostOpen = host?.registration_open ?? null;
+  const hostClose = host?.registration_close ?? null;
+  const openMs = parseDateMs(hostOpen);
+  const closeMs = parseDateMs(hostClose);
+  if (
+    host?.status === 'DRAFT' &&
+    host?.entry_mode !== 'WALK_IN' &&
+    openMs !== null &&
+    closeMs !== null &&
+    openMs < closeMs &&
+    closeMs > now
+  ) {
+    return { open: hostOpen as string, close: hostClose as string };
+  }
+  return {
+    open: new Date(now).toISOString(),
+    close: earliestUpcomingSessionStartIso(),
+  };
+}
+
+function clearAddRoleTeamFields() {
+  addRoleForm.teamSizeMin = '';
+  addRoleForm.teamSizeMax = '';
+  addRoleForm.maxTeams = '';
+  addRoleForm.maxWaitlistedTeams = '';
+}
+
+function clearAddRoleWaitlistFields() {
+  addRoleForm.waitlistMax = '';
+  addRoleForm.maxWaitlistedTeams = '';
+}
+
+function clearAddRoleIndividualFields() {
+  addRoleForm.maxParticipants = '';
+  addRoleForm.waitlistMax = '';
+}
+
+function clearAddRoleApprovalFields() {
+  addRoleForm.requiresApproval = false;
+  addRoleForm.approvalQuestionLabel = '';
+}
+
+function clearAddRoleRegistrationFields() {
+  clearAddRoleTeamFields();
+  clearAddRoleIndividualFields();
+  addRoleForm.hasWaitlist = false;
+  clearAddRoleApprovalFields();
+  addRoleForm.registrationOpen = '';
+  addRoleForm.registrationClose = '';
+}
+
 function openAddRole() {
   if (!canCreateRoles.value) return;
   roleFormError.value = '';
   roleFormErrorCode.value = '';
+  const registrationWindow = defaultRoleRegistrationWindow();
+  addRoleMinDate.value = Date.now();
   Object.assign(addRoleForm, {
     roleLabel: '',
     hostRoleLabel: activity.value?.role_label?.trim() || 'Participant',
@@ -381,7 +487,10 @@ function openAddRole() {
     hasWaitlist: false,
     waitlistMax: '',
     requiresApproval: false,
+    approvalQuestionLabel: '',
     eligibleSessionIds: sessions.value.map((session) => session.id),
+    registrationOpen: registrationWindow.open,
+    registrationClose: registrationWindow.close,
   });
   showAddRole.value = true;
 }
@@ -394,6 +503,7 @@ function setAddRoleEntryMode(mode: ActivityEntryMode) {
   addRoleForm.entryMode = mode;
   if (mode === 'WALK_IN') {
     addRoleForm.registrationMode = 'INDIVIDUAL';
+    clearAddRoleRegistrationFields();
   }
   roleFormError.value = '';
   roleFormErrorCode.value = '';
@@ -402,6 +512,40 @@ function setAddRoleEntryMode(mode: ActivityEntryMode) {
 function setAddRoleRegistrationMode(mode: ActivityRegistrationMode) {
   if (addRoleForm.entryMode === 'WALK_IN') return;
   addRoleForm.registrationMode = mode;
+  if (mode === 'TEAM') {
+    clearAddRoleIndividualFields();
+    clearAddRoleApprovalFields();
+  } else {
+    clearAddRoleTeamFields();
+  }
+  roleFormError.value = '';
+  roleFormErrorCode.value = '';
+}
+
+function openAddRoleDatePicker(target: 'open' | 'close') {
+  const current = target === 'open' ? addRoleForm.registrationOpen : addRoleForm.registrationClose;
+  const value = parseDateMs(current) ?? Date.now();
+  if (target === 'open') {
+    addRoleOpenPickerValue.value = value;
+    showAddRoleOpenPicker.value = true;
+  } else {
+    addRoleClosePickerValue.value = value;
+    showAddRoleClosePicker.value = true;
+  }
+}
+
+function confirmAddRoleDatePicker(target: 'open' | 'close') {
+  const value = target === 'open' ? addRoleOpenPickerValue.value : addRoleClosePickerValue.value;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return;
+  const iso = parsed.toISOString();
+  if (target === 'open') {
+    addRoleForm.registrationOpen = iso;
+    showAddRoleOpenPicker.value = false;
+  } else {
+    addRoleForm.registrationClose = iso;
+    showAddRoleClosePicker.value = false;
+  }
   roleFormError.value = '';
   roleFormErrorCode.value = '';
 }
@@ -411,6 +555,31 @@ function toggleAddRoleSession(sessionId: number) {
   if (index >= 0) addRoleForm.eligibleSessionIds.splice(index, 1);
   else addRoleForm.eligibleSessionIds.push(sessionId);
 }
+
+watch(() => addRoleForm.entryMode, (mode) => {
+  if (mode === 'WALK_IN') {
+    addRoleForm.registrationMode = 'INDIVIDUAL';
+    clearAddRoleRegistrationFields();
+  }
+});
+
+watch(() => addRoleForm.registrationMode, (mode) => {
+  if (addRoleForm.entryMode === 'WALK_IN') return;
+  if (mode === 'TEAM') {
+    clearAddRoleIndividualFields();
+    clearAddRoleApprovalFields();
+  } else {
+    clearAddRoleTeamFields();
+  }
+});
+
+watch(() => addRoleForm.hasWaitlist, (enabled) => {
+  if (!enabled) clearAddRoleWaitlistFields();
+});
+
+watch(() => addRoleForm.requiresApproval, (enabled) => {
+  if (!enabled) addRoleForm.approvalQuestionLabel = '';
+});
 
 async function submitCreateRole() {
   if (savingRole.value || !canCreateRoles.value || !activity.value) return;
@@ -435,11 +604,11 @@ async function submitCreateRole() {
       ...addRoleForm,
       hostHasRoleLabel: false,
       hostRoleLabel: activity.value.role_label?.trim() || addRoleForm.hostRoleLabel,
-      hostRegistrationOpen: activity.value.registration_open ?? null,
-      hostRegistrationClose: activity.value.registration_close ?? null,
     });
     await createActivityRole(activity.value.id, payload);
     showAddRole.value = false;
+    roleActionError.value = '';
+    roleActionErrorCode.value = '';
     uni.showToast({ title: 'Role added', icon: 'success' });
     await refresh();
     await refreshRolesFromApi();
@@ -487,7 +656,12 @@ async function loadLinkCandidates() {
       seenIds.add(item.id);
       return true;
     });
-    linkCandidates.value = filterLinkableActivities(deduped, activity.value?.id ?? id, orgId);
+    linkCandidates.value = filterLinkableActivities(
+      deduped,
+      activity.value?.id ?? id,
+      orgId,
+      activity.value?.status ?? null,
+    );
   } catch (error) {
     const info = parseRoleActionError(error, 'Could not load activities');
     linkCandidatesError.value = info.message;
@@ -527,17 +701,17 @@ async function submitLinkRole() {
   if (savingLinkRole.value || !canLinkRoles.value || !activity.value) return;
   linkFormError.value = '';
   linkFormErrorCode.value = '';
-  if (!selectedLinkChildId.value) {
-    linkFormError.value = 'Select an activity to link.';
-    return;
-  }
   const roleLabel = linkRoleForm.roleLabel.trim();
-  if (!roleLabel) {
-    linkFormError.value = 'Role label is required.';
-    return;
-  }
-  if (roleLabel.length > 60) {
-    linkFormError.value = 'Role label must be 60 characters or fewer.';
+  const hostRoleLabel = activity.value.role_label?.trim() || linkRoleForm.hostRoleLabel;
+  const linkValidation = validateLinkRoleForm({
+    childActivityId: selectedLinkChildId.value,
+    roleLabel,
+    hostRoleLabel,
+    hostHasRoleLabel: false,
+    eligibleSessionIds: linkRoleForm.eligibleSessionIds,
+  });
+  if (linkValidation) {
+    linkFormError.value = linkValidation;
     return;
   }
   const sessionValidation = validateHostSessionSelection(
@@ -551,14 +725,16 @@ async function submitLinkRole() {
   savingLinkRole.value = true;
   try {
     const payload = buildLinkActivityRolePayload({
-      childActivityId: selectedLinkChildId.value,
+      childActivityId: selectedLinkChildId.value as number,
       roleLabel,
-      hostRoleLabel: activity.value.role_label?.trim() || linkRoleForm.hostRoleLabel,
+      hostRoleLabel,
       hostHasRoleLabel: false,
       eligibleSessionIds: linkRoleForm.eligibleSessionIds,
     });
     await linkActivityRole(activity.value.id, payload);
     showLinkRole.value = false;
+    roleActionError.value = '';
+    roleActionErrorCode.value = '';
     uni.showToast({ title: 'Activity linked', icon: 'success' });
     await refresh();
     await refreshRolesFromApi();
@@ -574,7 +750,7 @@ async function submitLinkRole() {
 }
 
 function confirmUnlinkRole(role: RelatedRoleSummary) {
-  if (!canManageRoles.value || isChildActivity.value || !activity.value) return;
+  if (!canManageRoles.value || !hostRolesEditable.value || isChildActivity.value || !activity.value) return;
   if (role.id === activity.value.id || role.status !== 'DRAFT') return;
   uni.showModal({
     title: 'Unlink role?',
@@ -592,6 +768,8 @@ async function performUnlinkRole(role: RelatedRoleSummary) {
   roleActionErrorCode.value = '';
   try {
     await unlinkActivityRole(activity.value.id, role.id);
+    roleActionError.value = '';
+    roleActionErrorCode.value = '';
     uni.showToast({ title: 'Role unlinked', icon: 'success' });
     await refresh();
     await refreshRolesFromApi();
@@ -617,9 +795,11 @@ async function refresh() {
   if (!activity.value) return;
   try {
     activity.value = await getActivityDetailForPresident(id);
+    roleActionError.value = '';
+    roleActionErrorCode.value = '';
     rolesOverride.value = null;
     syncSessionRoleStates();
-    if (canReadAttendance.value) {
+    if (canReadAttendance.value && !isChildActivity.value) {
       await Promise.all(activity.value.sessions.map(loadSessionData));
     }
   } catch (error) {
@@ -800,7 +980,9 @@ async function save() {
     showForm.value = false;
     await refresh();
   } catch (error) {
-    if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Could not save session', icon: 'none' });
+    if (!await handlePresidentApiError(error)) {
+      uni.showToast({ title: extractActivityErrorMessage(error, 'Could not save session'), icon: 'none' });
+    }
   } finally {
     savingSession.value = false;
   }
@@ -815,7 +997,11 @@ function remove(session: PresidentActivitySession) {
   uni.showModal({ title: 'Delete session?', content: 'This cannot be undone.', success: async (result) => {
     if (!result.confirm) return;
     try { await deleteSession(id, session.id); await refresh(); }
-    catch (error) { if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Could not delete session', icon: 'none' }); }
+    catch (error) {
+      if (!await handlePresidentApiError(error)) {
+        uni.showToast({ title: extractActivityErrorMessage(error, 'Could not delete session'), icon: 'none' });
+      }
+    }
   } });
 }
 
@@ -847,14 +1033,60 @@ function openAttendanceRoster() {
   go(APP_ROUTES.PRESIDENT_ROSTER, `activityId=${activityId}`);
 }
 
-async function publish() {
+function publish() {
   if (!canPublish.value) return;
   if (!activity.value || !activity.value.sessions.length) {
     uni.showToast({ title: 'Add at least one session before publishing', icon: 'none' });
     return;
   }
-  try { await publishActivity(id); await refresh(); }
-  catch (error) { if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Could not publish', icon: 'none' }); }
+  if (draftChildRoles.value.length) {
+    showPublishSheet.value = true;
+    return;
+  }
+  void performPublish(false);
+}
+
+async function performPublish(publishChildren: boolean) {
+  if (!canPublish.value || !activity.value || publishing.value) return;
+  publishing.value = true;
+  try {
+    await publishActivity(activity.value.id, { publishChildren });
+    showPublishSheet.value = false;
+    uni.showToast({
+      title: publishChildren ? 'Host and draft roles published' : 'Activity published',
+      icon: 'success',
+    });
+    await refresh();
+    await refreshRolesFromApi();
+  } catch (error) {
+    if (!await handlePresidentApiError(error)) {
+      const info = parseRoleActionError(error, 'Could not publish');
+      uni.showToast({ title: info.message, icon: 'none' });
+    }
+  } finally {
+    publishing.value = false;
+  }
+}
+
+async function publishChildRole(role: RelatedRoleSummary) {
+  if (!canPublish.value || publishing.value || !activity.value) return;
+  if (!canPublishChildRole(role)) return;
+  publishing.value = true;
+  try {
+    await publishActivity(role.id);
+    uni.showToast({ title: `${role.role_label} published`, icon: 'success' });
+    await refresh();
+    await refreshRolesFromApi();
+  } catch (error) {
+    if (!await handlePresidentApiError(error)) {
+      const info = parseRoleActionError(error, 'Could not publish role');
+      roleActionError.value = info.message;
+      roleActionErrorCode.value = info.code;
+      uni.showToast({ title: info.message, icon: 'none' });
+    }
+  } finally {
+    publishing.value = false;
+  }
 }
 
 function windowPhase(windowItem: AttendanceWindow): 'live' | 'scheduled' | 'stopped' | 'closed' {
@@ -881,7 +1113,9 @@ function runWindowAction(session: PresidentActivitySession, action: () => Promis
   const state = stateFor(session);
   state.busy = true;
   void action().then(() => loadSessionData(session)).catch(async (error) => {
-    if (!await handlePresidentApiError(error)) uni.showToast({ title: 'Attendance action failed', icon: 'none' });
+    if (!await handlePresidentApiError(error)) {
+      uni.showToast({ title: extractActivityErrorMessage(error, 'Attendance action failed'), icon: 'none' });
+    }
   }).finally(() => { state.busy = false; });
 }
 
@@ -915,7 +1149,7 @@ function showQr(session: PresidentActivitySession) {
 }
 
 function toggleDetails(session: PresidentActivitySession) {
-  if (!canReadAttendance.value) return;
+  if (!canReadAttendance.value || isChildActivity.value) return;
   const state = stateFor(session);
   state.expanded = !state.expanded;
   if (state.expanded && !state.windows.length && !state.stats) void loadSessionData(session);
@@ -928,7 +1162,9 @@ onLoad(async (query) => {
     if (!await load()) return bounceOutOfPresidentArea();
     activity.value = await getActivityDetailForPresident(id);
     syncSessionRoleStates();
-    await Promise.all(activity.value.sessions.map(loadSessionData));
+    if (canReadAttendance.value && !isChildActivity.value) {
+      await Promise.all(activity.value.sessions.map(loadSessionData));
+    }
   } catch (error) { await handlePresidentApiError(error); }
   finally { isInitialLoading.value = false; }
 });
@@ -999,7 +1235,7 @@ onUnload(() => {
           <text v-if="isChildActivity && activity?.role_label" class="child-role-badge">{{ activity.role_label }}</text>
           <text v-if="activity?.entry_mode === 'WALK_IN'" class="walk-in-badge">Walk-in</text>
         </view>
-        <up-button v-if="activity?.status === 'DRAFT' && canPublish" type="primary" size="small" @click="publish">Publish</up-button>
+        <up-button v-if="activity?.status === 'DRAFT' && canPublish" type="primary" size="small" :disabled="publishing" :loading="publishing" @click="publish">Publish</up-button>
       </view>
 
       <view class="links">
@@ -1051,17 +1287,25 @@ onUnload(() => {
             </view>
             <view class="role-row-actions">
               <up-button v-if="role.id !== activity.id" size="mini" :plain="true" @click="go(APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL, `activityId=${role.id}`)">Open</up-button>
-              <up-button v-if="canManageRoles && role.id !== activity.id && role.status === 'DRAFT'" size="mini" type="error" :plain="true" @click="confirmUnlinkRole(role)">Unlink</up-button>
+              <up-button v-if="canPublishChildRole(role)" size="mini" type="primary" :disabled="publishing" @click="publishChildRole(role)">Publish</up-button>
+              <up-button v-if="canManageRoles && hostRolesEditable && role.id !== activity.id && role.status === 'DRAFT'" size="mini" type="error" :plain="true" @click="confirmUnlinkRole(role)">Unlink</up-button>
             </view>
           </view>
         </view>
         <view v-if="roleActionError" class="role-form-error-box">
-          <text v-if="roleActionErrorCode" class="role-form-error-code">{{ roleActionErrorCode }}</text>
           <text class="role-form-error">{{ roleActionError }}</text>
+          <text v-if="roleActionErrorCode" class="role-form-error-code">{{ roleActionErrorCode }}</text>
         </view>
       </view>
 
-      <view class="section-head"><view><text class="section">Sessions</text><text class="section-hint">Attendance and stats stay with each session</text></view><up-button v-if="!isChildActivity && canEditSessions" size="small" type="primary" @click="edit()">+ Add</up-button></view>
+      <view class="section-head">
+        <view>
+          <text class="section">Sessions</text>
+          <text class="section-hint">{{ isChildActivity ? 'Read-only eligible sessions · attendance stays on the Host' : 'Attendance and stats stay with each session' }}</text>
+        </view>
+        <up-button v-if="isChildActivity" size="small" type="primary" @click="openHostActivity">Manage sessions &amp; attendance on Host</up-button>
+        <up-button v-else-if="canEditSessions" size="small" type="primary" @click="edit()">+ Add</up-button>
+      </view>
       <up-empty v-if="activity && !sessions.length" mode="list" text="No sessions yet" />
 
       <view v-for="session in sessions" :key="session.id" class="session-card" :class="`session-${sessionPhase(session)}`">
@@ -1074,11 +1318,11 @@ onUnload(() => {
           <view class="edit-actions">
             <up-button v-if="!isChildActivity && sessionPhase(session) === 'upcoming' && canEditSessions" size="mini" :plain="true" @click="edit(session)">Edit</up-button>
             <up-button v-if="!isChildActivity && sessionPhase(session) !== 'past' && canEditSessions" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
-            <PresidentVolunteerManager v-if="canManageVolunteers" :session-id="session.id" :org-id="org?.orgId" trigger="button" />
+            <PresidentVolunteerManager v-if="!isChildActivity && canManageVolunteers" :session-id="session.id" :org-id="org?.orgId" trigger="button" />
           </view>
         </view>
 
-        <view v-if="showSessionRoleControls" class="session-role-panel">
+        <view v-if="showSessionRoleControls && sessionPhase(session) !== 'past'" class="session-role-panel">
           <text class="session-role-title">Session roles</text>
           <view class="role-check-list">
             <view
@@ -1107,7 +1351,10 @@ onUnload(() => {
           <text v-if="roleStateFor(session).error" class="role-form-error">{{ roleStateFor(session).error }}</text>
         </view>
 
-        <view v-if="sessionPhase(session) === 'past'" class="past-summary">
+        <view v-if="isChildActivity" class="child-session-summary">
+          <text class="window-hint">Read-only eligible session · attendance and check-in are managed on the Host.</text>
+        </view>
+        <view v-else-if="sessionPhase(session) === 'past'" class="past-summary">
           <template v-if="canAttendanceStats">
             <view v-if="stateFor(session).loading" class="inline-loading">Loading attendance summary…</view>
             <view v-else-if="stateFor(session).statsError" class="inline-loading">Could not load attendance summary.</view>
@@ -1293,6 +1540,25 @@ onUnload(() => {
             </view>
           </view>
 
+          <view v-if="addRoleForm.entryMode === 'REGISTERED'" class="field-group">
+            <text class="field-caption">Registration window</text>
+            <view class="picker-field" @click="openAddRoleDatePicker('open')">
+              <view class="picker-copy">
+                <text class="picker-label">Registration Opens</text>
+                <text class="picker-value" :class="{ placeholder: !addRoleForm.registrationOpen }">{{ formatRegistrationDateTime(addRoleForm.registrationOpen) }}</text>
+              </view>
+              <up-icon name="calendar" color="#667085" />
+            </view>
+            <view class="picker-field" @click="openAddRoleDatePicker('close')">
+              <view class="picker-copy">
+                <text class="picker-label">Registration Closes</text>
+                <text class="picker-value" :class="{ placeholder: !addRoleForm.registrationClose }">{{ formatRegistrationDateTime(addRoleForm.registrationClose) }}</text>
+              </view>
+              <up-icon name="calendar" color="#667085" />
+            </view>
+            <text class="role-form-hint">Set a valid registration window for this role before students can apply.</text>
+          </view>
+
           <template v-if="addRoleForm.entryMode === 'REGISTERED' && addRoleForm.registrationMode === 'INDIVIDUAL'">
             <view class="field-group">
               <text class="field-caption">Maximum participants (optional)</text>
@@ -1342,10 +1608,17 @@ onUnload(() => {
             </view>
             <up-switch v-model="addRoleForm.requiresApproval" activeColor="#E63946" />
           </view>
-          <view v-else-if="addRoleForm.entryMode === 'REGISTERED'" class="field-group">
+          <view v-if="addRoleForm.requiresApproval && addRoleForm.entryMode === 'REGISTERED' && addRoleForm.registrationMode === 'INDIVIDUAL'" class="role-approval-note">
+            <text class="role-form-hint">Approval requires at least one application question. Students will answer it before you review their application.</text>
+            <view class="field-group">
+              <text class="field-caption">Application question</text>
+              <up-input v-model="addRoleForm.approvalQuestionLabel" placeholder="e.g. Why do you want to join this role?" border="surround" />
+            </view>
+          </view>
+          <view v-if="addRoleForm.entryMode === 'REGISTERED' && addRoleForm.registrationMode === 'TEAM'" class="field-group">
             <text class="role-form-hint">Team roles use team capacity settings; approval and questionnaires are not available.</text>
           </view>
-          <view v-else class="registration-card">
+          <view v-if="addRoleForm.entryMode === 'WALK_IN'" class="registration-card">
             <text class="registration-title">Walk-in check-in</text>
             <text class="registration-note">Students check in on the Host attendance window. No registration window or capacity is needed.</text>
           </view>
@@ -1374,13 +1647,47 @@ onUnload(() => {
           </view>
 
           <view v-if="roleFormError" class="role-form-error-box">
-            <text v-if="roleFormErrorCode" class="role-form-error-code">{{ roleFormErrorCode }}</text>
             <text class="role-form-error">{{ roleFormError }}</text>
+            <text v-if="roleFormErrorCode" class="role-form-error-code">{{ roleFormErrorCode }}</text>
           </view>
 
           <view class="form-actions">
             <up-button :plain="true" :disabled="savingRole" @click="showAddRole = false">Cancel</up-button>
             <up-button type="primary" :disabled="savingRole" :loading="savingRole" @click="submitCreateRole">Create Role</up-button>
+          </view>
+        </view>
+      </up-popup>
+
+      <up-datetime-picker
+        v-model:show="showAddRoleOpenPicker"
+        v-model="addRoleOpenPickerValue"
+        mode="datetime"
+        title="Registration opens"
+        :min-date="addRoleMinDate"
+        @confirm="confirmAddRoleDatePicker('open')"
+      />
+      <up-datetime-picker
+        v-model:show="showAddRoleClosePicker"
+        v-model="addRoleClosePickerValue"
+        mode="datetime"
+        title="Registration closes"
+        :min-date="addRoleMinDate"
+        @confirm="confirmAddRoleDatePicker('close')"
+      />
+
+      <up-popup v-model:show="showPublishSheet" mode="bottom" round="16">
+        <view class="sheet publish-sheet">
+          <view class="sheet-head">
+            <view>
+              <text class="section">Publish activity</text>
+              <text class="section-hint">This Host has {{ draftChildRoles.length }} draft {{ draftChildRoles.length === 1 ? 'role' : 'roles' }}. Choose what to publish now.</text>
+            </view>
+            <up-icon name="close" color="#909193" size="20" @click="showPublishSheet = false" />
+          </view>
+          <view class="publish-sheet-actions">
+            <up-button type="primary" :disabled="publishing" :loading="publishing" @click="performPublish(true)">Publish Host + all draft roles</up-button>
+            <up-button :plain="true" :disabled="publishing" @click="performPublish(false)">Publish Host only</up-button>
+            <up-button :plain="true" :disabled="publishing" @click="showPublishSheet = false">Cancel</up-button>
           </view>
         </view>
       </up-popup>
@@ -1448,8 +1755,8 @@ onUnload(() => {
           </view>
 
           <view v-if="linkFormError" class="role-form-error-box">
-            <text v-if="linkFormErrorCode" class="role-form-error-code">{{ linkFormErrorCode }}</text>
             <text class="role-form-error">{{ linkFormError }}</text>
+            <text v-if="linkFormErrorCode" class="role-form-error-code">{{ linkFormErrorCode }}</text>
           </view>
 
           <view class="form-actions">
@@ -1560,7 +1867,7 @@ onUnload(() => {
 .sheet {
   max-height: 88vh;
   overflow-y: auto;
-  padding-bottom: calc(24rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(24rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
 }
 
 .sheet-head {
@@ -1805,6 +2112,20 @@ onUnload(() => {
   flex-shrink: 0;
 }
 
+.role-row-actions :deep(.u-button),
+.roles-head-actions :deep(.u-button) {
+  min-height: 64rpx;
+  margin: 0;
+}
+
+.section-head {
+  flex-wrap: wrap;
+}
+
+.section-head :deep(.u-button) {
+  max-width: 100%;
+}
+
 .session-role-panel {
   border-top: 1rpx solid #edf0f3;
   padding-top: 14rpx;
@@ -1833,7 +2154,7 @@ onUnload(() => {
   border: 1rpx solid #e5e7eb;
   border-radius: 14rpx;
   background: #fff;
-  min-height: 56rpx;
+  min-height: 72rpx;
   box-sizing: border-box;
 }
 
@@ -1887,7 +2208,7 @@ onUnload(() => {
 .role-form-sheet {
   max-height: 90vh;
   overflow-y: auto;
-  padding-bottom: calc(24rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(24rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
   display: flex;
   flex-direction: column;
   gap: 16rpx;
@@ -1937,10 +2258,10 @@ onUnload(() => {
 }
 
 .role-form-error-code {
-  font-size: 19rpx;
-  font-weight: 800;
-  letter-spacing: 0.5rpx;
-  color: #b42318;
+  font-size: 18rpx;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: #8a4b45;
   overflow-wrap: anywhere;
 }
 
@@ -2031,5 +2352,36 @@ onUnload(() => {
 .link-candidate-meta {
   font-size: 20rpx;
   color: $text-secondary;
+}
+
+.picker-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+}
+
+.child-session-summary {
+  border-top: 1rpx solid #edf0f3;
+  padding-top: 12rpx;
+}
+
+.role-approval-note {
+  padding: 14rpx 18rpx;
+  border-radius: 14rpx;
+  background: #fff8e8;
+  border: 1rpx solid #f2d49b;
+}
+
+.publish-sheet-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.publish-sheet-actions :deep(.u-button) {
+  width: 100%;
+  margin: 0;
 }
 </style>
