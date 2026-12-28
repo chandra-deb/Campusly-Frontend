@@ -54,15 +54,15 @@ function openScheduled() {
   <view :class="['pa-row', { 'pa-row--compact': isCompact }]">
     <ChatAvatar name="Campusly Assistant" :size="30" agent />
     <view class="pa-main">
-      <view class="pa-head">
-        <view class="pa-name-row">
-          <text class="pa-name">Campusly Assistant</text>
-          <text class="pa-ai">AI</text>
-        </view>
-        <text class="pa-time">{{ formatShortDate(message.createdAt) }} · {{ formatTime(message.createdAt) }}</text>
-      </view>
-
       <view :class="['pa-bubble', { 'pa-bubble--compact': isCompact }]">
+        <view class="pa-head">
+          <view class="pa-name-row">
+            <text class="pa-name">Campusly Assistant</text>
+            <text class="pa-ai">AI</text>
+          </view>
+          <text class="pa-time">{{ formatShortDate(message.createdAt) }} · {{ formatTime(message.createdAt) }}</text>
+        </view>
+
         <text v-if="pointer?.headline" class="pa-reply-headline">{{ pointer.headline }}</text>
         <view class="pa-reply-body">
           <MarkdownBody :content="pointer?.body || message.text" />
@@ -126,7 +126,7 @@ function openScheduled() {
 .pa-row {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
   padding: 0 16px;
   margin-bottom: 12px;
   box-sizing: border-box;
@@ -140,14 +140,28 @@ function openScheduled() {
 .pa-main {
   flex: 1;
   min-width: 0;
-  max-width: 88%;
+}
+
+.pa-bubble {
+  padding: 10px 12px;
+  border-radius: $chat-radius-card;
+  background: $chat-surface;
+  border: 1px solid $chat-ai-card-border;
+  box-shadow: 0 2px 8px rgba(230, 57, 70, 0.04);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.pa-bubble--compact {
+  padding: 9px 11px;
 }
 
 .pa-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  margin: 0 0 4px 2px;
+  margin: 0 0 4px;
 }
 
 .pa-name-row {
@@ -158,14 +172,17 @@ function openScheduled() {
 }
 
 .pa-name {
-  font-size: $chat-text-label;
-  line-height: $chat-text-label-line;
-  font-weight: 600;
-  color: $chat-ink-secondary;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  color: $chat-ink;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pa-ai {
+  flex-shrink: 0;
   padding: 1px 6px;
   border-radius: $chat-radius-sm;
   background: $chat-neu-bg;
@@ -173,32 +190,18 @@ function openScheduled() {
   color: $chat-neu-fg;
   font-size: $chat-text-meta;
   line-height: $chat-text-meta-line;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.02em;
 }
 
 .pa-time {
+  flex-shrink: 0;
   margin-left: auto;
   font-size: $chat-text-meta;
   line-height: $chat-text-meta-line;
   font-weight: 500;
   color: $chat-muted;
   white-space: nowrap;
-}
-
-.pa-bubble {
-  padding: 12px 14px;
-  border-radius: $chat-radius-lg;
-  border-bottom-left-radius: 4px;
-  background: $chat-surface;
-  border: 1px solid $chat-border;
-  box-shadow: $chat-elev-flat;
-  box-sizing: border-box;
-  overflow: hidden;
-}
-
-.pa-bubble--compact {
-  padding: 10px 12px;
 }
 
 .pa-reply-headline {
@@ -234,7 +237,7 @@ function openScheduled() {
   gap: 4px;
   min-height: 44px;
   padding: 0 12px;
-  border-radius: $chat-radius-md;
+  border-radius: $chat-radius-control;
   border: 1px solid $chat-border;
   background: $chat-surface;
   font-size: $chat-text-label;

@@ -6,19 +6,21 @@ import ChatAvatar from '../chat-avatar.vue';
   <view id="assistant-typing" class="typing-row">
     <ChatAvatar name="Campusly Assistant" :size="30" agent />
     <view class="typing-main">
-      <view class="typing-head">
-        <view class="typing-name-row">
-          <text class="typing-name">Campusly Assistant</text>
-          <text class="typing-ai">AI</text>
-        </view>
-      </view>
       <view class="typing-bubble">
-        <view class="typing-dots">
-          <view class="typing-dot typing-dot--1" />
-          <view class="typing-dot typing-dot--2" />
-          <view class="typing-dot typing-dot--3" />
+        <view class="typing-head">
+          <view class="typing-name-row">
+            <text class="typing-name">Campusly Assistant</text>
+            <text class="typing-ai">AI</text>
+          </view>
         </view>
-        <text class="typing-label">Working on it…</text>
+        <view class="typing-status">
+          <view class="typing-dots">
+            <view class="typing-dot typing-dot--1" />
+            <view class="typing-dot typing-dot--2" />
+            <view class="typing-dot typing-dot--3" />
+          </view>
+          <text class="typing-label">Working on it…</text>
+        </view>
       </view>
     </view>
   </view>
@@ -30,9 +32,9 @@ import ChatAvatar from '../chat-avatar.vue';
 .typing-row {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
   padding: 0 16px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   box-sizing: border-box;
 }
 
@@ -41,14 +43,26 @@ import ChatAvatar from '../chat-avatar.vue';
   flex-direction: column;
   flex: 1;
   min-width: 0;
-  max-width: 88%;
+}
+
+.typing-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: $chat-radius-card;
+  border: 1px solid $chat-ai-card-border;
+  background: $chat-surface;
+  box-shadow: 0 2px 8px rgba(230, 57, 70, 0.04);
+  animation: typing-shimmer 2.4s ease-in-out infinite;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
 .typing-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 0 4px 2px;
 }
 
 .typing-name-row {
@@ -58,10 +72,10 @@ import ChatAvatar from '../chat-avatar.vue';
 }
 
 .typing-name {
-  font-size: $chat-text-label;
-  line-height: $chat-text-label-line;
-  font-weight: 600;
-  color: $chat-ink-secondary;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .typing-ai {
@@ -72,24 +86,14 @@ import ChatAvatar from '../chat-avatar.vue';
   color: $chat-neu-fg;
   font-size: $chat-text-meta;
   line-height: $chat-text-meta-line;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.02em;
 }
 
-.typing-bubble {
+.typing-status {
   display: inline-flex;
   align-items: center;
-  align-self: flex-start;
   gap: 10px;
-  padding: 12px 14px;
-  border-radius: $chat-radius-lg;
-  border-bottom-left-radius: 4px;
-  border: 1px solid $chat-border;
-  background: $chat-surface;
-  box-shadow: $chat-elev-flat;
-  animation: typing-shimmer 2.4s ease-in-out infinite;
-  box-sizing: border-box;
-  overflow: hidden;
 }
 
 .typing-dots {
@@ -142,7 +146,7 @@ import ChatAvatar from '../chat-avatar.vue';
   0%,
   100% {
     background-color: $chat-surface;
-    border-color: $chat-border;
+    border-color: $chat-ai-card-border;
   }
   50% {
     background-color: $chat-blush-subtle;

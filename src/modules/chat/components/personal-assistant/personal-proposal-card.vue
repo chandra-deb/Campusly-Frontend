@@ -2190,14 +2190,6 @@ function sendSuggestion(message: string) {
   <view class="pa-row">
     <ChatAvatar name="Campusly Assistant" :size="30" agent />
     <view class="pa-main">
-      <view class="pa-head">
-        <view class="pa-name-row">
-          <text class="pa-name">Campusly Assistant</text>
-          <text class="pa-ai">AI</text>
-        </view>
-        <text class="pa-time">{{ formatShortDate(message.createdAt) }} · {{ formatTime(message.createdAt) }}</text>
-      </view>
-
       <view
         :class="[
           'pa-card',
@@ -2205,6 +2197,13 @@ function sendSuggestion(message: string) {
           { 'pa-card--dim': effectiveStatus === 'superseded', 'pa-card--far': effectiveStatus === 'cancelled' || effectiveStatus === 'expired' },
         ]"
       >
+        <view class="pa-head">
+          <view class="pa-name-row">
+            <text class="pa-name">Campusly Assistant</text>
+            <text class="pa-ai">AI</text>
+          </view>
+          <text class="pa-time">{{ formatShortDate(message.createdAt) }} · {{ formatTime(message.createdAt) }}</text>
+        </view>
         <view class="pa-top">
           <view class="pa-kicker-row">
             <view class="pa-kicker-dot" />
@@ -2827,7 +2826,7 @@ function sendSuggestion(message: string) {
 .pa-row {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
   padding: 0 16px;
   margin-bottom: 12px;
   box-sizing: border-box;
@@ -2836,14 +2835,14 @@ function sendSuggestion(message: string) {
 .pa-main {
   flex: 1;
   min-width: 0;
-  max-width: 88%;
 }
 
 .pa-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  margin: 0 0 4px 2px;
+  margin: 0 0 6px;
 }
 
 .pa-name-row {
@@ -2854,14 +2853,17 @@ function sendSuggestion(message: string) {
 }
 
 .pa-name {
-  font-size: $chat-text-label;
-  line-height: $chat-text-label-line;
-  font-weight: 600;
-  color: $chat-ink-secondary;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  color: $chat-ink;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pa-ai {
+  flex-shrink: 0;
   padding: 1px 6px;
   border-radius: $chat-radius-sm;
   background: $chat-neu-bg;
@@ -2869,11 +2871,12 @@ function sendSuggestion(message: string) {
   color: $chat-neu-fg;
   font-size: $chat-text-meta;
   line-height: $chat-text-meta-line;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.02em;
 }
 
 .pa-time {
+  flex-shrink: 0;
   margin-left: auto;
   font-size: $chat-text-meta;
   line-height: $chat-text-meta-line;
@@ -2883,12 +2886,11 @@ function sendSuggestion(message: string) {
 }
 
 .pa-card {
-  padding: 14px 16px;
-  border-radius: $chat-radius-lg;
-  border-bottom-left-radius: 4px;
+  padding: 12px 14px;
+  border-radius: $chat-radius-card;
   background: $chat-surface;
-  border: 1px solid $chat-border;
-  box-shadow: $chat-elev-flat;
+  border: 1px solid $chat-ai-card-border;
+  box-shadow: 0 2px 8px rgba(230, 57, 70, 0.04);
   box-sizing: border-box;
   overflow: hidden;
 }
@@ -3073,7 +3075,6 @@ function sendSuggestion(message: string) {
   border-radius: $chat-radius-md;
   background: $chat-err-bg;
   border: 1px solid $chat-err-border;
-  border-left: 3px solid $chat-err-fg;
   box-sizing: border-box;
 }
 
@@ -3158,7 +3159,8 @@ function sendSuggestion(message: string) {
 .pa-field-row--override,
 .pa-session-row.pa-field-row--override {
   background: $chat-warn-bg;
-  box-shadow: inset 3px 0 0 $chat-warn-fg;
+  border: 1px solid $chat-warn-border;
+  box-shadow: none;
 }
 
 .pa-field-label {
@@ -3483,14 +3485,12 @@ function sendSuggestion(message: string) {
   border-radius: $chat-radius-md;
   background: $chat-soft;
   border: 1px solid $chat-divider;
-  box-shadow: inset 3px 0 0 $chat-border;
   box-sizing: border-box;
 }
 
 .pa-state-note--danger {
-  background: $chat-surface;
+  background: $chat-err-bg;
   border-color: $chat-err-border;
-  box-shadow: inset 3px 0 0 $chat-err-fg;
 }
 
 .pa-state-text {
@@ -3716,8 +3716,11 @@ function sendSuggestion(message: string) {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding-left: 10px;
-  border-left: 3px solid $chat-blush-border;
+  padding: 8px 10px;
+  border: 1px solid $chat-blush-border;
+  border-radius: $chat-radius-sm;
+  background: rgba(255, 255, 255, 0.62);
+  box-sizing: border-box;
 }
 
 .pa-request-reason-label {
@@ -3860,9 +3863,9 @@ function sendSuggestion(message: string) {
   flex-direction: column;
   gap: 2px;
   padding: 8px 10px;
-  border-left: 3px solid $chat-blush-border;
-  border-radius: $chat-radius-sm;
-  background: $chat-soft;
+  border: 1px solid $chat-quote-border;
+  border-radius: $chat-radius-control;
+  background: $chat-quote-bg;
   box-sizing: border-box;
 }
 
@@ -3955,13 +3958,11 @@ function sendSuggestion(message: string) {
 .pa-power-block--added {
   background: $chat-surface;
   border-color: $chat-ok-border;
-  box-shadow: inset 3px 0 0 $chat-ok-fg;
 }
 
 .pa-power-block--removed {
   background: $chat-surface;
   border-color: $chat-err-border;
-  box-shadow: inset 3px 0 0 $chat-err-fg;
 }
 
 .pa-power-caption {
@@ -4127,8 +4128,7 @@ function sendSuggestion(message: string) {
   padding: 6px 10px;
   border-radius: $chat-radius-md;
   background: $chat-surface;
-  border: 1px solid $chat-border;
-  border-left: 3px solid $chat-ok-fg;
+  border: 1px solid $chat-ok-border;
   box-sizing: border-box;
   @include chat-focus-ring;
 }
@@ -4173,9 +4173,8 @@ function sendSuggestion(message: string) {
 .pa-failed-item {
   padding: 6px 10px;
   border-radius: $chat-radius-md;
-  background: $chat-surface;
+  background: $chat-err-bg;
   border: 1px solid $chat-err-border;
-  border-left: 3px solid $chat-err-fg;
   box-sizing: border-box;
 }
 
