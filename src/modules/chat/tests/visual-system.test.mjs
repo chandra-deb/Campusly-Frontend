@@ -33,17 +33,64 @@ test('chat tokens expose the locked Warm Blush palette, type, geometry, controls
         '#E63946', '#FF8C42', '#C82333', '#FFF0EB', '#F6D4C8', '#FFF2ED',
         'linear-gradient(135deg, #E63946 0%, #FF8C42 100%)',
         'linear-gradient(135deg, #E63946 0%, #F05B3D 58%, #FF8C42 100%)',
+        'linear-gradient(90deg, #E63946 0%, #FF8C42 100%)',
+        'linear-gradient(130deg, #FFF3EE 0%, #FFFAF5 100%)',
+        'linear-gradient(180deg, #FFF6F1 0%, #FFFBF8 100%)',
+        '#F3D9CE', '#F4E0D6', '#EAE5DE', '#F1DDD4', '#FAF5F1', '#FAF6F2', '#EDE6DE',
+        '#FFF1EA', '#A83A1A', '#FFF9F0', '#F4DFC1', '#FFEAE2', '#B82925',
+        '#F6F4F0', '#E8E3DC', '#EFE4DD', '#B92B27', '#FFE8E1', '#C1121F',
         '#0F6E47', '#ECFDF3', '#C7EEDB', '#9A4D08', '#FEF7E6', '#F5DFA8',
         '#B42318', '#FEF2F2', '#F7CECC',
-        '#FDECE8', '#B53029', '#FDEFD9', '#9E4A16', '#E6F5EF', '#1E6B52',
-        '#E8F1F8', '#2B5B84', '#EFECE8',
+        '#FFE8E1', '#B3402B', '#E3F2FD', '#1565C0', '#FFF3D6', '#8A5A00',
+        '#E6F5EF', '#1E6B52', '#EFECE8',
         '24px', '30px', '18px', '16px', '15px', '13px', '12px',
-        '8px', '12px', '16px', '999px',
+        '8px', '10px', '12px', '14px', '16px', '999px',
         '0 4px 16px rgba(28, 25, 23, 0.06)', '0 6px 16px rgba(230, 57, 70, 0.22)',
         '@mixin chat-theme', '@mixin chat-token-vars',
     ]) {
         assert.ok(tokens.includes(value), `missing locked token value: ${value}`);
     }
+});
+
+test('chat cards use Campusly card grammar: no left accent bars, no tails, no top rules, and warm Answer pill', () => {
+    for (const file of listVueFiles(CHAT_ROOT)) {
+        const source = readFileSync(file, 'utf8');
+        const rel = file.slice(CHAT_ROOT.length + 1);
+        const style = styleOf(source);
+        assert.doesNotMatch(style, /border-left\s*:/, `${rel} still has a vertical side bar`);
+        assert.doesNotMatch(style, /border-bottom-(?:left|right)-radius:\s*4px/, `${rel} still has a bubble tail`);
+        assert.doesNotMatch(style, /box-shadow:\s*inset\s+3px\s+0\s+0/, `${rel} still has an inset side bar`);
+        assert.doesNotMatch(style, /border-top:\s*(?:2px|3px|4px)/, `${rel} has a horizontal card top rule`);
+    }
+
+    const assistant = readFileSync(resolve(CHAT_ROOT, 'components/assistant-reply.vue'), 'utf8');
+    assert.match(assistant, /\$chat-answer-bg/);
+    assert.match(assistant, /\$chat-answer-fg/);
+    assert.match(assistant, /\$chat-gradient-signature/);
+    assert.match(assistant, /\$chat-ai-card-border/);
+    assert.doesNotMatch(assistant, /@include chat-pill-success/);
+    assert.doesNotMatch(assistant, /\.assistant-card::before/);
+
+    const composer = readFileSync(resolve(CHAT_ROOT, 'components/composer.vue'), 'utf8');
+    assert.match(composer, /\$chat-composer-bg/);
+    assert.match(composer, /\$chat-composer-border/);
+    assert.match(composer, /\$chat-gradient-signature/);
+    assert.match(composer, /class="composer-ai-chip"/);
+    assert.match(composer, /border-radius:\s*\$chat-radius-card/);
+
+    const inbox = readFileSync(resolve(CHAT_ROOT, 'pages/inbox.vue'), 'utf8');
+    assert.match(inbox, /\$chat-header-apricot/);
+    assert.match(inbox, /\$chat-gradient-horizontal/);
+    assert.match(inbox, /\.filter-chip--active[\s\S]*?background:\s*\$chat-gradient-signature/);
+    assert.match(inbox, /class="room-card"/);
+    assert.match(inbox, /class="room-cards"/);
+    assert.match(inbox, /\$chat-peach-wash/);
+
+    const room = readFileSync(resolve(CHAT_ROOT, 'pages/room.vue'), 'utf8');
+    assert.match(room, /\$chat-header-apricot/);
+    assert.match(room, /class="event-pill-bar"/);
+    assert.match(room, /\$chat-queue-btn-bg/);
+    assert.match(room, /:continued="item\.continued"/);
 });
 
 test('Plus Jakarta Sans is self-hosted as a local variable WOFF2 with font-display swap', () => {
@@ -84,16 +131,21 @@ test('all chat/assistant UI files use chat-tokens, fixed px text >=12px, and loc
     }
 });
 
-test('chat avatars use five deterministic tonal pastels and the assistant SVG sparkle', async () => {
+test('chat avatars use five deterministic youthful tonal washes and the assistant SVG sparkle', async () => {
     const chatText = harness().load('modules/chat/utils/chat-text.ts');
     assert.equal(chatText.AVATAR_TONES.length, 5);
-    assert.deepEqual(chatText.AVATAR_TONES[0], { background: '#FDECE8', foreground: '#B53029' });
+    assert.deepEqual(chatText.AVATAR_TONES[0], { background: '#FFE8E1', foreground: '#B3402B' });
+    assert.deepEqual(chatText.AVATAR_TONES[1], { background: '#E3F2FD', foreground: '#1565C0' });
+    assert.deepEqual(chatText.AVATAR_TONES[2], { background: '#FFF3D6', foreground: '#8A5A00' });
+    assert.deepEqual(chatText.AVATAR_TONES[3], { background: '#E6F5EF', foreground: '#1E6B52' });
     assert.deepEqual(chatText.AVATAR_TONES[4], { background: '#EFECE8', foreground: '#57534E' });
     assert.deepEqual(chatText.avatarTone('group-42'), chatText.avatarTone('group-42'));
     const avatar = readFileSync(resolve(CHAT_ROOT, 'components/chat-avatar.vue'), 'utf8');
     assert.match(avatar, /<linearGradient/);
     assert.match(avatar, /#E63946/);
     assert.match(avatar, /#FF8C42/);
+    assert.match(avatar, /gradient\?: boolean/);
+    assert.match(avatar, /\$chat-gradient-signature/);
     assert.doesNotMatch(avatar, /chat-avatar__badge|#34d399|#5b4bd6/);
 });
 
