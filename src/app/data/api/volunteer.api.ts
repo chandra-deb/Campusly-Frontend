@@ -68,7 +68,7 @@ export async function endVolunteerShift(sessionId: number): Promise<ShiftEndResp
     return mapShiftEndResponse(unwrapApiPayload<unknown>(response));
 }
 
-/** GET /sessions/{id}/volunteer/scans?window_id=&since= — incremental feed. */
+/** GET /sessions/{id}/volunteer/scans?window_id=&since= — incremental feed (includes matched role_label). */
 export async function getVolunteerRecentScans(
     sessionId: number,
     windowId: number,
@@ -113,7 +113,8 @@ export async function getMyVolunteerWindow(): Promise<VolunteerHomeWindowRespons
 /**
  * GET /sessions/{id}/volunteer/registered-students?q=&limit=
  * Students registered for the session's activity, matched by university
- * student number or name (min 2 chars).
+ * student number or name (min 2 chars). Results include matched role_label
+ * and is_walk_in_candidate for clustered events.
  */
 export async function searchRegisteredStudents(
     sessionId: number,
@@ -162,8 +163,9 @@ export async function removeSessionVolunteer(sessionId: number, studentId: numbe
 
 /**
  * POST /sessions/{id}/volunteer/windows/{windowId}/mark-manual
- * Marks a registered student's attendance on their behalf. Not idempotent:
- * re-marking the same student returns 409 ALREADY_MARKED.
+ * Marks a registered student's attendance on their behalf. Response includes
+ * matched_activity_id and role_label for the check-in confirmation.
+ * Not idempotent: re-marking the same student returns 409 ALREADY_MARKED.
  */
 export async function markManualAttendance(
     sessionId: number,

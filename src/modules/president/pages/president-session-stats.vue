@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { getSessionAttendanceStats, getWindowAttendanceStats } from '@/app/data/api/president.api';
-import type { SessionAttendanceStats } from '@/app/data/models/president.models';
+import type { SessionAttendanceStats, WindowAttendanceStats } from '@/app/data/models/president.models';
+import type { RoleAttendanceBreakdown } from '@/app/data/models/activity.models';
 import {
   bounceOutOfPresidentArea,
   handlePresidentApiError,
@@ -14,6 +15,8 @@ interface CompletionStudent {
   student_id: number;
   student_number: string;
   name: string;
+  activity_id: number | null;
+  role_label: string | null;
   scanned_windows: number;
   status: CompletionStatus;
 }
@@ -22,12 +25,23 @@ const { load } = usePresidentOrg();
 const activityId = ref<number | null>(null);
 const sessionId = ref<number | null>(null);
 const stats = ref<SessionAttendanceStats | null>(null);
+const windowStatsById = ref<Record<number, WindowAttendanceStats>>({});
 const completionStudents = ref<CompletionStudent[] | null>(null);
 const selectedCompletionStatus = ref<CompletionStatus | null>(null);
+const selectedRoleLabel = ref<string | null>(null);
 const isLoading = ref(true);
 const errorMessage = ref('');
 const isCompletionRosterLoading = ref(false);
 const completionRosterError = ref('');
+const windowStatsError = ref('');
+
+function hasClusterRoles(breakdown?: RoleAttendanceBreakdown[] | null): boolean {
+  const rows = breakdown ?? [];
+  if (rows.length > 1) return true;
+  return rows.some((role) => Boolean(role.role_label?.trim()));
+}
+
+const showRoleBreakdown = computed(() => hasClusterRoles(stats.value?.role_breakdown));
 
 const completionRate = computed(() => {
   const total = stats.value?.total_registered ?? 0;
@@ -35,11 +49,33 @@ const completionRate = computed(() => {
   return Math.min(100, Math.max(0, (stats.value?.completion_stats.completed_all ?? 0) / total * 100));
 });
 
+const roleFilterOptions = computed(() => {
+  if (!showRoleBreakdown.value) return [];
+  const labels: string[] = [];
+  for (const role of stats.value?.role_breakdown ?? []) {
+    const label = role.role_label?.trim();
+    if (label && !labels.includes(label)) labels.push(label);
+  }
+  return labels;
+});
+
 const filteredCompletionStudents = computed(() => {
-  if (!selectedCompletionStatus.value) return [];
-  return (completionStudents.value ?? []).filter(
-    (student) => student.status === selectedCompletionStatus.value,
-  );
+  if (!selectedCompletionStatus.value && !selectedRoleLabel.value) return [];
+  return (completionStudents.value ?? []).filter((student) => {
+    if (selectedCompletionStatus.value && student.status !== selectedCompletionStatus.value) return false;
+    if (selectedRoleLabel.value && student.role_label !== selectedRoleLabel.value) return false;
+    return true;
+  });
+});
+
+const showCompletionRoster = computed(() =>
+  selectedCompletionStatus.value !== null || selectedRoleLabel.value !== null,
+);
+
+const rosterTitle = computed(() => {
+  if (selectedCompletionStatus.value) return completionStatusLabel(selectedCompletionStatus.value);
+  if (selectedRoleLabel.value) return `${selectedRoleLabel.value} role`;
+  return '';
 });
 
 function parseId(value: unknown): number | null {
@@ -56,8 +92,16 @@ async function loadStats() {
 
   isLoading.value = true;
   errorMessage.value = '';
+  completionStudents.value = null;
+  completionRosterError.value = '';
+  windowStatsById.value = {};
+  windowStatsError.value = '';
   try {
     stats.value = await getSessionAttendanceStats(activityId.value, sessionId.value);
+    await loadWindowStatsSnapshots();
+    if (showCompletionRoster.value) {
+      await loadCompletionRoster(true);
+    }
   } catch (error) {
     if (!await handlePresidentApiError(error)) {
       errorMessage.value = error instanceof Error ? error.message : 'Failed to load session stats';
@@ -67,8 +111,46 @@ async function loadStats() {
   }
 }
 
-async function loadCompletionRoster() {
-  if (completionStudents.value !== null || isCompletionRosterLoading.value) return;
+async function loadWindowStatsSnapshots() {
+  if (!activityId.value || !stats.value) return;
+  const currentActivityId = activityId.value;
+  let failedCount = 0;
+  const entries = await Promise.all(stats.value.windows.map(async (window) => {
+    try {
+      const snapshot = await getWindowAttendanceStats(currentActivityId, window.window_id);
+      return [window.window_id, snapshot] as const;
+    } catch {
+      failedCount += 1;
+      return null;
+    }
+  }));
+  const next = { ...windowStatsById.value };
+  for (const entry of entries) {
+    if (entry) next[entry[0]] = entry[1];
+  }
+  windowStatsById.value = next;
+  windowStatsError.value = failedCount
+    ? `Could not load ${failedCount} window breakdown${failedCount === 1 ? '' : 's'}.`
+    : '';
+}
+
+function retryWindowStats() {
+  windowStatsError.value = '';
+  void loadWindowStatsSnapshots();
+}
+
+async function fetchWindowStats(windowId: number): Promise<WindowAttendanceStats | null> {
+  if (!activityId.value) return null;
+  const cached = windowStatsById.value[windowId];
+  if (cached) return cached;
+  const snapshot = await getWindowAttendanceStats(activityId.value, windowId);
+  windowStatsById.value = { ...windowStatsById.value, [windowId]: snapshot };
+  return snapshot;
+}
+
+async function loadCompletionRoster(force = false) {
+  if (!force && completionStudents.value !== null) return;
+  if (isCompletionRosterLoading.value) return;
   if (!stats.value || !activityId.value) return;
 
   const windows = stats.value.windows;
@@ -82,9 +164,9 @@ async function loadCompletionRoster() {
   isCompletionRosterLoading.value = true;
   completionRosterError.value = '';
   try {
-    const windowRosters = await Promise.all(
-      windows.map((window) => getWindowAttendanceStats(currentActivityId, window.window_id)),
-    );
+    const windowRosters = (await Promise.all(
+      windows.map((window) => fetchWindowStats(window.window_id)),
+    )).filter((item): item is WindowAttendanceStats => Boolean(item));
     const students = new Map<number, Omit<CompletionStudent, 'status'>>();
 
     for (const windowRoster of windowRosters) {
@@ -95,6 +177,8 @@ async function loadCompletionRoster() {
             student_id: student.student_id,
             student_number: student.student_number,
             name: student.name,
+            activity_id: student.activity_id || null,
+            role_label: student.role_label ?? null,
             scanned_windows: 0,
           };
           students.set(student.student_id, summary);
@@ -102,6 +186,8 @@ async function loadCompletionRoster() {
         if (student.scanned) summary.scanned_windows++;
         if (!summary.student_number && student.student_number) summary.student_number = student.student_number;
         if (!summary.name && student.name) summary.name = student.name;
+        if (!summary.role_label && student.role_label) summary.role_label = student.role_label;
+        if (!summary.activity_id && student.activity_id) summary.activity_id = student.activity_id;
       }
     }
 
@@ -134,12 +220,27 @@ function toggleCompletionFilter(status: CompletionStatus) {
   void loadCompletionRoster();
 }
 
+function toggleRoleFilter(label: string) {
+  if (selectedRoleLabel.value === label) {
+    selectedRoleLabel.value = null;
+    return;
+  }
+  selectedRoleLabel.value = label;
+  void loadCompletionRoster();
+}
+
 function clearCompletionFilter() {
   selectedCompletionStatus.value = null;
+  selectedRoleLabel.value = null;
+}
+
+function roleRate(role: RoleAttendanceBreakdown): number {
+  if (!role.total_registered) return 0;
+  return Math.min(100, Math.max(0, (role.total_attended / role.total_registered) * 100));
 }
 
 function retryCompletionRoster() {
-  void loadCompletionRoster();
+  void loadCompletionRoster(true);
 }
 
 function completionStatusLabel(status: CompletionStatus): string {
@@ -235,6 +336,45 @@ onLoad(async (query = {}) => {
         </view>
       </view>
 
+      <view v-if="showRoleBreakdown" class="detail-card role-breakdown-card">
+        <view class="detail-heading">
+          <view>
+            <text class="section-title">Attendance by role</text>
+            <text class="section-subtitle">Session completion across eligible roles</text>
+          </view>
+        </view>
+        <view class="role-breakdown-list">
+          <view v-for="role in stats.role_breakdown" :key="role.activity_id" class="role-breakdown-row">
+            <view class="role-breakdown-copy">
+              <text class="role-breakdown-label">{{ role.role_label || 'Unlabelled role' }}</text>
+              <text class="role-breakdown-meta">{{ role.total_attended }} / {{ role.total_registered }} completed</text>
+            </view>
+            <view class="progress-track progress-track-small">
+              <view class="progress-fill" :style="{ width: `${roleRate(role)}%` }" />
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view v-if="roleFilterOptions.length" class="role-filter-row" role="group" aria-label="Filter by role">
+        <view
+          class="role-filter-pill"
+          :class="{ active: selectedRoleLabel === null }"
+          role="button"
+          :aria-pressed="selectedRoleLabel === null"
+          @click="selectedRoleLabel = null"
+        >All</view>
+        <view
+          v-for="label in roleFilterOptions"
+          :key="label"
+          class="role-filter-pill"
+          :class="{ active: selectedRoleLabel === label }"
+          role="button"
+          :aria-pressed="selectedRoleLabel === label"
+          @click="toggleRoleFilter(label)"
+        >{{ label }}</view>
+      </view>
+
       <view class="completion-card">
         <view class="completion-heading">
           <view>
@@ -273,10 +413,10 @@ onLoad(async (query = {}) => {
         </view>
       </view>
 
-      <view v-if="selectedCompletionStatus" class="detail-card completion-roster">
+      <view v-if="showCompletionRoster" class="detail-card completion-roster">
         <view class="detail-heading">
           <view>
-            <text class="section-title">{{ selectedCompletionLabel }}</text>
+            <text class="section-title">{{ rosterTitle }}</text>
             <text class="section-subtitle">
               {{ isCompletionRosterLoading ? 'Loading session attendance…' : `${filteredCompletionStudents.length} students` }}
             </text>
@@ -302,7 +442,10 @@ onLoad(async (query = {}) => {
               <text>{{ avatarInitials(student.name) }}</text>
             </view>
             <view class="student-copy">
-              <text class="student-name">{{ student.name }}</text>
+              <view class="student-name-row">
+                <text class="student-name">{{ student.name }}</text>
+                <text v-if="student.role_label" class="student-role-badge">{{ student.role_label }}</text>
+              </view>
               <text class="student-number">{{ student.student_number || 'Student number unavailable' }}</text>
             </view>
             <text class="scan-badge" :class="completionStatusClass(student.status)">
@@ -315,6 +458,11 @@ onLoad(async (query = {}) => {
 
       <view class="section-heading">
         <text class="section-title">Attendance windows</text>
+      </view>
+
+      <view v-if="windowStatsError" class="inline-error window-stats-notice" role="status">
+        <text>{{ windowStatsError }}</text>
+        <up-button size="mini" type="primary" :plain="true" @click="retryWindowStats">Retry</up-button>
       </view>
 
       <up-empty v-if="!stats.windows.length" mode="list" text="No attendance windows for this session" />
@@ -339,6 +487,16 @@ onLoad(async (query = {}) => {
           </view>
           <view class="window-card-footer">
             <text class="window-metric">{{ window.total_scanned }} / {{ stats.total_registered }} scanned</text>
+          </view>
+          <view v-if="hasClusterRoles(windowStatsById[window.window_id]?.role_breakdown)" class="window-role-breakdown">
+            <view
+              v-for="role in windowStatsById[window.window_id].role_breakdown"
+              :key="`${window.window_id}-${role.activity_id}`"
+              class="window-role-row"
+            >
+              <text class="window-role-label">{{ role.role_label || 'Role' }}</text>
+              <text class="window-role-value">{{ role.total_attended }} / {{ role.total_registered }}</text>
+            </view>
           </view>
         </view>
       </view>
@@ -531,7 +689,8 @@ onLoad(async (query = {}) => {
 }
 
 .completion-chip {
-  min-height: 44rpx;
+  min-height: 64rpx;
+  padding: 8rpx 18rpx;
   border: 2px solid transparent;
   display: flex;
   align-items: center;
@@ -703,5 +862,126 @@ onLoad(async (query = {}) => {
   flex-direction: column;
   align-items: flex-start;
   gap: $spacing-xs;
+}
+
+.role-breakdown-list,
+.role-breakdown-card {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+}
+
+.role-breakdown-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.role-breakdown-copy {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: $spacing-xs;
+  flex-wrap: wrap;
+}
+
+.role-breakdown-label {
+  color: $text-primary;
+  font-size: $body-md-size;
+  font-weight: 700;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.role-breakdown-meta {
+  color: $text-secondary;
+  font-size: $label-sm-size;
+}
+
+.role-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-xs;
+}
+
+.role-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64rpx;
+  padding: 8rpx 20rpx;
+  border-radius: $radius-full;
+  border: 2px solid transparent;
+  background: $surface;
+  color: $text-secondary;
+  font-size: $label-sm-size;
+  font-weight: $label-bold-weight;
+  box-shadow: $shadow-ambient;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  box-sizing: border-box;
+}
+
+.role-filter-pill.active {
+  border-color: $primary;
+  background: rgba($primary, 0.08);
+  color: $primary;
+}
+
+.student-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.student-role-badge {
+  flex-shrink: 1;
+  padding: 3rpx 12rpx;
+  border-radius: $radius-full;
+  background: #fff1e9;
+  color: #a34418;
+  font-size: 18rpx;
+  font-weight: 700;
+  line-height: 1.4;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.window-role-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  padding-top: 8rpx;
+  border-top: 1px solid $border;
+}
+
+.window-role-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: $spacing-xs;
+  font-size: $label-sm-size;
+}
+
+.window-role-label {
+  color: $text-secondary;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.window-role-value {
+  color: $text-primary;
+  font-weight: $label-bold-weight;
+  flex-shrink: 0;
+}
+
+.window-stats-notice {
+  margin-bottom: $spacing-xs;
 }
 </style>

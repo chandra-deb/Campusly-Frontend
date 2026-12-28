@@ -19,6 +19,9 @@ import { useCurrentAssignment } from '@/modules/volunteer/composables/use-curren
 import { getStorageValue, setStorageValue } from '@/app/core/services/storage.service';
 import { scanQrCode } from '@/app/core/services/native-scanner.service';
 import { parseAttendanceScanQuery } from '@/app/core/utils/attendance-links';
+import type { Team } from '@/app/data/models/team.models';
+import { TEAM_STATUS_LABELS } from '@/app/data/models/team.models';
+import { getStudentActivityRegistrations } from '@/app/data/repositories/student-activities.repository';
 
 const discovery = useActivityDiscovery(), feed = useWritingFeed(), access = useWritingAccess();
 const social = usePostInteractions(feed.items), auth = useAuthStore();
@@ -91,6 +94,32 @@ function openVolunteerSpecialCheck() {
   });
 }
 
+const myTeams = ref<Team[]>([]);
+const isLoadingTeams = ref(false);
+const teamsError = ref('');
+const teamStatusLabels = TEAM_STATUS_LABELS;
+
+async function loadMyTeams() {
+  if (isLoadingTeams.value) return;
+  isLoadingTeams.value = true;
+  teamsError.value = '';
+  try {
+    const registrations = await getStudentActivityRegistrations();
+    myTeams.value = registrations.team_registrations;
+  } catch {
+    myTeams.value = [];
+    teamsError.value = 'Could not load your teams. Please try again.';
+  } finally {
+    isLoadingTeams.value = false;
+  }
+}
+
+function openTeamActivity(team: Team) {
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.STUDENT_ACTIVITY_DETAIL)}?id=${team.activity_id}`,
+  });
+}
+
 const go = (route: string) => uni.navigateTo({ url: toPageUrl(route) });
 let nativeScanInFlight = false;
 async function openAttendanceScanner() {
@@ -137,12 +166,13 @@ async function loadWriting() {
   else if (!access.error.value) feed.reset();
 }
 async function refresh() {
-  try { await Promise.allSettled([discovery.load(), loadWriting()]); }
+  try { await Promise.allSettled([discovery.load(), loadWriting(), loadMyTeams()]); }
   finally { uni.stopPullDownRefresh(); }
 }
 onShow(async () => {
   active = true; const request = ++epoch, generation = writingStateGeneration(), position = scroll;
   refreshPresidentShortcut(); discovery.setVisible(true);
+  void loadMyTeams();
   await Promise.allSettled([discovery.load(), loadWriting()]); await nextTick();
   if (active && request === epoch && isWritingStateCurrent(generation)) uni.pageScrollTo({ scrollTop: position, duration: 0 });
   void checkVolunteerPrompt();
@@ -176,6 +206,40 @@ function handleTabChange(tabIndex: number | string) {
     </view>
     <SessionRetryBanner />
     <ActivityStrip v-if="discovery.preview.value.length" :activities="discovery.preview.value" :loading="discovery.loading.value" :error="discovery.error.value" :now="discovery.now.value" @retry="discovery.load" @browse="go(APP_ROUTES.STUDENT_ACTIVITY_BROWSE)" @open="social.activity" />
+    <view v-if="isLoadingTeams || teamsError || myTeams.length" class="my-teams-card">
+      <view class="my-teams-head">
+        <view class="my-teams-title-wrap">
+          <text class="my-teams-title">My teams</text>
+          <text class="my-teams-subtitle">Your team activity registrations</text>
+        </view>
+        <text v-if="myTeams.length" class="my-teams-count">{{ myTeams.length }}</text>
+      </view>
+      <view v-if="isLoadingTeams && !myTeams.length" class="my-teams-state" role="status">Loading your teams…</view>
+      <view v-else-if="teamsError" class="my-teams-error" role="alert">
+        <text>{{ teamsError }}</text>
+        <button class="my-teams-retry" @click="loadMyTeams">Try again</button>
+      </view>
+      <view v-else class="my-teams-list">
+        <button
+          v-for="team in myTeams"
+          :key="team.team_id"
+          class="my-team-row"
+          :aria-label="`Open ${team.name} for ${team.activity_title}`"
+          @click="openTeamActivity(team)"
+        >
+          <view class="my-team-avatar">{{ team.name.slice(0, 1).toUpperCase() }}</view>
+          <view class="my-team-copy">
+            <text class="my-team-name">{{ team.name }}</text>
+            <text class="my-team-activity">{{ team.activity_title }}</text>
+            <view class="my-team-meta">
+              <text class="my-team-status" :class="`my-team-status-${team.status.toLowerCase()}`">{{ teamStatusLabels[team.status] }}</text>
+              <text>{{ team.member_count }} {{ team.member_count === 1 ? 'member' : 'members' }}{{ team.status === 'WAITLISTED' && team.queue_position != null ? ` · Queue #${team.queue_position}` : '' }}</text>
+            </view>
+          </view>
+          <up-icon name="arrow-right" color="#999999" size="16" />
+        </button>
+      </view>
+    </view>
     <view class="feed-heading">
       <view class="feed-title-wrap"><text class="feed-title">Campus voices</text><view class="feed-underline" /></view>
       <view class="feed-tools"><button v-if="feed.items.value.length" class="refresh" :disabled="feed.loading.value" aria-label="Refresh campus posts" @click="loadWriting"><up-icon name="reload" size="16" color="#888888" /></button><button v-if="access.canCompose.value" class="my-writing" @click="go(APP_ROUTES.MY_WRITING)">My writing <text aria-hidden="true">›</text></button></view>
@@ -222,6 +286,26 @@ function handleTabChange(tabIndex: number | string) {
 .composer-entry{display:flex;align-items:center;gap:16rpx;width:100%;margin:0;padding:20rpx 32rpx 24rpx;background:#fff;text-align:left;line-height:1.5;min-height:64px}
 .composer-avatar{display:flex;align-items:center;justify-content:center;width:72rpx;height:72rpx;border-radius:50%;background:#ffe8e1;color:#b3402b;font-size:$body-md-size;font-weight:700;flex-shrink:0}
 .composer-prompt{flex:1;min-width:0;padding:20rpx 24rpx;border:1px solid #eee;border-radius:20px;background:#f5f5f5;color:#777;font-size:$body-lg-size;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.my-teams-card{margin:24rpx 32rpx 0;padding:24rpx;border-radius:14px;background:$surface;border:1px solid $divider;box-sizing:border-box;min-width:0;max-width:100%}
+.my-teams-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16rpx;min-width:0}
+.my-teams-title-wrap{display:flex;flex-direction:column;gap:4rpx;min-width:0;flex:1}
+.my-teams-title{font-size:$body-lg-size;font-weight:700;color:$text-primary;overflow-wrap:anywhere}
+.my-teams-subtitle{font-size:$label-bold-size;line-height:1.5;color:$text-secondary;overflow-wrap:anywhere}
+.my-teams-count{flex-shrink:0;padding:4rpx 14rpx;border-radius:$radius-full;background:rgba($primary,.1);color:$primary;font-size:$label-sm-size;font-weight:700}
+.my-teams-state,.my-teams-error{padding:16rpx 0 4rpx;font-size:$body-md-size;color:$text-secondary;line-height:1.5}
+.my-teams-error{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16rpx}
+.my-teams-retry{min-height:44px;margin:0;padding:0 20rpx;border:1px solid rgba($primary,.25);border-radius:$radius;background:$surface;color:$primary;font-size:$label-bold-size;font-weight:700;line-height:44px}
+.my-teams-retry::after,.my-team-row::after{border:0}
+.my-teams-list{display:flex;flex-direction:column;margin-top:8rpx}
+.my-team-row{display:flex;flex-wrap:wrap;align-items:center;gap:16rpx;width:100%;margin:0;padding:20rpx 0;border-radius:0;background:transparent;text-align:left;line-height:1.5;min-width:0;border-top:1px solid $divider}
+.my-team-avatar{flex-shrink:0;width:64rpx;height:64rpx;border-radius:$radius-full;display:flex;align-items:center;justify-content:center;background:rgba($primary,.1);color:$primary;font-size:$body-md-size;font-weight:700}
+.my-team-copy{flex:1 1 200rpx;min-width:0;display:flex;flex-direction:column;gap:6rpx;overflow-wrap:anywhere}
+.my-team-name{font-size:$body-md-size;font-weight:700;color:$text-primary;overflow-wrap:anywhere}
+.my-team-activity{font-size:$label-bold-size;line-height:1.5;color:$text-secondary;overflow-wrap:anywhere}
+.my-team-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8rpx;font-size:$label-sm-size;color:$text-secondary;line-height:1.5}
+.my-team-status{padding:2rpx 12rpx;border-radius:$radius-full;background:$surface-container-low;font-size:$label-sm-size;font-weight:700}
+.my-team-status-confirmed{background:rgba($success,.1);color:#16794a}
+.my-team-status-grace,.my-team-status-waitlisted{background:rgba($warning,.1);color:#92400e}
 .feed-heading{display:flex;align-items:center;justify-content:space-between;padding:28rpx 32rpx 16rpx;min-height:44px}
 .feed-title-wrap{display:flex;flex-direction:column}
 .feed-title{font-size:$h2-size;font-weight:800;line-height:1.3}

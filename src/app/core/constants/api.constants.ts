@@ -53,6 +53,12 @@ export const ACTIVITY_ENDPOINTS = {
     REGISTRATIONS: (activityId: number | string) => `/activities/${activityId}/registrations`,
     REVIEW_REGISTRATION: (activityId: number | string, registrationId: number | string) =>
         `/activities/${activityId}/registrations/${registrationId}/review`,
+    ROLES: (activityId: number | string) => `/activities/${activityId}/roles`,
+    ROLE_LINK: (hostActivityId: number | string) => `/activities/${hostActivityId}/roles/link`,
+    ROLE_UNLINK: (hostActivityId: number | string, childActivityId: number | string) =>
+        `/activities/${hostActivityId}/roles/${childActivityId}/link`,
+    SESSION_ROLES: (hostActivityId: number | string, sessionId: number | string) =>
+        `/activities/${hostActivityId}/sessions/${sessionId}/roles`,
 } as const;
 
 export const COMPETITION_PROFILE_ENDPOINTS = {
@@ -178,6 +184,33 @@ export const ORG_TEAM_ENDPOINTS = {
         `/organizations/${orgId}/members/${studentId}/powers`,
     POWER_AUDIT: (orgId: number | string, limit = 50) =>
         `/organizations/${orgId}/power-audit?limit=${limit}`,
+} as const;
+
+export const TEAM_ENDPOINTS = {
+    TEAM_CANDIDATES: (activityId: number | string, query: string, limit = 20) =>
+        `/activities/${activityId}/team-candidates?q=${encodeURIComponent(query)}&limit=${limit}`,
+    TEAMS: (activityId: number | string) => `/activities/${activityId}/teams`,
+    MY_TEAM: (activityId: number | string) => `/activities/${activityId}/teams/me`,
+    TEAM_DETAIL: (activityId: number | string, teamId: number | string) =>
+        `/activities/${activityId}/teams/${teamId}`,
+    TEAM_MEMBERS: (activityId: number | string, teamId: number | string) =>
+        `/activities/${activityId}/teams/${teamId}/members`,
+    TEAM_LEAVE: (activityId: number | string, teamId: number | string) =>
+        `/activities/${activityId}/teams/${teamId}/leave`,
+    TEAM_MEMBER_REMOVE: (activityId: number | string, teamId: number | string, studentId: number | string) =>
+        `/activities/${activityId}/teams/${teamId}/members/${studentId}/remove`,
+    TEAM_WITHDRAW: (activityId: number | string, teamId: number | string) =>
+        `/activities/${activityId}/teams/${teamId}/withdraw`,
+    TEAM_ADMIN_ACTIONS: (activityId: number | string, teamId: number | string) =>
+        `/activities/${activityId}/teams/${teamId}/admin-actions`,
+    TEAM_EVENTS: (activityId: number | string, teamId: number | string, cursor?: number, limit = 20) =>
+        `/activities/${activityId}/teams/${teamId}/events?${cursor ? `cursor=${encodeURIComponent(cursor)}&` : ''}limit=${encodeURIComponent(limit)}`,
+    CANCEL_ACTIVITY: (activityId: number | string) => `/activities/${activityId}/cancel`,
+    CORRECT_TEAM_SCHEDULE: (activityId: number | string) => `/activities/${activityId}/correct-team-schedule`,
+    ACTIVITY_TEAM_EVENTS: (activityId: number | string, cursor?: number, limit = 20) =>
+        `/activities/${activityId}/team-events?${cursor ? `cursor=${encodeURIComponent(cursor)}&` : ''}limit=${encodeURIComponent(limit)}`,
+    REGISTRATION_SETTINGS: (activityId: number | string) =>
+        `/activities/${activityId}/registration-settings`,
 } as const;
 
 export const SPECIAL_CHECK_ENDPOINTS = {

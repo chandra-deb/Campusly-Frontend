@@ -39,6 +39,7 @@ const canViewOrgTeam = computed(() => canViewTeam(org.value));
 const canReadAttendance = computed(() => hasPower('attendance.manage') || hasPower('attendance.read_stats'));
 const canManageWindows = computed(() => hasPower('attendance.manage'));
 const canManageVolunteers = computed(() => hasPower('volunteer.manage'));
+const canReadRegistrations = computed(() => hasPower('registration.read'));
 const dashboardTitle = computed(() => {
   if (org.value?.isRealPresident) return 'President dashboard';
   if (org.value?.isActing) return 'Acting President dashboard';
@@ -198,6 +199,9 @@ function sessionStateClass(status: string): string {
 }
 
 function participantsLabel(activity: ActivitySummary): string {
+  if (activity.registration_mode === 'TEAM') {
+    return `${activity.confirmed_team_count ?? 0} / ${activity.max_teams ?? 'Unlimited'} teams · ${activity.registered_member_count ?? 0} members`;
+  }
   return activity.max_participants
     ? `${activity.current_participants} / ${activity.max_participants} participants`
     : `${activity.current_participants} participants`;
@@ -372,7 +376,7 @@ async function fetchActivities(reset = false) {
   activitiesError.value = false;
   loading.value = true;
   try {
-    const items = await getActivities({ org_id: org.value.orgId, status: tab.value === 'ALL' ? undefined : tab.value, skip, limit: 20 });
+    const items = await getActivities({ org_id: org.value.orgId, status: tab.value === 'ALL' ? undefined : tab.value, skip, limit: 20, include_children: false });
     activities.value.push(...items);
     skip += items.length;
     more.value = items.length === 20;
@@ -389,6 +393,10 @@ async function fetchActivities(reset = false) {
 }
 
 function openActivity(id: number) { uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL)}?activityId=${id}` }); }
+function openTeamRegistrations(id: number) {
+  if (!canReadRegistrations.value) return;
+  uni.navigateTo({ url: `${toPageUrl(APP_ROUTES.PRESIDENT_REGISTRATIONS)}?activityId=${id}` });
+}
 function openPrioritySession() {
   if (!priorityActivity.value) return;
   if (!prioritySession.value || priorityActivity.value.status === 'DRAFT') { openActivity(priorityActivity.value.id); return; }
@@ -679,6 +687,18 @@ onUnload(() => {
                   <text class="ellipsis">{{ item.location }}</text>
                 </template>
               </view>
+              <view v-if="item.registration_mode === 'TEAM' && canReadRegistrations" class="team-manage-row">
+                <text class="team-badge">Team</text>
+                <up-button
+                  size="mini"
+                  type="primary"
+                  plain
+                  class="team-manage-button"
+                  @click.stop="openTeamRegistrations(item.id)"
+                >
+                  Manage Teams
+                </up-button>
+              </view>
             </view>
             <up-icon name="arrow-right" color="#c8c9cc" />
           </view>
@@ -835,6 +855,9 @@ onUnload(() => {
 .status-badge.cancelled { background: #fdecea; color: #c62828; }
 .status-badge.small { padding: 5rpx 12rpx; font-size: 18rpx; }
 .walk-in-badge { flex-shrink: 0; padding: 5rpx 12rpx; border-radius: 999rpx; background: #e8f1ff; color: #1558a8; font-size: 18rpx; font-weight: 700; }
+.team-manage-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10rpx; margin-top: 4rpx; min-width: 0; }
+.team-badge { flex-shrink: 0; padding: 4rpx 12rpx; border-radius: 999rpx; background: rgba($primary, .1); color: $primary-dark; font-size: 18rpx; font-weight: 700; }
+.team-manage-button { width: auto; margin: 0; flex-shrink: 0; }
 .list-footer { align-self: center; }
 .list-end { padding: 8rpx 0 4rpx; color: $text-hint; font-size: 21rpx; text-align: center; }
 

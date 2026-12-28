@@ -34,6 +34,7 @@ function makeHarness(pagePath, overrides = {}) {
     '@/app/data/api/auth.api': presidentOrg,
     '@/app/core/services/president-shortcut.service': shortcut,
     '../components/president-volunteer-manager.vue': volunteerComponent,
+    '../components/activity-registration-settings.vue': { default: { props: ['activity', 'canEdit'], setup: () => () => null } },
     uni,
   });
 }

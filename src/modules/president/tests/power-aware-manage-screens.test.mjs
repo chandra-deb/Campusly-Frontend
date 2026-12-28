@@ -36,14 +36,14 @@ const volunteerStub = { default: { props: ['sessionId', 'orgId', 'trigger'], set
 
 const activitySummary = {
   id: 101, org_id: 12, title: 'Code Sprint 2026', type: 'GENERAL', status: 'PUBLISHED', entry_mode: 'REGISTERED',
-  current_participants: 2, max_participants: 10, start_date: '2026-12-28T09:00:00Z', end_date: '2026-12-28T17:00:00Z', location: 'Hall B201',
+  current_participants: 2, max_participants: 10, start_date: '2099-12-28T09:00:00Z', end_date: '2099-12-28T17:00:00Z', location: 'Hall B201',
 };
 const activityDetail = {
   id: 101, title: 'Code Sprint 2026', status: 'DRAFT', entry_mode: 'REGISTERED', registration_open: null, registration_close: null,
-  sessions: [{ id: 501, activity_id: 101, session_number: 1, session_date: '2026-12-28', start_time: '2026-12-28T09:00:00Z', end_time: '2026-12-28T17:00:00Z', location: 'Hall B201', status: 'SCHEDULED' }],
+  sessions: [{ id: 501, activity_id: 101, session_number: 1, session_date: '2099-12-28', start_time: '2099-12-28T09:00:00Z', end_time: '2099-12-28T17:00:00Z', location: 'Hall B201', status: 'SCHEDULED' }],
 };
 const sessionStats = {
-  session_id: 501, session_number: 1, session_date: '2026-12-28', location: 'Hall B201', activity_id: 101, activity_name: 'Code Sprint 2026',
+  session_id: 501, session_number: 1, session_date: '2099-12-28', location: 'Hall B201', activity_id: 101, activity_name: 'Code Sprint 2026',
   total_registered: 2, total_windows: 1, completion_stats: { completed_all: 1, completed_partial: 0, completed_none: 1 }, windows: [],
 };
 
@@ -67,6 +67,7 @@ function makeHarness(pagePath, roles, extra = {}) {
     },
     '@/app/core/services/president-shortcut.service': shortcut,
     '../components/president-volunteer-manager.vue': volunteerStub,
+    '../components/activity-registration-settings.vue': { default: { props: ['activity', 'canEdit'], setup: () => () => null } },
     uni: {
       showToast: (opts) => calls.toasts.push(opts.title),
       navigateTo: (opts) => calls.navigate.push(opts.url),
@@ -92,6 +93,7 @@ test('Activity Drafter list skips attendance window fetches and hides unauthoriz
   assert.match(html, /Activity Drafter/);
   assert.doesNotMatch(html, /President dashboard/);
   assert.ok(h.calls.activities[0].org_id === 12);
+  assert.equal(h.calls.activities[0].include_children, false);
 });
 
 test('Event Ops list reads attendance windows but hides Create Activity and Org Team', async () => {

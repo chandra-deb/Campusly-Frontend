@@ -5,7 +5,12 @@ import { ApiError } from '@/app/data/api/http.client';
 import type {
   AttendanceCheckResponse,
   AttendanceEligibilityStatus,
+  AttendanceMarkResponse,
   VolunteerAttendanceMarkRequest,
+} from '@/app/data/models/activity.models';
+import {
+  extractActivityErrorCode,
+  extractActivityErrorMessage,
 } from '@/app/data/models/activity.models';
 import {
   checkStudentAttendanceEligibility,
@@ -32,7 +37,9 @@ const windowNumber = ref<number | null>(null);
 const successMessage = ref('Attendance recorded successfully.');
 const infoMessage = ref('Confirm to record your attendance.');
 const errorMessage = ref('');
+const errorCode = ref('');
 const alreadyMarkedNotice = ref(false);
+const roleLabel = ref<string | null>(null);
 
 function getStringParam(query: Record<string, unknown>, key: string): string {
   const value = query[key];
@@ -91,10 +98,33 @@ function mapStatusToMessage(status: AttendanceEligibilityStatus, fallback?: stri
   return 'Unable to process this attendance request.';
 }
 
-function setError(message: string) {
+function setError(message: string, code = '') {
   pageState.value = 'error';
   alreadyMarkedNotice.value = false;
   errorMessage.value = message;
+  errorCode.value = code;
+}
+
+const ROLE_CHECKIN_ERROR_CODES = [
+  'ROLE_NOT_ELIGIBLE_FOR_SESSION',
+  'CANCELLED_FROM_EVENT',
+  'ALREADY_IN_OTHER_ROLE',
+  'VOLUNTEER_VERIFICATION_REQUIRED',
+];
+
+function roleCheckInErrorMessage(code: string): string {
+  switch (code) {
+    case 'ROLE_NOT_ELIGIBLE_FOR_SESSION':
+      return 'Your role is not eligible for this session. Check the session schedule for a session assigned to your role.';
+    case 'CANCELLED_FROM_EVENT':
+      return 'You were removed from this event by an organizer and cannot check in.';
+    case 'ALREADY_IN_OTHER_ROLE':
+      return 'You already have an active role in this event. Only one active role is allowed.';
+    case 'VOLUNTEER_VERIFICATION_REQUIRED':
+      return "A volunteer must verify this check-in. Scan the QR code shown on the volunteer's phone.";
+    default:
+      return '';
+  }
 }
 
 function readApiPayloadText(error: ApiError): string {
@@ -128,21 +158,23 @@ function isAlreadyMarkedAttendanceError(error: unknown): boolean {
   return /already\s+(marked|recorded)|attendance\s+for\s+this\s+window/.test(fullText);
 }
 
+function readApiErrorCode(error: unknown): string {
+  if (!(error instanceof ApiError)) {
+    return '';
+  }
+  return extractActivityErrorCode(error.data);
+}
+
 function readApiError(error: unknown): string {
   if (error instanceof ApiError) {
-    if (typeof error.data === 'object' && error.data !== null) {
-      const maybeMessage = (error.data as { detail?: unknown; message?: unknown }).message;
-      const maybeDetail = (error.data as { detail?: unknown; message?: unknown }).detail;
-
-      if (typeof maybeMessage === 'string' && maybeMessage.trim()) {
-        return maybeMessage;
-      }
-
-      if (typeof maybeDetail === 'string' && maybeDetail.trim()) {
-        return maybeDetail;
-      }
+    const mappedRoleMessage = roleCheckInErrorMessage(extractActivityErrorCode(error.data));
+    if (mappedRoleMessage) {
+      return mappedRoleMessage;
     }
-
+    const extracted = extractActivityErrorMessage(error, '');
+    if (extracted) {
+      return extracted;
+    }
     if (error.message) {
       return error.message;
     }
@@ -153,6 +185,10 @@ function readApiError(error: unknown): string {
   }
 
   return 'Something went wrong. Please try again.';
+}
+
+function applyApiError(error: unknown) {
+  setError(readApiError(error), readApiErrorCode(error));
 }
 
 async function resolveStandardEligibility() {
@@ -181,7 +217,7 @@ async function resolveStandardEligibility() {
 
     setError(mapStatusToMessage(response.status, response.message));
   } catch (error) {
-    setError(readApiError(error));
+    applyApiError(error);
   }
 }
 
@@ -234,6 +270,19 @@ function parseMode(query: Record<string, unknown>) {
   resolveStandardEligibility();
 }
 
+function applyMarkSuccess(result: AttendanceMarkResponse) {
+  alreadyMarkedNotice.value = false;
+  errorCode.value = '';
+  const matchedRoleLabel = result.role_label?.trim() || null;
+  roleLabel.value = matchedRoleLabel;
+  successMessage.value = matchedRoleLabel ? `Checked in · ${matchedRoleLabel}` : result.message;
+  verifiedBy.value = result.verified_by ?? null;
+  sessionNumber.value = result.session_number ?? null;
+  windowNumber.value = result.window_number ?? null;
+  markedAt.value = result.marked_at ?? new Date().toISOString();
+  pageState.value = 'completed';
+}
+
 async function onConfirmAttendance() {
   if (pageState.value !== 'ready') {
     return;
@@ -241,6 +290,7 @@ async function onConfirmAttendance() {
 
   pageState.value = 'submitting';
   errorMessage.value = '';
+  errorCode.value = '';
 
   try {
     if (flowMode.value === 'volunteer') {
@@ -249,24 +299,12 @@ async function onConfirmAttendance() {
       }
 
       const result = await confirmStudentAttendanceByVolunteer(volunteerPayload.value);
-      alreadyMarkedNotice.value = false;
-      successMessage.value = result.message;
-      verifiedBy.value = result.verified_by ?? null;
-      sessionNumber.value = result.session_number ?? null;
-      windowNumber.value = result.window_number ?? null;
-      markedAt.value = result.marked_at ?? new Date().toISOString();
-      pageState.value = 'completed';
+      applyMarkSuccess(result);
       return;
     }
 
     const result = await confirmStudentAttendanceByToken(token.value);
-    alreadyMarkedNotice.value = false;
-    successMessage.value = result.message;
-    verifiedBy.value = result.verified_by ?? null;
-    sessionNumber.value = result.session_number ?? null;
-    windowNumber.value = result.window_number ?? null;
-    markedAt.value = result.marked_at ?? new Date().toISOString();
-    pageState.value = 'completed';
+    applyMarkSuccess(result);
   } catch (error) {
     if (isAlreadyMarkedAttendanceError(error)) {
       alreadyMarkedNotice.value = true;
@@ -276,12 +314,13 @@ async function onConfirmAttendance() {
       return;
     }
 
-    setError(readApiError(error));
+    applyApiError(error);
   }
 }
 
 async function retryFlow() {
   errorMessage.value = '';
+  errorCode.value = '';
 
   if (flowMode.value === 'standard') {
     await resolveStandardEligibility();
@@ -369,6 +408,26 @@ const isExpiredQrError = computed(() => {
   const mentionsQr = message.includes('qr') || message.includes('token');
   return message.includes('expired') || (message.includes('invalid') && mentionsQr);
 });
+const isRoleCheckInError = computed(() =>
+  ROLE_CHECKIN_ERROR_CODES.includes(errorCode.value),
+);
+const roleSuggestionText = computed(() => {
+  switch (errorCode.value) {
+    case 'ROLE_NOT_ELIGIBLE_FOR_SESSION':
+      return 'Check the session schedule for a session assigned to your role.';
+    case 'CANCELLED_FROM_EVENT':
+      return 'Contact the organizer if you think this was a mistake.';
+    case 'ALREADY_IN_OTHER_ROLE':
+      return 'Open your active role in the app before checking in again.';
+    case 'VOLUNTEER_VERIFICATION_REQUIRED':
+      return "Scan the QR code shown on the volunteer's phone.";
+    default:
+      return 'Contact your activity organizer for help.';
+  }
+});
+const rescanHintText = computed(() =>
+  isRoleCheckInError.value ? '' : 'Most attendance issues are fixed by a fresh scan.',
+);
 const pageTitle = computed(() => {
   if (isCompleted.value) {
     if (alreadyMarkedNotice.value) {
@@ -474,6 +533,10 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
               <text class="receipt-key">Window</text>
               <text class="receipt-value">{{ windowNumber }}</text>
             </view>
+            <view class="receipt-row" v-if="roleLabel">
+              <text class="receipt-key">Role</text>
+              <text class="receipt-value">{{ roleLabel }}</text>
+            </view>
             <view class="receipt-row" v-if="verifiedBy">
               <text class="receipt-key">Verified By</text>
               <view class="receipt-value-verified">
@@ -521,7 +584,8 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
           <view v-if="!isExpiredQrError" class="suggestions-box">
             <text class="suggestions-label">What You Can Do</text>
             <text class="suggestion-item">Contact your activity organizer</text>
-            <text class="suggestion-item">Try scanning the QR code again</text>
+            <text v-if="isRoleCheckInError" class="suggestion-item">{{ roleSuggestionText }}</text>
+            <text v-else class="suggestion-item">Try scanning the QR code again</text>
           </view>
 
           <view v-if="isExpiredQrError" class="expired-notice">
@@ -536,7 +600,7 @@ const displayMarkedAt = computed(() => toDisplayDate(markedAt.value));
             </svg>
             <text>Scan QR Code Again</text>
           </button>
-          <text v-if="!isExpiredQrError" class="rescan-hint">Most attendance issues are fixed by a fresh scan.</text>
+          <text v-if="!isExpiredQrError" class="rescan-hint">{{ rescanHintText }}</text>
         </view>
       </template>
     </view>

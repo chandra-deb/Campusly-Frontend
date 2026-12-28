@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import type { ActivitySummary, ActivityType } from '@/app/data/models/activity.models';
+import { rolePillsForActivity } from '@/app/data/models/activity-roles';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import { usePresidentShortcutTab } from '../composables/use-president-shortcut-tab';
 import { useActivityDiscovery } from '../composables/use-activity-discovery';
@@ -55,6 +56,25 @@ const hasError = computed(() => Boolean(errorMessage.value));
 function orgLabel(activity: ActivitySummary): string {
   const name = activity.org_name?.trim();
   return name || 'Unknown organization';
+}
+
+function activityRolePills(activity: ActivitySummary): string[] {
+  return rolePillsForActivity(activity);
+}
+
+function capacityLabel(activity: ActivitySummary): string {
+  if (activity.registration_mode === 'TEAM') {
+    return `${activity.confirmed_team_count ?? 0}/${activity.max_teams ?? 'Unlimited'} teams`;
+  }
+  return activity.max_participants ? `${activity.max_participants}` : 'Unlimited';
+}
+
+function waitlistLabel(activity: ActivitySummary): string {
+  if (!activity.has_waitlist) return 'None';
+  if (activity.registration_mode === 'TEAM') {
+    return `${activity.waitlisted_team_count ?? 0}/${activity.max_waitlisted_teams ?? 'Unlimited'} teams`;
+  }
+  return activity.waitlist_max ? `${activity.waitlist_max}` : 'Open';
 }
 
 const organizations = computed(() => {
@@ -269,11 +289,15 @@ function handleTabChange(tabIndex: number | string) {
           <view class="meta-row">
             <up-icon name="account" size="14" color="#666666" />
             <text class="activity-meta">
-              Capacity {{ activity.max_participants || 'Unlimited' }}
+              Capacity {{ capacityLabel(activity) }}
               <text class="capacity-text">
-                · Waitlist {{ activity.has_waitlist ? activity.waitlist_max ?? 'Open' : 'None' }}
+                · Waitlist {{ waitlistLabel(activity) }}
               </text>
             </text>
+          </view>
+
+          <view v-if="activityRolePills(activity).length" class="role-pill-row" aria-label="Available roles">
+            <text v-for="pill in activityRolePills(activity)" :key="pill" class="role-pill">{{ pill }}</text>
           </view>
         </view>
       </button>
@@ -561,6 +585,28 @@ function handleTabChange(tabIndex: number | string) {
 .capacity-text {
   color: $outline;
   font-size: $label-bold-size;
+}
+
+.role-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.role-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: $radius-full;
+  background: #fff1e9;
+  color: #a34418;
+  font-family: $font-family;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .state-card {

@@ -1,4 +1,4 @@
-import type { AcademicLevel, ActivityEntryMode } from '@/app/data/models/activity.models';
+import type { AcademicLevel, ActivityEntryMode, ActivityRegistrationMode } from '@/app/data/models/activity.models';
 import type {
     CreateActivityPayload,
     CreateQuestionPayload,
@@ -11,6 +11,11 @@ export interface CreateActivityFormValues {
     category?: string;
     type: string;
     requiredPlatformForCompetition?: string;
+    registrationMode?: ActivityRegistrationMode;
+    teamSizeMin?: string;
+    teamSizeMax?: string;
+    maxTeams?: string;
+    maxWaitlistedTeams?: string;
     maxParticipants?: string;
     hasWaitlist: boolean;
     waitlistMax?: string;
@@ -21,6 +26,12 @@ export interface CreateActivityFormValues {
     requiresApproval: boolean;
     questionnaireSchema?: { questions: CreateQuestionPayload[] };
     reviewerEmails: string[];
+}
+
+function positiveInteger(value?: string): number | undefined {
+    if (!value || !value.trim()) return undefined;
+    const parsed = Number(value);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 /**
@@ -46,12 +57,36 @@ export function buildCreateActivityPayload(
     if (form.requiredPlatformForCompetition) {
         base.required_platform_for_competition = form.requiredPlatformForCompetition;
     }
-    if (form.maxParticipants) base.max_participants = Number(form.maxParticipants);
-    base.has_waitlist = form.hasWaitlist;
-    if (form.hasWaitlist && form.waitlistMax) base.waitlist_max = Number(form.waitlistMax);
 
     base.registration_open = new Date(form.registrationOpen ?? '').toISOString();
     base.registration_close = new Date(form.registrationClose ?? '').toISOString();
+
+    const isTeam = form.registrationMode === 'TEAM';
+    base.registration_mode = isTeam ? 'TEAM' : 'INDIVIDUAL';
+    base.has_waitlist = form.hasWaitlist;
+
+    if (isTeam) {
+        // CAMS validate_team_settings rejects approval, questionnaires,
+        // priority allocation, member invites and individual capacity fields
+        // in team mode. The wizard clears them and the payload keeps them off.
+        const min = positiveInteger(form.teamSizeMin);
+        const max = positiveInteger(form.teamSizeMax);
+        if (min !== undefined) base.team_size_min = min;
+        if (max !== undefined) base.team_size_max = max;
+        const maxTeams = positiveInteger(form.maxTeams);
+        if (maxTeams !== undefined) base.max_teams = maxTeams;
+        if (form.hasWaitlist) {
+            const maxWaitingTeams = positiveInteger(form.maxWaitlistedTeams);
+            if (maxWaitingTeams !== undefined) base.max_waitlisted_teams = maxWaitingTeams;
+        }
+        base.priority_departments = [];
+        base.priority_academic_levels = [];
+        base.requires_approval = false;
+        return base;
+    }
+
+    if (form.maxParticipants) base.max_participants = Number(form.maxParticipants);
+    if (form.hasWaitlist && form.waitlistMax) base.waitlist_max = Number(form.waitlistMax);
     base.priority_departments = form.priorityDepartments;
     base.priority_academic_levels = form.priorityAcademicLevels;
     base.requires_approval = form.requiresApproval;

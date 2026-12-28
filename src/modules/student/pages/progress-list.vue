@@ -118,7 +118,10 @@ function handleTabChange(tabIndex: number | string) {
     <view v-else-if="registeredActivities.length" class="list-wrap">
       <view v-for="activity in registeredActivities" :key="activity.activityId" class="progress-card" @click="openProgressDetail(activity)">
         <view class="progress-head">
-          <text class="activity-title">{{ activity.title }}</text>
+          <view class="title-row">
+            <text class="activity-title">{{ activity.title }}</text>
+            <text v-if="activity.roleLabel" class="role-pill">{{ activity.roleLabel }}</text>
+          </view>
           <up-tag :text="formatType(activity.type)" type="success" size="mini" plain />
         </view>
         <text class="progress-meta">Progress: {{ activity.completedSteps }}/{{ activity.totalSteps }} ({{ activity.percentage }}%)</text>
@@ -190,10 +193,36 @@ function handleTabChange(tabIndex: number | string) {
   gap: 10rpx;
 }
 
+.title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  min-width: 0;
+  flex: 1;
+}
+
 .activity-title {
   font-size: 30rpx;
   font-weight: 600;
   color: #1e293b;
+  overflow-wrap: anywhere;
+}
+
+.role-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 1;
+  max-width: 100%;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  background: #fff1e9;
+  color: #a34418;
+  font-size: 20rpx;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .progress-meta {
