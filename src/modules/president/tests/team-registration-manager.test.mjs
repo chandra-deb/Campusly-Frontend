@@ -170,10 +170,14 @@ test('manager lists teams, filters status, shows counts and loads audit history'
   assert.match(html, /Annual Hackathon 2099/);
   assert.match(html, /Code Crushers/);
   assert.match(html, /Waiting Wolves/);
-  assert.match(html, /Confirmed teams/);
-  assert.match(html, /Waiting team/);
+  assert.match(html, /18 members/);
+  assert.match(html, /of 12 team places filled/);
+  assert.match(html, /capacity-value[^>]*>5</);
+  assert.match(html, /7 left/);
   assert.match(html, /2–4 members per team/);
   assert.match(html, /Grace period 5 minutes/);
+  assert.doesNotMatch(html, /Confirmed teams/);
+  assert.doesNotMatch(html, /Waiting team/);
   assert.doesNotMatch(html, /Team controls/);
   assert.doesNotMatch(html, /Schedule correction/);
   assert.doesNotMatch(html, /Session ID/);
@@ -213,6 +217,29 @@ test('manager lists teams, filters status, shows counts and loads audit history'
   assert.ok(fixture.requests.some((req) => req.url.startsWith('/activities/1/team-events?')));
   html = await render(hh);
   assert.match(html, /Activity history/);
+});
+
+test('manager summary shows no team limit when capacity is unlimited', async () => {
+  const fixture = mountManager({
+    summary: {
+      activity_id: 1,
+      activity_title: 'Annual Hackathon 2099',
+      registration_mode: 'TEAM',
+      confirmed_team_count: 2,
+      max_teams: null,
+      registered_member_count: 6,
+      team_size_min: 2,
+      team_size_max: 4,
+      team_grace_seconds: null,
+    },
+  });
+  await fixture.h.fire('mount');
+  await flush();
+  const html = await render(fixture.h);
+  assert.match(html, /capacity-value[^>]*>2</);
+  assert.match(html, /team places filled/);
+  assert.match(html, /No team limit/);
+  assert.doesNotMatch(html, /capacity-track/);
 });
 
 test('manager loads more teams with the next cursor', async () => {
