@@ -7,6 +7,19 @@ const emit = defineEmits<{ open: [id: number] }>();
 function rolePills(activity: ActivitySummary): string[] {
   return rolePillsForActivity(activity);
 }
+function capacityLabel(activity: ActivitySummary): string {
+  if (activity.registration_mode === 'TEAM') {
+    return `${activity.confirmed_team_count ?? 0}/${activity.max_teams ?? 'Unlimited'} teams`;
+  }
+  return activity.max_participants ? `${activity.max_participants}` : 'Unlimited';
+}
+function waitlistLabel(activity: ActivitySummary): string {
+  if (!activity.has_waitlist) return 'None';
+  if (activity.registration_mode === 'TEAM') {
+    return `${activity.waitlisted_team_count ?? 0}/${activity.max_waitlisted_teams ?? 'Unlimited'} teams`;
+  }
+  return activity.waitlist_max ? `${activity.waitlist_max}` : 'Open';
+}
 </script>
 <template>
   <button class="activity-card" @click="emit('open', activity.id)">
@@ -20,7 +33,7 @@ function rolePills(activity: ActivitySummary): string[] {
       </view>
       <text class="meta">{{ formatEventDate(activity.start_date) }}</text>
       <text class="meta">{{ registrationLabel(activity, now) }}</text>
-      <text class="meta">Capacity {{ activity.max_participants || 'Unlimited' }} · Waitlist {{ activity.has_waitlist ? activity.waitlist_max ?? 'Open' : 'None' }}</text>
+      <text class="meta">Capacity {{ capacityLabel(activity) }} · Waitlist {{ waitlistLabel(activity) }}</text>
       <view v-if="rolePills(activity).length" class="role-pill-row" aria-label="Available roles">
         <text v-for="pill in rolePills(activity)" :key="pill" class="role-pill">{{ pill }}</text>
       </view>

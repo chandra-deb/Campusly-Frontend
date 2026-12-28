@@ -20,6 +20,10 @@ function compactDate(value: string | null | undefined): string {
   return `${day} · ${weekday}`;
 }
 function places(activity: ActivitySummary): string {
+  if (activity.registration_mode === 'TEAM') {
+    const confirmed = activity.confirmed_team_count ?? 0;
+    return activity.max_teams ? `${confirmed}/${activity.max_teams} teams` : `${confirmed} teams`;
+  }
   return activity.max_participants && activity.max_participants > 0 ? `${activity.max_participants} places` : 'Unlimited places';
 }
 </script>

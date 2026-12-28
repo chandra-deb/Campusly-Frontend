@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ref } from 'vue';
+import { h, ref } from 'vue';
 import { harness } from './social-harness.mjs';
 import { pageHarness, flush, deferred } from '../../volunteer/tests/special-check-harness.mjs';
 
@@ -16,12 +16,75 @@ const participantRole = {
     current_participants: 0,
     confirmed_team_count: 5,
     has_waitlist: false,
-    requires_approval: true,
+    requires_approval: false,
     registration_open: '2026-12-01T00:00:00Z',
     registration_close: '2026-12-29T00:00:00Z',
     start_date: '2099-12-30T14:00:00Z',
     end_date: '2099-12-30T18:00:00Z',
     eligible_session_ids: [501, 502],
+};
+
+function teamFixture(overrides = {}) {
+    return {
+        team_id: 41,
+        activity_id: 1,
+        activity_title: 'Annual Hackathon 2099',
+        activity_status: 'PUBLISHED',
+        activity_start_date: '2099-12-30T14:00:00',
+        activity_end_date: '2099-12-30T18:00:00',
+        name: 'Code Crushers',
+        status: 'CONFIRMED',
+        version: 3,
+        leader_student_id: 7,
+        members: [
+            { student_id: 7, name: 'Aisha', university_id: '2023001', department: 'CST', membership_id: 101, joined_at: '2099-12-01T00:00:00' },
+            { student_id: 8, name: 'Bao', university_id: '2023002', department: 'AI', membership_id: 102, joined_at: '2099-12-01T00:00:00' },
+        ],
+        member_count: 2,
+        team_size_min: 2,
+        team_size_max: 4,
+        complete: true,
+        queue_position: null,
+        promotion_eligible: false,
+        grace_started_at: null,
+        grace_expires_at: null,
+        withdrawal_deadline: '2099-12-29T21:00:00',
+        membership_locked: false,
+        server_time: '2099-12-10T10:00:00Z',
+        minimum_size_waiver_event_id: null,
+        ended_at: null,
+        end_reason: null,
+        historical_view: false,
+        actions: {
+            can_add_members: true,
+            can_leave: false,
+            can_remove_members: true,
+            can_withdraw_team: true,
+            can_administer: false,
+        },
+        ...overrides,
+    };
+}
+
+function myTeamFixture(overrides = {}) {
+    return {
+        student_id: 7,
+        team: teamFixture(),
+        latest_ended: null,
+        can_create_team: false,
+        withdrawal_deadline: '2099-12-29T21:00:00',
+        membership_locked: false,
+        server_time: '2099-12-10T10:00:00Z',
+        ...overrides,
+    };
+}
+
+const teamActionsDisabled = {
+    can_register: false,
+    can_apply: false,
+    can_withdraw: false,
+    can_join_waitlist: false,
+    can_leave_waitlist: false,
 };
 const audienceRole = {
     id: 2,
@@ -97,11 +160,20 @@ function hostDetail(overrides = {}) {
         related_roles: [participantRole, audienceRole],
         max_participants: null,
         max_teams: 12,
+        team_size_min: 2,
+        team_size_max: 4,
+        max_waitlisted_teams: 3,
+        team_grace_seconds: 300,
+        team_boundary_effective_at: '2099-12-29T21:00:00',
+        team_boundary_resolved_at: null,
+        capacity_unit: 'TEAM',
         confirmed_team_count: 5,
+        waitlisted_team_count: 0,
+        registered_member_count: 18,
         current_participants: 0,
         has_waitlist: false,
         waitlist_max: null,
-        requires_approval: true,
+        requires_approval: false,
         registration_open: '2025-12-01T09:00:00',
         registration_close: '2099-12-29T21:00:00',
         priority_departments: [],
@@ -123,13 +195,9 @@ function hostDetail(overrides = {}) {
         stamp_rules: [],
         registration_status: registrationStatus({
             user_state: 'REGISTERED',
-            actions: {
-                can_register: false,
-                can_apply: false,
-                can_withdraw: true,
-                can_join_waitlist: false,
-                can_leave_waitlist: false,
-            },
+            actions: teamActionsDisabled,
+            deadlines: { withdrawal_deadline: '2099-12-29T21:00:00' },
+            team_registration: myTeamFixture(),
         }),
         ...overrides,
     };
@@ -147,7 +215,15 @@ function audienceDetail(overrides = {}) {
         parent_summary: parentSummary,
         related_roles: [participantRole, audienceRole],
         max_teams: null,
+        team_size_min: null,
+        team_size_max: null,
+        max_waitlisted_teams: null,
+        team_grace_seconds: null,
+        team_boundary_effective_at: null,
+        capacity_unit: 'PERSON',
         confirmed_team_count: 0,
+        waitlisted_team_count: 0,
+        registered_member_count: 0,
         requires_approval: false,
         registration_open: null,
         registration_close: null,
@@ -214,6 +290,22 @@ test('cluster role pills include host and child roles for clustered events, and 
     assert.doesNotMatch(standaloneCard, /role-pill/);
 });
 
+const TeamPanelStub = {
+    props: ['activity', 'initialState', 'otherActiveRole', 'cancelledFromEvent', 'blockReason'],
+    setup: (props) => () => h('div', {
+        class: 'team-panel-stub',
+        'data-activity-id': props.activity?.id,
+        'data-team-name': props.initialState?.team?.name ?? '',
+        'data-other-role': props.otherActiveRole?.role_label ?? '',
+        'data-cancelled': String(Boolean(props.cancelledFromEvent)),
+        'data-block-reason': props.blockReason ?? '',
+    }, 'Team Registration Panel'),
+};
+
+function testTeamPanelOverride() {
+    return { default: TeamPanelStub };
+}
+
 function mountDetail({ first = hostDetail(), byId = { 1: hostDetail(), 2: audienceDetail() }, register } = {}) {
     const calls = { details: [], toasts: [], navigate: [] };
     const api = {
@@ -236,6 +328,7 @@ function mountDetail({ first = hostDetail(), byId = { 1: hostDetail(), 2: audien
         '@/app/store/auth.store': { useAuthStore: () => ({}) },
         '@/app/core/services/token.service': { getStoredUserEmail: () => null },
         '../components/application-form-modal.vue': { default: { setup: () => () => null } },
+        '../components/team-registration-panel.vue': testTeamPanelOverride(),
         uni: {
             showToast: (o) => calls.toasts.push(o.title),
             navigateTo: (o) => calls.navigate.push(o.url),
@@ -248,6 +341,7 @@ function mountDetail({ first = hostDetail(), byId = { 1: hostDetail(), 2: audien
 async function renderDetailHarness(h) {
     return h.html({
         ApplicationFormModal: { setup: () => () => null },
+        TeamRegistrationPanel: TeamPanelStub,
         'up-loading-page': { setup: () => () => null },
         'up-empty': { setup: () => () => null },
         'up-tag': { props: ['text'], setup: (props) => () => null },
@@ -255,7 +349,16 @@ async function renderDetailHarness(h) {
 }
 
 function inactiveHostDetail(overrides = {}) {
-    return hostDetail({ registration_status: registrationStatus(), ...overrides });
+    return hostDetail({
+        registration_status: registrationStatus({
+            user_state: 'NOT_REGISTERED',
+            activity_state: 'REGISTRATION_OPEN',
+            actions: teamActionsDisabled,
+            deadlines: { withdrawal_deadline: '2099-12-29T21:00:00' },
+            team_registration: myTeamFixture({ team: null, can_create_team: true }),
+        }),
+        ...overrides,
+    });
 }
 
 test('unselected host detail shows event schedule and single-tap role picker from CTA', async () => {
@@ -340,8 +443,94 @@ test('unselected host detail shows event schedule and single-tap role picker fro
     await flush();
     assert.equal(h.state.activeRoleId.value, 1);
     html = await renderDetailHarness(h);
-    assert.match(html, /Register Now/);
+    assert.match(html, /Team Registration Panel/);
+    assert.match(html, /data-activity-id="1"/);
+    assert.doesNotMatch(html, /Register Now/);
+    assert.doesNotMatch(html, /cta-sticky-wrap/);
+    assert.doesNotMatch(html, />Unavailable</);
     assert.match(html, /Participant · Team/);
+});
+
+test('switching between TEAM and WALK_IN/INDIVIDUAL roles unmounts and resets team panel state', async () => {
+    const teamHost = hostDetail();
+    const audience = audienceDetail({
+        registration_status: registrationStatus({
+            actions: teamActionsDisabled,
+            other_active_role: { activity_id: 1, role_label: 'Participant', user_state: 'REGISTERED' },
+        }),
+    });
+    const { h } = mountDetail({ first: teamHost, byId: { 1: teamHost, 2: audience } });
+    await h.fire('onLoad', { id: '1' });
+    await flush();
+    let html = await renderDetailHarness(h);
+    assert.match(html, /data-team-name="Code Crushers"/);
+    assert.equal(h.state.teamState.value.team.name, 'Code Crushers');
+
+    assert.equal(await h.state.selectRole(2), true);
+    await flush();
+    html = await renderDetailHarness(h);
+    assert.doesNotMatch(html, /team-panel-stub/);
+    assert.equal(h.state.teamState.value, null);
+
+    assert.equal(await h.state.selectRole(1), true);
+    await flush();
+    html = await renderDetailHarness(h);
+    assert.match(html, /data-team-name="Code Crushers"/);
+    assert.match(html, /data-activity-id="1"/);
+
+    const source = readFileSync('src/modules/student/pages/activity-detail.vue', 'utf8');
+    assert.match(source, /<TeamRegistrationPanel[\s\S]*?:key="detail\.id"/);
+});
+
+test('other_active_role and cancelled_from_event block team creation cleanly', async () => {
+    const teamChildDetail = (overrides = {}) => hostDetail({
+        id: 3,
+        title: 'Team Participant Role',
+        parent_activity_id: 1,
+        role_label: 'Team Participant',
+        parent_summary: parentSummary,
+        related_roles: [],
+        ...overrides,
+    });
+    const otherRoleHost = teamChildDetail({
+        registration_status: registrationStatus({
+            user_state: 'NOT_REGISTERED',
+            activity_state: 'REGISTRATION_OPEN',
+            actions: teamActionsDisabled,
+            deadlines: { withdrawal_deadline: '2099-12-29T21:00:00' },
+            other_active_role: { activity_id: 2, role_label: 'Audience', user_state: 'REGISTERED' },
+            team_registration: myTeamFixture({ team: null, can_create_team: false }),
+        }),
+    });
+    const first = mountDetail({ first: otherRoleHost, byId: { 3: otherRoleHost, 2: audienceDetail() } });
+    await first.h.fire('onLoad', { id: '3' });
+    await flush();
+    let html = await renderDetailHarness(first.h);
+    assert.match(html, /data-other-role="Audience"/);
+    assert.match(html, /You have an active role: Audience/);
+    assert.match(html, /Withdraw from Audience before joining Team Participant/);
+    assert.doesNotMatch(html, /cta-sticky-wrap/);
+    assert.doesNotMatch(html, />Unavailable</);
+
+    const cancelledHost = teamChildDetail({
+        registration_status: registrationStatus({
+            user_state: 'NOT_REGISTERED',
+            activity_state: 'REGISTRATION_OPEN',
+            actions: teamActionsDisabled,
+            deadlines: { withdrawal_deadline: '2099-12-29T21:00:00' },
+            cancelled_from_event: true,
+            team_registration: myTeamFixture({ team: null, can_create_team: false }),
+        }),
+    });
+    const second = mountDetail({ first: cancelledHost, byId: { 3: cancelledHost, 2: audienceDetail() } });
+    await second.h.fire('onLoad', { id: '3' });
+    await flush();
+    html = await renderDetailHarness(second.h);
+    assert.match(html, /data-cancelled="true"/);
+    assert.match(html, /removed from this event by an organizer/i);
+    assert.equal(second.h.state.cancelledFromEvent.value, true);
+    assert.doesNotMatch(html, /cta-sticky-wrap/);
+    assert.doesNotMatch(html, />Unavailable</);
 });
 
 test('A1 auto-opens the active Host role directly with a compact role chip', async () => {
@@ -358,9 +547,16 @@ test('A1 auto-opens the active Host role directly with a compact role chip', asy
     assert.match(html, /Change/);
     assert.doesNotMatch(html, /Choose Role/);
     assert.doesNotMatch(html, /hero-badge-role/);
-    assert.match(html, /Withdraw/);
+    assert.match(html, /Team Registration Panel/);
+    assert.match(html, /data-team-name="Code Crushers"/);
+    assert.doesNotMatch(html, /cta-sticky-wrap/);
+    assert.doesNotMatch(html, />Unavailable</);
+    assert.equal(h.state.ctaConfig.value.text, 'Team Registration');
+    assert.equal(h.state.ctaConfig.value.disabled, false);
+    assert.match(html, /5 \/ 12 teams/);
     assert.match(html, /Quick Facts/);
     assert.match(html, /Registration Status/);
+    assert.match(html, /Team confirmed/);
     assert.doesNotMatch(html, /Go to Participant/);
 });
 
@@ -434,7 +630,8 @@ test('child deep link opens its linked role directly and single-tap role picker 
     assert.equal(h.state.showRolePicker.value, false);
     assert.deepEqual(calls.details, [2, 1]);
     html = await renderDetailHarness(h);
-    assert.match(html, /Withdraw/);
+    assert.match(html, /Team Registration Panel/);
+    assert.match(html, /data-team-name="Code Crushers"/);
     assert.match(html, /role-chip-row/);
 });
 
@@ -779,6 +976,7 @@ test('stale withdraw and leave-waitlist completions do not mutate local state', 
     '@/app/store/auth.store': { useAuthStore: () => ({}) },
     '@/app/core/services/token.service': { getStoredUserEmail: () => null },
     '../components/application-form-modal.vue': { default: { setup: () => () => null } },
+    '../components/team-registration-panel.vue': testTeamPanelOverride(),
     uni: {
       showToast() {},
       navigateTo() {},
@@ -818,6 +1016,7 @@ test('stale withdraw and leave-waitlist completions do not mutate local state', 
     '@/app/store/auth.store': { useAuthStore: () => ({}) },
     '@/app/core/services/token.service': { getStoredUserEmail: () => null },
     '../components/application-form-modal.vue': { default: { setup: () => () => null } },
+    '../components/team-registration-panel.vue': testTeamPanelOverride(),
     uni: { showToast() {}, navigateTo() {}, showModal: (o) => o.success?.({ confirm: true }) },
   });
   await pendingLeave.fire('onLoad', { id: '2' });

@@ -62,6 +62,21 @@ function activityRolePills(activity: ActivitySummary): string[] {
   return rolePillsForActivity(activity);
 }
 
+function capacityLabel(activity: ActivitySummary): string {
+  if (activity.registration_mode === 'TEAM') {
+    return `${activity.confirmed_team_count ?? 0}/${activity.max_teams ?? 'Unlimited'} teams`;
+  }
+  return activity.max_participants ? `${activity.max_participants}` : 'Unlimited';
+}
+
+function waitlistLabel(activity: ActivitySummary): string {
+  if (!activity.has_waitlist) return 'None';
+  if (activity.registration_mode === 'TEAM') {
+    return `${activity.waitlisted_team_count ?? 0}/${activity.max_waitlisted_teams ?? 'Unlimited'} teams`;
+  }
+  return activity.waitlist_max ? `${activity.waitlist_max}` : 'Open';
+}
+
 const organizations = computed(() => {
   const byId = new Map<number, string>();
   for (const activity of activities.value) {
@@ -274,9 +289,9 @@ function handleTabChange(tabIndex: number | string) {
           <view class="meta-row">
             <up-icon name="account" size="14" color="#666666" />
             <text class="activity-meta">
-              Capacity {{ activity.max_participants || 'Unlimited' }}
+              Capacity {{ capacityLabel(activity) }}
               <text class="capacity-text">
-                · Waitlist {{ activity.has_waitlist ? activity.waitlist_max ?? 'Open' : 'None' }}
+                · Waitlist {{ waitlistLabel(activity) }}
               </text>
             </text>
           </view>

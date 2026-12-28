@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watchEffect } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import {
   getActivityDetailForStudent,
@@ -36,6 +36,8 @@ import { useAuthStore } from '@/app/store/auth.store';
 import { getStoredUserEmail } from '@/app/core/services/token.service';
 import { ACADEMIC_LEVEL_LABELS, priorityAllocationPhase, registrationResultState } from '@/app/core/utils/priority-registration';
 import ApplicationFormModal from '../components/application-form-modal.vue';
+import TeamRegistrationPanel from '../components/team-registration-panel.vue';
+import type { MyTeam } from '@/app/data/models/team.models';
 import { getPublicWebOrigin } from '@/app/core/services/public-web-origin.service';
 import type { ChatConversation } from '@/modules/chat/models/chat.types';
 
@@ -49,6 +51,7 @@ const isActionLoading = ref(false);
 const errorMessage = ref('');
 const detail = ref<ActivityDetailWithStatus | null>(null);
 const showApplicationModal = ref(false);
+const teamState = ref<MyTeam | null>(null);
 const isReadOnlyModal = ref(false);
 const selectedRoleId = ref<number | null>(null);
 const isRoleSwitching = ref(false);
@@ -132,6 +135,7 @@ const isTeamRole = computed(() =>
     activeRole.value?.registration_mode === 'TEAM' || detail.value?.registration_mode === 'TEAM'
   ),
 );
+const isTeamActivity = isTeamRole;
 const isWalkInRole = computed(() =>
   hasActiveRole.value && (
     activeRole.value?.entry_mode === 'WALK_IN' || detail.value?.entry_mode === 'WALK_IN'
@@ -140,13 +144,71 @@ const isWalkInRole = computed(() =>
 const isWalkInCheckInState = computed(() =>
   isWalkInRole.value && registrationStatus.value?.user_state === 'NOT_REGISTERED',
 );
-const showStickyCta = computed(() => Boolean(detail.value) && !isWalkInCheckInState.value);
+const showStickyCta = computed(() =>
+  Boolean(detail.value) && !isWalkInCheckInState.value && !isTeamRole.value,
+);
 const teamCapacityLimit = computed(() =>
   detail.value?.max_teams ?? activeRole.value?.max_teams ?? null,
 );
 const teamConfirmedCount = computed(() =>
   detail.value?.confirmed_team_count ?? activeRole.value?.confirmed_team_count ?? 0,
 );
+const teamSizeText = computed(() => {
+  const min = detail.value?.team_size_min;
+  const max = detail.value?.team_size_max;
+  const size = min && max ? `${min}–${max} members` : 'Team roster';
+  const graceSeconds = detail.value?.team_grace_seconds;
+  const grace = graceSeconds && graceSeconds > 0
+    ? `${Math.max(1, Math.round(graceSeconds / 60))} min grace`
+    : '';
+  return [size, grace].filter(Boolean).join(' · ');
+});
+const isRegistrationClosed = computed(() =>
+  registrationStatus.value?.activity_state === 'REGISTRATION_CLOSED' ||
+  registrationStatus.value?.activity_state === 'ACTIVITY_ENDED' ||
+  Boolean(detail.value?.registration_close && clockNow.value >= Date.parse(detail.value.registration_close)),
+);
+const teamStatusCard = computed(() => {
+  const team = teamState.value?.team;
+  if (team) {
+    const statuses = {
+      CONFIRMED: { title: 'Team confirmed', message: 'Your team has a confirmed place.', tone: 'success' },
+      GRACE: { title: 'Your team needs members', message: 'Add members before the grace period ends to keep your place.', tone: 'warning' },
+      WAITLISTED: {
+        title: 'Team waitlisted',
+        message: `Waiting team #${team.queue_position ?? '—'}. ${team.promotion_eligible ? 'Eligible for the next available place.' : 'Add members to become eligible.'}`,
+        tone: 'warning',
+      },
+      WITHDRAWN: { title: 'Team withdrawn', message: 'Your team registration has ended.', tone: 'neutral' },
+      CANCELLED: { title: 'Team cancelled', message: 'Your team registration has ended.', tone: 'neutral' },
+      EXPIRED: { title: 'Team expired', message: 'Your team registration has ended.', tone: 'neutral' },
+    };
+    const status = statuses[team.status];
+    return { ...status, message: `${team.name} · ${team.member_count} members. ${status.message}` };
+  }
+  if (isRegistrationClosed.value) {
+    return { title: 'Registration closed', message: 'The registration period has ended.', tone: 'neutral' };
+  }
+  if (!teamState.value) {
+    return { title: 'Team registration', message: 'Open team registration to view your status.', tone: 'info' };
+  }
+  return {
+    title: teamState.value.can_create_team ? 'Register as a team' : 'Team registration unavailable',
+    message: teamState.value.can_create_team
+      ? 'Create a team and choose your members to register together.'
+      : 'Team registration is not currently available.',
+    tone: 'info',
+  };
+});
+watchEffect((onCleanup) => {
+  if (!isTeamRole.value || !detail.value?.registration_close) return;
+  const remaining = Date.parse(detail.value.registration_close) - clockNow.value;
+  if (!Number.isFinite(remaining) || remaining <= 0) return;
+  const timer = setTimeout(() => {
+    clockNow.value = Date.now();
+  }, Math.min(remaining, 2_147_483_647));
+  onCleanup(() => clearTimeout(timer));
+});
 const ACTIVE_ROLE_USER_STATES = new Set<UserRegistrationState>([
   'REGISTERED',
   'WAITLISTED',
@@ -337,7 +399,7 @@ const sortedSessions = computed(() => {
   return [...sessions].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
 });
 
-type CtaActionKind = 'none' | 'choose_role' | 'register' | 'withdraw' | 'join_waitlist' | 'leave_waitlist' | 'apply' | 'view_application' | 'review_applications';
+type CtaActionKind = 'team' | 'none' | 'choose_role' | 'register' | 'withdraw' | 'join_waitlist' | 'leave_waitlist' | 'apply' | 'view_application' | 'review_applications';
 
 type CtaTone = 'green' | 'grey' | 'blueGrey' | 'red' | 'orange' | 'amber' | 'blue' | 'primary';
 
@@ -366,6 +428,19 @@ const ctaConfig = computed<CtaConfig>(() => {
       icon: 'list-dot',
       tone: 'primary',
       action: 'choose_role',
+      disabled: false,
+      info: null,
+    };
+  }
+
+  if (isTeamRole.value) {
+    // The inline TeamRegistrationPanel owns all team actions. Keep this
+    // configuration truthful for any consumer instead of showing "Unavailable".
+    return {
+      text: 'Team Registration',
+      icon: 'account-fill',
+      tone: 'primary',
+      action: 'team',
       disabled: false,
       info: null,
     };
@@ -670,6 +745,8 @@ const ctaButtonStyle = computed(() => ({
 const statusCard = computed(() => {
   const status = registrationStatus.value;
 
+  if (isTeamRole.value) return teamStatusCard.value;
+
   if (!status) {
     return {
       title: 'Status unavailable',
@@ -822,6 +899,7 @@ const showStatusCard = computed(
 );
 
 const statusHelp = computed(() => {
+  if (isTeamRole.value) return null;
   if (isPriorityApplication.value) {
     return { label: 'Learn what pending allocation means', open: showPendingHelp };
   }
@@ -896,6 +974,7 @@ async function loadActivityDetail(targetId: number, options?: { silent?: boolean
     detail.value = nextDetail;
     selectedRoleId.value = nextSelectedRoleId;
     activityId.value = nextDetail.id;
+    teamState.value = nextDetail.registration_status?.team_registration ?? null;
     errorOtherActiveRole.value = null;
     cancelledFromEvent.value = nextDetail.registration_status?.cancelled_from_event === true;
     roleSwitchError.value = '';
@@ -958,6 +1037,7 @@ async function selectRole(target: number | RelatedRoleSummary): Promise<boolean>
     detail.value = nextDetail;
     selectedRoleId.value = nextDetail.id;
     activityId.value = nextDetail.id;
+    teamState.value = nextDetail.registration_status?.team_registration ?? null;
     errorOtherActiveRole.value = null;
     cancelledFromEvent.value = nextDetail.registration_status?.cancelled_from_event === true;
     clockNow.value = Date.now();
@@ -980,6 +1060,23 @@ async function goToActiveRole() {
     return;
   }
   await selectRole(targetRole.activity_id);
+}
+
+function switchToTeamRole(roleActivityId: number) {
+  void selectRole(roleActivityId);
+}
+
+function handleTeamRoleConflict(role: OtherActiveRoleInfo) {
+  errorOtherActiveRole.value = role;
+}
+
+function handleTeamCancelled() {
+  cancelledFromEvent.value = true;
+}
+
+function onTeamChanged() {
+  if (!detail.value) return;
+  void loadActivityDetail(detail.value.id, { silent: true });
 }
 
 function openProgress() {
@@ -1071,6 +1168,9 @@ async function handleCtaPress() {
   }
 
   switch (ctaConfig.value.action) {
+    case 'team':
+      // Team actions live in the inline TeamRegistrationPanel.
+      break;
     case 'choose_role':
       openRolePicker();
       break;
@@ -1905,9 +2005,9 @@ onLoad((query = {}) => {
               <text class="fact-label">Capacity</text>
             </view>
             <view class="fact-copy">
-              <text v-if="isTeamRole" class="fact-value">{{ teamCapacityLimit ? `${teamCapacityLimit} teams` : 'Unlimited teams' }}</text>
+              <text v-if="isTeamRole" class="fact-value">{{ teamConfirmedCount }} / {{ teamCapacityLimit ?? '∞' }} teams</text>
               <text v-else class="fact-value">{{ detail.max_participants ? `Max ${detail.max_participants}` : 'Unlimited' }}</text>
-              <text v-if="isTeamRole" class="fact-sub">{{ teamConfirmedCount }} confirmed{{ detail.requires_approval ? ' · Approval' : '' }}</text>
+              <text v-if="isTeamRole" class="fact-sub">{{ teamSizeText }}</text>
               <text v-else class="fact-sub">{{ detail.has_waitlist ? `Waitlist ${detail.waitlist_max ?? 'Open'}` : 'No waitlist' }}</text>
             </view>
           </view>
@@ -2024,6 +2124,21 @@ onLoad((query = {}) => {
           </view>
         </view>
       </view>
+
+      <TeamRegistrationPanel
+        v-if="detail && isTeamActivity"
+        :key="detail.id"
+        :activity="detail"
+        :initial-state="registrationStatus?.team_registration ?? null"
+        :other-active-role="otherActiveRole"
+        :cancelled-from-event="showCancelledFromEventNotice"
+        :block-reason="blockReason"
+        @loaded="teamState = $event"
+        @changed="onTeamChanged"
+        @switch-role="switchToTeamRole"
+        @role-conflict="handleTeamRoleConflict"
+        @cancelled="handleTeamCancelled"
+      />
 
       <view v-if="hasActiveRole && detail.stamp_rules.length" class="section-card rewards-card">
         <view class="section-head">

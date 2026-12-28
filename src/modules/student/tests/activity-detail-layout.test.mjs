@@ -85,6 +85,7 @@ async function renderDetail(overrides) {
     '@/app/store/auth.store': { useAuthStore: () => ({}) },
     '@/app/core/services/token.service': { getStoredUserEmail: () => null },
     '../components/application-form-modal.vue': { default: { setup: () => () => null } },
+    '../components/team-registration-panel.vue': { default: { setup: () => () => h('div', { class: 'team-panel-stub' }) } },
   });
   await hh.fire('onLoad', { id: '1' });
   await flush();
