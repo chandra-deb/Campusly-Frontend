@@ -107,6 +107,17 @@ const showMentionPicker = computed(
     !recording.value &&
     !transcribing.value,
 );
+const showAiChip = computed(
+  () =>
+    props.allowMentions &&
+    props.assistantEnabled &&
+    props.showAssistant &&
+    !isDraftActive.value &&
+    !recording.value &&
+    !transcribing.value &&
+    !props.disabled &&
+    !props.sending,
+);
 
 watch(
   () => props.draftState,
@@ -135,6 +146,11 @@ function selectMention(name: string) {
   void nextTick(() => {
     inputFocus.value = true;
   });
+}
+
+function insertAssistantMention() {
+  if (!showAiChip.value) return;
+  selectMention('Assistant');
 }
 
 function submit() {
@@ -284,7 +300,7 @@ onUnmounted(() => {
     </view>
 
     <view v-if="replyTo && !isDraftActive" class="reply-bar">
-      <view class="reply-stripe" />
+      <text class="reply-mark">↳</text>
       <view class="reply-copy">
         <text class="reply-kicker">Replying to {{ replyTo.senderName }}</text>
         <text class="reply-text">{{ replyTo.text }}</text>
@@ -331,14 +347,30 @@ onUnmounted(() => {
       <text class="recording-hint">Mock voice input</text>
     </view>
 
-    <view v-if="draftState !== 'drafting'" class="composer">
+    <view
+      v-if="draftState !== 'drafting'"
+      :class="[
+        'composer',
+        {
+          'composer--recording': recording,
+          'composer--draft': draftState === 'ready',
+        },
+      ]"
+    >
       <view
-        class="composer-field"
-        :class="{
-          'composer-field--recording': recording,
-          'composer-field--draft': draftState === 'ready',
-        }"
+        v-if="showAiChip"
+        class="composer-ai-chip"
+        role="button"
+        tabindex="0"
+        aria-label="Mention Assistant"
+        @click.stop="insertAssistantMention"
+        @keydown.enter.stop.prevent="insertAssistantMention"
+        @keydown.space.stop.prevent="insertAssistantMention"
       >
+        <text class="composer-ai-spark">✦</text>
+        <text class="composer-ai-label">AI</text>
+      </view>
+      <view class="composer-field">
         <textarea
           class="composer-input"
           :value="modelValue"
@@ -353,26 +385,26 @@ onUnmounted(() => {
           @input="onInput"
           @confirm="submit"
         />
-        <!-- TODO(F8): replace the mock voice capture/transcript with real audio input when available -->
-        <view
-          v-if="isMock"
-          class="mic-btn"
-          :class="{ 'mic-btn--recording': recording, 'mic-btn--busy': transcribing }"
-          role="button"
-          tabindex="0"
-          :aria-label="recording ? 'Stop recording' : 'Record voice message'"
-          @click.stop="onMicTap"
-          @keydown.enter.stop.prevent="onMicTap"
-          @keydown.space.stop.prevent="onMicTap"
-        >
-          <view v-if="transcribing" class="mic-spinner" />
-          <up-icon
-            v-else
-            name="mic"
-            :color="recording ? '#FFFFFF' : '#57534E'"
-            size="20"
-          />
-        </view>
+      </view>
+      <!-- TODO(F8): replace the mock voice capture/transcript with real audio input when available -->
+      <view
+        v-if="isMock"
+        class="mic-btn"
+        :class="{ 'mic-btn--recording': recording, 'mic-btn--busy': transcribing }"
+        role="button"
+        tabindex="0"
+        :aria-label="recording ? 'Stop recording' : 'Record voice message'"
+        @click.stop="onMicTap"
+        @keydown.enter.stop.prevent="onMicTap"
+        @keydown.space.stop.prevent="onMicTap"
+      >
+        <view v-if="transcribing" class="mic-spinner" />
+        <up-icon
+          v-else
+          name="mic"
+          :color="recording ? '#FFFFFF' : '#57534E'"
+          size="18"
+        />
       </view>
       <view
         class="send-btn"
@@ -389,8 +421,8 @@ onUnmounted(() => {
       >
         <view v-if="sending" class="send-spinner" />
         <template v-else>
-          <text v-if="draftState === 'ready'" class="send-label">Send</text>
-          <up-icon name="arrow-upward" :color="canSend ? '#FFFFFF' : '#6E6862'" size="22" />
+          <text class="send-label">Send</text>
+          <up-icon name="arrow-upward" color="#FFFFFF" size="16" />
         </template>
       </view>
     </view>
@@ -450,7 +482,68 @@ onUnmounted(() => {
 .composer {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
+  gap: 5px;
+  min-height: 54px;
+  padding: 5px 5px 5px 8px;
+  border-radius: $chat-radius-card;
+  background: $chat-composer-bg;
+  border: 1px solid $chat-composer-border;
+  box-sizing: border-box;
+}
+
+.composer--recording {
+  background: $chat-err-bg;
+  border-color: $chat-err-border;
+}
+
+.composer--draft {
+  background: $chat-blush-subtle;
+  border-color: $chat-blush-border;
+}
+
+.composer-ai-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 7px;
+  border: none;
+  background: transparent;
+  color: $chat-composer-chip-fg;
+  font-family: $chat-font;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  box-sizing: border-box;
+  isolation: isolate;
+  @include chat-focus-ring;
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 5px;
+    bottom: 5px;
+    border-radius: 9px;
+    background: $chat-surface;
+    border: 1px solid $chat-composer-chip-border;
+    z-index: -1;
+  }
+}
+
+.composer-ai-spark {
+  font-size: $chat-text-meta;
+  line-height: 1;
+}
+
+.composer-ai-label {
+  font-size: $chat-text-meta;
+  line-height: 1;
 }
 
 .composer-field {
@@ -460,17 +553,10 @@ onUnmounted(() => {
   max-height: 280px;
   display: flex;
   align-items: flex-end;
-  gap: 6px;
-  padding: 4px 4px 4px 14px;
-  border-radius: $chat-radius-pill;
-  background: $chat-soft;
-  border: 1px solid transparent;
+  padding: 0;
+  border: none;
+  background: transparent;
   box-sizing: border-box;
-  overflow: hidden;
-}
-
-.composer-field:focus-within {
-  border-color: $chat-border;
 }
 
 .composer-field :deep(textarea) {
@@ -504,16 +590,6 @@ onUnmounted(() => {
   resize: none;
 }
 
-.composer-field--recording {
-  background: $chat-err-bg;
-  border-color: $chat-err-border;
-}
-
-.composer-field--draft {
-  background: $chat-blush-subtle;
-  border-color: $chat-blush-border;
-}
-
 .composer-input {
   flex: 1;
   min-width: 0;
@@ -535,16 +611,15 @@ onUnmounted(() => {
   width: 44px;
   height: 44px;
   flex-shrink: 0;
-  border-radius: 50%;
-  background: $chat-surface;
-  border: 1px solid $chat-border;
+  border-radius: $chat-radius-control;
+  background: transparent;
+  border: none;
   box-sizing: border-box;
   @include chat-focus-ring;
 }
 
 .mic-btn--recording {
   background: $chat-brand-red;
-  border-color: $chat-brand-red;
   box-shadow: 0 0 0 3px rgba(230, 57, 70, 0.12);
 }
 
@@ -565,37 +640,30 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
+  gap: 4px;
+  min-width: 64px;
   height: 44px;
+  padding: 0 12px;
   flex-shrink: 0;
-  border-radius: 50%;
-  border: 1px solid $chat-border;
-  background: $chat-soft;
+  border-radius: $chat-radius-control;
+  border: none;
+  background: $chat-gradient-signature;
+  color: #FFFFFF;
   box-sizing: border-box;
-  transition: background 0.18s ease, transform 0.18s ease;
+  transition: opacity 0.18s ease, transform 0.18s ease;
   @include chat-focus-ring;
 }
 
 .send-btn--active {
-  border-color: transparent;
-  background: $chat-gradient-signature;
   box-shadow: $chat-elev-cta;
 }
 
 .send-btn--active:active {
-  transform: scale(0.95);
-}
-
-.send-btn--draft {
-  width: auto;
-  min-width: 88px;
-  padding: 0 16px;
-  gap: 6px;
-  border-radius: $chat-radius-pill;
+  transform: scale(0.96);
 }
 
 .send-label {
-  font-size: $chat-text-body;
+  font-size: $chat-text-label;
   font-weight: 700;
   color: #FFFFFF;
   line-height: 1;
@@ -611,26 +679,23 @@ onUnmounted(() => {
 }
 
 .reply-bar {
-  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 8px;
-  padding: 10px 10px 10px 14px;
+  padding: 10px 10px 10px 12px;
   border-radius: $chat-radius-md;
-  background: $chat-soft;
-  border: 1px solid $chat-border;
-  overflow: hidden;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
   box-sizing: border-box;
 }
 
-.reply-stripe {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: $chat-brand-red;
+.reply-mark {
+  flex-shrink: 0;
+  font-size: $chat-text-body;
+  line-height: 1;
+  font-weight: 700;
+  color: $chat-brand-red;
 }
 
 .reply-copy {
