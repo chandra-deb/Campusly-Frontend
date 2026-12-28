@@ -171,9 +171,12 @@ test('manager lists teams, filters status, shows counts and loads audit history'
   assert.match(html, /Code Crushers/);
   assert.match(html, /Waiting Wolves/);
   assert.match(html, /Confirmed teams/);
-  assert.match(html, /Waiting teams/);
+  assert.match(html, /Waiting team/);
   assert.match(html, /2–4 members per team/);
   assert.match(html, /Grace period 5 minutes/);
+  assert.doesNotMatch(html, /Team controls/);
+  assert.doesNotMatch(html, /Schedule correction/);
+  assert.doesNotMatch(html, /Session ID/);
 
   hh.state.filterTeams('WAITLISTED');
   await flush();
@@ -196,10 +199,14 @@ test('manager lists teams, filters status, shows counts and loads audit history'
   await flush();
   assert.ok(fixture.requests.some((req) => req.url.startsWith('/activities/1/teams/10/events?')));
   html = await render(hh);
-  assert.match(html, /admin remove member/);
+  assert.match(html, /Member removed/);
   assert.match(html, /President Aisha/);
   assert.match(html, /Fixed the roster/);
   assert.match(html, /Override/);
+  assert.match(html, /Bao/);
+  assert.match(html, /Effective &amp; recorded/);
+  assert.doesNotMatch(html, /Students:\s*8/);
+  assert.doesNotMatch(html, /Team #9/);
 
   await hh.state.openHistory('activity');
   await flush();
@@ -234,7 +241,7 @@ test('manager loads more teams with the next cursor', async () => {
   assert.doesNotMatch(html, /Load more teams/);
 });
 
-test('manager admin controls require president permission and server team.can_administer', async () => {
+test('manager permissions gate roster administration and hide audited team controls', async () => {
   const denied = mountManager({ canAdminister: false });
   await denied.h.fire('mount');
   await flush();
@@ -242,6 +249,17 @@ test('manager admin controls require president permission and server team.can_ad
   let html = await render(denied.h);
   assert.match(html, /Team management requires the organization president\./);
   assert.doesNotMatch(html, /Team controls/);
+  assert.doesNotMatch(html, /Cancel activity/);
+  assert.doesNotMatch(html, /Correct session schedule/);
+
+  const allowed = mountManager();
+  await allowed.h.fire('mount');
+  await flush();
+  html = await render(allowed.h);
+  assert.doesNotMatch(html, /Team controls/);
+  assert.doesNotMatch(html, /Schedule correction/);
+  assert.doesNotMatch(html, /Cancel activity/);
+  assert.doesNotMatch(html, /Session ID/);
 
   const readOnlyTeam = mountManager({ teams: [team({ actions: { can_add_members: false, can_leave: false, can_remove_members: false, can_withdraw_team: false, can_administer: false } })] });
   await readOnlyTeam.h.fire('mount');
@@ -362,69 +380,78 @@ test('manager candidate search supports add_member payloads', async () => {
   });
 });
 
-test('schedule corrections and activity cancellation send exact command bodies', async () => {
-  const fixture = mountManager();
+test('history shows resolved names, reasons and collapses equal effective and recorded times', async () => {
+  const events = {
+    events: [
+      event({
+        id: 'evt-schedule',
+        team_id: null,
+        event_type: 'SCHEDULE_CORRECTED',
+        affected_student_ids: [7, 8, 999],
+        effective_at: '2099-12-10T10:06:00Z',
+        recorded_at: '2099-12-10T10:06:00Z',
+        reason: 'Moved to Lab 2',
+      }),
+      event({
+        id: 'evt-remove',
+        team_id: 9,
+        event_type: 'ADMIN_REMOVE_MEMBER',
+        affected_student_ids: [8],
+        effective_at: '2099-12-10T10:06:00Z',
+        recorded_at: '2099-12-10T10:12:00Z',
+        reason: 'Member withdrew',
+      }),
+      event({
+        id: 'evt-unknown',
+        team_id: 902,
+        event_type: 'TEAM_UNLISTED_EVENT',
+        affected_student_ids: [777],
+        effective_at: '2099-12-10T10:06:00Z',
+        recorded_at: '2099-12-10T10:06:00Z',
+        reason: null,
+        is_administrative_override: false,
+      }),
+    ],
+    next_cursor: null,
+  };
+  const fixture = mountManager({ events });
   await fixture.h.fire('mount');
   await flush();
-  fixture.h.state.controlsOpen.value = true;
-  fixture.h.state.controlTab.value = 'schedule';
-  fixture.h.state.scheduleForm.operation = 'update';
-  fixture.h.state.scheduleForm.sessionId = '501';
-  fixture.h.state.scheduleForm.startTime = '2099-12-30T10:00:00.000Z';
-  fixture.h.state.scheduleForm.endTime = '2099-12-30T12:00:00.000Z';
-  fixture.h.state.scheduleForm.reason = 'Move the session earlier';
-  await fixture.h.state.submitScheduleCorrection();
+  await fixture.h.state.openHistory('activity');
   await flush();
-  let post = fixture.requests.filter((req) => req.method === 'POST').at(-1);
-  assert.equal(post.url, '/activities/1/correct-team-schedule');
-  assert.ok(post.header['Idempotency-Key']);
-  assert.deepEqual(post.data, {
-    reason: 'Move the session earlier',
-    operation: 'update',
-    session_date: '2099-12-30',
-    start_time: '2099-12-30T10:00:00.000Z',
-    end_time: '2099-12-30T12:00:00.000Z',
-    location: null,
-    session_id: 501,
-  });
-  assert.match(fixture.h.state.success.value, /Schedule corrected/);
+  const html = await render(fixture.h);
+  assert.match(html, /Schedule corrected/);
+  assert.match(html, /All teams/);
+  assert.match(html, /Reason:/);
+  assert.match(html, /Moved to Lab 2/);
+  assert.match(html, /3 students affected/);
+  assert.match(html, /Code Crushers/);
+  assert.match(html, /Member withdrew/);
+  assert.match(html, /Bao/);
+  assert.match(html, /Team unlisted event/);
+  assert.match(html, /1 student affected/);
+  assert.match(html, /Effective &amp; recorded /);
+  assert.match(html, /Effective [^<]*· Recorded /);
+  assert.doesNotMatch(html, /Team #902/);
+  assert.doesNotMatch(html, /Students:\s*\d/);
+  assert.doesNotMatch(html, /Students:\s*777/);
 
-  fixture.h.state.scheduleForm.operation = 'delete';
-  fixture.h.state.scheduleForm.sessionId = '501';
-  fixture.h.state.scheduleForm.reason = 'Remove the extra day';
-  await fixture.h.state.submitScheduleCorrection();
-  await flush();
-  post = fixture.requests.filter((req) => req.method === 'POST').at(-1);
-  assert.deepEqual(post.data, { reason: 'Remove the extra day', operation: 'delete', session_id: 501 });
-
-  fixture.h.state.controlsOpen.value = true;
-  fixture.h.state.controlTab.value = 'cancel';
-  fixture.h.state.cancelReason.value = ' Severe weather ';
-  await fixture.h.state.cancelActivity();
-  await flush();
-  post = fixture.requests.filter((req) => req.method === 'POST').at(-1);
-  assert.equal(post.url, '/activities/1/cancel');
-  assert.deepEqual(post.data, { reason: 'Severe weather' });
-  assert.match(fixture.h.state.success.value, /Activity cancelled/);
+  assert.match(fixture.h.state.historyTimeLabel(events.events[0]), /^Effective & recorded /);
+  assert.match(fixture.h.state.historyTimeLabel(events.events[1]), /^Effective .* · Recorded /);
 });
 
-test('child TEAM roles hide schedule correction and point to the Host activity', async () => {
+test('child TEAM roles point to the Host activity instead of exposing activity controls', async () => {
   const fixture = mountManager({ parentActivityId: 101 });
   await fixture.h.fire('mount');
   await flush();
-  fixture.h.state.controlsOpen.value = true;
-  fixture.h.state.controlTab.value = 'schedule';
-  await flush();
   assert.equal(fixture.h.state.isChildTeamActivity.value, true);
   const html = await render(fixture.h);
-  assert.match(html, /Sessions and schedule corrections are managed on the Host activity\./);
+  assert.match(html, /Sessions are managed on the Host activity/);
   assert.match(html, /Open Host activity/);
+  assert.doesNotMatch(html, /Team controls/);
   assert.doesNotMatch(html, /Session ID/);
+  assert.doesNotMatch(html, /Cancel activity/);
   assert.doesNotMatch(html, /Reason for this correction/);
-  const before = fixture.requests.filter((req) => req.method === 'POST').length;
-  await fixture.h.state.submitScheduleCorrection();
-  await flush();
-  assert.equal(fixture.requests.filter((req) => req.method === 'POST').length, before);
 });
 
 test('manager CSS stays inside narrow mobile viewports with safe-area sheet padding', () => {
