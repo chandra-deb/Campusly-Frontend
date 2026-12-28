@@ -6,8 +6,11 @@ import {
   getActivityRegistrations,
   reviewRegistration,
 } from '@/app/data/api/activities.api';
+import { getActivityDetailForPresident } from '@/app/data/api/president.api';
 import { ApiError } from '@/app/data/api/http.client';
 import { ACADEMIC_LEVEL_LABELS } from '@/app/core/utils/priority-registration';
+import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
+import { canAdministerTeams, type ActivityDetailWithSessions } from '@/app/data/models/president.models';
 import type {
   ActivitySummary,
   ActivityRegistrationsResponse,
@@ -15,6 +18,7 @@ import type {
   ActivityWaitlistInfo,
   QuestionnaireQuestion,
 } from '@/app/data/models/activity.models';
+import TeamRegistrationManager from '@/modules/president/components/team-registration-manager.vue';
 import {
   bounceOutOfPresidentArea,
   handlePresidentApiError,
@@ -28,7 +32,10 @@ type DisplayRow =
   | { kind: 'waitlist'; data: ActivityWaitlistInfo };
 
 const activityId = ref<number | null>(null);
+const queryParentActivityId = ref<number | null>(null);
+const activityMeta = ref<ActivityDetailWithSessions | null>(null);
 const presidentContext = ref(false);
+const teamManager = ref<InstanceType<typeof TeamRegistrationManager> | null>(null);
 const isLoading = ref(true);
 const isRefreshing = ref(false);
 const errorMessage = ref('');
@@ -53,6 +60,11 @@ const previousRegistrationError = ref('');
 let previousRegistrationRequestSequence = 0;
 const { load: loadPresidentOrg, org: presidentOrg, hasPower } = usePresidentOrg();
 const canReview = computed(() => !presidentContext.value || hasPower('registration.review'));
+const canAdministerTeamAdmin = computed(() => presidentContext.value && canAdministerTeams(presidentOrg.value));
+const teamParentActivityId = computed(() =>
+  activityMeta.value?.parent_activity_id ?? queryParentActivityId.value ?? null,
+);
+const teamSessions = computed(() => activityMeta.value?.sessions ?? []);
 
 const isPriorityAllocation = computed(() => Boolean(data.value?.final_position_at));
 const tabs = computed<{ key: TabKey; label: string }[]>(() => [
@@ -221,13 +233,24 @@ function parseActivityId(query: Record<string, unknown>): number | null {
   return null;
 }
 
-async function loadRegistrations() {
+async function loadActivityMeta() {
+  const id = activityId.value;
+  if (!id) return;
+  try {
+    const detail = await getActivityDetailForPresident(id);
+    if (activityId.value === id) activityMeta.value = detail;
+  } catch {
+    // Team management still works without optional session metadata.
+  }
+}
+
+async function loadRegistrations(showLoading = true) {
   if (!activityId.value) {
     errorMessage.value = 'Missing activity id';
     isLoading.value = false;
     return;
   }
-  isLoading.value = true;
+  if (showLoading) isLoading.value = true;
   errorMessage.value = '';
   try {
     data.value = await getActivityRegistrations(activityId.value);
@@ -235,6 +258,7 @@ async function loadRegistrations() {
       activeTab.value = isPriorityAllocation.value ? 'PENDING_PRIORITY' : 'PENDING_APPROVAL';
       initialTabSelected = true;
     }
+    if (data.value?.registration_mode === 'TEAM') void loadActivityMeta();
   } catch (error) {
     if (presidentContext.value && await handlePresidentApiError(error)) return;
     errorMessage.value = error instanceof Error ? error.message : 'Failed to load registrations';
@@ -304,9 +328,15 @@ async function loadPreviousRegistrations() {
 
 function handleRefresh() {
   isRefreshing.value = true;
-  void loadRegistrations().finally(() => {
+  void Promise.all([loadRegistrations(false), teamManager.value?.reload(), loadActivityMeta()]).finally(() => {
     isRefreshing.value = false;
     uni.stopPullDownRefresh();
+  });
+}
+
+function openHostActivity(hostActivityId: number) {
+  uni.navigateTo({
+    url: `${toPageUrl(APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL)}?activityId=${hostActivityId}`,
   });
 }
 
@@ -552,6 +582,9 @@ onLoad(async (query = {}) => {
 
   const parsed = parseActivityId(query as Record<string, unknown>);
   activityId.value = parsed;
+  const parentRaw = (query as Record<string, unknown>).parentActivityId;
+  const parsedParent = typeof parentRaw === 'number' ? parentRaw : Number(parentRaw);
+  queryParentActivityId.value = Number.isFinite(parsedParent) && parsedParent > 0 ? parsedParent : null;
   if (!parsed) {
     isLoading.value = false;
     errorMessage.value = 'Missing activity id';
@@ -571,6 +604,24 @@ onPullDownRefresh(handleRefresh);
       <text class="state-title">Failed to load</text>
       <text class="state-message">{{ errorMessage }}</text>
       <up-button type="primary" size="small" @click="loadRegistrations">Try Again</up-button>
+    </view>
+
+    <view v-else-if="!isLoading && data?.registration_mode === 'TEAM' && activityId" class="content-wrap">
+      <TeamRegistrationManager
+        ref="teamManager"
+        :activity-id="activityId"
+        :summary="data"
+        :parent-activity-id="teamParentActivityId"
+        :activity-status="activityMeta?.status ?? null"
+        :sessions="teamSessions"
+        :can-administer="canAdministerTeamAdmin"
+        :max-teams="activityMeta?.max_teams ?? null"
+        :team-size-min="activityMeta?.team_size_min ?? null"
+        :team-size-max="activityMeta?.team_size_max ?? null"
+        :team-grace-seconds="activityMeta?.team_grace_seconds ?? null"
+        @changed="loadRegistrations(false)"
+        @open-host="openHostActivity"
+      />
     </view>
 
     <view v-else-if="!isLoading && data" class="content-wrap">
