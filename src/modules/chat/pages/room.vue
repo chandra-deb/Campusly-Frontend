@@ -41,6 +41,7 @@ interface RoomItem {
   replyTo: ChatMessage | null;
   senderRole: 'leader' | 'member' | null;
   previousId: string;
+  continued: boolean;
 }
 
 interface DaySection {
@@ -271,8 +272,8 @@ const canDraftReply = computed(
     (isMock ? isLeader.value : ledGroups.value.length > 0),
 );
 const composerPlaceholder = computed(() => {
-  if (isPersonalAssistant.value) return 'Message your Personal Assistant…';
-  return isDirect.value ? 'Message this person…' : 'Message the group…';
+  if (isPersonalAssistant.value) return 'Ask Personal Assistant…';
+  return isDirect.value ? 'Write a message…' : 'Reply to group…';
 });
 const draftLoading = computed(() => draftState.value === 'drafting');
 const selectedSaveTarget = computed(
@@ -388,7 +389,7 @@ const assistantModeLabel = computed(() => {
 
 const headerSubtitle = computed(() => {
   if (!conversation.value) return '';
-  if (isPersonalAssistant.value) return 'Create, edit & manage activities';
+  if (isPersonalAssistant.value) return 'Manage events & notices';
   if (isDirect.value) {
     return canDraftReply.value ? 'Direct message · Leader tools' : 'Direct message';
   }
@@ -520,6 +521,7 @@ const sections = computed<DaySection[]>(() => {
   const roleMap = new Map(members.value.map((member) => [member.id, member.role]));
   const result: DaySection[] = [];
   let previousId = '';
+  let previousMessage: ChatMessage | null = null;
   for (const message of messages.value) {
     const key = dayKey(message.createdAt);
     let section = result[result.length - 1];
@@ -530,14 +532,24 @@ const sections = computed<DaySection[]>(() => {
         items: [],
       };
       result.push(section);
+      previousId = '';
+      previousMessage = null;
     }
+    const continued =
+      message.senderKind === 'human' &&
+      previousMessage?.senderKind === 'human' &&
+      previousMessage.senderId === message.senderId &&
+      !message.recalled &&
+      !previousMessage.recalled;
     section.items.push({
       message,
       replyTo: message.replyToId ? replyMap.value.get(message.replyToId) ?? null : null,
       senderRole: roleMap.get(message.senderId) ?? null,
       previousId,
+      continued,
     });
     previousId = message.id;
+    previousMessage = message;
   }
   return result;
 });
@@ -2106,18 +2118,40 @@ async function resumeAssistant() {
 }
 
 function conversationToSaveTarget(conversation: ChatConversation): DraftReplySaveTarget {
+  const subtitle = conversation.subtitle?.trim() ?? '';
+  const looksLikeOrg =
+    subtitle.length > 0 &&
+    subtitle !== 'Group chat' &&
+    subtitle !== 'Group' &&
+    subtitle !== 'Direct message' &&
+    !/^\d+\s+members?\b/i.test(subtitle);
   return {
     groupId: conversation.id,
     conversationId: conversation.id,
     name: conversation.title,
     orgId: 0,
-    orgName:
-      conversation.activityTitles[0] ||
-      (conversation.subtitle && conversation.subtitle !== 'Group chat'
-        ? conversation.subtitle
-        : ''),
+    orgName: looksLikeOrg ? subtitle : '',
     activityIds: conversation.activityIds ?? [],
   };
+}
+
+function saveTargetMeta(target: DraftReplySaveTarget): string {
+  const parts: string[] = [];
+  if (target.orgName?.trim()) parts.push(target.orgName.trim());
+  if (target.activityIds.length > 0) {
+    parts.push(
+      `${target.activityIds.length} linked ${
+        target.activityIds.length === 1 ? 'activity' : 'activities'
+      }`,
+    );
+  }
+  return parts.join(' · ') || 'Group';
+}
+
+function saveActivityLabel(activityId: number, index: number, total: number): string {
+  const matched = coveredActivities.value.find((activity) => activity.id === activityId);
+  if (matched?.title) return matched.title;
+  return total > 1 ? `Linked activity ${index + 1}` : 'Linked activity';
 }
 
 function chooseSaveTarget(target: DraftReplySaveTarget) {
@@ -2369,34 +2403,99 @@ onUnmounted(() => {
 <template>
   <view class="room-page">
     <view class="room-header">
-      <view class="back-btn" @click="goBack">
-        <up-icon name="arrow-left" color="#18181b" size="20" />
-      </view>
-      <view class="room-identity" @click="openInfo">
-        <ChatAvatar
-          v-if="conversation"
-          :name="conversation.title"
-          :seed="avatarSeed"
-          :size="72"
-          :group="!isDirect"
-          :agent="isPersonalAssistant"
-        />
-        <view v-else class="identity-placeholder" />
-        <view class="identity-copy">
-          <view class="identity-title-row">
-            <text class="room-title">{{ headerTitle }}</text>
+      <view class="room-header-top">
+        <view
+          class="back-btn"
+          role="button"
+          tabindex="0"
+          aria-label="Back to messages"
+          @click="goBack"
+          @keydown.enter.prevent="goBack"
+          @keydown.space.prevent="goBack"
+        >
+          <up-icon name="arrow-left" color="#1C1917" size="20" />
+        </view>
+        <view
+          class="room-identity"
+          role="button"
+          tabindex="0"
+          :aria-label="`Open info for ${headerTitle}`"
+          @click="openInfo"
+          @keydown.enter.prevent="openInfo"
+          @keydown.space.prevent="openInfo"
+        >
+          <ChatAvatar
+            v-if="conversation"
+            :name="conversation.title"
+            :seed="avatarSeed"
+            :size="36"
+            :group="!isDirect"
+            :agent="isPersonalAssistant"
+            :gradient="!isDirect && !isPersonalAssistant"
+          />
+          <view v-else class="identity-placeholder" />
+          <view class="identity-copy">
+            <view class="identity-title-row">
+              <text class="room-title">{{ headerTitle }}</text>
+            </view>
+            <text class="room-subtitle">{{ headerSubtitle }}</text>
           </view>
-          <text class="room-subtitle">{{ headerSubtitle }}</text>
+        </view>
+        <view
+          v-if="isPersonalAssistant"
+          class="schedule-header-btn"
+          role="button"
+          tabindex="0"
+          aria-label="Scheduled actions"
+          @click="openScheduled()"
+          @keydown.enter.prevent="openScheduled()"
+          @keydown.space.prevent="openScheduled()"
+        >
+          <up-icon name="clock" color="#C82333" size="14" />
+          <text>Scheduled</text>
+        </view>
+        <view
+          v-else-if="!isDirect && conversation"
+          class="more-btn"
+          role="button"
+          tabindex="0"
+          aria-label="Group info"
+          @click="openInfo"
+          @keydown.enter.prevent="openInfo"
+          @keydown.space.prevent="openInfo"
+        >
+          <up-icon name="more-dot-fill" color="#57534E" size="20" />
+        </view>
+        <view v-else class="header-spacer" />
+      </view>
+
+      <view
+        v-if="!isDirect && coveredActivities.length"
+        class="event-pill-bar"
+        role="button"
+        tabindex="0"
+        aria-label="View activity details"
+        @click="openActivitySheet(coveredActivities[0].id)"
+        @keydown.enter.prevent="openActivitySheet(coveredActivities[0].id)"
+        @keydown.space.prevent="openActivitySheet(coveredActivities[0].id)"
+      >
+        <view class="event-pill-left">
+          <view class="event-dot" />
+          <text class="event-pill-text">{{ activityMeta || activityCountLabel }}</text>
+        </view>
+        <view class="event-pill-right">
+          <text
+            v-if="!isLeader && coveredActivities.length === 1 && primaryStatus"
+            :class="['status-pill', `status-pill--${primaryStatus.kind}`]"
+          >{{ primaryStatus.label }}</text>
+          <text
+            v-else-if="!isLeader && multiStatusSummary"
+            :class="['status-pill', `status-pill--${multiStatusKind}`]"
+          >{{ multiStatusSummary }}</text>
+          <text v-if="isLeader" class="role-pill">Organizer</text>
+          <text class="event-chev">›</text>
         </view>
       </view>
-      <view v-if="isPersonalAssistant" class="schedule-header-btn" role="button" aria-label="Scheduled actions" @click="openScheduled()">
-        <up-icon name="clock" color="#4c1d95" size="14" />
-        <text>Scheduled</text>
-      </view>
-      <view v-else-if="!isDirect && conversation" class="more-btn" @click="openInfo">
-        <up-icon name="more-dot-fill" color="#3f3f46" size="20" />
-      </view>
-      <view v-else class="header-spacer" />
     </view>
 
     <view v-if="terminalBanner" class="degraded-banner">
@@ -2408,57 +2507,64 @@ onUnmounted(() => {
       <text class="degraded-text">Live updates degraded — syncing via polling</text>
     </view>
 
-    <view
-      v-if="!isDirect && coveredActivities.length"
-      class="activity-bar"
-      @click="openActivitySheet(coveredActivities[0].id)"
-    >
-      <view class="activity-bar-mark">◎</view>
-      <view class="activity-bar-copy">
-        <view class="activity-bar-title-row">
-          <text class="activity-bar-title">{{ activityCountLabel }}</text>
-          <text
-            v-if="coveredActivities.length === 1 && primaryStatus"
-            :class="['status-pill', `status-pill--${primaryStatus.kind}`]"
-          >{{ primaryStatus.label }}</text>
-          <text
-            v-else-if="multiStatusSummary"
-            :class="['status-pill', `status-pill--${multiStatusKind}`]"
-          >{{ multiStatusSummary }}</text>
-        </view>
-        <text class="activity-bar-meta">{{ activityMeta }}</text>
-      </view>
-      <up-icon name="arrow-right" size="14" color="#71717a" />
-    </view>
-
     <view v-if="noticeKind !== 'none'" :class="['assistant-notice', `assistant-notice--${noticeKind}`]">
       <view class="notice-spark">✦</view>
       <text class="notice-text">{{ noticeText }}</text>
-      <view v-if="noticeKind === 'paused' && isLeader" class="notice-resume" @click.stop="resumeAssistant">
+      <view
+        v-if="noticeKind === 'paused' && isLeader"
+        class="notice-resume"
+        role="button"
+        tabindex="0"
+        aria-label="Resume assistant"
+        @click.stop="resumeAssistant"
+        @keydown.enter.stop.prevent="resumeAssistant"
+        @keydown.space.stop.prevent="resumeAssistant"
+      >
         <text>Resume</text>
       </view>
-      <text v-else-if="isLeader" class="notice-manage" @click="openLeaderPanel">Manage</text>
+      <view
+        v-else-if="isLeader"
+        class="notice-manage"
+        role="button"
+        tabindex="0"
+        aria-label="Manage assistant"
+        @click="openLeaderPanel"
+        @keydown.enter.prevent="openLeaderPanel"
+        @keydown.space.prevent="openLeaderPanel"
+      ><text>Manage</text></view>
     </view>
 
     <!-- TODO(F8): restore leader escalation alerts when AI consumer ships -->
     <view
       v-if="isMock && isLeader && latestNotification"
       class="leader-alert"
+      role="button"
+      tabindex="0"
+      aria-label="Open latest waiting question"
       @click="openNotification(latestNotification)"
+      @keydown.enter.prevent="openNotification(latestNotification)"
+      @keydown.space.prevent="openNotification(latestNotification)"
     >
       <view class="leader-alert-mark">!</view>
       <view class="leader-alert-copy">
         <view class="leader-alert-top">
           <text class="leader-alert-kicker">Needs your answer</text>
           <text v-if="roomNotifications.length > 1" class="leader-alert-count">
-            +{{ roomNotifications.length - 1 }}
+            · +{{ roomNotifications.length - 1 }}
           </text>
         </view>
         <text class="leader-alert-question">{{ latestNotification.text }}</text>
       </view>
-      <view class="leader-alert-action" @click.stop="showQueue = true">
-        <text>Queue</text>
-        <text class="leader-alert-action-count">{{ roomNotifications.length }}</text>
+      <view
+        class="leader-alert-action"
+        role="button"
+        tabindex="0"
+        aria-label="Open question queue"
+        @click.stop="showQueue = true"
+        @keydown.enter.stop.prevent="showQueue = true"
+        @keydown.space.stop.prevent="showQueue = true"
+      >
+        <text>Queue {{ roomNotifications.length }} ›</text>
       </view>
     </view>
 
@@ -2474,7 +2580,15 @@ onUnmounted(() => {
       >
       <view class="message-inner">
         <view v-if="canLoadEarlier" class="load-earlier-row">
-          <view class="load-earlier-btn" @click="loadEarlier">
+          <view
+            class="load-earlier-btn"
+            role="button"
+            tabindex="0"
+            aria-label="Load earlier messages"
+            @click="loadEarlier"
+            @keydown.enter.prevent="loadEarlier"
+            @keydown.space.prevent="loadEarlier"
+          >
             <text>{{ loadingOlder ? 'Loading…' : 'Load earlier messages' }}</text>
           </view>
         </view>
@@ -2483,7 +2597,7 @@ onUnmounted(() => {
           <view v-if="isMock || isPersonalAssistant" class="empty-room-art">
             <ChatAvatar
               :name="isPersonalAssistant ? 'Campusly Assistant' : 'Assistant'"
-              :size="86"
+              :size="44"
               agent
             />
           </view>
@@ -2497,7 +2611,12 @@ onUnmounted(() => {
                 v-for="chip in personalStarterChips"
                 :key="chip"
                 class="pa-starter-chip"
+                role="button"
+                tabindex="0"
+                :aria-label="chip"
                 @click="useStarterPrompt(chip)"
+                @keydown.enter.prevent="useStarterPrompt(chip)"
+                @keydown.space.prevent="useStarterPrompt(chip)"
               >
                 <text>{{ chip }}</text>
               </view>
@@ -2584,7 +2703,7 @@ onUnmounted(() => {
                 :mine="item.message.senderId === viewer.id"
                 :reply-to="item.replyTo"
                 :highlight="highlightId === item.message.id"
-                :show-sender="!isDirect"
+                :continued="item.continued"
                 :sender-role="item.senderRole"
                 :remembered="
                   isLeader &&
@@ -2608,7 +2727,15 @@ onUnmounted(() => {
                 "
                 class="draft-chip-row"
               >
-                <view class="draft-chip" @click="createDraftReply(item.message)">
+                <view
+                  class="draft-chip"
+                  role="button"
+                  tabindex="0"
+                  aria-label="Draft a reply"
+                  @click="createDraftReply(item.message)"
+                  @keydown.enter.prevent="createDraftReply(item.message)"
+                  @keydown.space.prevent="createDraftReply(item.message)"
+                >
                   <text class="draft-chip-spark">✦</text>
                   <text class="draft-chip-label">Draft reply</text>
                 </view>
@@ -2623,8 +2750,17 @@ onUnmounted(() => {
       </view>
       </scroll-view>
 
-      <view v-if="showJump" class="jump-latest" @click="scrollToLatest">
-        <up-icon name="arrow-down" size="15" color="#ffffff" />
+      <view
+        v-if="showJump"
+        class="jump-latest"
+        role="button"
+        tabindex="0"
+        aria-label="Jump to latest messages"
+        @click="scrollToLatest"
+        @keydown.enter.prevent="scrollToLatest"
+        @keydown.space.prevent="scrollToLatest"
+      >
+        <up-icon name="arrow-down" size="15" color="#FFFFFF" />
         <text>{{ pendingNew ? `${pendingNew} new` : 'Latest' }}</text>
       </view>
     </view>
@@ -2651,8 +2787,11 @@ onUnmounted(() => {
       <view
         class="draft-undo-btn"
         role="button"
+        tabindex="0"
         aria-label="Undo discard draft"
         @click="restoreDiscardedDraft"
+        @keydown.enter.prevent="restoreDiscardedDraft"
+        @keydown.space.prevent="restoreDiscardedDraft"
       >
         <text>Undo</text>
       </view>
@@ -2665,18 +2804,42 @@ onUnmounted(() => {
     >
       <view class="draft-note-icon">✦</view>
       <text class="draft-note-text">{{ draftNote }}</text>
-      <view class="draft-note-close" @click="clearDraftNote">
-        <up-icon name="close" size="13" color="#71717a" />
+      <view
+        class="draft-note-close"
+        role="button"
+        tabindex="0"
+        aria-label="Dismiss draft note"
+        @click="clearDraftNote"
+        @keydown.enter.prevent="clearDraftNote"
+        @keydown.space.prevent="clearDraftNote"
+      >
+        <up-icon name="close" size="13" color="#57534E" />
       </view>
     </view>
 
     <view v-if="postSendPrompt" class="save-prompt">
-      <view class="save-prompt-main" @click="openSaveSheet">
+      <view
+        class="save-prompt-main"
+        role="button"
+        tabindex="0"
+        aria-label="Save this answer to a group’s knowledge"
+        @click="openSaveSheet"
+        @keydown.enter.prevent="openSaveSheet"
+        @keydown.space.prevent="openSaveSheet"
+      >
         <text class="save-prompt-spark">✦</text>
         <text class="save-prompt-text">Save this answer to a group’s knowledge?</text>
       </view>
-      <view class="save-prompt-close" @click="postSendPrompt = null">
-        <up-icon name="close" size="13" color="#71717a" />
+      <view
+        class="save-prompt-close"
+        role="button"
+        tabindex="0"
+        aria-label="Dismiss save prompt"
+        @click="postSendPrompt = null"
+        @keydown.enter.prevent="postSendPrompt = null"
+        @keydown.space.prevent="postSendPrompt = null"
+      >
+        <up-icon name="close" size="13" color="#57534E" />
       </view>
     </view>
 
@@ -2688,8 +2851,16 @@ onUnmounted(() => {
           <text class="try-dock-title">Try a question</text>
           <text class="try-dock-hint">tap, then send</text>
         </view>
-        <view class="try-dock-close" @click="dismissHints">
-          <up-icon name="close" size="13" color="#8b7cf6" />
+        <view
+          class="try-dock-close"
+          role="button"
+          tabindex="0"
+          aria-label="Dismiss question hints"
+          @click="dismissHints"
+          @keydown.enter.prevent="dismissHints"
+          @keydown.space.prevent="dismissHints"
+        >
+          <up-icon name="close" size="13" color="#57534E" />
         </view>
       </view>
       <scroll-view scroll-x class="try-dock-scroll" :show-scrollbar="false">
@@ -2698,7 +2869,12 @@ onUnmounted(() => {
             v-for="hint in demoHints"
             :key="hint"
             class="try-dock-chip"
+            role="button"
+            tabindex="0"
+            :aria-label="hint"
             @click="useHint(hint)"
+            @keydown.enter.prevent="useHint(hint)"
+            @keydown.space.prevent="useHint(hint)"
           >
             <text>{{ hint }}</text>
           </view>
@@ -2757,7 +2933,12 @@ onUnmounted(() => {
             v-for="activity in coveredActivities"
             :key="activity.id"
             :class="['sheet-activity-tab', { 'sheet-activity-tab--active': activity.id === activitySheetId }]"
+            role="button"
+            tabindex="0"
+            :aria-label="activity.title"
             @click="activitySheetId = activity.id"
+            @keydown.enter.prevent="activitySheetId = activity.id"
+            @keydown.space.prevent="activitySheetId = activity.id"
           >{{ activity.title }}</view>
         </view>
         <view class="fact-grid">
@@ -2834,8 +3015,11 @@ onUnmounted(() => {
             v-if="source.kind === 'activity' && source.activityId"
             class="draft-source-open"
             role="button"
+            tabindex="0"
             aria-label="Open activity"
             @click="openPresidentActivity(source.activityId)"
+            @keydown.enter.prevent="openPresidentActivity(source.activityId)"
+            @keydown.space.prevent="openPresidentActivity(source.activityId)"
           >
             <text>Open</text>
           </view>
@@ -2871,17 +3055,43 @@ onUnmounted(() => {
             <text class="queue-asker">{{ notification.askerName }} is waiting</text>
             <text class="queue-question">{{ notification.text }}</text>
             <view class="queue-actions">
-              <view class="queue-reply" @click="prefillReply(notification)">
+              <view
+                class="queue-reply"
+                role="button"
+                tabindex="0"
+                aria-label="Reply to question"
+                @click="prefillReply(notification)"
+                @keydown.enter.prevent="prefillReply(notification)"
+                @keydown.space.prevent="prefillReply(notification)"
+              >
                 <text>Reply</text>
               </view>
-              <text class="queue-dismiss" @click="dismissNotification(notification)">Dismiss</text>
+              <view
+                class="queue-dismiss"
+                role="button"
+                tabindex="0"
+                aria-label="Dismiss question"
+                @click="dismissNotification(notification)"
+                @keydown.enter.prevent="dismissNotification(notification)"
+                @keydown.space.prevent="dismissNotification(notification)"
+              >
+                <text>Dismiss</text>
+              </view>
             </view>
           </view>
         </view>
       </scroll-view>
-      <view class="queue-shortcut" @click="openLeaderPanel">
+      <view
+        class="queue-shortcut"
+        role="button"
+        tabindex="0"
+        aria-label="Open the Assistant tab"
+        @click="openLeaderPanel"
+        @keydown.enter.prevent="openLeaderPanel"
+        @keydown.space.prevent="openLeaderPanel"
+      >
         <text>Open the Assistant tab</text>
-        <up-icon name="arrow-right" size="13" color="#6d5bd0" />
+        <up-icon name="arrow-right" size="13" color="#C82333" />
       </view>
     </ChatSheet>
 
@@ -2901,12 +3111,17 @@ onUnmounted(() => {
               'save-row--selectable',
               { 'save-row--selected': target.conversationId === selectedSaveTargetId },
             ]"
+            role="button"
+            tabindex="0"
+            :aria-label="`Choose ${target.name}`"
             @click="chooseSaveTarget(target)"
+            @keydown.enter.prevent="chooseSaveTarget(target)"
+            @keydown.space.prevent="chooseSaveTarget(target)"
           >
-            <ChatAvatar :name="target.name" :seed="target.conversationId" :size="68" group />
+            <ChatAvatar :name="target.name" :seed="target.conversationId" :size="44" group />
             <view class="save-copy">
               <text class="save-title">{{ target.name }}</text>
-              <text class="save-meta">{{ target.orgName || 'Group' }}</text>
+              <text class="save-meta">{{ saveTargetMeta(target) }}</text>
             </view>
             <text class="save-action">
               {{ target.conversationId === selectedSaveTargetId ? 'Selected' : 'Choose' }}
@@ -2917,12 +3132,12 @@ onUnmounted(() => {
           <ChatAvatar
             :name="selectedSaveTarget.name"
             :seed="selectedSaveTarget.conversationId"
-            :size="68"
+            :size="44"
             group
           />
           <view class="save-copy">
             <text class="save-title">{{ selectedSaveTarget.name }}</text>
-            <text class="save-meta">{{ selectedSaveTarget.orgName || 'Group' }}</text>
+            <text class="save-meta">{{ saveTargetMeta(selectedSaveTarget) }}</text>
           </view>
         </view>
 
@@ -2942,15 +3157,25 @@ onUnmounted(() => {
               <view
                 class="save-activity-chip"
                 :class="{ 'save-activity-chip--active': saveActivityId === null }"
+                role="button"
+                tabindex="0"
+                aria-label="General group knowledge"
                 @click="saveActivityId = null"
+                @keydown.enter.prevent="saveActivityId = null"
+                @keydown.space.prevent="saveActivityId = null"
               >General</view>
               <view
-                v-for="aid in selectedSaveTarget.activityIds"
+                v-for="(aid, index) in selectedSaveTarget.activityIds"
                 :key="aid"
                 class="save-activity-chip"
                 :class="{ 'save-activity-chip--active': saveActivityId === aid }"
+                role="button"
+                tabindex="0"
+                :aria-label="saveActivityLabel(aid, index, selectedSaveTarget.activityIds.length)"
                 @click="saveActivityId = aid"
-              >Activity #{{ aid }}</view>
+                @keydown.enter.prevent="saveActivityId = aid"
+                @keydown.space.prevent="saveActivityId = aid"
+              >{{ saveActivityLabel(aid, index, selectedSaveTarget.activityIds.length) }}</view>
             </view>
           </template>
           <view class="save-statement">
@@ -2960,7 +3185,12 @@ onUnmounted(() => {
           <view
             class="save-submit"
             :class="{ 'save-submit--busy': saveBusy }"
+            role="button"
+            tabindex="0"
+            aria-label="Save to knowledge"
             @click="saveToGroup"
+            @keydown.enter.prevent="saveToGroup"
+            @keydown.space.prevent="saveToGroup"
           >
             <text>{{ saveBusy ? 'Saving…' : 'Save to knowledge' }}</text>
           </view>
@@ -2980,31 +3210,45 @@ onUnmounted(() => {
 </template>
 
 <style scoped lang="scss">
-@import '@/styles/design-tokens.scss';
+@import '@/modules/chat/styles/chat-tokens.scss';
 
 .room-page {
-  font-family: $font-family;
-  -webkit-font-smoothing: antialiased;
+  @include chat-theme;
   position: relative;
   display: flex;
   flex-direction: column;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
-  padding-top: var(--app-safe-top, env(safe-area-inset-top, 0px));
-  background: #f7f7f9;
+  background: $chat-page;
   box-sizing: border-box;
+}
+
+.room-page :deep(.u-popup) {
+  flex: 0 0 auto;
+}
+
+.room-page :deep(button::after) {
+  border: none;
 }
 
 .room-header {
   display: flex;
-  align-items: center;
-  gap: 12rpx;
+  flex-direction: column;
+  gap: 8px;
   flex-shrink: 0;
-  padding: 16rpx 20rpx;
-  background: rgba(255, 255, 255, 0.98);
-  border-bottom: 1rpx solid #efeff1;
+  padding: calc(8px + var(--app-safe-top, env(safe-area-inset-top, 0px))) 12px 10px 16px;
+  background: $chat-header-apricot;
+  border-bottom: 1px solid $chat-apricot-border;
+  box-sizing: border-box;
   z-index: 5;
+}
+
+.room-header-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
 }
 
 .back-btn,
@@ -3012,35 +3256,32 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 64rpx;
-  height: 64rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
-  border-radius: 50%;
-  background: #f4f4f5;
+  border-radius: $chat-radius-md;
+  background: rgba(255, 255, 255, 0.7);
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .schedule-header-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6rpx;
+  @include chat-chip-hit(34px);
   flex-shrink: 0;
-  min-height: 60rpx;
-  padding: 0 18rpx;
-  border-radius: 999rpx;
-  background: #f5f3ff;
-  border: 1rpx solid #ddd6fe;
-  box-sizing: border-box;
-  font-size: 19rpx;
-  font-weight: 800;
-  color: #4c1d95;
-}
+  gap: 4px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-queue-btn-fg;
 
-.schedule-header-btn:active {
-  background: #ede9fe;
+  &::before {
+    background: $chat-surface;
+    border-color: $chat-peach-border;
+  }
 }
 
 .header-spacer {
-  width: 64rpx;
+  width: 44px;
   flex-shrink: 0;
 }
 
@@ -3048,45 +3289,52 @@ onUnmounted(() => {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 14rpx;
+  gap: 10px;
   min-width: 0;
+  min-height: 44px;
+  border-radius: $chat-radius-md;
+  @include chat-focus-ring;
 }
 
 .identity-placeholder {
-  width: 72rpx;
-  height: 72rpx;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
-  border-radius: 24rpx;
-  background: #f0f0f2;
+  border-radius: 10px;
+  background: $chat-soft;
   animation: shimmer 1.2s ease-in-out infinite;
 }
 
 .identity-copy {
   display: flex;
   flex-direction: column;
-  gap: 3rpx;
+  gap: 1px;
   min-width: 0;
 }
 
 .identity-title-row {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 6px;
   min-width: 0;
 }
 
 .room-title {
-  font-size: 29rpx;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
   font-weight: 800;
-  color: #18181b;
+  letter-spacing: -0.015em;
+  color: $chat-ink;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .room-subtitle {
-  font-size: 19rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3095,208 +3343,247 @@ onUnmounted(() => {
 .degraded-banner {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 8px;
   flex-shrink: 0;
-  padding: 10rpx 22rpx;
-  background: #fffbf3;
-  border-bottom: 1rpx solid #f8ecd2;
+  padding: 8px 16px;
+  background: $chat-warn-bg;
+  border-bottom: 1px solid $chat-warn-border;
 }
 
 .degraded-dot {
-  width: 10rpx;
-  height: 10rpx;
+  width: 6px;
+  height: 6px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #f59e0b;
+  background: $chat-warn-fg;
 }
 
 .degraded-text {
-  font-size: 19rpx;
-  line-height: 1.35;
-  color: #92400e;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-warn-fg;
 }
 
-.activity-bar {
+.event-pill-bar {
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  flex-shrink: 0;
-  padding: 12rpx 22rpx;
-  background: #ffffff;
-  border-bottom: 1rpx solid #f0f0f2;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: $chat-radius-md;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid $chat-peach-border;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
-.activity-bar-mark {
+.event-pill-left {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 40rpx;
-  height: 40rpx;
-  flex-shrink: 0;
-  border-radius: 12rpx;
-  background: #f4f4f5;
-  color: #52525b;
-  font-size: 19rpx;
-}
-
-.activity-bar-copy {
+  gap: 7px;
+  min-width: 0;
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 3rpx;
-  min-width: 0;
 }
 
-.activity-bar-title-row {
-  display: flex;
+.event-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: $chat-gradient-signature;
+}
+
+.event-pill-text {
+  flex: 1;
+  min-width: 0;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.event-pill-right {
+  display: inline-flex;
   align-items: center;
-  gap: 10rpx;
-  min-width: 0;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
-.activity-bar-title {
-  font-size: 22rpx;
-  font-weight: 800;
-  color: #27272a;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.role-pill {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: $chat-radius-pill;
+  background: $chat-role-pill-bg;
+  color: $chat-role-pill-fg;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
   white-space: nowrap;
 }
 
-.activity-bar-meta {
-  font-size: 18rpx;
-  color: #71717a;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.event-chev {
+  flex-shrink: 0;
+  font-size: $chat-text-subhead;
+  line-height: 1;
+  font-weight: 700;
+  color: $chat-muted;
 }
 
 .status-pill {
   flex-shrink: 0;
-  padding: 3rpx 10rpx;
-  border-radius: 6rpx;
-  font-size: 16rpx;
-  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  border: 1px solid transparent;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
 }
 
 .status-pill--registered,
 .status-pill--checked-in {
-  background: #ecfdf5;
-  color: #047857;
+  @include chat-pill-success;
 }
 
 .status-pill--waitlist,
 .status-pill--check-in-open {
-  background: #fffbeb;
-  color: #b45309;
+  @include chat-pill-warning;
 }
 
 .status-pill--not-registered {
-  background: #f4f4f5;
-  color: #52525b;
+  @include chat-pill-neutral;
 }
 
 .assistant-notice {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 8px;
   flex-shrink: 0;
-  padding: 10rpx 22rpx;
-  background: #fffbf3;
-  border-bottom: 1rpx solid #f8ecd2;
+  min-height: 44px;
+  margin: 8px 16px 0;
+  padding: 4px 8px 4px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-queue-bg;
+  border: 1px solid $chat-queue-border;
+  box-sizing: border-box;
 }
 
 .assistant-notice--off {
-  background: #f7f7f9;
-  border-bottom-color: #efeff1;
+  background: $chat-surface;
+  border-color: $chat-border;
 }
 
 .assistant-notice--no-activities {
-  background: #faf8ff;
-  border-bottom-color: #f0ecff;
+  background: $chat-blush-subtle;
+  border-color: $chat-blush-border;
 }
 
 .notice-spark {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30rpx;
-  height: 30rpx;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
-  border-radius: 50%;
-  background: #fef3c7;
-  color: #b45309;
-  font-size: 15rpx;
+  border-radius: $chat-radius-sm;
+  background: $chat-surface;
+  color: $chat-queue-kicker-fg;
+  font-size: $chat-text-meta;
 }
 
 .assistant-notice--off .notice-spark {
-  background: #ececef;
-  color: #52525b;
+  background: $chat-soft;
+  color: $chat-muted;
 }
 
 .assistant-notice--no-activities .notice-spark {
-  background: #ede9fe;
-  color: #6d5bd0;
+  background: $chat-surface;
+  color: $chat-brand-red;
 }
 
 .notice-text {
   flex: 1;
-  font-size: 19rpx;
-  line-height: 1.35;
-  color: #92400e;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-warn-fg;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .assistant-notice--off .notice-text {
-  color: #52525b;
+  color: $chat-ink-secondary;
 }
 
 .assistant-notice--no-activities .notice-text {
-  color: #5b4bd6;
+  color: $chat-ink-secondary;
 }
 
 .notice-resume {
   flex-shrink: 0;
-  padding: 6rpx 16rpx;
-  border-radius: 999rpx;
-  background: #f59e0b;
-  color: #ffffff;
-  font-size: 18rpx;
-  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  font-size: $chat-text-label;
+  line-height: 1;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .notice-manage {
   flex-shrink: 0;
-  font-size: 18rpx;
-  font-weight: 800;
-  color: #6d5bd0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .leader-alert {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: 9px;
   flex-shrink: 0;
-  margin: 12rpx 20rpx 0;
-  padding: 14rpx 16rpx;
-  border-radius: 18rpx;
-  background: #fffbeb;
-  border: 1rpx solid #fde68a;
+  min-height: 56px;
+  margin: 8px 16px 0;
+  padding: 8px 10px;
+  border-radius: 13px;
+  background: $chat-queue-bg;
+  border: 1px solid $chat-queue-border;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .leader-alert-mark {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40rpx;
-  height: 40rpx;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
-  border-radius: 12rpx;
-  background: #f59e0b;
-  color: #ffffff;
-  font-size: 22rpx;
+  border-radius: 9px;
+  background: $chat-gradient-signature;
+  color: #FFFFFF;
+  font-size: $chat-text-label;
   font-weight: 800;
 }
 
@@ -3304,61 +3591,59 @@ onUnmounted(() => {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 1px;
   min-width: 0;
 }
 
 .leader-alert-top {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 5px;
 }
 
 .leader-alert-kicker {
-  font-size: 17rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
   font-weight: 800;
-  letter-spacing: 0.6rpx;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
-  color: #b45309;
+  color: $chat-queue-kicker-fg;
 }
 
 .leader-alert-count {
-  font-size: 17rpx;
-  color: #a16207;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  color: $chat-queue-kicker-fg;
 }
 
 .leader-alert-question {
-  font-size: 21rpx;
-  color: #78350f;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 700;
+  color: $chat-ink;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .leader-alert-action {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6rpx;
+  justify-content: center;
+  gap: 4px;
   flex-shrink: 0;
-  padding: 8rpx 12rpx;
-  border-radius: 999rpx;
-  background: #fef3c7;
-  color: #92400e;
-  font-size: 18rpx;
-  font-weight: 800;
-}
-
-.leader-alert-action-count {
-  min-width: 26rpx;
-  height: 26rpx;
-  line-height: 26rpx;
-  padding: 0 6rpx;
-  border-radius: 999rpx;
-  background: #f59e0b;
-  color: #ffffff;
-  font-size: 15rpx;
-  text-align: center;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: $chat-radius-control;
+  background: $chat-queue-btn-bg;
+  border: none;
+  color: $chat-queue-btn-fg;
+  font-size: $chat-text-label;
+  font-weight: 700;
+  white-space: nowrap;
   box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .message-stage {
@@ -3377,275 +3662,306 @@ onUnmounted(() => {
 }
 
 .message-inner {
-  padding: 18rpx 0 8rpx;
+  padding: 12px 0 8px;
 }
 
 .load-earlier-row {
   display: flex;
   justify-content: center;
-  padding: 0 24rpx 20rpx;
+  padding: 0 16px 12px;
 }
 
 .load-earlier-btn {
-  padding: 10rpx 22rpx;
-  border-radius: 999rpx;
-  background: #ffffff;
-  border: 1rpx solid #e4e4e7;
-  font-size: 20rpx;
-  font-weight: 700;
-  color: #52525b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: $chat-radius-pill;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .load-earlier-btn:active {
-  background: #fafafa;
+  background: $chat-soft;
 }
 
 .draft-chip-row {
   display: flex;
   justify-content: flex-start;
-  padding: 0 24rpx 0 102rpx;
-  margin: -6rpx 0 18rpx;
+  padding: 0 16px 0 54px;
+  margin: 0 0 10px;
 }
 
 .draft-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7rpx;
-  padding: 8rpx 16rpx;
-  border-radius: 999rpx;
-  background: #fbfaff;
-  border: 1rpx solid #e7e2ff;
+  @include chat-chip-hit(34px);
+  gap: 4px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
+
+  &::before {
+    background: $chat-blush-subtle;
+    border-color: $chat-blush-border;
+  }
 }
 
 .draft-chip:active {
-  background: #ede9fe;
+  &::before {
+    background: $chat-blush;
+  }
 }
 
 .draft-chip-spark {
-  font-size: 16rpx;
-  color: #6d5bd0;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  color: $chat-brand-red;
 }
 
 .draft-chip-label {
-  font-size: 19rpx;
-  font-weight: 700;
-  color: #5b4bd6;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
 }
 
 .draft-note {
   display: flex;
   align-items: flex-start;
-  gap: 10rpx;
+  gap: 8px;
   flex-shrink: 0;
-  margin: 0 20rpx 8rpx;
-  padding: 12rpx 12rpx 12rpx 16rpx;
-  border-radius: 16rpx;
-  background: #fffbf3;
-  border: 1rpx solid #f3e7c3;
+  margin: 0 16px 6px;
+  padding: 8px 8px 8px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
+  box-sizing: border-box;
 }
 
 .draft-note--confirming {
-  background: #fff7ed;
-  border-color: #fed7aa;
+  background: $chat-warn-bg;
+  border-color: $chat-warn-border;
 }
 
 .draft-note--decline {
-  background: #fef2f2;
-  border-color: #fecaca;
+  background: $chat-err-bg;
+  border-color: $chat-err-border;
 }
 
 .draft-note-icon {
   flex-shrink: 0;
-  font-size: 17rpx;
-  line-height: 1.6;
-  color: #b45309;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-body-line;
+  color: $chat-brand-red;
 }
 
 .draft-note--confirming .draft-note-icon,
 .draft-note--decline .draft-note-icon {
-  color: #c2410c;
+  color: inherit;
+}
+
+.draft-note--confirming .draft-note-icon {
+  color: $chat-warn-fg;
+}
+
+.draft-note--decline .draft-note-icon {
+  color: $chat-err-fg;
 }
 
 .draft-note-text {
   flex: 1;
   min-width: 0;
-  font-size: 19rpx;
-  line-height: 1.45;
-  font-weight: 600;
-  color: #78350f;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
+}
+
+.draft-note--confirming .draft-note-text {
+  color: $chat-warn-fg;
 }
 
 .draft-note--decline .draft-note-text {
-  color: #991b1b;
+  color: $chat-err-fg;
 }
 
 .draft-note-close {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 34rpx;
-  height: 34rpx;
+  width: 44px;
+  height: 44px;
+  margin: -6px -4px -6px 0;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #ffffff;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .draft-undo {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: 10px;
   flex-shrink: 0;
-  margin: 0 20rpx 8rpx;
-  padding: 10rpx 14rpx 10rpx 18rpx;
-  border-radius: 16rpx;
-  background: #18181b;
-  color: #ffffff;
+  margin: 0 16px 6px;
+  padding: 0 6px 0 12px;
+  min-height: 48px;
+  border-radius: $chat-radius-md;
+  background: $chat-ink;
+  color: #FFFFFF;
 }
 
 .draft-undo-text {
   flex: 1;
   min-width: 0;
-  font-size: 20rpx;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
   font-weight: 600;
 }
 
 .draft-undo-btn {
   flex-shrink: 0;
-  padding: 8rpx 16rpx;
-  border-radius: 999rpx;
-  background: #ffffff;
-  color: #18181b;
-  font-size: 20rpx;
-  font-weight: 800;
-}
-
-.draft-undo-btn:active {
-  background: #e4e4e7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-pill;
+  background: $chat-surface;
+  color: $chat-ink;
+  font-size: $chat-text-label;
+  font-weight: 600;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .try-dock {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
-  padding: 12rpx 20rpx 10rpx;
-  background: #fbfaff;
-  border-top: 1rpx solid #efecff;
+  gap: 4px;
+  padding: 8px 16px 6px;
+  background: $chat-surface;
+  border-top: 1px solid $chat-divider;
+  box-shadow: $chat-elev-lift;
 }
 
 .try-dock-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .try-dock-title-row {
   display: flex;
   align-items: center;
-  gap: 7rpx;
+  gap: 4px;
 }
 
 .try-dock-spark {
-  font-size: 19rpx;
-  color: #6d5bd0;
+  font-size: $chat-text-meta;
+  color: $chat-brand-red;
 }
 
 .try-dock-title {
-  font-size: 20rpx;
-  font-weight: 800;
-  color: #3b2f86;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .try-dock-hint {
-  font-size: 17rpx;
-  color: #7c6fd0;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .try-dock-close {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36rpx;
-  height: 36rpx;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: #ffffff;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .try-dock-scroll {
   width: 100%;
   white-space: nowrap;
-  -webkit-mask-image: linear-gradient(
-    90deg,
-    transparent 0,
-    #000 10rpx,
-    #000 calc(100% - 22rpx),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    90deg,
-    transparent 0,
-    #000 10rpx,
-    #000 calc(100% - 22rpx),
-    transparent 100%
-  );
 }
 
 .try-dock-row {
   display: block;
-  padding-right: 20rpx;
+  padding-right: 16px;
   white-space: nowrap;
 }
 
 .try-dock-chip {
-  display: inline-flex;
-  align-items: center;
+  @include chat-chip-hit(34px);
   flex-shrink: 0;
-  margin-right: 10rpx;
-  padding: 9rpx 16rpx;
-  border-radius: 999rpx;
-  background: #ffffff;
-  border: 1rpx solid #e2d9ff;
-  color: #5b4bd6;
-  font-size: 19rpx;
-  font-weight: 600;
-  white-space: nowrap;
-  vertical-align: middle;
+  margin-right: 4px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
+
+  &::before {
+    background: $chat-surface;
+    border-color: $chat-border;
+  }
 }
 
 .try-dock-chip:active {
-  background: #ede9fe;
+  &::before {
+    background: $chat-soft;
+  }
 }
 
 .save-prompt {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 6px;
   flex-shrink: 0;
-  margin: 0 20rpx 8rpx;
-  padding: 10rpx 12rpx 10rpx 16rpx;
-  border-radius: 16rpx;
-  background: #fbfaff;
-  border: 1rpx solid #e7e2ff;
+  margin: 0 16px 6px;
+  padding: 0 2px 0 10px;
+  min-height: 48px;
+  border-radius: $chat-radius-md;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  box-sizing: border-box;
 }
 
 .save-prompt-main {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 6px;
   min-width: 0;
+  min-height: 44px;
+  @include chat-focus-ring;
 }
 
 .save-prompt-spark {
-  font-size: 17rpx;
-  color: #6d5bd0;
+  font-size: $chat-text-meta;
+  color: $chat-brand-red;
 }
 
 .save-prompt-text {
-  font-size: 19rpx;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
   font-weight: 600;
-  color: #4c1d95;
+  color: $chat-brand-ink;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3655,11 +3971,12 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 34rpx;
-  height: 34rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #ffffff;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .day-section {
@@ -3670,54 +3987,55 @@ onUnmounted(() => {
 .day-separator {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 14rpx 40rpx 20rpx;
+  gap: 10px;
+  padding: 8px 24px 12px;
 }
 
 .day-line {
   flex: 1;
-  height: 1rpx;
-  background: #e8e8ec;
+  height: 1px;
+  background: $chat-divider;
 }
 
 .day-label {
   flex-shrink: 0;
-  font-size: 18rpx;
-  font-weight: 700;
-  letter-spacing: 0.5rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: $chat-muted;
 }
 
 .message-anchor {
-  scroll-margin-top: 24rpx;
+  scroll-margin-top: 12px;
 }
 
 .scroll-spacer {
-  height: 18rpx;
+  height: 20px;
 }
 
 .empty-room {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 70rpx 40rpx;
+  padding: 36px 20px;
   text-align: center;
 }
 
 .empty-room-art {
-  margin-bottom: 18rpx;
+  margin-bottom: 12px;
 }
 
 .empty-room--personal {
-  padding-top: 30rpx;
+  padding-top: 16px;
 }
 
 .pa-starter-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 12rpx;
+  gap: 8px;
   width: 100%;
-  margin-top: 24rpx;
+  margin-top: 16px;
   box-sizing: border-box;
 }
 
@@ -3725,38 +4043,40 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: calc(50% - 6rpx);
-  min-height: 88rpx;
-  padding: 14rpx 16rpx;
-  border-radius: 20rpx;
-  background: #ffffff;
-  border: 1rpx solid #e4ddff;
-  box-shadow: 0 6rpx 16rpx rgba(76, 29, 149, 0.06);
-  font-size: 21rpx;
-  font-weight: 700;
-  line-height: 1.35;
-  color: #4c1d95;
+  width: calc(50% - 4px);
+  min-height: 48px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  border: 1px solid $chat-blush-border;
+  box-shadow: $chat-elev-flat;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink;
   text-align: center;
   box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .pa-starter-chip:active {
-  background: #f5f3ff;
-  transform: scale(0.98);
+  background: $chat-blush-subtle;
 }
 
 .empty-room-title {
-  font-size: 28rpx;
-  font-weight: 800;
-  color: #3f3f46;
+  font-size: $chat-text-heading;
+  line-height: $chat-text-heading-line;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: $chat-ink;
 }
 
 .empty-room-text {
-  max-width: 480rpx;
-  margin-top: 6rpx;
-  font-size: 21rpx;
-  line-height: 1.5;
-  color: #71717a;
+  max-width: 280px;
+  margin-top: 4px;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-muted;
 }
 
 .room-state {
@@ -3765,8 +4085,8 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10rpx;
-  padding: 40rpx;
+  gap: 8px;
+  padding: 20px 16px;
   text-align: center;
 }
 
@@ -3774,57 +4094,65 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 84rpx;
-  height: 84rpx;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: #fef2f2;
-  color: #b91c1c;
-  font-size: 36rpx;
-  font-weight: 800;
+  background: $chat-err-bg;
+  color: $chat-err-fg;
+  font-size: $chat-text-heading;
+  font-weight: 700;
 }
 
 .room-state-title {
-  margin-top: 4rpx;
-  font-size: 28rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-heading;
+  line-height: $chat-text-heading-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .room-state-text {
-  font-size: 22rpx;
-  line-height: 1.5;
-  color: #71717a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-muted;
 }
 
 .room-state-btn,
 .room-state-ghost {
-  width: 320rpx;
-  margin: 8rpx 0 0;
-  height: 80rpx;
-  line-height: 80rpx;
-  border: none;
-  border-radius: 20rpx;
-  font-size: 24rpx;
+  width: 240px;
+  max-width: 100%;
+  margin: 4px 0 0;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: $chat-radius-md;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
   font-weight: 700;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .room-state-btn {
-  background: #18181b;
-  color: #ffffff;
+  border: none;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
 }
 
 .room-state-ghost {
-  background: #ffffff;
-  color: #52525b;
-  border: 1rpx solid #ececef;
+  min-height: 44px;
+  background: $chat-surface;
+  color: $chat-ink;
+  border: 1px solid $chat-border;
+  font-weight: 600;
 }
 
 .room-skeleton {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 20rpx;
-  padding: 24rpx;
+  gap: 12px;
+  padding: 16px;
 }
 
 .skeleton-message {
@@ -3839,18 +4167,18 @@ onUnmounted(() => {
   width: 62%;
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
-  padding: 18rpx;
-  border-radius: 20rpx;
-  background: #ffffff;
-  border: 1rpx solid #f2f2f4;
+  gap: 6px;
+  padding: 12px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
 }
 
 .skeleton-line {
   width: 100%;
-  height: 16rpx;
-  border-radius: 8rpx;
-  background: #f0f0f2;
+  height: 12px;
+  border-radius: $chat-radius-sm;
+  background: $chat-soft;
   animation: shimmer 1.2s ease-in-out infinite;
 }
 
@@ -3860,19 +4188,24 @@ onUnmounted(() => {
 
 .jump-latest {
   position: absolute;
-  right: 24rpx;
-  bottom: 16rpx;
+  right: 16px;
+  bottom: 12px;
   z-index: 12;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6rpx;
-  padding: 12rpx 18rpx;
-  border-radius: 999rpx;
-  background: #18181b;
-  box-shadow: 0 10rpx 24rpx rgba(24, 24, 27, 0.22);
-  color: #ffffff;
-  font-size: 20rpx;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: $chat-radius-pill;
+  background: $chat-gradient-signature;
+  color: #FFFFFF;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
   font-weight: 700;
+  box-shadow: $chat-elev-cta;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .activity-sheet-scroll,
@@ -3885,22 +4218,23 @@ onUnmounted(() => {
 .draft-source-row {
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
-  padding: 16rpx 0;
-  border-bottom: 1rpx solid #f1f1f3;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid $chat-divider;
 }
 
 .draft-source-mark {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 52rpx;
-  height: 52rpx;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
-  border-radius: 16rpx;
-  background: #f3f0ff;
-  color: #5b4bd6;
-  font-size: 24rpx;
+  border-radius: $chat-radius-md;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  color: $chat-brand-red;
+  font-size: $chat-text-body;
 }
 
 .draft-source-copy {
@@ -3908,366 +4242,419 @@ onUnmounted(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
+  gap: 2px;
 }
 
 .draft-source-row-kind {
-  font-size: 19rpx;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #6d5bd0;
+  color: $chat-muted;
 }
 
 .draft-source-row-label {
-  font-size: 24rpx;
-  line-height: 1.45;
-  color: #18181b;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-ink;
   word-break: break-word;
 }
 
 .draft-source-open {
   flex-shrink: 0;
-  padding: 8rpx 16rpx;
-  border-radius: 999rpx;
-  background: #f5f3ff;
-  border: 1rpx solid #e2d9ff;
-  color: #5b4bd6;
-  font-size: 19rpx;
-  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  color: $chat-brand-ink;
+  font-size: $chat-text-label;
+  font-weight: 600;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .draft-sources-note {
   display: block;
-  padding: 18rpx 0 6rpx;
-  font-size: 20rpx;
-  line-height: 1.5;
-  color: #71717a;
+  padding: 12px 0 4px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .sheet-activity-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
-  padding: 2rpx 0 8rpx;
+  gap: 4px;
+  padding: 0 0 6px;
 }
 
 .sheet-activity-tab {
-  padding: 9rpx 16rpx;
-  border-radius: 999rpx;
-  background: #fafafa;
-  border: 1rpx solid #efeff1;
-  font-size: 20rpx;
-  font-weight: 600;
-  color: #52525b;
+  @include chat-chip-hit(34px);
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
 }
 
 .sheet-activity-tab--active {
-  background: #f5f3ff;
-  border-color: #ddd6fe;
-  color: #5b4bd6;
-  font-weight: 800;
+  color: #FFFFFF;
+
+  &::before {
+    background: $chat-gradient-signature;
+    border-color: transparent;
+  }
 }
 
 .fact-grid {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
-  padding: 4rpx 0 14rpx;
+  gap: 2px;
+  padding: 4px 0 10px;
 }
 
 .fact-row {
   display: flex;
   align-items: flex-start;
-  gap: 16rpx;
-  padding: 12rpx 0;
-  border-bottom: 1rpx solid #f4f4f5;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid $chat-divider;
 }
 
 .fact-label {
-  width: 180rpx;
+  width: 96px;
   flex-shrink: 0;
-  font-size: 20rpx;
-  font-weight: 700;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .fact-value {
   flex: 1;
-  font-size: 23rpx;
-  font-weight: 600;
-  color: #27272a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 500;
+  color: $chat-ink;
 }
 
 .requirement-block {
   display: flex;
   flex-direction: column;
-  gap: 6rpx;
-  padding: 10rpx 0 16rpx;
+  gap: 4px;
+  padding: 8px 0 12px;
 }
 
 .requirement-title {
-  font-size: 20rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #71717a;
+  color: $chat-muted;
 }
 
 .requirement-row {
   display: flex;
   align-items: flex-start;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .requirement-dot {
-  font-size: 22rpx;
-  color: #71717a;
+  font-size: $chat-text-body;
+  color: $chat-muted;
 }
 
 .requirement-text {
   flex: 1;
-  font-size: 22rpx;
-  line-height: 1.45;
-  color: #3f3f46;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink;
 }
 
 .personal-card {
   display: flex;
   flex-direction: column;
-  gap: 6rpx;
-  padding: 16rpx;
-  border-radius: 18rpx;
-  background: #f7fdf9;
-  border: 1rpx solid #d9f0e3;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  border: 1px solid $chat-ok-border;
+  box-sizing: border-box;
 }
 
 .personal-card--waitlist,
 .personal-card--check-in-open {
-  background: #fffdf5;
-  border-color: #f3e7c3;
+  border-color: $chat-warn-border;
 }
 
 .personal-card--not-registered {
-  background: #fafafa;
-  border-color: #ededf0;
+  border-color: $chat-border;
 }
 
 .personal-head {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 8px;
 }
 
 .personal-kicker {
-  font-size: 19rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #52525b;
+  color: $chat-muted;
 }
 
 .personal-detail {
-  font-size: 22rpx;
-  line-height: 1.45;
-  color: #3f3f46;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
 }
 
 .activity-sheet-note {
   display: block;
-  padding: 14rpx 0 4rpx;
-  font-size: 19rpx;
-  line-height: 1.45;
-  color: #71717a;
+  padding: 10px 0 4px;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .queue-empty {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
-  padding: 20rpx 0;
+  gap: 2px;
+  padding: 12px 0;
 }
 
 .queue-empty-title {
-  font-size: 23rpx;
-  font-weight: 800;
-  color: #3f3f46;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .queue-empty-text {
-  font-size: 20rpx;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .queue-row {
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
-  padding: 16rpx 0;
-  border-bottom: 1rpx solid #f4f4f5;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid $chat-divider;
 }
 
 .queue-mark {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44rpx;
-  height: 44rpx;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
-  border-radius: 14rpx;
-  background: #eff6ff;
-  color: #2563eb;
-  font-size: 22rpx;
-  font-weight: 800;
+  border-radius: $chat-radius-md;
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
+  color: $chat-neu-fg;
+  font-size: $chat-text-label;
+  font-weight: 700;
 }
 
 .queue-mark--conflict {
-  background: #fff7ed;
-  color: #c2410c;
+  background: $chat-err-bg;
+  border-color: $chat-err-border;
+  color: $chat-err-fg;
 }
 
 .queue-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 3rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .queue-asker {
-  font-size: 19rpx;
-  font-weight: 700;
-  color: #52525b;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
 }
 
 .queue-question {
-  font-size: 23rpx;
-  line-height: 1.4;
-  color: #27272a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-ink;
 }
 
 .queue-actions {
   display: flex;
   align-items: center;
-  gap: 18rpx;
-  margin-top: 4rpx;
+  gap: 4px;
+  margin-top: 2px;
 }
 
 .queue-reply {
-  padding: 7rpx 18rpx;
-  border-radius: 999rpx;
-  background: #18181b;
-  color: #ffffff;
-  font-size: 19rpx;
-  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-control;
+  background: $chat-gradient-signature;
+  color: #FFFFFF;
+  font-size: $chat-text-label;
+  font-weight: 700;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .queue-dismiss {
-  font-size: 19rpx;
-  font-weight: 600;
-  color: #71717a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: $chat-radius-pill;
+  font-size: $chat-text-label;
+  font-weight: 500;
+  color: $chat-ink-secondary;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .queue-shortcut {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6rpx;
-  padding: 14rpx;
-  border-radius: 16rpx;
-  background: #faf8ff;
-  border: 1rpx solid #efecff;
-  color: #6d5bd0;
-  font-size: 20rpx;
-  font-weight: 800;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  color: $chat-brand-ink;
+  font-size: $chat-text-label;
+  font-weight: 600;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .save-row {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 14rpx 0;
-  border-bottom: 1rpx solid #f4f4f5;
+  gap: 10px;
+  min-height: 64px;
+  padding: 8px 0;
+  border-bottom: 1px solid $chat-divider;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .save-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .save-title {
-  font-size: 24rpx;
-  font-weight: 700;
-  color: #27272a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .save-meta {
-  font-size: 19rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .save-action {
   flex-shrink: 0;
-  padding: 8rpx 18rpx;
-  border-radius: 999rpx;
-  background: #f5f3ff;
-  color: #5b4bd6;
-  font-size: 20rpx;
-  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  color: $chat-ink-secondary;
+  font-size: $chat-text-label;
+  font-weight: 600;
+  box-sizing: border-box;
 }
 
 .save-row--selectable {
-  padding-right: 4rpx;
+  padding-right: 2px;
 }
 
 .save-row--selected .save-title {
-  color: #4c1d95;
+  color: $chat-brand-ink;
 }
 
 .save-row--selected .save-action {
-  background: #ede9fe;
+  background: $chat-blush;
+  border: 1px solid $chat-blush-border;
+  color: $chat-brand-ink;
 }
 
 .save-target-single {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 14rpx 0;
-  border-bottom: 1rpx solid #f4f4f5;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid $chat-divider;
 }
 
 .save-form {
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
-  padding: 16rpx 0 6rpx;
+  gap: 8px;
+  padding: 10px 0 4px;
 }
 
 .save-field-label {
-  font-size: 19rpx;
-  font-weight: 800;
-  letter-spacing: 0.3rpx;
-  color: #52525b;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
 }
 
 .save-field-optional {
-  font-weight: 600;
-  color: #a1a1aa;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .save-topic-input {
   width: 100%;
-  height: 80rpx;
+  height: 44px;
+  min-height: 44px;
   box-sizing: border-box;
-  padding: 0 18rpx;
-  border-radius: 16rpx;
-  background: #fafafa;
-  border: 1rpx solid #e4e4e7;
-  font-size: 23rpx;
-  color: #18181b;
+  padding: 0 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: none;
+  box-shadow: inset 0 0 0 1px $chat-border;
+  font-family: var(--chat-font);
+  font-size: $chat-text-subhead;
+  color: $chat-ink;
 }
 
 .save-topic-input :deep(.uni-input-wrapper) {
@@ -4286,40 +4673,46 @@ onUnmounted(() => {
 .save-activity-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
+  gap: 4px;
 }
 
 .save-activity-chip {
-  padding: 8rpx 16rpx;
-  border-radius: 999rpx;
-  background: #fafafa;
-  border: 1rpx solid #efeff1;
-  font-size: 19rpx;
-  font-weight: 600;
-  color: #52525b;
+  @include chat-chip-hit(34px);
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
+
+  &::before {
+    border-radius: $chat-radius-sm;
+    background: $chat-surface;
+    border-color: $chat-border;
+  }
 }
 
 .save-activity-chip--active {
-  background: #f5f3ff;
-  border-color: #ddd6fe;
-  color: #5b4bd6;
-  font-weight: 800;
+  color: #FFFFFF;
+
+  &::before {
+    background: $chat-ink;
+    border-color: $chat-ink;
+  }
 }
 
 .save-statement {
   display: flex;
   flex-direction: column;
-  gap: 6rpx;
-  padding: 12rpx 14rpx;
-  border-radius: 16rpx;
-  background: #fafafa;
-  border: 1rpx solid #efeff1;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
 }
 
 .save-statement-text {
-  font-size: 22rpx;
-  line-height: 1.45;
-  color: #3f3f46;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-ink;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -4328,25 +4721,22 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 6rpx;
-  padding: 16rpx;
-  border-radius: 18rpx;
-  background: linear-gradient(135deg, #6d5bd0 0%, #8b7cf6 100%);
-  color: #ffffff;
-  font-size: 23rpx;
-  font-weight: 800;
+  min-height: 48px;
+  margin-top: 4px;
+  padding: 0 16px;
+  border-radius: $chat-radius-md;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  font-size: $chat-text-body;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .save-submit--busy {
   opacity: 0.65;
-}
-
-.room-page :deep(.u-popup) {
-  flex: 0 0 auto;
-}
-
-.room-page :deep(button::after) {
-  border: none;
 }
 
 @keyframes shimmer {

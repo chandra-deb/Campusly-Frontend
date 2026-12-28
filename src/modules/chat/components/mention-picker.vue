@@ -52,9 +52,14 @@ const filtered = computed(() => {
       <view
         v-if="showAssistant && assistantEnabled"
         class="mention-row mention-row--agent"
+        role="button"
+        tabindex="0"
+        aria-label="Mention Assistant"
         @click.stop="emit('select', 'assistant')"
+        @keydown.enter.stop.prevent="emit('select', 'assistant')"
+        @keydown.space.stop.prevent="emit('select', 'assistant')"
       >
-        <ChatAvatar name="Assistant" :size="60" agent />
+        <ChatAvatar name="Assistant" :size="44" agent />
         <view class="mention-copy">
           <view class="mention-name-row">
             <text class="mention-name">Assistant</text>
@@ -67,9 +72,14 @@ const filtered = computed(() => {
         v-for="member in filtered"
         :key="member.id"
         class="mention-row"
+        role="button"
+        tabindex="0"
+        :aria-label="`Mention ${member.name}`"
         @click.stop="emit('select', member.name)"
+        @keydown.enter.stop.prevent="emit('select', member.name)"
+        @keydown.space.stop.prevent="emit('select', member.name)"
       >
-        <ChatAvatar :name="member.name" :seed="member.id" :size="60" />
+        <ChatAvatar :name="member.name" :seed="member.id" :size="44" />
         <view class="mention-copy">
           <view class="mention-name-row">
             <text class="mention-name">{{ member.name }}</text>
@@ -86,83 +96,93 @@ const filtered = computed(() => {
 </template>
 
 <style scoped lang="scss">
+@import '@/modules/chat/styles/chat-tokens.scss';
+
 .mention-pop {
+  @include chat-token-vars;
   position: absolute;
-  left: 20rpx;
-  right: 20rpx;
-  bottom: calc(100% + 12rpx);
+  left: 16px;
+  right: 16px;
+  bottom: calc(100% + 8px);
   z-index: 30;
   overflow: hidden;
-  border-radius: 24rpx;
-  border: 1rpx solid #ececf0;
-  background: #ffffff;
-  box-shadow: 0 24rpx 60rpx rgba(24, 24, 27, 0.18);
+  border-radius: $chat-radius-lg;
+  border: 1px solid $chat-border;
+  background: $chat-surface;
+  box-shadow: $chat-elev-lift;
+  font-family: var(--chat-font);
 }
 
 .mention-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20rpx 22rpx 12rpx;
-  border-bottom: 1rpx solid #f4f4f5;
+  padding: 12px 14px 8px;
+  border-bottom: 1px solid $chat-divider;
 }
 
 .mention-title {
-  font-size: 24rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
-  color: #3f3f46;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
 }
 
 .mention-hint {
-  font-size: 20rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .mention-scroll {
-  max-height: 380rpx;
-  padding: 8rpx 0;
+  max-height: 320px;
+  padding: 4px 0;
   box-sizing: border-box;
 }
 
 .mention-row {
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  padding: 14rpx 22rpx;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 14px;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .mention-row:active {
-  background: #fafafa;
+  background: $chat-soft;
 }
 
 .mention-row--agent {
-  background: #faf8ff;
-  border-bottom: 1rpx solid #f1edff;
+  background: $chat-blush-subtle;
+  border-bottom: 1px solid $chat-blush-border;
 }
 
 .mention-row--agent:active {
-  background: #f3efff;
+  background: $chat-blush;
 }
 
 .mention-copy {
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .mention-name-row {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 6px;
   min-width: 0;
 }
 
 .mention-name {
-  font-size: 27rpx;
-  font-weight: 700;
-  color: #18181b;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -170,29 +190,35 @@ const filtered = computed(() => {
 
 .mention-tag {
   flex-shrink: 0;
-  padding: 2rpx 8rpx;
-  border-radius: 6rpx;
-  background: #fef3c7;
-  color: #92400e;
-  font-size: 17rpx;
-  font-weight: 800;
-  letter-spacing: 0.3rpx;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  background: $chat-warn-bg;
+  border: 1px solid $chat-warn-border;
+  color: $chat-warn-fg;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .mention-tag--ai {
-  background: #ede9fe;
-  color: #5b4bd6;
+  background: $chat-neu-bg;
+  border-color: $chat-neu-border;
+  color: $chat-neu-fg;
 }
 
 .mention-role {
-  font-size: 21rpx;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .mention-empty {
-  padding: 30rpx;
+  padding: 16px;
   text-align: center;
-  font-size: 23rpx;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  color: $chat-muted;
 }
 </style>

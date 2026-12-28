@@ -119,58 +119,91 @@ function openSourceKey(source: AssistantSource, index: number): string {
 
 <template>
   <view v-if="compact" class="assistant-row assistant-row--compact">
-    <ChatAvatar name="Assistant" :size="48" agent />
-    <view
-      :class="['assistant-compact', `assistant-compact--${outcome}`, { 'assistant-card--highlight': highlight }]"
-      @longpress.stop="emit('longpress', message)"
-    >
-      <view class="assistant-compact-head">
-        <text class="assistant-compact-icon">{{ compactIcon }}</text>
-        <text class="assistant-compact-label">{{ outcomeLabel }}</text>
-        <text class="assistant-compact-time">{{ formatTime(message.createdAt) }}</text>
-      </view>
+    <ChatAvatar name="Campusly Assistant" :size="30" agent />
+    <view class="assistant-main">
       <view
-        v-if="compactQuoteLabel && replyTo"
-        class="assistant-compact-quote"
-        @click.stop="emit('jump', replyTo.id)"
+        :class="[
+          'assistant-card',
+          'assistant-card--compact',
+          'assistant-compact',
+          `assistant-card--${outcome}`,
+          `assistant-compact--${outcome}`,
+          { 'assistant-card--highlight': highlight },
+        ]"
+        @longpress.stop="emit('longpress', message)"
       >
-        <text class="assistant-compact-quote-arrow">↳</text>
-        <text class="assistant-compact-quote-text">{{ compactQuoteLabel }}</text>
-      </view>
-      <view class="assistant-compact-body">
-        <MarkdownBody :content="reply?.body || message.text" />
+        <view class="assistant-head">
+          <view class="assistant-name-row">
+            <text class="assistant-name">Campusly Assistant</text>
+            <text class="assistant-ai">AI</text>
+          </view>
+          <text class="assistant-time">{{ formatTime(message.createdAt) }}</text>
+        </view>
+        <view class="assistant-label-row">
+          <view class="assistant-status-pill assistant-compact-pill">
+            <text class="assistant-compact-icon">{{ compactIcon }}</text>
+            <text class="assistant-compact-label assistant-label">{{ outcomeLabel }}</text>
+          </view>
+        </view>
+        <view
+          v-if="compactQuoteLabel && replyTo"
+          class="assistant-compact-quote"
+          role="button"
+          tabindex="0"
+          aria-label="Jump to quoted message"
+          @click.stop="emit('jump', replyTo.id)"
+          @keydown.enter.stop.prevent="emit('jump', replyTo.id)"
+          @keydown.space.stop.prevent="emit('jump', replyTo.id)"
+        >
+          <text class="assistant-compact-quote-arrow">↳</text>
+          <text class="assistant-compact-quote-text">{{ compactQuoteLabel }}</text>
+        </view>
+        <view class="assistant-compact-body assistant-body">
+          <MarkdownBody :content="reply?.body || message.text" />
+        </view>
       </view>
     </view>
   </view>
 
   <view v-else class="assistant-row">
-    <ChatAvatar name="Assistant" :size="64" agent />
+    <ChatAvatar name="Campusly Assistant" :size="30" agent />
     <view class="assistant-main">
-      <view class="assistant-head">
-        <view class="assistant-name-row">
-          <text class="assistant-name">Assistant</text>
-          <text class="assistant-ai">AI</text>
-        </view>
-        <text class="assistant-time">{{ formatTime(message.createdAt) }}</text>
-      </view>
-
       <view
-        :class="['assistant-card', `assistant-card--${outcome}`, { 'assistant-card--highlight': highlight }]"
+        :class="[
+          'assistant-card',
+          `assistant-card--${outcome}`,
+          { 'assistant-card--highlight': highlight },
+        ]"
         @longpress.stop="emit('longpress', message)"
       >
+        <view class="assistant-head">
+          <view class="assistant-name-row">
+            <text class="assistant-name">Campusly Assistant</text>
+            <text class="assistant-ai">AI</text>
+          </view>
+          <text class="assistant-time">{{ formatTime(message.createdAt) }}</text>
+        </view>
+
         <view class="assistant-label-row">
-          <view class="assistant-status-dot" />
-          <text class="assistant-label">{{ outcomeLabel }}</text>
+          <view class="assistant-status-pill">
+            <view class="assistant-status-dot" />
+            <text class="assistant-label">{{ outcomeLabel }}</text>
+          </view>
           <text
             v-if="outcome === 'answer' && reply?.sources?.length"
             class="assistant-source-note"
-          >from the group’s sources</text>
+          >from the group's sources</text>
         </view>
 
         <view
           v-if="showQuoted && replyTo"
           class="assistant-quoted"
+          role="button"
+          tabindex="0"
+          aria-label="Jump to quoted message"
           @click.stop="emit('jump', replyTo.id)"
+          @keydown.enter.stop.prevent="emit('jump', replyTo.id)"
+          @keydown.space.stop.prevent="emit('jump', replyTo.id)"
         >
           <text class="assistant-quoted-name">{{ replyTo.senderName }}</text>
           <text class="assistant-quoted-text">{{ replyTo.text }}</text>
@@ -185,10 +218,15 @@ function openSourceKey(source: AssistantSource, index: number): string {
             v-for="suggestion in reply.suggestions"
             :key="suggestion.label"
             class="assistant-suggestion"
+            role="button"
+            tabindex="0"
+            :aria-label="suggestion.label"
             @click.stop="emit('suggestion', suggestion.message)"
+            @keydown.enter.stop.prevent="emit('suggestion', suggestion.message)"
+            @keydown.space.stop.prevent="emit('suggestion', suggestion.message)"
           >
             <text>{{ suggestion.label }}</text>
-            <up-icon name="arrow-right" size="13" color="#5b4bd6" />
+            <up-icon name="arrow-right" size="13" color="#C82333" />
           </view>
         </view>
 
@@ -200,10 +238,16 @@ function openSourceKey(source: AssistantSource, index: number): string {
               'assistant-source',
               { 'assistant-source--link': Boolean(source.messageId || source.activityId) },
             ]"
+            :role="source.messageId || source.activityId ? 'button' : undefined"
+            :tabindex="source.messageId || source.activityId ? 0 : undefined"
+            :aria-label="source.label"
             @click.stop="openSource(source)"
+            @keydown.enter.stop.prevent="openSource(source)"
+            @keydown.space.stop.prevent="openSource(source)"
           >
-            <text class="assistant-source-icon">{{ source.messageId ? '↗' : '◈' }}</text>
+            <text class="assistant-source-icon">{{ source.messageId ? '↗' : '◆' }}</text>
             <text class="assistant-source-label">{{ source.label }}</text>
+            <text v-if="source.activityId" class="assistant-source-arrow">›</text>
           </view>
         </view>
       </view>
@@ -212,20 +256,20 @@ function openSourceKey(source: AssistantSource, index: number): string {
 </template>
 
 <style scoped lang="scss">
+@import '@/modules/chat/styles/chat-tokens.scss';
+
 .assistant-row {
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
-  padding: 0 24rpx;
-  margin-bottom: 24rpx;
+  gap: 8px;
+  padding: 0 16px;
+  margin-bottom: 12px;
   box-sizing: border-box;
 }
 
 .assistant-row--compact {
-  align-items: center;
-  gap: 10rpx;
-  margin-bottom: 14rpx;
-  padding: 0 24rpx 0 30rpx;
+  align-items: flex-start;
+  margin-bottom: 10px;
 }
 
 .assistant-main {
@@ -233,132 +277,204 @@ function openSourceKey(source: AssistantSource, index: number): string {
   flex-direction: column;
   flex: 1;
   min-width: 0;
-  max-width: 88%;
+}
+
+.assistant-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-card;
+  border: 1px solid $chat-ai-card-border;
+  background: $chat-surface;
+  box-shadow: 0 2px 8px rgba(230, 57, 70, 0.04);
+  box-sizing: border-box;
+}
+
+.assistant-card--compact {
+  gap: 5px;
+  padding: 9px 11px;
+}
+
+.assistant-card--highlight {
+  animation: card-flash 2.8s ease;
 }
 
 .assistant-head {
   display: flex;
   align-items: center;
-  gap: 10rpx;
-  margin: 0 0 7rpx 8rpx;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .assistant-name-row {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 6px;
+  min-width: 0;
 }
 
 .assistant-name {
-  font-size: 21rpx;
-  font-weight: 800;
-  color: #4c1d95;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  color: $chat-ink;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .assistant-ai {
-  padding: 2rpx 8rpx;
-  border-radius: 6rpx;
-  background: #ede9fe;
-  color: #5b4bd6;
-  font-size: 15rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
+  color: $chat-neu-fg;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .assistant-time {
+  flex-shrink: 0;
   margin-left: auto;
-  font-size: 18rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
+  white-space: nowrap;
 }
 
-.assistant-compact {
-  flex: 1;
+.assistant-label-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.assistant-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  background: $chat-answer-bg;
+  border: 1px solid transparent;
+  color: $chat-answer-fg;
+  box-sizing: border-box;
+}
+
+.assistant-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.assistant-card--answer .assistant-status-pill {
+  background: $chat-answer-bg;
+  border-color: transparent;
+  color: $chat-answer-fg;
+}
+
+.assistant-card--answer .assistant-status-dot {
+  background: $chat-gradient-signature;
+}
+
+.assistant-card--undecided .assistant-status-pill,
+.assistant-card--confirming .assistant-status-pill,
+.assistant-card--public-only .assistant-status-pill,
+.assistant-card--choose-activity .assistant-status-pill {
+  @include chat-pill-warning;
+}
+
+.assistant-card--passed-on .assistant-status-pill,
+.assistant-card--already-escalated .assistant-status-pill,
+.assistant-card--decline .assistant-status-pill,
+.assistant-card--personal-status .assistant-status-pill {
+  @include chat-pill-neutral;
+}
+
+.assistant-label {
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: inherit;
+}
+
+.assistant-source-note {
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
+}
+
+.assistant-quoted {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
-  min-width: 0;
-  padding: 10rpx 16rpx;
-  border-radius: 8rpx 18rpx 18rpx 18rpx;
-  background: #f7faff;
-  border: 1rpx solid #e4ecf9;
+  justify-content: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 7px 10px;
+  border-radius: $chat-radius-control;
+  background: $chat-quote-bg;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
-.assistant-compact--already-escalated {
-  background: #f7faff;
-  border-color: #e4ecf9;
+.assistant-quoted-name {
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  color: $chat-ink-secondary;
 }
 
-.assistant-compact--decline {
-  background: #fafafa;
-  border-color: #ededf0;
+.assistant-quoted-text {
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
-.assistant-compact--personal-status {
-  background: #faf8ff;
-  border-color: #eae3ff;
+.assistant-body {
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-ink;
+  word-break: break-word;
 }
 
-.assistant-compact-head {
+.assistant-card--compact .assistant-compact-quote {
   display: flex;
   align-items: center;
-  gap: 7rpx;
-}
-
-.assistant-compact-icon {
-  font-size: 17rpx;
-  color: #5b8def;
-}
-
-.assistant-compact--personal-status .assistant-compact-icon {
-  color: #6d5bd0;
-}
-
-.assistant-compact--decline .assistant-compact-icon {
-  color: #71717a;
-}
-
-.assistant-compact-label {
-  font-size: 17rpx;
-  font-weight: 800;
-  letter-spacing: 0.5rpx;
-  text-transform: uppercase;
-  color: #1d4ed8;
-}
-
-.assistant-compact--personal-status .assistant-compact-label {
-  color: #5b4bd6;
-}
-
-.assistant-compact--decline .assistant-compact-label {
-  color: #52525b;
-}
-
-.assistant-compact-time {
-  margin-left: auto;
-  font-size: 17rpx;
-  color: #71717a;
-}
-
-.assistant-compact-quote {
-  display: flex;
-  align-items: center;
-  gap: 6rpx;
+  gap: 6px;
   min-width: 0;
-  margin-top: 2rpx;
-  padding: 6rpx 10rpx;
-  border-radius: 8rpx;
-  background: rgba(29, 78, 216, 0.055);
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: $chat-radius-sm;
+  background: $chat-quote-bg;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .assistant-compact-quote:active {
-  opacity: 0.7;
+  opacity: 0.75;
 }
 
 .assistant-compact-quote-arrow {
   flex: 0 0 auto;
-  font-size: 18rpx;
-  font-weight: 800;
-  color: #5b8def;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
 }
 
 .assistant-compact-quote-text {
@@ -368,231 +484,107 @@ function openSourceKey(source: AssistantSource, index: number): string {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 19rpx;
-  line-height: 1.35;
-  color: #64748b;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  color: $chat-ink-secondary;
 }
 
-.assistant-compact-body {
-  font-size: 22rpx;
-  line-height: 1.4;
-  color: #3f3f46;
-  word-break: break-word;
-}
-
-.assistant-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 12rpx;
-  padding: 20rpx 22rpx;
-  border-radius: 8rpx 26rpx 26rpx 26rpx;
-  border: 1rpx solid #e7e2ff;
-  background: #fbfaff;
-  box-shadow: 0 8rpx 24rpx rgba(91, 75, 214, 0.07);
-  overflow: hidden;
-}
-
-.assistant-card::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 16rpx;
-  bottom: 16rpx;
-  width: 5rpx;
-  border-radius: 5rpx;
-  background: #8b7cf6;
-}
-
-.assistant-card--answer {
-  background: #f7fdf9;
-  border-color: #d9f0e3;
-  box-shadow: 0 8rpx 24rpx rgba(22, 101, 52, 0.06);
-}
-
-.assistant-card--answer::before {
-  background: #34a46e;
-}
-
-.assistant-card--undecided {
-  background: #fffdf5;
-  border-color: #f3e7c3;
-  box-shadow: 0 8rpx 24rpx rgba(161, 98, 7, 0.06);
-}
-
-.assistant-card--undecided::before {
-  background: #d9a21b;
-}
-
-.assistant-card--confirming {
-  background: #fffbf2;
-  border-color: #f6e2b8;
-}
-
-.assistant-card--confirming::before {
-  background: #e08c1f;
-}
-
-.assistant-card--public-only {
-  background: #faf9f6;
-  border-color: #ece6da;
-}
-
-.assistant-card--public-only::before {
-  background: #a16207;
-}
-
-.assistant-card--choose-activity {
-  background: #faf8ff;
-  border-color: #e7e2ff;
-}
-
-.assistant-card--choose-activity::before {
-  background: #7c3aed;
-}
-
-.assistant-card--highlight {
-  animation: card-flash 2.8s ease;
-}
-
-.assistant-label-row {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-}
-
-.assistant-status-dot {
-  width: 10rpx;
-  height: 10rpx;
-  border-radius: 50%;
-  background: #8b7cf6;
-}
-
-.assistant-card--answer .assistant-status-dot {
-  background: #34a46e;
-}
-
-.assistant-card--undecided .assistant-status-dot,
-.assistant-card--confirming .assistant-status-dot {
-  background: #d9a21b;
-}
-
-.assistant-label {
-  font-size: 19rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
-  text-transform: uppercase;
-  color: #5b4bd6;
-}
-
-.assistant-card--answer .assistant-label {
-  color: #166534;
-}
-
-.assistant-card--undecided .assistant-label,
-.assistant-card--confirming .assistant-label {
-  color: #92400e;
-}
-
-.assistant-card--public-only .assistant-label {
-  color: #854d0e;
-}
-
-.assistant-source-note {
-  font-size: 18rpx;
-  color: #71717a;
-}
-
-.assistant-quoted {
-  display: flex;
-  flex-direction: column;
-  gap: 2rpx;
-  padding: 10rpx 14rpx;
-  border-radius: 8rpx;
-  background: rgba(24, 24, 27, 0.035);
-}
-
-.assistant-quoted-name {
-  font-size: 18rpx;
-  font-weight: 800;
-  color: #71717a;
-}
-
-.assistant-quoted-text {
-  font-size: 20rpx;
-  line-height: 1.35;
-  color: #71717a;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-.assistant-body {
-  font-size: 27rpx;
-  line-height: 1.5;
-  color: #27272a;
-  word-break: break-word;
+.assistant-compact-icon {
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  color: inherit;
 }
 
 .assistant-suggestions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10rpx;
+  gap: 0 6px;
 }
 
 .assistant-suggestion {
-  display: flex;
-  align-items: center;
-  gap: 6rpx;
-  padding: 10rpx 16rpx;
-  border-radius: 999rpx;
-  background: #ede9fe;
-  border: 1rpx solid #ddd6fe;
-  color: #5b4bd6;
-  font-size: 22rpx;
-  font-weight: 700;
+  @include chat-chip-hit(34px);
+  gap: 4px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
+
+  &::before {
+    background: $chat-blush;
+    border-color: $chat-blush-border;
+  }
 }
 
 .assistant-suggestion:active {
-  background: #e0d9ff;
+  &::before {
+    background: $chat-blush-subtle;
+  }
 }
 
 .assistant-sources {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
-  padding-top: 2rpx;
+  gap: 0 6px;
 }
 
 .assistant-source {
-  display: flex;
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: 5rpx;
-  padding: 6rpx 12rpx;
-  border-radius: 999rpx;
-  background: rgba(255, 255, 255, 0.78);
-  border: 1rpx solid rgba(24, 24, 27, 0.08);
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 9px;
+  border: none;
+  border-radius: $chat-radius-sm;
+  background: transparent;
+  box-sizing: border-box;
+  isolation: isolate;
+  @include chat-focus-ring;
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 6px;
+    bottom: 6px;
+    border-radius: $chat-radius-sm;
+    background: $chat-source-chip-bg;
+    border: 1px solid $chat-source-chip-border;
+    z-index: -1;
+  }
 }
 
 .assistant-source--link {
-  background: #ffffff;
+  &::before {
+    background: $chat-source-chip-bg;
+    border-color: $chat-source-chip-border;
+  }
 }
 
 .assistant-source-icon {
-  font-size: 17rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  color: $chat-brand-red;
 }
 
 .assistant-source-label {
-  font-size: 19rpx;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
   font-weight: 600;
-  color: #52525b;
+  color: $chat-ink-secondary;
+}
+
+.assistant-source-arrow {
+  font-size: $chat-text-label;
+  line-height: 1;
+  font-weight: 700;
+  color: $chat-ink-secondary;
 }
 
 @keyframes card-flash {
-  0%, 100% { box-shadow: 0 8rpx 24rpx rgba(91, 75, 214, 0.07); }
-  15% { box-shadow: 0 0 0 6rpx rgba(139, 124, 246, 0.22); }
-  55% { box-shadow: 0 0 0 4rpx rgba(139, 124, 246, 0.1); }
+  0%, 100% { box-shadow: 0 2px 8px rgba(230, 57, 70, 0.04); }
+  15% { box-shadow: 0 0 0 3px rgba(230, 57, 70, 0.22); }
+  55% { box-shadow: 0 0 0 2px rgba(230, 57, 70, 0.1); }
 }
 </style>

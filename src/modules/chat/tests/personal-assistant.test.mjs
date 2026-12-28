@@ -450,7 +450,7 @@ test('proposal card renders actionable r2 details, diff, questionnaire and two b
         forbidden: false,
     });
 
-    assert.match(html, /Updated from rev 1/);
+    assert.match(html, /Updated from version 1/);
     assert.match(html, /60 → 80/);
     assert.match(html, /Questionnaire preview/);
     assert.match(html, /Why do you want to join this workshop\?/);
@@ -505,7 +505,7 @@ test('proposal card renders superseded old revision without buttons and executed
         decisionError: '',
         forbidden: false,
     });
-    assert.match(supersededHtml, /Superseded by rev 2/);
+    assert.match(supersededHtml, /Superseded by revision 2/);
     assert.doesNotMatch(supersededHtml, />Create &amp; Publish</);
     assert.doesNotMatch(supersededHtml, />Approve</);
     assert.doesNotMatch(supersededHtml, />Cancel</);
@@ -804,9 +804,10 @@ test('proposal card falls back cleanly when hydrated_entities is missing or empt
             decisionError: '',
             forbidden: false,
         });
-        assert.match(bundleHtml, /Activity #101 · Session #501/);
-        assert.match(bundleHtml, /Student #88/);
+        assert.match(bundleHtml, /Linked activity · Session/);
+        assert.match(bundleHtml, /Student/);
         assert.doesNotMatch(bundleHtml, /Rahim Ahmed/);
+        assert.doesNotMatch(bundleHtml, /#101|#501|#88/);
 
         const removalHtml = await renderCard({
             message: baseMessage(pointerFor(includeRemoval)),
@@ -817,10 +818,11 @@ test('proposal card falls back cleanly when hydrated_entities is missing or empt
             decisionError: '',
             forbidden: false,
         });
-        assert.match(removalHtml, /Student #88/);
-        assert.match(removalHtml, /Session #501/);
+        assert.match(removalHtml, /Student/);
+        assert.match(removalHtml, /Session/);
         assert.doesNotMatch(removalHtml, /Rahim Ahmed · STU-2023-0012/);
         assert.doesNotMatch(removalHtml, /Code Sprint 2026/);
+        assert.doesNotMatch(removalHtml, /#88|#501/);
     }
 });
 
@@ -896,7 +898,8 @@ test('proposal card uses hydrated activity and session labels on other actions',
     assert.match(html, /Edit Code Sprint 2026/);
     assert.match(html, /Update Session 1/);
     assert.match(html, /Code Sprint 2026/);
-    assert.match(html, /Window #701/);
+    assert.match(html, /Attendance window/);
+    assert.doesNotMatch(html, /Window #701/);
 });
 
 test('clone proposal card shows Based on pill and highlighted overrides; report/reply cards render chips', async () => {

@@ -438,7 +438,7 @@ function revokeInvite() {
     title: 'Revoke invite link?',
     content: 'Anyone with the current link will no longer be able to join.',
     confirmText: 'Revoke',
-    confirmColor: '#B91C1C',
+    confirmColor: '#B42318',
     success: (result) => {
       if (result.confirm) {
         void runAction(
@@ -465,7 +465,7 @@ function selectMemberAction(key: string) {
       title: 'Remove leader?',
       content: `${member.name} will stay in the group as a member.`,
       confirmText: 'Remove',
-      confirmColor: '#B91C1C',
+      confirmColor: '#B42318',
       success: (result) => {
         if (result.confirm) {
           void runAction(
@@ -592,7 +592,7 @@ function removeKnowledge(item: KnowledgeItem) {
     content:
       'The assistant will stop using this answer. Students may need an organizer again.',
     confirmText: 'Remove',
-    confirmColor: '#B91C1C',
+    confirmColor: '#B42318',
     success: (result) => {
       if (result.confirm) {
         void runAssistantAction(
@@ -679,7 +679,7 @@ function unlinkActivity(activity: ChatActivity) {
     title: `Unlink ${activity.title}?`,
     content: 'The assistant will stop using this activity’s details in this group.',
     confirmText: 'Unlink',
-    confirmColor: '#B91C1C',
+    confirmColor: '#B42318',
     success: (result) => {
       if (result.confirm) {
         void runAssistantAction(
@@ -774,7 +774,7 @@ function leaveGroup() {
     title: 'Leave this group?',
     content: 'You will need an invite link to rejoin.',
     confirmText: 'Leave',
-    confirmColor: '#B91C1C',
+    confirmColor: '#B42318',
     success: (result) => {
       if (!result.confirm) return;
       void (async () => {
@@ -800,7 +800,7 @@ function deleteGroup() {
     content:
       'This deletes the group, its messages, the assistant’s knowledge and all open questions for everyone.',
     confirmText: 'Delete',
-    confirmColor: '#B91C1C',
+    confirmColor: '#B42318',
     success: (result) => {
       if (!result.confirm) return;
       void (async () => {
@@ -845,16 +845,29 @@ onShow(() => {
 <template>
   <view class="info-page">
     <view class="info-header">
-      <view class="header-btn" @click="goBack">
-        <up-icon name="arrow-left" color="#18181b" size="20" />
+      <view
+        class="header-btn"
+        role="button"
+        tabindex="0"
+        aria-label="Back"
+        @click="goBack"
+        @keydown.enter.prevent="goBack"
+        @keydown.space.prevent="goBack"
+      >
+        <up-icon name="arrow-left" color="#1C1917" size="20" />
       </view>
       <text class="header-title">Group info</text>
       <view
         v-if="canViewInvite"
         class="header-btn header-btn--ghost"
+        role="button"
+        tabindex="0"
+        aria-label="Share invite"
         @click="showInvite = true"
+        @keydown.enter.prevent="showInvite = true"
+        @keydown.space.prevent="showInvite = true"
       >
-        <up-icon name="share" color="#18181b" size="18" />
+        <up-icon name="share" color="#1C1917" size="18" />
       </view>
       <view v-else class="header-spacer" />
     </view>
@@ -875,16 +888,26 @@ onShow(() => {
     </view>
 
     <view v-else-if="detail && group" class="info-content">
-      <view v-if="isLeader || canManageAssistant" class="tab-bar">
+      <view v-if="isLeader || canManageAssistant" class="tab-bar" role="tablist">
         <view
           :class="['tab', { 'tab--active': activeTab === 'group' }]"
+          role="tab"
+          tabindex="0"
+          :aria-selected="activeTab === 'group'"
           @click="switchTab('group')"
+          @keydown.enter.prevent="switchTab('group')"
+          @keydown.space.prevent="switchTab('group')"
         >
           <text>Group</text>
         </view>
         <view
           :class="['tab', { 'tab--active': activeTab === 'assistant' }]"
+          role="tab"
+          tabindex="0"
+          :aria-selected="activeTab === 'assistant'"
           @click="switchTab('assistant')"
+          @keydown.enter.prevent="switchTab('assistant')"
+          @keydown.space.prevent="switchTab('assistant')"
         >
           <text>Assistant</text>
           <text v-if="assistantAttention" class="tab-badge">{{ assistantAttention }}</text>
@@ -894,7 +917,7 @@ onShow(() => {
       <template v-if="!(isLeader || canManageAssistant) || activeTab === 'group'">
         <view class="hero-card">
           <view class="hero-top">
-            <ChatAvatar :name="group.name" :seed="group.id" :size="120" group ring />
+            <ChatAvatar :name="group.name" :seed="group.id" :size="44" group gradient />
             <view class="hero-copy">
               <text class="hero-name">{{ group.name }}</text>
               <text class="hero-meta">
@@ -908,14 +931,14 @@ onShow(() => {
           </view>
           <text v-if="group.description" class="hero-description">{{ group.description }}</text>
           <view v-if="canViewInvite" class="hero-actions">
-            <view class="invite-btn" @click="showInvite = true">
-              <up-icon name="plus-people-fill" color="#ffffff" size="18" />
+            <button class="invite-btn" @click="showInvite = true">
+              <up-icon name="plus-people-fill" color="#FFFFFF" size="18" />
               <text>Invite people</text>
-            </view>
-            <view v-if="inviteLink" class="share-btn" @click="copyInvite">
-              <up-icon name="share" color="#3f3f46" size="17" />
+            </button>
+            <button v-if="inviteLink" class="share-btn" @click="copyInvite">
+              <up-icon name="share" color="#57534E" size="17" />
               <text>Copy link</text>
-            </view>
+            </button>
           </view>
         </view>
 
@@ -924,7 +947,7 @@ onShow(() => {
           class="assistant-card"
           :class="{ 'assistant-card--paused': assistantPaused || assistantMode === 'off' }"
         >
-          <view class="assistant-mark">✦</view>
+          <ChatAvatar name="Campusly Assistant" :size="36" agent />
           <view class="assistant-copy">
             <view class="assistant-title-row">
               <text class="assistant-title">Group assistant</text>
@@ -952,11 +975,16 @@ onShow(() => {
               }}
             </text>
           </view>
-          <text
+          <view
             v-if="canManageAssistant"
             class="assistant-manage"
+            role="button"
+            tabindex="0"
+            aria-label="Manage assistant"
             @click="switchTab('assistant')"
-          >Manage</text>
+            @keydown.enter.prevent="switchTab('assistant')"
+            @keydown.space.prevent="switchTab('assistant')"
+          ><text>Manage</text></view>
         </view>
 
         <view v-if="isMock || coveredActivities.length" class="section-card">
@@ -991,12 +1019,21 @@ onShow(() => {
               <text class="section-title">Members</text>
               <text class="section-count">{{ group.memberCount }}</text>
             </view>
-            <text v-if="isLeader" class="section-action" @click="showAddLeader = true">Add leader</text>
+            <view
+              v-if="isLeader"
+              class="section-action"
+              role="button"
+              tabindex="0"
+              aria-label="Add leader"
+              @click="showAddLeader = true"
+              @keydown.enter.prevent="showAddLeader = true"
+              @keydown.space.prevent="showAddLeader = true"
+            ><text>Add leader</text></view>
           </view>
 
           <!-- TODO(F8): re-enable group assistant participant when AI consumer ships -->
           <view v-if="isMock" class="member-row member-row--agent">
-            <ChatAvatar name="Assistant" :size="76" agent />
+            <ChatAvatar name="Assistant" :size="44" agent />
             <view class="member-copy">
               <view class="member-name-row">
                 <text class="member-name">Assistant</text>
@@ -1013,7 +1050,7 @@ onShow(() => {
             class="member-row"
             @longpress="isLeader && openMemberActions(member)"
           >
-            <ChatAvatar :name="member.name" :seed="member.id" :size="76" />
+            <ChatAvatar :name="member.name" :seed="member.id" :size="44" />
             <view class="member-copy">
               <view class="member-name-row">
                 <text class="member-name">{{ member.name }}</text>
@@ -1025,9 +1062,14 @@ onShow(() => {
             <view
               v-if="isLeader"
               class="member-manage"
+              role="button"
+              tabindex="0"
+              :aria-label="`Manage ${member.name}`"
               @click="openMemberActions(member)"
+              @keydown.enter.prevent="openMemberActions(member)"
+              @keydown.space.prevent="openMemberActions(member)"
             >
-              <up-icon name="more-dot-fill" color="#71717a" size="18" />
+              <up-icon name="more-dot-fill" color="#57534E" size="18" />
             </view>
           </view>
           <text v-if="displayedMembersNote" class="members-note">{{ displayedMembersNote }}</text>
@@ -1035,30 +1077,43 @@ onShow(() => {
 
         <view class="section-card danger-card">
           <text class="danger-title">Group controls</text>
-          <view class="danger-row" @click="leaveGroup">
+          <view
+            class="danger-row"
+            role="button"
+            tabindex="0"
+            aria-label="Leave group"
+            @click="leaveGroup"
+            @keydown.enter.prevent="leaveGroup"
+            @keydown.space.prevent="leaveGroup"
+          >
             <view class="danger-copy">
               <text class="danger-label">Leave group</text>
               <text class="danger-text">You can rejoin with an invite link.</text>
             </view>
-            <up-icon name="arrow-right" color="#71717a" size="15" />
+            <up-icon name="arrow-right" color="#6E6862" size="15" />
           </view>
           <view
             v-if="isLeader"
             class="danger-row"
+            role="button"
+            tabindex="0"
+            aria-label="Delete group"
             @click="deleteGroup"
+            @keydown.enter.prevent="deleteGroup"
+            @keydown.space.prevent="deleteGroup"
           >
             <view class="danger-copy">
               <text class="danger-label danger-label--delete">Delete group</text>
               <text class="danger-text">Deletes messages, knowledge and open questions for everyone.</text>
             </view>
-            <up-icon name="trash" color="#dc2626" size="17" />
+            <up-icon name="trash" color="#B42318" size="17" />
           </view>
         </view>
       </template>
 
       <template v-else>
         <view class="assistant-panel-head">
-          <view class="assistant-panel-mark">L</view>
+          <ChatAvatar name="Campusly Assistant" :size="36" agent />
           <view class="assistant-panel-copy">
             <text class="assistant-panel-title">Assistant</text>
             <text class="assistant-panel-subtitle">Only group leaders and authorized organization members can see this.</text>
@@ -1104,7 +1159,7 @@ onShow(() => {
 
           <view v-else-if="canEnableAssistant" class="enable-assistant-card">
             <view class="enable-assistant-head">
-              <view class="enable-assistant-mark">✦</view>
+              <ChatAvatar name="Campusly Assistant" :size="36" agent />
               <view class="enable-assistant-copy">
                 <text class="enable-assistant-title">Enable Group Assistant</text>
                 <text class="enable-assistant-text">
@@ -1131,7 +1186,12 @@ onShow(() => {
                     'enable-activity-row--disabled': isEnableCandidateDisabled(activity),
                   },
                 ]"
+                role="button"
+                tabindex="0"
+                :aria-label="`${enableSelectedIds.includes(activity.id) ? 'Unselect' : 'Select'} ${activity.title}`"
                 @click="toggleEnableActivity(activity)"
+                @keydown.enter.prevent="toggleEnableActivity(activity)"
+                @keydown.space.prevent="toggleEnableActivity(activity)"
               >
                 <view class="enable-activity-icon">◎</view>
                 <view class="enable-activity-copy">
@@ -1148,7 +1208,7 @@ onShow(() => {
                     v-if="enableSelectedIds.includes(activity.id)"
                     name="checkmark"
                     size="12"
-                    color="#ffffff"
+                    color="#FFFFFF"
                   />
                 </view>
               </view>
@@ -1206,7 +1266,9 @@ onShow(() => {
     >
       <template v-if="canViewInvite">
         <view class="invite-preview">
-          <view class="invite-preview-icon">#</view>
+          <view class="invite-preview-icon">
+            <ChatAvatar :name="group?.name || 'Group'" :seed="group?.id || ''" :size="44" group />
+          </view>
           <view class="invite-preview-copy">
             <text class="invite-preview-name">{{ group?.name }}</text>
             <text class="invite-preview-meta">{{ inviteAssistantMeta }}</text>
@@ -1326,11 +1388,21 @@ onShow(() => {
         <view class="knowledge-chips">
           <view
             :class="['knowledge-chip', { 'knowledge-chip--active': knowledgeStatus === 'answer' }]"
+            role="button"
+            tabindex="0"
+            aria-label="Answer"
             @click="knowledgeStatus = 'answer'"
+            @keydown.enter.prevent="knowledgeStatus = 'answer'"
+            @keydown.space.prevent="knowledgeStatus = 'answer'"
           >Answer</view>
           <view
             :class="['knowledge-chip', { 'knowledge-chip--active': knowledgeStatus === 'pending' }]"
+            role="button"
+            tabindex="0"
+            aria-label="Not decided yet"
             @click="knowledgeStatus = 'pending'"
+            @keydown.enter.prevent="knowledgeStatus = 'pending'"
+            @keydown.space.prevent="knowledgeStatus = 'pending'"
           >Not decided yet</view>
         </view>
       </view>
@@ -1339,13 +1411,23 @@ onShow(() => {
         <view class="knowledge-chips">
           <view
             :class="['knowledge-chip', { 'knowledge-chip--active': knowledgeActivityId === null }]"
+            role="button"
+            tabindex="0"
+            aria-label="General (this group)"
             @click="knowledgeActivityId = null"
+            @keydown.enter.prevent="knowledgeActivityId = null"
+            @keydown.space.prevent="knowledgeActivityId = null"
           >General (this group)</view>
           <view
             v-for="activity in coveredActivities"
             :key="activity.id"
             :class="['knowledge-chip', { 'knowledge-chip--active': knowledgeActivityId === activity.id }]"
+            role="button"
+            tabindex="0"
+            :aria-label="activity.title"
             @click="knowledgeActivityId = activity.id"
+            @keydown.enter.prevent="knowledgeActivityId = activity.id"
+            @keydown.space.prevent="knowledgeActivityId = activity.id"
           >{{ activity.title }}</view>
         </view>
       </view>
@@ -1371,9 +1453,14 @@ onShow(() => {
           v-for="member in addableMembers"
           :key="member.id"
           class="leader-picker-row"
+          role="button"
+          tabindex="0"
+          :aria-label="`Make ${member.name} a leader`"
           @click="addLeader(member)"
+          @keydown.enter.prevent="addLeader(member)"
+          @keydown.space.prevent="addLeader(member)"
         >
-          <ChatAvatar :name="member.name" :seed="member.id" :size="68" />
+          <ChatAvatar :name="member.name" :seed="member.id" :size="44" />
           <view class="leader-picker-copy">
             <text class="leader-picker-name">{{ member.name }}</text>
             <text class="leader-picker-role">{{ member.headline ?? 'Member' }}</text>
@@ -1398,70 +1485,82 @@ onShow(() => {
 </template>
 
 <style scoped lang="scss">
-@import '@/styles/design-tokens.scss';
+@import '@/modules/chat/styles/chat-tokens.scss';
 
 .info-page {
-  font-family: $font-family;
-  -webkit-font-smoothing: antialiased;
+  @include chat-theme;
   min-height: 100vh;
-  padding: calc(20rpx + var(--app-safe-top, env(safe-area-inset-top, 0px))) 32rpx
-    calc(40rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
-  background: #f7f7f9;
+  padding: 0 0 calc(24px + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  background: $chat-page;
   box-sizing: border-box;
+}
+
+.info-page :deep(button::after) {
+  border: none;
 }
 
 .info-header {
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  margin-bottom: 22rpx;
+  gap: 10px;
+  padding: calc(12px + var(--app-safe-top, env(safe-area-inset-top, 0px))) 16px 12px;
+  margin-bottom: 12px;
+  background: $chat-header-apricot;
+  border-bottom: 1px solid $chat-apricot-border;
+  box-sizing: border-box;
 }
 
 .header-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 68rpx;
-  height: 68rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
-  border-radius: 50%;
-  background: #ffffff;
-  border: 1rpx solid #efeff1;
-  box-shadow: 0 4rpx 12rpx rgba(24, 24, 27, 0.04);
+  border-radius: $chat-radius-md;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid $chat-peach-border;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .header-btn--ghost {
-  background: #f4f4f5;
-  border-color: transparent;
+  background: rgba(255, 255, 255, 0.7);
+  border-color: $chat-peach-border;
   box-shadow: none;
 }
 
 .header-spacer {
-  width: 68rpx;
-  height: 68rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
 }
 
 .header-title {
   flex: 1;
   text-align: center;
-  font-size: 30rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-heading;
+  line-height: $chat-text-heading-line;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: $chat-ink;
 }
 
 .info-content {
   display: flex;
   flex-direction: column;
-  gap: 22rpx;
+  gap: 12px;
+  padding: 0 16px;
+  box-sizing: border-box;
 }
 
 .tab-bar {
   display: flex;
-  gap: 6rpx;
-  padding: 6rpx;
-  border-radius: 999rpx;
-  background: #ececef;
+  gap: 4px;
+  padding: 4px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
 }
 
 .tab {
@@ -1469,81 +1568,88 @@ onShow(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8rpx;
-  height: 64rpx;
-  border-radius: 999rpx;
-  font-size: 23rpx;
-  font-weight: 700;
-  color: #52525b;
+  gap: 6px;
+  min-height: 44px;
+  border-radius: $chat-radius-sm;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .tab--active {
-  background: #ffffff;
-  color: #18181b;
-  font-weight: 800;
-  box-shadow: 0 4rpx 12rpx rgba(24, 24, 27, 0.08);
+  background: $chat-surface;
+  color: $chat-ink;
+  font-weight: 700;
+  box-shadow: $chat-elev-flat;
+  border: 1px solid $chat-border;
 }
 
 .tab-badge {
-  min-width: 28rpx;
-  height: 28rpx;
-  line-height: 28rpx;
-  padding: 0 7rpx;
-  border-radius: 999rpx;
-  background: #f59e0b;
-  color: #ffffff;
-  font-size: 16rpx;
-  font-weight: 800;
+  min-width: 20px;
+  height: 20px;
+  line-height: 20px;
+  padding: 0 6px;
+  border-radius: $chat-radius-pill;
+  font-size: $chat-text-meta;
+  font-weight: 600;
   text-align: center;
   box-sizing: border-box;
+  @include chat-pill-warning;
 }
 
 .hero-card {
   display: flex;
   flex-direction: column;
-  gap: 18rpx;
-  padding: 28rpx;
-  border-radius: 28rpx;
-  background: linear-gradient(145deg, #ffffff 0%, #fffafa 100%);
-  border: 1rpx solid #f3e7e7;
-  box-shadow: 0 14rpx 32rpx rgba(24, 24, 27, 0.06);
+  gap: 12px;
+  padding: 16px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-shadow: $chat-elev-flat;
+  box-sizing: border-box;
 }
 
 .hero-top {
   display: flex;
   align-items: center;
-  gap: 20rpx;
+  gap: 12px;
 }
 
 .hero-copy {
   display: flex;
   flex-direction: column;
-  gap: 5rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .hero-name {
-  font-size: 38rpx;
-  line-height: 1.2;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-heading;
+  line-height: $chat-text-heading-line;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: $chat-ink;
+  word-break: break-word;
 }
 
 .hero-meta {
-  font-size: 20rpx;
-  line-height: 1.4;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .hero-description {
-  font-size: 23rpx;
-  line-height: 1.5;
-  color: #52525b;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-ink-secondary;
 }
 
 .hero-actions {
   display: flex;
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .invite-btn,
@@ -1551,189 +1657,176 @@ onShow(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8rpx;
-  height: 80rpx;
-  border-radius: 20rpx;
-  font-size: 23rpx;
-  font-weight: 800;
+  gap: 6px;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: $chat-radius-md;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
+  font-weight: 700;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .invite-btn {
   flex: 1;
-  background: linear-gradient(135deg, #e63946 0%, #ff6b5e 100%);
-  color: #ffffff;
-  box-shadow: 0 10rpx 22rpx rgba(230, 57, 70, 0.22);
+  border: none;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
 }
 
 .share-btn {
-  padding: 0 22rpx;
-  background: #ffffff;
-  border: 1rpx solid #ececef;
-  color: #3f3f46;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  color: $chat-ink;
+  font-weight: 600;
 }
 
 .assistant-card {
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
-  padding: 22rpx;
-  border-radius: 24rpx;
-  background: #fbfaff;
-  border: 1rpx solid #ece7ff;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-blush-border;
+  box-shadow: $chat-elev-flat;
+  box-sizing: border-box;
 }
 
 .assistant-card--paused {
-  background: #fffbf3;
-  border-color: #f8ecd2;
-}
-
-.assistant-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 48rpx;
-  height: 48rpx;
-  flex-shrink: 0;
-  border-radius: 16rpx;
-  background: #ede9fe;
-  color: #6d5bd0;
-  font-size: 22rpx;
-}
-
-.assistant-card--paused .assistant-mark {
-  background: #fef3c7;
-  color: #b45309;
+  border-color: $chat-warn-border;
 }
 
 .assistant-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
+  gap: 3px;
   min-width: 0;
 }
 
 .assistant-title-row {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .assistant-title {
-  font-size: 25rpx;
-  font-weight: 800;
-  color: #3b2f86;
-}
-
-.assistant-card--paused .assistant-title {
-  color: #78350f;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: $chat-ink;
 }
 
 .assistant-state {
-  padding: 2rpx 8rpx;
-  border-radius: 5rpx;
-  background: #e9e3ff;
-  color: #5b4bd6;
-  font-size: 15rpx;
-  font-weight: 800;
+  padding: 1px 8px;
+  border-radius: $chat-radius-pill;
+  border: 1px solid transparent;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
   text-transform: uppercase;
+  @include chat-pill-success;
 }
 
 .assistant-state--paused {
-  background: #fef3c7;
-  color: #92400e;
+  @include chat-pill-warning;
 }
 
 .assistant-state--off {
-  background: #f4f4f5;
-  color: #52525b;
+  @include chat-pill-neutral;
 }
 
 .assistant-text {
-  font-size: 20rpx;
-  line-height: 1.4;
-  color: #5b4bd6;
-}
-
-.assistant-card--paused .assistant-text {
-  color: #92400e;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
 }
 
 .assistant-manage {
   flex-shrink: 0;
-  font-size: 20rpx;
-  font-weight: 800;
-  color: #6d5bd0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .enable-assistant-card {
   display: flex;
   flex-direction: column;
-  gap: 16rpx;
-  padding: 24rpx;
-  border-radius: 24rpx;
-  background: #fbfaff;
-  border: 1rpx solid #ece7ff;
+  gap: 12px;
+  padding: 16px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-shadow: $chat-elev-flat;
+  box-sizing: border-box;
 }
 
 .enable-assistant-head {
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
-}
-
-.enable-assistant-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 48rpx;
-  height: 48rpx;
-  flex-shrink: 0;
-  border-radius: 16rpx;
-  background: #ede9fe;
-  color: #6d5bd0;
-  font-size: 22rpx;
+  gap: 10px;
 }
 
 .enable-assistant-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .enable-assistant-title {
-  font-size: 26rpx;
-  font-weight: 800;
-  color: #3b2f86;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .enable-assistant-text {
-  font-size: 20rpx;
-  line-height: 1.45;
-  color: #5b4bd6;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .enable-activity-list {
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .enable-activity-row {
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  padding: 14rpx;
-  border-radius: 16rpx;
-  background: #ffffff;
-  border: 1rpx solid #eceef2;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .enable-activity-row--selected {
-  border-color: #d6cdfa;
-  background: #f7f4ff;
+  border-color: $chat-blush-border;
+  background: $chat-blush-subtle;
 }
 
 .enable-activity-row--disabled {
@@ -1744,251 +1837,268 @@ onShow(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 42rpx;
-  height: 42rpx;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
-  border-radius: 12rpx;
-  background: #f4f4f5;
-  color: #52525b;
-  font-size: 20rpx;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  color: $chat-ink-secondary;
+  font-size: $chat-text-label;
 }
 
 .enable-activity-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 1px;
   min-width: 0;
 }
 
 .enable-activity-title {
-  font-size: 22rpx;
-  font-weight: 700;
-  color: #27272a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .enable-activity-meta {
-  font-size: 18rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .enable-activity-check {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 34rpx;
-  height: 34rpx;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
   border-radius: 50%;
-  border: 2rpx solid #d4d4d8;
-  background: #ffffff;
+  border: 1px solid $chat-border;
+  background: $chat-surface;
   box-sizing: border-box;
 }
 
 .enable-activity-check--on {
-  border-color: #6d5bd0;
-  background: #6d5bd0;
+  border-color: $chat-brand-red;
+  background: $chat-brand-red;
 }
 
 .enable-org-hint {
-  font-size: 18rpx;
-  font-weight: 700;
-  color: #b45309;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-warn-fg;
 }
 
 .enable-assistant-btn {
   margin: 0;
-  height: 76rpx;
-  line-height: 76rpx;
+  min-height: 48px;
+  padding: 0 16px;
   border: none;
-  border-radius: 18rpx;
-  background: linear-gradient(135deg, #6d5bd0 0%, #8b7cf6 100%);
-  color: #ffffff;
-  font-size: 24rpx;
-  font-weight: 800;
+  border-radius: $chat-radius-md;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
+  @include chat-focus-ring;
 }
 
 .enable-assistant-btn:disabled {
   opacity: 0.55;
 }
 
-.enable-assistant-btn::after {
-  border: none;
-}
-
 .enable-assistant-muted {
-  padding: 20rpx 24rpx;
-  border-radius: 20rpx;
-  background: #f7f7f9;
-  border: 1rpx solid #efeff1;
+  padding: 12px 14px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
 }
 
 .enable-assistant-muted-text {
-  font-size: 20rpx;
-  line-height: 1.45;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .section-card {
   display: flex;
   flex-direction: column;
-  gap: 14rpx;
-  padding: 24rpx;
-  border-radius: 24rpx;
-  background: #ffffff;
-  border: 1rpx solid #efeff1;
-  box-shadow: 0 10rpx 24rpx rgba(24, 24, 27, 0.04);
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-shadow: $chat-elev-flat;
+  box-sizing: border-box;
 }
 
 .section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14rpx;
+  gap: 10px;
 }
 
 .section-title-row {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 8px;
 }
 
 .section-title {
-  font-size: 28rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .section-count {
-  min-width: 34rpx;
-  height: 34rpx;
-  line-height: 34rpx;
-  padding: 0 8rpx;
-  border-radius: 999rpx;
-  background: #f4f4f5;
-  color: #52525b;
-  font-size: 18rpx;
-  font-weight: 800;
+  min-width: 22px;
+  height: 22px;
+  line-height: 22px;
+  padding: 0 6px;
+  border-radius: $chat-radius-pill;
+  font-size: $chat-text-meta;
+  font-weight: 600;
   text-align: center;
   box-sizing: border-box;
+  @include chat-pill-neutral;
 }
 
 .section-action {
-  font-size: 21rpx;
-  font-weight: 800;
-  color: #e63946;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .activity-chips {
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
+  gap: 6px;
 }
 
 .activity-chip {
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  padding: 14rpx 16rpx;
-  border-radius: 18rpx;
-  background: #fafafa;
-  border: 1rpx solid #f2f2f4;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
+  box-sizing: border-box;
 }
 
 .activity-chip-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40rpx;
-  height: 40rpx;
-  border-radius: 12rpx;
-  background: #f0f0f2;
-  color: #52525b;
-  font-size: 20rpx;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  color: $chat-ink-secondary;
+  font-size: $chat-text-label;
 }
 
 .activity-chip-copy {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 1px;
+  min-width: 0;
 }
 
 .activity-chip-title {
-  font-size: 23rpx;
-  font-weight: 700;
-  color: #27272a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .activity-chip-meta {
-  font-size: 19rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .section-empty {
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
-  padding: 8rpx 0;
+  gap: 2px;
+  padding: 4px 0;
 }
 
 .section-empty-title {
-  font-size: 23rpx;
-  font-weight: 700;
-  color: #3f3f46;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .section-empty-text {
-  font-size: 20rpx;
-  line-height: 1.4;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .assistant-panel-head {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 4rpx 4rpx 0;
-}
-
-.assistant-panel-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 56rpx;
-  height: 56rpx;
-  border-radius: 18rpx;
-  background: #18181b;
-  color: #ffffff;
-  font-size: 24rpx;
-  font-weight: 800;
+  gap: 10px;
+  padding: 2px 2px 0;
 }
 
 .assistant-panel-copy {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 2px;
+  min-width: 0;
 }
 
 .assistant-panel-title {
-  font-size: 28rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-heading;
+  line-height: $chat-text-heading-line;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: $chat-ink;
 }
 
 .assistant-panel-subtitle {
-  font-size: 19rpx;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .member-row {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 14rpx 0;
-  border-bottom: 1rpx solid #f6f6f7;
+  gap: 10px;
+  min-height: 56px;
+  padding: 6px 0;
+  border-bottom: 1px solid $chat-divider;
+  box-sizing: border-box;
 }
 
 .member-row:last-of-type {
@@ -2003,325 +2113,360 @@ onShow(() => {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 1px;
   min-width: 0;
 }
 
 .member-name-row {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 6px;
   min-width: 0;
 }
 
 .member-name {
-  font-size: 25rpx;
-  font-weight: 700;
-  color: #27272a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .member-role {
-  font-size: 19rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
+}
+
+.leader-badge,
+.agent-badge,
+.you-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  border: 1px solid transparent;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
 }
 
 .leader-badge {
-  flex-shrink: 0;
-  padding: 2rpx 7rpx;
-  border-radius: 5rpx;
-  background: #fef3c7;
-  color: #92400e;
-  font-size: 15rpx;
-  font-weight: 800;
+  @include chat-pill-warning;
 }
 
-.agent-badge {
-  flex-shrink: 0;
-  padding: 2rpx 7rpx;
-  border-radius: 5rpx;
-  background: #ede9fe;
-  color: #5b4bd6;
-  font-size: 15rpx;
-  font-weight: 800;
-}
-
+.agent-badge,
 .you-tag {
-  flex-shrink: 0;
-  padding: 2rpx 7rpx;
-  border-radius: 5rpx;
-  background: #eff6ff;
-  color: #1d4ed8;
-  font-size: 15rpx;
-  font-weight: 800;
+  @include chat-pill-neutral;
 }
 
 .member-note {
-  font-size: 18rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .member-manage {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48rpx;
-  height: 48rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #fafafa;
+  background: $chat-soft;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .members-note {
-  padding-top: 10rpx;
-  font-size: 18rpx;
-  color: #71717a;
+  padding-top: 4px;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
   text-align: center;
 }
 
 .danger-card {
-  gap: 4rpx;
+  gap: 2px;
 }
 
 .danger-title {
-  font-size: 23rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #71717a;
-  margin-bottom: 6rpx;
+  color: $chat-muted;
+  margin-bottom: 4px;
 }
 
 .danger-row {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 16rpx 0;
-  border-top: 1rpx solid #f6f6f7;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-top: 1px solid $chat-divider;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .danger-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 1px;
 }
 
 .danger-label {
-  font-size: 24rpx;
-  font-weight: 700;
-  color: #27272a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .danger-label--delete {
-  color: #b91c1c;
+  color: $chat-err-fg;
 }
 
 .danger-text {
-  font-size: 19rpx;
-  line-height: 1.4;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .demo-note {
   text-align: center;
-  font-size: 18rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .invite-preview {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 18rpx;
-  border-radius: 20rpx;
-  background: #fafafa;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
 }
 
 .invite-preview-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 72rpx;
-  height: 72rpx;
-  border-radius: 22rpx;
-  background: linear-gradient(145deg, #e63946 0%, #ff8c42 100%);
-  color: #ffffff;
-  font-size: 30rpx;
-  font-weight: 800;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
 }
 
 .invite-preview-copy {
   display: flex;
   flex-direction: column;
-  gap: 3rpx;
+  gap: 1px;
+  min-width: 0;
 }
 
 .invite-preview-name {
-  font-size: 26rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .invite-preview-meta {
-  font-size: 20rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .invite-link-box {
-  padding: 16rpx;
-  border-radius: 16rpx;
-  background: #f7f7f9;
-  border: 1rpx solid #efeff1;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
 }
 
 .invite-link-text {
-  font-size: 19rpx;
-  line-height: 1.4;
-  color: #52525b;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
   word-break: break-all;
 }
 
 .invite-copy-btn,
 .invite-preview-btn {
   margin: 0;
-  height: 86rpx;
-  line-height: 86rpx;
+  min-height: 48px;
+  padding: 0 16px;
   border: none;
-  border-radius: 20rpx;
-  font-size: 25rpx;
-  font-weight: 800;
+  border-radius: $chat-radius-md;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
+  font-weight: 700;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .invite-copy-btn {
-  background: linear-gradient(135deg, #e63946 0%, #ff6b5e 100%);
-  color: #ffffff;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
 }
 
 .invite-preview-btn {
-  background: #f4f4f5;
-  color: #52525b;
+  min-height: 44px;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  color: $chat-ink;
+  font-weight: 600;
 }
 
 .invite-code-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14rpx;
-  padding: 14rpx 16rpx;
-  border-radius: 16rpx;
-  background: #fafafa;
-  border: 1rpx solid #efeff1;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
 }
 
 .invite-code-copy {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 1px;
   min-width: 0;
 }
 
 .invite-code-label {
-  font-size: 17rpx;
-  font-weight: 800;
-  letter-spacing: 0.6rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #71717a;
+  color: $chat-muted;
 }
 
 .invite-code-value {
-  font-size: 26rpx;
-  font-weight: 800;
-  letter-spacing: 1rpx;
-  color: #18181b;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: $chat-ink;
   word-break: break-all;
 }
 
 .invite-code-meta {
   flex-shrink: 0;
-  font-size: 18rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .invite-empty {
   display: flex;
   flex-direction: column;
-  gap: 3rpx;
-  padding: 16rpx;
-  border-radius: 16rpx;
-  background: #fafafa;
-  border: 1rpx dashed #e4e4e7;
+  gap: 2px;
+  padding: 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px dashed $chat-border;
 }
 
 .invite-empty-title {
-  font-size: 23rpx;
-  font-weight: 800;
-  color: #3f3f46;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .invite-empty-text {
-  font-size: 20rpx;
-  line-height: 1.4;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .invite-manage {
   display: flex;
   flex-direction: column;
-  gap: 12rpx;
-  padding-top: 4rpx;
+  gap: 8px;
+  padding-top: 2px;
 }
 
 .invite-manage-field {
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .invite-manage-label {
-  font-size: 20rpx;
-  font-weight: 700;
-  color: #3f3f46;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
 }
 
 .invite-manage-input {
   width: 100%;
-  height: 78rpx;
-  padding: 0 18rpx;
-  border-radius: 16rpx;
-  background: #f7f7f9;
-  border: 1rpx solid #efeff1;
-  font-size: 24rpx;
-  color: #18181b;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: none;
+  box-shadow: inset 0 0 0 1px $chat-border;
+  font-family: var(--chat-font);
+  font-size: $chat-text-subhead;
+  color: $chat-ink;
   box-sizing: border-box;
 }
 
 .invite-manage-placeholder {
-  color: #a1a1aa;
+  color: $chat-muted;
 }
 
 .invite-generate-btn,
 .invite-revoke-btn {
   margin: 0;
-  height: 84rpx;
-  line-height: 84rpx;
-  border: none;
-  border-radius: 20rpx;
-  font-size: 24rpx;
-  font-weight: 800;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: $chat-radius-md;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
+  font-weight: 700;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .invite-generate-btn {
-  background: #18181b;
-  color: #ffffff;
+  border: none;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
 }
 
 .invite-revoke-btn {
-  background: #fef2f2;
-  color: #b91c1c;
-  border: 1rpx solid #fecaca;
+  min-height: 44px;
+  background: $chat-err-bg;
+  border: 1px solid $chat-err-border;
+  color: $chat-err-fg;
+  font-weight: 600;
 }
 
 .invite-generate-btn[disabled],
@@ -2329,77 +2474,44 @@ onShow(() => {
   opacity: 0.55;
 }
 
-.assistant-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10rpx;
-  padding: 60rpx 34rpx;
-  border-radius: 26rpx;
-  background: #ffffff;
-  border: 1rpx solid #efeff1;
-  text-align: center;
-}
-
-.assistant-placeholder-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 72rpx;
-  height: 72rpx;
-  border-radius: 24rpx;
-  background: #f5f3ff;
-  color: #6d5bd0;
-  font-size: 30rpx;
-}
-
-.assistant-placeholder-title {
-  font-size: 28rpx;
-  font-weight: 800;
-  color: #18181b;
-}
-
-.assistant-placeholder-text {
-  font-size: 21rpx;
-  line-height: 1.45;
-  color: #71717a;
-}
-
 .assistant-unavailable-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10rpx;
-  padding: 48rpx 30rpx;
-  border-radius: 24rpx;
-  background: #fafafa;
-  border: 1rpx dashed #e4e4e7;
+  gap: 8px;
+  padding: 24px 16px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px dashed $chat-border;
   text-align: center;
 }
 
 .assistant-unavailable-title {
-  font-size: 26rpx;
-  font-weight: 800;
-  color: #3f3f46;
+  font-size: $chat-text-heading;
+  line-height: $chat-text-heading-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .assistant-unavailable-text {
-  font-size: 21rpx;
-  line-height: 1.45;
-  color: #71717a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-muted;
 }
 
 .assistant-unavailable-retry {
-  margin: 10rpx 0 0;
-  height: 74rpx;
-  line-height: 74rpx;
-  padding: 0 44rpx;
+  margin: 4px 0 0;
+  min-height: 44px;
+  padding: 0 20px;
   border: none;
-  border-radius: 999rpx;
-  background: #18181b;
-  color: #ffffff;
-  font-size: 23rpx;
-  font-weight: 800;
+  border-radius: $chat-radius-pill;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
+  font-weight: 700;
+  box-shadow: $chat-elev-cta;
+  @include chat-focus-ring;
 }
 
 .assistant-unavailable-retry[disabled] {
@@ -2408,80 +2520,89 @@ onShow(() => {
 
 .knowledge-topic-input {
   width: 100%;
-  height: 82rpx;
-  padding: 0 18rpx;
-  border-radius: 18rpx;
-  background: #f7f7f9;
-  border: 1rpx solid #efeff1;
-  font-size: 24rpx;
-  color: #18181b;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: none;
+  box-shadow: inset 0 0 0 1px $chat-border;
+  font-family: var(--chat-font);
+  font-size: $chat-text-subhead;
+  color: $chat-ink;
   box-sizing: border-box;
 }
 
 .knowledge-input {
   width: 100%;
-  min-height: 150rpx;
-  padding: 18rpx;
-  border-radius: 18rpx;
-  background: #f7f7f9;
-  border: 1rpx solid #efeff1;
-  font-size: 24rpx;
-  line-height: 1.5;
-  color: #18181b;
+  min-height: 88px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
+  font-family: var(--chat-font);
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  color: $chat-ink;
   box-sizing: border-box;
 }
 
 .knowledge-placeholder {
-  color: #71717a;
+  color: $chat-muted;
 }
 
 .knowledge-form-row {
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 6px;
 }
 
 .knowledge-form-label {
-  font-size: 19rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #71717a;
+  color: $chat-muted;
 }
 
 .knowledge-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8rpx;
+  gap: 4px;
 }
 
 .knowledge-chip {
-  padding: 9rpx 16rpx;
-  border-radius: 999rpx;
-  background: #fafafa;
-  border: 1rpx solid #efeff1;
-  font-size: 20rpx;
-  font-weight: 600;
-  color: #52525b;
+  @include chat-chip-hit(34px);
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
 }
 
 .knowledge-chip--active {
-  background: #f5f3ff;
-  border-color: #ddd6fe;
-  color: #5b4bd6;
-  font-weight: 800;
+  color: #FFFFFF;
+
+  &::before {
+    background: $chat-gradient-signature;
+    border-color: transparent;
+  }
 }
 
 .knowledge-save {
-  margin: 6rpx 0 0;
-  height: 86rpx;
-  line-height: 86rpx;
+  margin: 4px 0 0;
+  min-height: 48px;
+  padding: 0 16px;
   border: none;
-  border-radius: 20rpx;
-  background: #18181b;
-  color: #ffffff;
-  font-size: 25rpx;
-  font-weight: 800;
+  border-radius: $chat-radius-md;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
+  @include chat-focus-ring;
 }
 
 .knowledge-save[disabled] {
@@ -2489,24 +2610,28 @@ onShow(() => {
 }
 
 .clarification-note {
-  padding: 14rpx 16rpx;
-  border-radius: 14rpx;
-  background: #f5f3ff;
-  color: #5b4bd6;
-  font-size: 20rpx;
-  line-height: 1.4;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  color: $chat-brand-ink;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
 }
 
 .clarification-skip {
   margin: 0;
-  height: 80rpx;
-  line-height: 80rpx;
-  border: none;
-  border-radius: 20rpx;
-  background: #f4f4f5;
-  color: #52525b;
-  font-size: 24rpx;
-  font-weight: 700;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid $chat-border;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  color: $chat-ink-secondary;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
+  font-weight: 600;
+  @include chat-focus-ring;
 }
 
 .clarification-skip[disabled] {
@@ -2520,74 +2645,89 @@ onShow(() => {
 .leader-picker-row {
   display: flex;
   align-items: center;
-  gap: 14rpx;
-  padding: 14rpx 4rpx;
-  border-bottom: 1rpx solid #f6f6f7;
+  gap: 10px;
+  min-height: 56px;
+  padding: 6px 2px;
+  border-bottom: 1px solid $chat-divider;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .leader-picker-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 1px;
 }
 
 .leader-picker-name {
-  font-size: 25rpx;
-  font-weight: 700;
-  color: #27272a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .leader-picker-role {
-  font-size: 19rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .leader-picker-action {
-  font-size: 20rpx;
-  font-weight: 800;
-  color: #e63946;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
 }
 
 .leader-picker-empty {
-  padding: 30rpx;
+  padding: 16px;
   text-align: center;
-  font-size: 22rpx;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .info-skeleton {
   display: flex;
   flex-direction: column;
-  gap: 22rpx;
+  gap: 12px;
+  padding: 0 16px;
+  box-sizing: border-box;
 }
 
 .skeleton-hero {
-  height: 320rpx;
-  border-radius: 28rpx;
-  background: #ffffff;
-  border: 1rpx solid #f4f4f5;
+  height: 180px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
   animation: shimmer 1.2s ease-in-out infinite;
 }
 
 .skeleton-card {
-  height: 220rpx;
-  border-radius: 24rpx;
-  background: #ffffff;
-  border: 1rpx solid #f4f4f5;
+  height: 120px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
   animation: shimmer 1.2s ease-in-out infinite;
 }
 
 .skeleton-card--short {
-  height: 140rpx;
+  height: 76px;
 }
 
 .info-state {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10rpx;
-  padding: 60rpx 30rpx;
+  gap: 8px;
+  padding: 32px 32px;
   text-align: center;
 }
 
@@ -2595,51 +2735,55 @@ onShow(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 80rpx;
-  height: 80rpx;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: #fef2f2;
-  color: #b91c1c;
-  font-size: 34rpx;
-  font-weight: 800;
+  background: $chat-err-bg;
+  color: $chat-err-fg;
+  font-size: $chat-text-heading;
+  font-weight: 700;
 }
 
 .info-state-title {
-  font-size: 28rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-heading;
+  line-height: $chat-text-heading-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .info-state-text {
-  font-size: 22rpx;
-  color: #71717a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  color: $chat-muted;
 }
 
 .info-state-btn,
 .info-state-ghost {
-  width: 300rpx;
-  margin: 8rpx 0 0;
-  height: 80rpx;
-  line-height: 80rpx;
-  border: none;
-  border-radius: 20rpx;
-  font-size: 24rpx;
+  width: 220px;
+  margin: 4px 0 0;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: $chat-radius-md;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
   font-weight: 700;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .info-state-btn {
-  background: #18181b;
-  color: #ffffff;
+  border: none;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  box-shadow: $chat-elev-cta;
 }
 
 .info-state-ghost {
-  background: #ffffff;
-  border: 1rpx solid #ececef;
-  color: #52525b;
-}
-
-.info-page :deep(button::after) {
-  border: none;
+  min-height: 44px;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  color: $chat-ink;
+  font-weight: 600;
 }
 
 @keyframes shimmer {

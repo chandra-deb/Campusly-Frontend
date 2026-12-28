@@ -40,9 +40,14 @@ const currentMeta = computed(
         :key="item.role"
         class="role-row"
         :class="{ 'role-row--active': item.role === current }"
+        role="button"
+        tabindex="0"
+        :aria-label="`Preview as ${item.name}`"
         @click="emit('select', item.role)"
+        @keydown.enter.prevent="emit('select', item.role)"
+        @keydown.space.prevent="emit('select', item.role)"
       >
-        <ChatAvatar :name="item.name" :seed="item.role" :size="76" />
+        <ChatAvatar :name="item.name" :seed="item.role" :size="44" />
         <view class="role-copy">
           <view class="role-title-row">
             <text class="role-label">{{ item.label }}</text>
@@ -75,10 +80,12 @@ const currentMeta = computed(
 </template>
 
 <style scoped lang="scss">
+@import '@/modules/chat/styles/chat-tokens.scss';
+
 .role-list {
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
+  gap: 8px;
   max-height: 54vh;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -87,83 +94,95 @@ const currentMeta = computed(
 .role-row {
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  padding: 18rpx;
-  border-radius: 22rpx;
-  border: 2rpx solid transparent;
-  background: #fafafa;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  border: 1px solid $chat-divider;
+  background: $chat-surface;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .role-row--active {
-  border-color: #fecdd3;
-  background: #fff7f7;
+  border-color: $chat-blush-border;
+  background: $chat-blush-subtle;
 }
 
 .role-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 5rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .role-title-row {
   display: flex;
   align-items: baseline;
-  gap: 10rpx;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .role-label {
-  font-size: 27rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .role-name {
-  font-size: 21rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .role-hint {
-  font-size: 20rpx;
-  line-height: 1.4;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .role-check {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40rpx;
-  height: 40rpx;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
   border-radius: 50%;
-  border: 2rpx solid #e4e4e7;
-  background: #ffffff;
+  border: 1px solid $chat-border;
+  background: $chat-surface;
+  box-sizing: border-box;
 }
 
 .role-check--active {
-  border-color: #e63946;
-  background: #e63946;
+  border-color: $chat-brand-red;
+  background: $chat-brand-red;
 }
 
 .reset-btn {
-  margin: 8rpx 0 0;
-  height: 92rpx;
-  line-height: 92rpx;
-  border: none;
-  border-radius: 20rpx;
-  background: #f4f4f5;
-  color: #52525b;
-  font-size: 26rpx;
-  font-weight: 700;
+  margin: 4px 0 0;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid $chat-border;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  color: $chat-ink-secondary;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
+  font-weight: 600;
+  @include chat-focus-ring;
 }
 
 .reset-hint {
-  margin-top: -8rpx;
+  margin-top: -4px;
   text-align: center;
-  font-size: 19rpx;
-  line-height: 1.4;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 </style>

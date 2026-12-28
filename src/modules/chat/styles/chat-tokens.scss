@@ -1,0 +1,372 @@
+// Chat & Assistant visual system — Direction 1: Warm Blush
+// Locked tokens from docs/superpowers/specs/2026-12-27-chat-assistant-visual-system-design.md
+
+// -----------------------------------------------------------------------------
+// Neutrals
+// -----------------------------------------------------------------------------
+$chat-ink: #1C1917;
+$chat-ink-secondary: #57534E;
+$chat-muted: #6E6862;
+$chat-surface: #FFFFFF;
+$chat-page: #F6F5F3;
+$chat-soft: #F2EFEA;
+$chat-border: #E8E4DE;
+$chat-divider: #F0ECE7;
+
+// -----------------------------------------------------------------------------
+// Brand & gradients (all gradients live here; .vue styles must use tokens)
+// -----------------------------------------------------------------------------
+$chat-brand-red: #E63946;
+$chat-brand-orange: #FF8C42;
+$chat-brand-ink: #C82333;
+$chat-blush: #FFF0EB;
+$chat-blush-border: #F6D4C8;
+$chat-blush-subtle: #FFF2ED;
+$chat-gradient-signature: linear-gradient(135deg, #E63946 0%, #FF8C42 100%);
+$chat-gradient-cta: linear-gradient(135deg, #E63946 0%, #F05B3D 58%, #FF8C42 100%);
+$chat-gradient-horizontal: linear-gradient(90deg, #E63946 0%, #FF8C42 100%);
+
+// -----------------------------------------------------------------------------
+// Campusly card grammar, Apricot header & Peach Wash surfaces
+// -----------------------------------------------------------------------------
+$chat-peach-wash: linear-gradient(130deg, #FFF3EE 0%, #FFFAF5 100%);
+$chat-peach-border: #F3D9CE;
+$chat-header-apricot: linear-gradient(180deg, #FFF6F1 0%, #FFFBF8 100%);
+$chat-apricot-border: #F4E0D6;
+$chat-card-border: #EAE5DE;
+$chat-ai-card-border: #F1DDD4;
+$chat-ai-avatar-border: #F5D5C8;
+$chat-quote-bg: #FAF5F1;
+$chat-quote-border: #EFE6DE;
+$chat-source-chip-bg: #FAF6F2;
+$chat-source-chip-border: #EDE6DE;
+$chat-role-pill-bg: #FFF0E8;
+$chat-role-pill-fg: #A84418;
+$chat-org-tag-bg: #FFEAE2;
+$chat-org-tag-fg: #B4371F;
+$chat-answer-bg: #FFF1EA;
+$chat-answer-fg: #A83A1A;
+$chat-queue-bg: #FFF9F0;
+$chat-queue-border: #F4DFC1;
+$chat-queue-kicker-fg: #B45309;
+$chat-queue-btn-bg: #FFEAE2;
+$chat-queue-btn-fg: #B82925;
+$chat-composer-bg: #F6F4F0;
+$chat-composer-border: #E8E3DC;
+$chat-composer-chip-border: #EFE4DD;
+$chat-composer-chip-fg: #B92B27;
+$chat-search-bg: #F5F2EE;
+$chat-search-border: #ECE7E0;
+$chat-unread-pill-bg: #FFE8E1;
+$chat-unread-pill-fg: #C1121F;
+$chat-elev-card: 0 1px 2px rgba(28, 25, 23, 0.03);
+$chat-elev-squircle: 0 4px 10px rgba(230, 57, 70, 0.22);
+
+// -----------------------------------------------------------------------------
+// Semantic states (pills, 3px accents, lightweight notices only)
+// -----------------------------------------------------------------------------
+$chat-ok-fg: #0F6E47;
+$chat-ok-bg: #ECFDF3;
+$chat-ok-border: #C7EEDB;
+$chat-warn-fg: #9A4D08;
+$chat-warn-bg: #FEF7E6;
+$chat-warn-border: #F5DFA8;
+$chat-err-fg: #B42318;
+$chat-err-bg: #FEF2F2;
+$chat-err-border: #F7CECC;
+$chat-neu-fg: #57534E;
+$chat-neu-bg: #F2EFEA;
+$chat-neu-border: #E8E4DE;
+
+// -----------------------------------------------------------------------------
+// Campusly youthful tonal avatars (matches home.vue & DESIGN.md)
+// -----------------------------------------------------------------------------
+$chat-avatar-peach-bg: #FFE8E1;
+$chat-avatar-peach-fg: #B3402B;
+$chat-avatar-sky-bg: #E3F2FD;
+$chat-avatar-sky-fg: #1565C0;
+$chat-avatar-marigold-bg: #FFF3D6;
+$chat-avatar-marigold-fg: #8A5A00;
+$chat-avatar-mint-bg: #E6F5EF;
+$chat-avatar-mint-fg: #1E6B52;
+$chat-avatar-stone-bg: #EFECE8;
+$chat-avatar-stone-fg: #57534E;
+
+// -----------------------------------------------------------------------------
+// Typography (fixed px scale, strict 12px floor)
+// -----------------------------------------------------------------------------
+$chat-font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+$chat-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+$chat-text-title: 24px;
+$chat-text-title-line: 30px;
+$chat-text-heading: 18px;
+$chat-text-heading-line: 24px;
+$chat-text-subhead: 16px;
+$chat-text-subhead-line: 22px;
+$chat-text-body: 15px;
+$chat-text-body-line: 22px;
+$chat-text-label: 13px;
+$chat-text-label-line: 18px;
+$chat-text-meta: 12px;
+$chat-text-meta-line: 16px;
+
+// -----------------------------------------------------------------------------
+// Geometry, spacing, elevation, controls
+// -----------------------------------------------------------------------------
+$chat-radius-sm: 8px;
+$chat-radius-control: 10px;
+$chat-radius-md: 12px;
+$chat-radius-card: 14px;
+$chat-radius-lg: 16px;
+$chat-radius-sheet: 20px;
+$chat-radius-pill: 999px;
+
+$chat-elev-flat: none;
+$chat-elev-lift: 0 4px 16px rgba(28, 25, 23, 0.06);
+$chat-elev-cta: 0 6px 16px rgba(230, 57, 70, 0.22);
+
+$chat-tap-min: 44px;
+$chat-control-cta: 48px;
+$chat-control-action: 40px;
+$chat-control-chip: 34px;
+$chat-control-icon: 40px;
+$chat-control-link: 32px;
+$chat-control-input: 44px;
+
+$chat-space-page: 16px;
+$chat-space-card: 16px;
+$chat-space-compact-y: 12px;
+$chat-space-compact-x: 14px;
+$chat-space-section: 16px;
+$chat-space-stack: 12px;
+
+$chat-avatar-list: 44px;
+$chat-avatar-header: 36px;
+$chat-avatar-stream: 30px;
+
+// -----------------------------------------------------------------------------
+// Mixins
+// -----------------------------------------------------------------------------
+@mixin chat-token-vars {
+  --chat-ink: #{$chat-ink};
+  --chat-ink-secondary: #{$chat-ink-secondary};
+  --chat-muted: #{$chat-muted};
+  --chat-surface: #{$chat-surface};
+  --chat-page: #{$chat-page};
+  --chat-soft: #{$chat-soft};
+  --chat-border: #{$chat-border};
+  --chat-divider: #{$chat-divider};
+
+  --chat-brand-red: #{$chat-brand-red};
+  --chat-brand-orange: #{$chat-brand-orange};
+  --chat-brand-ink: #{$chat-brand-ink};
+  --chat-blush: #{$chat-blush};
+  --chat-blush-border: #{$chat-blush-border};
+  --chat-blush-subtle: #{$chat-blush-subtle};
+  --chat-gradient-signature: #{$chat-gradient-signature};
+  --chat-gradient-cta: #{$chat-gradient-cta};
+  --chat-gradient-horizontal: #{$chat-gradient-horizontal};
+
+  --chat-peach-wash: #{$chat-peach-wash};
+  --chat-peach-border: #{$chat-peach-border};
+  --chat-header-apricot: #{$chat-header-apricot};
+  --chat-apricot-border: #{$chat-apricot-border};
+  --chat-card-border: #{$chat-card-border};
+  --chat-ai-card-border: #{$chat-ai-card-border};
+  --chat-quote-bg: #{$chat-quote-bg};
+  --chat-quote-border: #{$chat-quote-border};
+  --chat-source-chip-bg: #{$chat-source-chip-bg};
+  --chat-source-chip-border: #{$chat-source-chip-border};
+  --chat-role-pill-bg: #{$chat-role-pill-bg};
+  --chat-role-pill-fg: #{$chat-role-pill-fg};
+  --chat-org-tag-bg: #{$chat-org-tag-bg};
+  --chat-org-tag-fg: #{$chat-org-tag-fg};
+  --chat-answer-bg: #{$chat-answer-bg};
+  --chat-answer-fg: #{$chat-answer-fg};
+  --chat-queue-bg: #{$chat-queue-bg};
+  --chat-queue-border: #{$chat-queue-border};
+  --chat-queue-kicker-fg: #{$chat-queue-kicker-fg};
+  --chat-queue-btn-bg: #{$chat-queue-btn-bg};
+  --chat-queue-btn-fg: #{$chat-queue-btn-fg};
+  --chat-composer-bg: #{$chat-composer-bg};
+  --chat-composer-border: #{$chat-composer-border};
+  --chat-composer-chip-border: #{$chat-composer-chip-border};
+  --chat-composer-chip-fg: #{$chat-composer-chip-fg};
+  --chat-search-bg: #{$chat-search-bg};
+  --chat-search-border: #{$chat-search-border};
+  --chat-unread-pill-bg: #{$chat-unread-pill-bg};
+  --chat-unread-pill-fg: #{$chat-unread-pill-fg};
+
+  --chat-ok-fg: #{$chat-ok-fg};
+  --chat-ok-bg: #{$chat-ok-bg};
+  --chat-ok-border: #{$chat-ok-border};
+  --chat-warn-fg: #{$chat-warn-fg};
+  --chat-warn-bg: #{$chat-warn-bg};
+  --chat-warn-border: #{$chat-warn-border};
+  --chat-err-fg: #{$chat-err-fg};
+  --chat-err-bg: #{$chat-err-bg};
+  --chat-err-border: #{$chat-err-border};
+  --chat-neu-fg: #{$chat-neu-fg};
+  --chat-neu-bg: #{$chat-neu-bg};
+  --chat-neu-border: #{$chat-neu-border};
+
+  --chat-font: #{$chat-font};
+  --chat-mono: #{$chat-mono};
+
+  --chat-text-title: #{$chat-text-title};
+  --chat-text-heading: #{$chat-text-heading};
+  --chat-text-subhead: #{$chat-text-subhead};
+  --chat-text-body: #{$chat-text-body};
+  --chat-text-label: #{$chat-text-label};
+  --chat-text-meta: #{$chat-text-meta};
+
+  --chat-radius-sm: #{$chat-radius-sm};
+  --chat-radius-control: #{$chat-radius-control};
+  --chat-radius-md: #{$chat-radius-md};
+  --chat-radius-card: #{$chat-radius-card};
+  --chat-radius-lg: #{$chat-radius-lg};
+  --chat-radius-pill: #{$chat-radius-pill};
+
+  --chat-elev-flat: #{$chat-elev-flat};
+  --chat-elev-lift: #{$chat-elev-lift};
+  --chat-elev-cta: #{$chat-elev-cta};
+}
+
+@mixin chat-theme {
+  @include chat-token-vars;
+  font-family: var(--chat-font);
+  color: var(--chat-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+@mixin chat-focus-ring {
+  &:focus-visible {
+    outline: 2px solid #{$chat-brand-red};
+    outline-offset: 2px;
+  }
+}
+
+@mixin chat-flat-card {
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  border-radius: $chat-radius-lg;
+  box-shadow: $chat-elev-flat;
+}
+
+@mixin chat-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: $chat-control-cta;
+  padding: 0 20px;
+  border: none;
+  border-radius: $chat-radius-md;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  font-family: $chat-font;
+  font-size: $chat-text-body;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
+  box-sizing: border-box;
+  @include chat-focus-ring;
+}
+
+@mixin chat-button-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: $chat-control-action;
+  padding: 0 16px;
+  border: 1px solid $chat-border;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  color: $chat-ink;
+  font-family: $chat-font;
+  font-size: $chat-text-body;
+  font-weight: 600;
+  line-height: 1;
+  box-sizing: border-box;
+  @include chat-focus-ring;
+}
+
+@mixin chat-button-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: $chat-control-action;
+  padding: 0 16px;
+  border: 1px solid $chat-err-border;
+  border-radius: $chat-radius-md;
+  background: $chat-err-bg;
+  color: $chat-err-fg;
+  font-family: $chat-font;
+  font-size: $chat-text-body;
+  font-weight: 600;
+  line-height: 1;
+  box-sizing: border-box;
+  @include chat-focus-ring;
+}
+
+@mixin chat-pill-warning {
+  background: $chat-warn-bg;
+  border: 1px solid $chat-warn-border;
+  color: $chat-warn-fg;
+}
+
+@mixin chat-pill-success {
+  background: $chat-ok-bg;
+  border: 1px solid $chat-ok-border;
+  color: $chat-ok-fg;
+}
+
+@mixin chat-pill-danger {
+  background: $chat-err-bg;
+  border: 1px solid $chat-err-border;
+  color: $chat-err-fg;
+}
+
+@mixin chat-pill-neutral {
+  background: $chat-neu-bg;
+  border: 1px solid $chat-neu-border;
+  color: $chat-neu-fg;
+}
+
+// 44px tap target around a compact visual pill (34px visual height by default).
+@mixin chat-chip-hit($visual-height: $chat-control-chip) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: $chat-tap-min;
+  min-height: $chat-tap-min;
+  padding: 0 14px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: $chat-font;
+  font-size: $chat-text-label;
+  font-weight: 600;
+  line-height: 1;
+  box-sizing: border-box;
+  isolation: isolate;
+  @include chat-focus-ring;
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(($chat-tap-min - $visual-height) / 2);
+    height: $visual-height;
+    border-radius: $chat-radius-pill;
+    background: $chat-surface;
+    border: 1px solid $chat-border;
+    z-index: -1;
+  }
+}

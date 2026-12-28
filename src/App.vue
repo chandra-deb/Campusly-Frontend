@@ -161,11 +161,31 @@ onHide(() => {
 </script>
 <style lang="scss">
 @import '@/styles/design-tokens.scss';
+@import '@/modules/chat/styles/chat-tokens.scss';
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/static/fonts/plus-jakarta-sans-latin-variable.woff2') format('woff2');
+}
 
 :root,
 page {
   --app-safe-top: env(safe-area-inset-top, 0px);
   --app-safe-bottom: env(safe-area-inset-bottom, 0px);
+  @include chat-token-vars;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[role='button']:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #{$chat-brand-red};
+  outline-offset: 2px;
 }
 
 /* #ifdef APP-PLUS */

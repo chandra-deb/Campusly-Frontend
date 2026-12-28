@@ -68,7 +68,12 @@ const stateLabel = computed(() => {
         v-for="option in MODES"
         :key="option.value"
         :class="['mode-row', { 'mode-row--active': mode === option.value }]"
+        role="button"
+        tabindex="0"
+        :aria-label="option.label"
         @click="emit('mode', option.value)"
+        @keydown.enter.prevent="emit('mode', option.value)"
+        @keydown.space.prevent="emit('mode', option.value)"
       >
         <view :class="['mode-radio', { 'mode-radio--on': mode === option.value }]">
           <view v-if="mode === option.value" class="mode-radio-dot" />
@@ -86,12 +91,17 @@ const stateLabel = computed(() => {
         <text v-if="paused && pausedLabel" class="pause-live">Paused until {{ pausedLabel }}</text>
       </view>
       <view class="pause-chips">
-        <view class="pause-chip" @click="emit('pause', 60)">1 hour</view>
-        <view class="pause-chip" @click="emit('pause', 240)">4 hours</view>
-        <view class="pause-chip" @click="emit('pause', 720)">Until tomorrow</view>
-        <view v-if="paused" class="pause-chip pause-chip--resume" @click="emit('pause', null)">
+        <button class="pause-chip" @click="emit('pause', 60)">1 hour</button>
+        <button class="pause-chip" @click="emit('pause', 240)">4 hours</button>
+        <button class="pause-chip" @click="emit('pause', 720)">Until tomorrow</button>
+        <button
+          v-if="paused"
+
+          class="pause-chip pause-chip--resume"
+          @click="emit('pause', null)"
+        >
           Resume now
-        </view>
+        </button>
       </view>
       <text class="pause-note">
         While paused, the assistant stays quiet. Questions are not answered or passed on.
@@ -106,188 +116,205 @@ const stateLabel = computed(() => {
 </template>
 
 <style scoped lang="scss">
+@import '@/modules/chat/styles/chat-tokens.scss';
+
 .panel-card {
-  background: #ffffff;
-  border-radius: 24rpx;
-  border: 1rpx solid #efeff1;
-  padding: 24rpx;
-  box-shadow: 0 10rpx 24rpx rgba(24, 24, 27, 0.04);
+  display: flex;
+  flex-direction: column;
+  background: $chat-surface;
+  border-radius: $chat-radius-lg;
+  border: 1px solid $chat-border;
+  padding: 16px;
+  box-shadow: $chat-elev-flat;
+  box-sizing: border-box;
 }
 
 .panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16rpx;
-  margin-bottom: 18rpx;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 .panel-title-row {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 8px;
 }
 
 .panel-title {
-  font-size: 28rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  color: $chat-ink;
 }
 
 .assistant-state {
-  padding: 4rpx 12rpx;
-  border-radius: 999rpx;
-  font-size: 17rpx;
-  font-weight: 800;
-  letter-spacing: 0.4rpx;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  border: 1px solid transparent;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
 }
 
 .assistant-state--on {
-  background: #ecfdf5;
-  color: #047857;
+  @include chat-pill-success;
 }
 
 .assistant-state--paused {
-  background: #fffbeb;
-  color: #b45309;
+  @include chat-pill-warning;
 }
 
 .assistant-state--off {
-  background: #f4f4f5;
-  color: #52525b;
+  @include chat-pill-neutral;
 }
 
 .mode-list {
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
+  gap: 8px;
 }
 
 .mode-row {
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
-  padding: 16rpx;
-  border-radius: 18rpx;
-  background: #fafafa;
-  border: 1rpx solid #f0f0f2;
+  gap: 10px;
+  min-height: 56px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .mode-row--active {
-  background: #fbfaff;
-  border-color: #ddd6fe;
+  background: $chat-blush-subtle;
+  border-color: $chat-blush-border;
 }
 
 .mode-radio {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 34rpx;
-  height: 34rpx;
+  width: 22px;
+  height: 22px;
   flex-shrink: 0;
-  margin-top: 2rpx;
+  margin-top: 1px;
   border-radius: 50%;
-  border: 2rpx solid #d4d4d8;
-  background: #ffffff;
+  border: 1px solid $chat-border;
+  background: $chat-surface;
   box-sizing: border-box;
 }
 
 .mode-radio--on {
-  border-color: #5b4bd6;
+  border-color: $chat-brand-red;
 }
 
 .mode-radio-dot {
-  width: 16rpx;
-  height: 16rpx;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background: #5b4bd6;
+  background: $chat-brand-red;
 }
 
 .mode-copy {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .mode-label {
-  font-size: 24rpx;
-  font-weight: 800;
-  color: #27272a;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .mode-row--active .mode-label {
-  color: #3b2f86;
+  color: $chat-ink;
+  font-weight: 700;
 }
 
 .mode-hint {
-  font-size: 20rpx;
-  line-height: 1.4;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .pause-block {
-  margin-top: 18rpx;
-  padding-top: 18rpx;
-  border-top: 1rpx solid #f4f4f5;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid $chat-divider;
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
+  gap: 8px;
 }
 
 .pause-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .pause-title {
-  font-size: 23rpx;
-  font-weight: 800;
-  color: #3f3f46;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 700;
+  color: $chat-ink-secondary;
 }
 
 .pause-live {
-  font-size: 19rpx;
-  font-weight: 700;
-  color: #b45309;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-warn-fg;
 }
 
 .pause-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 10rpx;
+  gap: 6px;
 }
 
 .pause-chip {
-  padding: 10rpx 18rpx;
-  border-radius: 999rpx;
-  background: #fafafa;
-  border: 1rpx solid #efeff1;
-  font-size: 21rpx;
+  @include chat-chip-hit(34px);
+  margin: 0;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
   font-weight: 600;
-  color: #52525b;
+  color: $chat-ink-secondary;
 }
 
 .pause-chip--resume {
-  background: #fff7ed;
-  border-color: #fed7aa;
-  color: #c2410c;
+  color: $chat-brand-ink;
+
+  &::before {
+    background: $chat-blush;
+    border-color: $chat-blush-border;
+  }
 }
 
 .pause-note,
 .settings-note {
-  font-size: 19rpx;
-  line-height: 1.45;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .settings-note {
-  margin-top: 16rpx;
-  padding-top: 16rpx;
-  border-top: 1rpx solid #f4f4f5;
+  display: block;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid $chat-divider;
 }
 </style>

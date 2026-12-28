@@ -624,3 +624,28 @@ test('group rooms never show the Personal Assistant typing indicator', async () 
         scope.stop();
     }
 });
+
+test('save picker metadata keeps organization names and drops member-count subtitles', async () => {
+    const { repo } = createFakeRepo();
+    const { h, s, scope } = setupRoom(repo, 'mock');
+    try {
+        await openRoom(h);
+        const apiTarget = s.conversationToSaveTarget({
+            ...makeLedGroup(),
+            subtitle: 'CESS',
+            activityIds: [101, 102],
+        });
+        assert.equal(apiTarget.orgName, 'CESS');
+        assert.equal(s.saveTargetMeta(apiTarget), 'CESS · 2 linked activities');
+
+        const mockTarget = s.conversationToSaveTarget({
+            ...makeLedGroup(),
+            subtitle: '42 members · Code Sprint 2026',
+            activityIds: [101],
+        });
+        assert.equal(mockTarget.orgName, '');
+        assert.equal(s.saveTargetMeta(mockTarget), '1 linked activity');
+    } finally {
+        scope.stop();
+    }
+});

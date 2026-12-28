@@ -145,17 +145,25 @@ onMounted(load);
 <template>
   <view class="create-page">
     <view class="create-header">
-      <view class="back-btn" @click="goBack">
-        <up-icon name="arrow-left" color="#18181b" size="20" />
+      <view
+        class="back-btn"
+        role="button"
+        tabindex="0"
+        aria-label="Back"
+        @click="goBack"
+        @keydown.enter.prevent="goBack"
+        @keydown.space.prevent="goBack"
+      >
+        <up-icon name="arrow-left" color="#1C1917" size="20" />
       </view>
-      <text class="header-title">New group</text>
+      <text class="header-title">Create group</text>
       <view class="header-spacer" />
     </view>
 
     <scroll-view scroll-y class="create-scroll" :show-scrollbar="false">
       <view class="create-content">
         <view class="preview-card">
-          <ChatAvatar :name="name || 'New group'" :seed="name || 'new-group'" :size="108" group ring />
+          <ChatAvatar :name="name || 'New group'" :seed="name || 'new-group'" :size="44" group gradient />
           <view class="preview-copy">
             <text class="preview-name">{{ name.trim() || 'Your group name' }}</text>
             <text class="preview-meta">{{ previewMeta }}</text>
@@ -168,6 +176,7 @@ onMounted(load);
             v-model="name"
             class="text-input"
             placeholder="e.g. Code Sprint 2026"
+            placeholder-class="text-placeholder"
             :maxlength="60"
             confirm-type="next"
           />
@@ -211,7 +220,12 @@ onMounted(load);
                 'activity-option--selected': selectedIds.includes(activity.id),
                 'activity-option--disabled': isOtherOrg(activity),
               }"
+              role="button"
+              tabindex="0"
+              :aria-label="`${selectedIds.includes(activity.id) ? 'Unselect' : 'Select'} ${activity.title}`"
               @click="toggleActivity(activity.id)"
+              @keydown.enter.prevent="toggleActivity(activity.id)"
+              @keydown.space.prevent="toggleActivity(activity.id)"
             >
               <view class="activity-icon">◎</view>
               <view class="activity-copy">
@@ -223,7 +237,7 @@ onMounted(load);
                   v-if="selectedIds.includes(activity.id)"
                   name="checkmark"
                   size="13"
-                  color="#ffffff"
+                  color="#FFFFFF"
                 />
               </view>
             </view>
@@ -231,7 +245,13 @@ onMounted(load);
             <view
               class="assistant-toggle-row"
               :class="{ 'assistant-toggle-row--disabled': !hasSelectedActivities }"
+              role="switch"
+              tabindex="0"
+              :aria-checked="enableAssistant && hasSelectedActivities"
+              aria-label="Enable Group Assistant"
               @click="toggleAssistantEnabled"
+              @keydown.enter.prevent="toggleAssistantEnabled"
+              @keydown.space.prevent="toggleAssistantEnabled"
             >
               <view class="assistant-toggle-copy">
                 <text class="assistant-toggle-title">Enable Group Assistant</text>
@@ -258,11 +278,21 @@ onMounted(load);
               <view class="mode-chips">
                 <view
                   :class="['mode-chip', { 'mode-chip--active': assistantMode === 'auto' }]"
+                  role="button"
+                  tabindex="0"
+                  aria-label="Auto-answer"
                   @click.stop="assistantMode = 'auto'"
+                  @keydown.enter.stop.prevent="assistantMode = 'auto'"
+                  @keydown.space.stop.prevent="assistantMode = 'auto'"
                 >Auto-answer</view>
                 <view
                   :class="['mode-chip', { 'mode-chip--active': assistantMode === 'mention_only' }]"
+                  role="button"
+                  tabindex="0"
+                  aria-label="Mention only"
                   @click.stop="assistantMode = 'mention_only'"
+                  @keydown.enter.stop.prevent="assistantMode = 'mention_only'"
+                  @keydown.space.stop.prevent="assistantMode = 'mention_only'"
                 >Mention only</view>
               </view>
             </view>
@@ -276,7 +306,7 @@ onMounted(load);
         </view>
 
         <view v-if="enableAssistant && hasSelectedActivities" class="assistant-note">
-          <view class="assistant-note-mark">✦</view>
+          <ChatAvatar name="Campusly Assistant" :size="30" agent />
           <view class="assistant-note-copy">
             <text class="assistant-note-title">The assistant joins automatically</text>
             <text class="assistant-note-text">
@@ -311,52 +341,61 @@ onMounted(load);
 </template>
 
 <style scoped lang="scss">
-@import '@/styles/design-tokens.scss';
+@import '@/modules/chat/styles/chat-tokens.scss';
 
 .create-page {
-  font-family: $font-family;
-  -webkit-font-smoothing: antialiased;
+  @include chat-theme;
   display: flex;
   flex-direction: column;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
-  padding-top: var(--app-safe-top, env(safe-area-inset-top, 0px));
-  background: #f7f7f9;
+  background: $chat-page;
   box-sizing: border-box;
+}
+
+.create-page :deep(button::after) {
+  border: none;
 }
 
 .create-header {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: 10px;
   flex-shrink: 0;
-  padding: 18rpx 24rpx;
-  background: #ffffff;
-  border-bottom: 1rpx solid #efeff1;
+  min-height: 60px;
+  padding: calc(8px + var(--app-safe-top, env(safe-area-inset-top, 0px))) 16px 8px;
+  background: $chat-header-apricot;
+  border-bottom: 1px solid $chat-apricot-border;
+  box-sizing: border-box;
 }
 
 .back-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 64rpx;
-  height: 64rpx;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
-  border-radius: 50%;
-  background: #f4f4f5;
+  border-radius: $chat-radius-md;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid $chat-peach-border;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .header-title {
   flex: 1;
   text-align: center;
-  font-size: 30rpx;
+  font-size: $chat-text-title;
+  line-height: $chat-text-title-line;
   font-weight: 800;
-  color: #18181b;
+  letter-spacing: -0.025em;
+  color: $chat-ink;
 }
 
 .header-spacer {
-  width: 64rpx;
+  width: 44px;
   flex-shrink: 0;
 }
 
@@ -368,78 +407,88 @@ onMounted(load);
 .create-content {
   display: flex;
   flex-direction: column;
-  gap: 20rpx;
-  padding: 24rpx 28rpx 36rpx;
+  gap: 12px;
+  padding: 16px 16px 24px;
+  box-sizing: border-box;
 }
 
 .preview-card {
   display: flex;
   align-items: center;
-  gap: 18rpx;
-  padding: 24rpx;
-  border-radius: 26rpx;
-  background: linear-gradient(145deg, #ffffff 0%, #fffafa 100%);
-  border: 1rpx solid #f3e7e7;
-  box-shadow: 0 12rpx 28rpx rgba(24, 24, 27, 0.05);
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-shadow: $chat-elev-flat;
+  box-sizing: border-box;
 }
 
 .preview-copy {
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .preview-name {
-  font-size: 30rpx;
-  font-weight: 800;
-  color: #18181b;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: $chat-ink;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .preview-meta {
-  font-size: 20rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .form-card {
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
-  padding: 24rpx;
-  border-radius: 24rpx;
-  background: #ffffff;
-  border: 1rpx solid #efeff1;
-  box-shadow: 0 10rpx 24rpx rgba(24, 24, 27, 0.04);
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: $chat-radius-lg;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-shadow: $chat-elev-flat;
+  box-sizing: border-box;
 }
 
 .field-label {
-  font-size: 23rpx;
-  font-weight: 800;
-  color: #3f3f46;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
 }
 
 .field-label--spaced {
-  margin-top: 18rpx;
+  margin-top: 8px;
 }
 
 .optional {
-  font-size: 19rpx;
   font-weight: 500;
-  color: #71717a;
+  color: $chat-muted;
 }
 
 .text-input {
   width: 100%;
-  height: 80rpx;
-  padding: 0 20rpx;
-  border-radius: 16rpx;
-  background: #fafafa;
-  border: 1rpx solid #efeff1;
-  font-size: 26rpx;
-  color: #18181b;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: none;
+  box-shadow: inset 0 0 0 1px $chat-border;
+  font-family: var(--chat-font);
+  font-size: $chat-text-subhead;
+  color: $chat-ink;
   box-sizing: border-box;
 }
 
@@ -456,39 +505,43 @@ onMounted(load);
   line-height: 1.4;
 }
 
-.text-area {
-  width: 100%;
-  min-height: 140rpx;
-  padding: 18rpx 20rpx;
-  border-radius: 16rpx;
-  background: #fafafa;
-  border: 1rpx solid #efeff1;
-  font-size: 26rpx;
-  line-height: 1.5;
-  color: #18181b;
-  box-sizing: border-box;
+.text-placeholder {
+  color: $chat-muted;
 }
 
 .text-area {
-  min-height: 140rpx;
+  width: 100%;
+  min-height: 88px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-border;
+  font-family: var(--chat-font);
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  color: $chat-ink;
+  box-sizing: border-box;
 }
 
 .input-meta-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12rpx;
+  gap: 8px;
 }
 
 .field-hint {
-  font-size: 19rpx;
-  line-height: 1.4;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .character-count {
-  font-size: 18rpx;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .character-count--right {
@@ -499,58 +552,134 @@ onMounted(load);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 14rpx;
-  margin-bottom: 4rpx;
+  gap: 10px;
+  margin-bottom: 2px;
 }
 
 .card-title {
   display: block;
-  font-size: 25rpx;
-  font-weight: 800;
-  color: #27272a;
-  margin-bottom: 2rpx;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  color: $chat-ink;
+  margin-bottom: 2px;
 }
 
 .selected-count {
-  min-width: 34rpx;
-  height: 34rpx;
-  line-height: 34rpx;
+  min-width: 22px;
+  height: 22px;
+  line-height: 22px;
   text-align: center;
-  padding: 0 8rpx;
-  border-radius: 999rpx;
-  background: #ede9fe;
-  color: #5b4bd6;
-  font-size: 18rpx;
-  font-weight: 800;
+  padding: 0 6px;
+  border-radius: $chat-radius-pill;
+  font-size: $chat-text-meta;
+  font-weight: 600;
   box-sizing: border-box;
+  @include chat-pill-neutral;
 }
 
 .card-head-copy {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
+  gap: 1px;
   min-width: 0;
 }
 
 .org-guard-hint {
-  font-size: 19rpx;
-  font-weight: 700;
-  color: #b45309;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-warn-fg;
+}
+
+.activity-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  border: 1px solid $chat-divider;
+  background: $chat-surface;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .activity-option--disabled {
   opacity: 0.42;
 }
 
+.activity-option--selected {
+  background: $chat-blush-subtle;
+  border-color: $chat-blush-border;
+}
+
+.activity-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  color: $chat-ink-secondary;
+  font-size: $chat-text-label;
+  border: 1px solid $chat-divider;
+}
+
+.activity-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.activity-title {
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
+}
+
+.activity-meta {
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
+}
+
+.activity-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid $chat-border;
+  background: $chat-surface;
+  box-sizing: border-box;
+}
+
+.activity-check--on {
+  border-color: $chat-brand-red;
+  background: $chat-brand-red;
+}
+
 .assistant-toggle-row {
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  margin-top: 6rpx;
-  padding: 18rpx;
-  border-radius: 18rpx;
-  background: #fbfaff;
-  border: 1rpx solid #ece7ff;
+  gap: 10px;
+  min-height: 60px;
+  margin-top: 2px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .assistant-toggle-row--disabled {
@@ -561,158 +690,99 @@ onMounted(load);
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 3rpx;
+  gap: 2px;
   min-width: 0;
 }
 
 .assistant-toggle-title {
-  font-size: 23rpx;
-  font-weight: 800;
-  color: #3b2f86;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .assistant-toggle-hint {
-  font-size: 19rpx;
-  line-height: 1.4;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .toggle-pill {
-  width: 76rpx;
-  height: 44rpx;
-  padding: 4rpx;
-  border-radius: 999rpx;
-  background: #d4d4d8;
+  width: 44px;
+  height: 26px;
+  padding: 2px;
+  border-radius: $chat-radius-pill;
+  background: $chat-border;
   box-sizing: border-box;
   flex-shrink: 0;
 }
 
 .toggle-pill--on {
-  background: #6d5bd0;
+  background: $chat-gradient-signature;
 }
 
 .toggle-knob {
-  width: 36rpx;
-  height: 36rpx;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 2rpx 6rpx rgba(24, 24, 27, 0.18);
+  background: $chat-surface;
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.18);
 }
 
 .toggle-pill--on .toggle-knob {
-  transform: translateX(32rpx);
+  transform: translateX(18px);
 }
 
 .assistant-mode-row {
   display: flex;
   align-items: center;
-  gap: 12rpx;
-  padding-top: 4rpx;
+  gap: 8px;
+  padding-top: 2px;
 }
 
 .assistant-mode-label {
-  font-size: 19rpx;
-  font-weight: 700;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-muted;
 }
 
 .mode-chips {
   display: flex;
-  gap: 8rpx;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
 .mode-chip {
-  padding: 6rpx 14rpx;
-  border-radius: 999rpx;
-  background: #f4f4f5;
-  color: #52525b;
-  font-size: 19rpx;
-  font-weight: 700;
+  @include chat-chip-hit(34px);
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
 }
 
 .mode-chip--active {
-  background: #ede9fe;
-  color: #5b4bd6;
-}
+  color: #FFFFFF;
 
-.activity-option {
-  display: flex;
-  align-items: center;
-  gap: 14rpx;
-  padding: 16rpx;
-  border-radius: 18rpx;
-  border: 2rpx solid transparent;
-  background: #fafafa;
-}
-
-.activity-option--selected {
-  background: #fbfaff;
-  border-color: #e2d9ff;
-}
-
-.activity-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 48rpx;
-  height: 48rpx;
-  flex-shrink: 0;
-  border-radius: 14rpx;
-  background: #ffffff;
-  color: #52525b;
-  font-size: 22rpx;
-  border: 1rpx solid #efeff1;
-}
-
-.activity-copy {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2rpx;
-  min-width: 0;
-}
-
-.activity-title {
-  font-size: 23rpx;
-  font-weight: 700;
-  color: #27272a;
-}
-
-.activity-meta {
-  font-size: 19rpx;
-  color: #71717a;
-}
-
-.activity-check {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 38rpx;
-  height: 38rpx;
-  flex-shrink: 0;
-  border-radius: 50%;
-  border: 2rpx solid #d4d4d8;
-  background: #ffffff;
-}
-
-.activity-check--on {
-  border-color: #6d5bd0;
-  background: #6d5bd0;
+  &::before {
+    background: $chat-gradient-signature;
+    border-color: transparent;
+  }
 }
 
 .activity-loading {
   display: flex;
   flex-direction: column;
-  gap: 10rpx;
-  padding: 10rpx 0;
+  gap: 8px;
+  padding: 8px 0;
 }
 
 .skeleton-line {
   width: 100%;
-  height: 18rpx;
-  border-radius: 8rpx;
-  background: #f0f0f2;
+  height: 12px;
+  border-radius: $chat-radius-sm;
+  background: $chat-soft;
   animation: shimmer 1.2s ease-in-out infinite;
 }
 
@@ -723,121 +793,117 @@ onMounted(load);
 .activity-empty {
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
-  padding: 8rpx 0;
+  gap: 2px;
+  padding: 6px 0;
 }
 
 .activity-empty-title {
-  font-size: 23rpx;
-  font-weight: 700;
-  color: #3f3f46;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .activity-empty-text {
-  font-size: 20rpx;
-  line-height: 1.4;
-  color: #71717a;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .assistant-note {
   display: flex;
   align-items: flex-start;
-  gap: 14rpx;
-  padding: 20rpx;
-  border-radius: 22rpx;
-  background: #fbfaff;
-  border: 1rpx solid #ece7ff;
-}
-
-.assistant-note-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44rpx;
-  height: 44rpx;
-  flex-shrink: 0;
-  border-radius: 14rpx;
-  background: #ede9fe;
-  color: #6d5bd0;
-  font-size: 20rpx;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: $chat-radius-md;
+  background: $chat-peach-wash;
+  border: 1px solid $chat-blush-border;
+  box-sizing: border-box;
 }
 
 .assistant-note-copy {
   display: flex;
   flex-direction: column;
-  gap: 3rpx;
+  gap: 2px;
 }
 
 .assistant-note-title {
-  font-size: 23rpx;
-  font-weight: 800;
-  color: #3b2f86;
+  font-size: $chat-text-body;
+  line-height: $chat-text-body-line;
+  font-weight: 600;
+  color: $chat-ink;
 }
 
 .assistant-note-text {
-  font-size: 20rpx;
-  line-height: 1.4;
-  color: #8b7cf6;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .summary-note {
   display: flex;
   flex-direction: column;
-  gap: 3rpx;
-  padding: 16rpx 18rpx;
-  border-radius: 16rpx;
-  background: #ffffff;
-  border: 1rpx solid #efeff1;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
 }
 
 .summary-note-label {
-  font-size: 17rpx;
-  font-weight: 800;
-  letter-spacing: 0.8rpx;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #71717a;
+  color: $chat-muted;
 }
 
 .summary-note-value {
-  font-size: 21rpx;
-  line-height: 1.4;
-  color: #52525b;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
 }
 
 .creator-note {
   text-align: center;
-  font-size: 19rpx;
-  line-height: 1.4;
-  color: #71717a;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
 }
 
 .create-footer {
   flex-shrink: 0;
-  padding: 16rpx 28rpx calc(16rpx + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
-  background: #ffffff;
-  border-top: 1rpx solid #efeff1;
+  padding: 12px 16px calc(12px + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  background: $chat-surface;
+  border-top: 1px solid $chat-divider;
 }
 
 .create-btn {
+  width: 100%;
   margin: 0;
-  height: 92rpx;
-  line-height: 92rpx;
-  border: none;
-  border-radius: 24rpx;
-  background: #ececef;
-  color: #71717a;
-  font-size: 27rpx;
-  font-weight: 800;
+  min-height: 48px;
+  border: 1px solid $chat-border;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  color: $chat-muted;
+  font-family: var(--chat-font);
+  font-size: $chat-text-body;
+  font-weight: 700;
+  box-sizing: border-box;
+  @include chat-focus-ring;
 }
 
 .create-btn--ready {
-  background: linear-gradient(135deg, #e63946 0%, #ff6b5e 100%);
-  color: #ffffff;
-  box-shadow: 0 12rpx 26rpx rgba(230, 57, 70, 0.24);
-}
-
-.create-page :deep(button::after) {
-  border: none;
+  border-color: transparent;
+  background: $chat-gradient-cta;
+  color: #FFFFFF;
+  text-shadow: 0 1px 2px rgba(130, 18, 18, 0.22);
+  box-shadow: $chat-elev-cta;
 }
 
 @keyframes shimmer {

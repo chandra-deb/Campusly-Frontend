@@ -170,7 +170,8 @@ test('mock gateways cover official notice badge, notice delivery receipts, zero-
     assert.match(answerCard, /Python Workshop Group/);
     const conflictCard = stripTags(await renderCard(conflictProposal));
     assert.match(conflictCard, /Robotics Group/);
-    assert.match(conflictCard, /Choose item #201/);
+    assert.match(conflictCard, /Keep the selected leader answer/);
+    assert.doesNotMatch(conflictCard, /Choose item #201/);
     const answered = await repo.decideProposal('mock-prop-escalation-answer-1', {
         revision: 1,
         decision: 'approve',
