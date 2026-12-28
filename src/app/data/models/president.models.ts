@@ -1,4 +1,5 @@
 import { type AcademicLevel, type ActivityEntryMode, type ActivityRegistrationMode, type ParentActivitySummary, type RelatedRoleSummary, type RoleAttendanceBreakdown, mapParentActivitySummary, mapRelatedRoleSummary, mapRoleAttendanceBreakdown, unwrapApiPayload } from '@/app/data/models/activity.models';
+import { mapTeamSettings, type TeamSettings } from '@/app/data/models/team.models';
 import type { MeOrganizationRole } from '@/app/data/models/auth.models';
 
 export type OrganizerRoleKind = 'PRESIDENT' | 'MEMBER' | 'ADMIN';
@@ -172,6 +173,18 @@ export function canManageTeam(org: ManageableOrgSummary | null | undefined): boo
 export function canViewTeam(org: ManageableOrgSummary | null | undefined): boolean {
     return org?.role === 'PRESIDENT';
 }
+
+/**
+ * CAMS `teams.py` administrative commands (team admin actions, activity
+ * cancellation, schedule corrections) use `verify_modification_permission`,
+ * which requires an active organization president (or platform admin). This
+ * mirrors `canViewTeam`; `PATCH /registration-settings` separately requires
+ * the V3 `activity.edit` power.
+ */
+export function canAdministerTeams(org: ManageableOrgSummary | null | undefined): boolean {
+    const role = (org as { role?: string } | null | undefined)?.role;
+    return role === 'PRESIDENT' || role === 'ADMIN';
+}
 export type ActivityStatusFilter = 'DRAFT' | 'PUBLISHED' | 'COMPLETED';
 export interface PresidentActivitySession {
     id: number;
@@ -185,7 +198,7 @@ export interface PresidentActivitySession {
     applies_to_all_roles: boolean;
     eligible_activity_ids: number[];
 }
-export interface ActivityDetailWithSessions {
+export interface ActivityDetailWithSessions extends TeamSettings {
     id: number;
     org_id: number;
     org_name: string | null;
@@ -204,6 +217,13 @@ export interface ActivityDetailWithSessions {
     team_size_min: number | null;
     team_size_max: number | null;
     max_waitlisted_teams: number | null;
+    team_grace_seconds: number | null;
+    team_boundary_effective_at: string | null;
+    team_boundary_resolved_at: string | null;
+    capacity_unit: 'PERSON' | 'TEAM';
+    confirmed_team_count: number;
+    waitlisted_team_count: number;
+    registered_member_count: number;
     has_waitlist: boolean;
     waitlist_max: number | null;
     requires_approval: boolean;
@@ -235,6 +255,7 @@ export function mapActivityDetailWithSessions(raw: unknown): ActivityDetailWithS
     const sessions = Array.isArray(p.sessions) ? p.sessions.map(mapPresidentActivitySession).filter(Boolean) as PresidentActivitySession[] : [];
     const relatedRolesRaw = p.related_roles;
     return {
+        ...mapTeamSettings(p),
         id: Number(p.id ?? 0),
         org_id: Number(p.org_id ?? 0),
         org_name: p.org_name == null ? null : String(p.org_name),
@@ -253,6 +274,13 @@ export function mapActivityDetailWithSessions(raw: unknown): ActivityDetailWithS
         team_size_min: p.team_size_min == null ? null : Number(p.team_size_min),
         team_size_max: p.team_size_max == null ? null : Number(p.team_size_max),
         max_waitlisted_teams: p.max_waitlisted_teams == null ? null : Number(p.max_waitlisted_teams),
+        team_grace_seconds: p.team_grace_seconds == null ? null : Number(p.team_grace_seconds),
+        team_boundary_effective_at: p.team_boundary_effective_at == null ? null : String(p.team_boundary_effective_at),
+        team_boundary_resolved_at: p.team_boundary_resolved_at == null ? null : String(p.team_boundary_resolved_at),
+        capacity_unit: p.capacity_unit === 'TEAM' || p.registration_mode === 'TEAM' ? 'TEAM' : 'PERSON',
+        confirmed_team_count: Number(p.confirmed_team_count ?? 0),
+        waitlisted_team_count: Number(p.waitlisted_team_count ?? 0),
+        registered_member_count: Number(p.registered_member_count ?? 0),
         has_waitlist: p.has_waitlist === true,
         waitlist_max: p.waitlist_max == null ? null : Number(p.waitlist_max),
         requires_approval: p.requires_approval === true,
@@ -263,7 +291,45 @@ export function mapActivityDetailWithSessions(raw: unknown): ActivityDetailWithS
 }
 export type QuestionType = 'text' | 'single_choice' | 'multiple_choice' | 'boolean' | 'url' | 'number';
 export interface CreateQuestionPayload { id: string; type: QuestionType; label: string; required: boolean; max_length?: number; options?: string[]; min?: number; max?: number }
-export interface CreateActivityPayload { org_id: number; title: string; description?: string; category?: string; type: string; entry_mode?: ActivityEntryMode; required_platform_for_competition?: string; max_participants?: number; has_waitlist?: boolean; waitlist_max?: number; registration_open?: string; registration_close?: string; priority_departments?: string[]; priority_academic_levels?: AcademicLevel[]; requires_approval?: boolean; questionnaire_schema?: { questions: CreateQuestionPayload[] }; reviewer_emails?: string[] }
+export interface CreateActivityPayload {
+    org_id: number;
+    title: string;
+    description?: string;
+    category?: string;
+    type: string;
+    entry_mode?: ActivityEntryMode;
+    registration_mode?: ActivityRegistrationMode;
+    team_size_min?: number;
+    team_size_max?: number;
+    max_teams?: number;
+    max_waitlisted_teams?: number;
+    required_platform_for_competition?: string;
+    max_participants?: number;
+    has_waitlist?: boolean;
+    waitlist_max?: number;
+    registration_open?: string;
+    registration_close?: string;
+    priority_departments?: string[];
+    priority_academic_levels?: AcademicLevel[];
+    requires_approval?: boolean;
+    questionnaire_schema?: { questions: CreateQuestionPayload[] };
+    reviewer_emails?: string[];
+}
+
+export interface ActivityRegistrationSettingsPayload {
+    registration_mode: ActivityRegistrationMode;
+    team_size_min: number | null;
+    team_size_max: number | null;
+    max_teams: number | null;
+    max_waitlisted_teams: number | null;
+    max_participants: number | null;
+    waitlist_max: number | null;
+    has_waitlist: boolean;
+    requires_approval?: boolean;
+    questionnaire_schema?: Record<string, unknown>;
+    priority_departments?: string[];
+    priority_academic_levels?: AcademicLevel[];
+}
 export interface CreateSessionPayload { session_date: string; start_time: string; end_time: string; location?: string }
 export interface SessionMutationResponse { session_id: number; activity_id: number; status?: string; message?: string }
 export interface AttendanceRosterSummary { activity_id: number; activity_title: string; total_sessions: number; total_registered: number; sessions: Array<{ session_number: number; date: string; completed_count: number }> }

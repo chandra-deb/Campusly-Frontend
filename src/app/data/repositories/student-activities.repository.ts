@@ -2,6 +2,7 @@ import {
     checkAttendanceEligibility,
     getActivities,
     getActivityParticipants,
+    getMyRegistrations,
     getParticipationHistory,
     joinWaitlist,
     leaveWaitlist,
@@ -9,12 +10,14 @@ import {
     registerForActivity,
     withdrawFromActivity,
 } from '@/app/data/api/activities.api';
+import { mergeTeamRegistrations } from '@/app/data/models/team-client';
 import type {
     ActivityParticipantsResponse,
     AttendanceCheckResponse,
     AttendanceMarkResponse,
     VolunteerAttendanceMarkRequest,
     LeaveWaitlistResponse,
+    MyRegistrationsResponse,
     RegistrationResultResponse,
     ActivitySummary,
     ActivityType,
@@ -125,4 +128,9 @@ export async function confirmStudentAttendanceByVolunteer(
     payload: VolunteerAttendanceMarkRequest,
 ): Promise<AttendanceMarkResponse> {
     return markAttendance(payload);
+}
+
+/** Team memberships win over their per-person compatibility projections. */
+export async function getStudentActivityRegistrations(): Promise<MyRegistrationsResponse> {
+    return mergeTeamRegistrations(await getMyRegistrations());
 }
