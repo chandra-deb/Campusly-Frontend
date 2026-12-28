@@ -917,7 +917,7 @@ onShow(() => {
       <template v-if="!(isLeader || canManageAssistant) || activeTab === 'group'">
         <view class="hero-card">
           <view class="hero-top">
-            <ChatAvatar :name="group.name" :seed="group.id" :size="44" group />
+            <ChatAvatar :name="group.name" :seed="group.id" :size="44" group gradient />
             <view class="hero-copy">
               <text class="hero-name">{{ group.name }}</text>
               <text class="hero-meta">
@@ -1490,8 +1490,7 @@ onShow(() => {
 .info-page {
   @include chat-theme;
   min-height: 100vh;
-  padding: calc(12px + var(--app-safe-top, env(safe-area-inset-top, 0px))) 16px
-    calc(24px + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: 0 0 calc(24px + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
   background: $chat-page;
   box-sizing: border-box;
 }
@@ -1504,7 +1503,11 @@ onShow(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding: calc(12px + var(--app-safe-top, env(safe-area-inset-top, 0px))) 16px 12px;
   margin-bottom: 12px;
+  background: $chat-header-apricot;
+  border-bottom: 1px solid $chat-apricot-border;
+  box-sizing: border-box;
 }
 
 .header-btn {
@@ -1514,17 +1517,16 @@ onShow(() => {
   width: 44px;
   height: 44px;
   flex-shrink: 0;
-  border-radius: 50%;
-  background: $chat-surface;
-  border: 1px solid $chat-border;
-  box-shadow: $chat-elev-flat;
+  border-radius: $chat-radius-md;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid $chat-peach-border;
   box-sizing: border-box;
   @include chat-focus-ring;
 }
 
 .header-btn--ghost {
-  background: $chat-soft;
-  border-color: transparent;
+  background: rgba(255, 255, 255, 0.7);
+  border-color: $chat-peach-border;
   box-shadow: none;
 }
 
@@ -1548,6 +1550,8 @@ onShow(() => {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  padding: 0 16px;
+  box-sizing: border-box;
 }
 
 .tab-bar {
@@ -1695,7 +1699,6 @@ onShow(() => {
 
 .assistant-card--paused {
   border-color: $chat-warn-border;
-  box-shadow: inset 3px 0 0 $chat-warn-fg;
 }
 
 .assistant-copy {
@@ -2581,8 +2584,8 @@ onShow(() => {
   color: #FFFFFF;
 
   &::before {
-    background: $chat-ink;
-    border-color: $chat-ink;
+    background: $chat-gradient-signature;
+    border-color: transparent;
   }
 }
 
@@ -2695,6 +2698,8 @@ onShow(() => {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  padding: 0 16px;
+  box-sizing: border-box;
 }
 
 .skeleton-hero {
@@ -2722,7 +2727,7 @@ onShow(() => {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 32px 16px;
+  padding: 32px 32px;
   text-align: center;
 }
 

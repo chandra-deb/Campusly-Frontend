@@ -318,8 +318,7 @@ function updateActivity(question: OpenQuestion) {
   padding: 12px;
   border-radius: $chat-radius-md;
   background: $chat-surface;
-  border: 1px solid $chat-border;
-  border-left: 3px solid $chat-warn-fg;
+  border: 1px solid $chat-warn-border;
   box-sizing: border-box;
 }
 

@@ -1027,7 +1027,6 @@ async function submitSheet(): Promise<void> {
   flex-direction: column;
   height: 100vh;
   height: 100dvh;
-  padding-top: var(--app-safe-top, env(safe-area-inset-top, 0px));
   background: $chat-page;
   box-sizing: border-box;
   overflow: hidden;
@@ -1042,9 +1041,9 @@ async function submitSheet(): Promise<void> {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
-  padding: 10px 16px;
-  background: $chat-surface;
-  border-bottom: 1px solid $chat-divider;
+  padding: calc(10px + var(--app-safe-top, env(safe-area-inset-top, 0px))) 16px 10px;
+  background: $chat-header-apricot;
+  border-bottom: 1px solid $chat-apricot-border;
   box-sizing: border-box;
 }
 
@@ -1056,9 +1055,9 @@ async function submitSheet(): Promise<void> {
   width: 44px;
   height: 44px;
   flex-shrink: 0;
-  border-radius: 50%;
-  background: $chat-soft;
-  border: 1px solid $chat-border;
+  border-radius: $chat-radius-md;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid $chat-peach-border;
   box-sizing: border-box;
   @include chat-focus-ring;
 }
@@ -1113,9 +1112,10 @@ async function submitSheet(): Promise<void> {
 }
 
 .sched-tab--active {
-  background: $chat-ink;
-  border-color: $chat-ink;
+  background: $chat-gradient-signature;
+  border-color: transparent;
   color: #FFFFFF;
+  box-shadow: 0 3px 8px rgba(230, 57, 70, 0.2);
 }
 
 .sched-tab-count {
@@ -1157,8 +1157,8 @@ async function submitSheet(): Promise<void> {
   color: #FFFFFF;
 
   &::before {
-    background: $chat-ink;
-    border-color: $chat-ink;
+    background: $chat-gradient-signature;
+    border-color: transparent;
   }
 }
 
@@ -1186,39 +1186,39 @@ async function submitSheet(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   padding: 12px 14px;
-  border-radius: $chat-radius-lg;
+  border-radius: $chat-radius-card;
   background: $chat-surface;
-  border: 1px solid $chat-border;
-  box-shadow: inset 3px 0 0 $chat-border;
+  border: 1px solid $chat-card-border;
+  box-shadow: $chat-elev-card;
   box-sizing: border-box;
 }
 
 .sched-card--blue,
 .sched-card--teal {
-  box-shadow: inset 3px 0 0 $chat-brand-red;
+  border-color: $chat-peach-border;
 }
 
 .sched-card--amber,
 .sched-card--slate {
-  box-shadow: inset 3px 0 0 $chat-warn-fg;
+  border-color: $chat-warn-border;
 }
 
 .sched-card--green {
-  box-shadow: inset 3px 0 0 $chat-ok-fg;
+  border-color: $chat-ok-border;
 }
 
 .sched-card--partial-failure {
-  box-shadow: inset 3px 0 0 $chat-warn-fg;
+  border-color: $chat-warn-border;
 }
 
 .sched-card--red {
-  box-shadow: inset 3px 0 0 $chat-err-fg;
+  border-color: $chat-err-border;
 }
 
 .sched-card--neutral {
-  box-shadow: inset 3px 0 0 $chat-border;
+  border-color: $chat-border;
 }
 
 .sched-card--highlight {
@@ -1350,7 +1350,6 @@ async function submitSheet(): Promise<void> {
   border-radius: $chat-radius-md;
   background: $chat-warn-bg;
   border: 1px solid $chat-warn-border;
-  border-left: 3px solid $chat-warn-fg;
   box-sizing: border-box;
 }
 
@@ -1379,9 +1378,8 @@ async function submitSheet(): Promise<void> {
 .sched-outcome-box--danger {
   padding: 8px 10px;
   border-radius: $chat-radius-md;
-  background: $chat-surface;
+  background: $chat-err-bg;
   border: 1px solid $chat-err-border;
-  border-left: 3px solid $chat-err-fg;
 }
 
 .sched-outcome-pills {
@@ -1505,7 +1503,6 @@ async function submitSheet(): Promise<void> {
 .state-card--error {
   background: $chat-surface;
   border-color: $chat-err-border;
-  border-left: 3px solid $chat-err-fg;
 }
 
 .state-spinner {

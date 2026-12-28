@@ -163,7 +163,7 @@ onMounted(load);
     <scroll-view scroll-y class="create-scroll" :show-scrollbar="false">
       <view class="create-content">
         <view class="preview-card">
-          <ChatAvatar :name="name || 'New group'" :seed="name || 'new-group'" :size="44" group />
+          <ChatAvatar :name="name || 'New group'" :seed="name || 'new-group'" :size="44" group gradient />
           <view class="preview-copy">
             <text class="preview-name">{{ name.trim() || 'Your group name' }}</text>
             <text class="preview-meta">{{ previewMeta }}</text>
@@ -350,7 +350,6 @@ onMounted(load);
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
-  padding-top: var(--app-safe-top, env(safe-area-inset-top, 0px));
   background: $chat-page;
   box-sizing: border-box;
 }
@@ -365,9 +364,9 @@ onMounted(load);
   gap: 10px;
   flex-shrink: 0;
   min-height: 60px;
-  padding: 8px 16px;
-  background: $chat-surface;
-  border-bottom: 1px solid $chat-divider;
+  padding: calc(8px + var(--app-safe-top, env(safe-area-inset-top, 0px))) 16px 8px;
+  background: $chat-header-apricot;
+  border-bottom: 1px solid $chat-apricot-border;
   box-sizing: border-box;
 }
 
@@ -378,8 +377,9 @@ onMounted(load);
   width: 44px;
   height: 44px;
   flex-shrink: 0;
-  border-radius: 50%;
-  background: $chat-soft;
+  border-radius: $chat-radius-md;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid $chat-peach-border;
   box-sizing: border-box;
   @include chat-focus-ring;
 }
@@ -766,8 +766,8 @@ onMounted(load);
   color: #FFFFFF;
 
   &::before {
-    background: $chat-ink;
-    border-color: $chat-ink;
+    background: $chat-gradient-signature;
+    border-color: transparent;
   }
 }
 
@@ -817,9 +817,8 @@ onMounted(load);
   gap: 10px;
   padding: 12px 14px;
   border-radius: $chat-radius-md;
-  background: $chat-surface;
+  background: $chat-peach-wash;
   border: 1px solid $chat-blush-border;
-  box-shadow: inset 3px 0 0 $chat-brand-red;
   box-sizing: border-box;
 }
 

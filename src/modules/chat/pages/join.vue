@@ -233,8 +233,7 @@ onLoad((query) => {
 .join-page {
   @include chat-theme;
   min-height: 100vh;
-  padding: calc(12px + var(--app-safe-top, env(safe-area-inset-top, 0px))) 16px
-    calc(24px + var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: 0 0 var(--app-safe-bottom, env(safe-area-inset-bottom, 0px));
   background: $chat-page;
   box-sizing: border-box;
 }
@@ -247,7 +246,11 @@ onLoad((query) => {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding: calc(12px + var(--app-safe-top, env(safe-area-inset-top, 0px))) 16px 12px;
   margin-bottom: 12px;
+  background: $chat-header-apricot;
+  border-bottom: 1px solid $chat-apricot-border;
+  box-sizing: border-box;
 }
 
 .back-btn {
@@ -257,9 +260,9 @@ onLoad((query) => {
   width: 44px;
   height: 44px;
   flex-shrink: 0;
-  border-radius: 50%;
-  background: $chat-surface;
-  border: 1px solid $chat-border;
+  border-radius: $chat-radius-md;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid $chat-peach-border;
   box-sizing: border-box;
   @include chat-focus-ring;
 }
@@ -283,6 +286,8 @@ onLoad((query) => {
   flex-direction: column;
   align-items: center;
   gap: 12px;
+  padding: 0 16px 24px;
+  box-sizing: border-box;
 }
 
 .join-card {
@@ -520,7 +525,11 @@ onLoad((query) => {
 }
 
 .join-btn[disabled] {
-  opacity: 0.5;
+  border: 1px solid $chat-border;
+  background: $chat-soft;
+  color: $chat-muted;
+  text-shadow: none;
+  opacity: 1;
   box-shadow: none;
 }
 
