@@ -252,11 +252,6 @@ const confirmedCount = computed(() => {
   if (summaryCount > 0) return summaryCount;
   return teams.value.filter((team) => team.status === 'CONFIRMED' || team.status === 'GRACE').length;
 });
-const waitingCount = computed(() => {
-  const summaryCount = props.summary?.waitlisted_team_count ?? 0;
-  if (summaryCount > 0) return summaryCount;
-  return teams.value.filter((team) => team.status === 'WAITLISTED').length;
-});
 const memberCount = computed(() => {
   const summaryCount = props.summary?.registered_member_count ?? 0;
   if (summaryCount > 0) return summaryCount;
@@ -278,7 +273,26 @@ const teamSizeSummary = computed(() => {
   const max = props.summary?.team_size_max ?? props.teamSizeMax ?? teams.value[0]?.team_size_max;
   return min && max ? `${min}–${max} members per team` : 'Manage registrations by team';
 });
-const waitingLabel = computed(() => (waitingCount.value === 1 ? 'Waiting team' : 'Waiting teams'));
+const teamLimitNumber = computed<number | null>(() => {
+  const raw = teamLimit.value;
+  if (raw === null || raw === undefined) return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+});
+const teamCapacityPercent = computed(() => {
+  if (teamLimitNumber.value === null) return 0;
+  return Math.min(100, Math.max(0, Math.round((confirmedCount.value / teamLimitNumber.value) * 100)));
+});
+const teamCapacityText = computed(() => (
+  teamLimitNumber.value === null
+    ? `${confirmedCount.value === 1 ? 'team place' : 'team places'} filled`
+    : `of ${teamLimitNumber.value} team places filled`
+));
+const teamCapacitySide = computed(() => {
+  if (teamLimitNumber.value === null) return 'No team limit';
+  const remaining = Math.max(0, teamLimitNumber.value - confirmedCount.value);
+  return `${remaining} left`;
+});
 const teamNamesById = computed(() => {
   const map = new Map<number, string>();
   for (const team of teams.value) map.set(team.team_id, team.name);
@@ -626,23 +640,22 @@ defineExpose({ reload: () => load(false) });
         </view>
       </view>
       <view class="summary-meta">
+        <text class="mini-meta">{{ memberCount }} {{ memberCount === 1 ? 'member' : 'members' }}</text>
         <text class="mini-meta">{{ teamSizeSummary }}</text>
         <text v-if="teamGraceSeconds" class="mini-meta">
           Grace period {{ Math.max(1, Math.round(teamGraceSeconds / 60)) }} minutes
         </text>
       </view>
-      <view class="summary-stats">
-        <view class="stat">
-          <text class="stat-value">{{ confirmedCount }}<text class="stat-limit"> / {{ teamLimit ?? '∞' }}</text></text>
-          <text class="stat-label">Confirmed teams</text>
+      <view class="capacity-block">
+        <view class="capacity-row">
+          <view class="capacity-left">
+            <text class="capacity-value">{{ confirmedCount }}</text>
+            <text class="capacity-main">{{ teamCapacityText }}</text>
+          </view>
+          <text class="capacity-side">{{ teamCapacitySide }}</text>
         </view>
-        <view class="stat">
-          <text class="stat-value">{{ waitingCount }}</text>
-          <text class="stat-label">{{ waitingLabel }}</text>
-        </view>
-        <view class="stat">
-          <text class="stat-value">{{ memberCount }}</text>
-          <text class="stat-label">Members</text>
+        <view v-if="teamLimitNumber !== null" class="capacity-track">
+          <view class="capacity-fill" :style="{ width: `${teamCapacityPercent}%` }" />
         </view>
       </view>
     </view>
@@ -1207,44 +1220,64 @@ defineExpose({ reload: () => load(false) });
   line-height: 1.35;
 }
 
-.summary-stats {
-  display: grid;
-  grid-template-columns: 1.1fr 0.9fr 0.9fr;
-  gap: 12rpx;
+.capacity-block {
   margin-top: 20rpx;
   padding-top: 18rpx;
   border-top: 1rpx solid #f0f2f4;
 }
 
-.stat {
+.capacity-row {
   display: flex;
-  flex-direction: column;
-  gap: 4rpx;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.capacity-left {
+  display: flex;
+  align-items: baseline;
+  gap: 8rpx;
   min-width: 0;
 }
 
-.stat-value {
-  display: block;
-  font-size: 40rpx;
+.capacity-value {
+  flex-shrink: 0;
+  font-size: 36rpx;
   font-weight: 800;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
   line-height: 1.15;
   color: #1a1a1a;
 }
 
-.stat-limit {
-  font-size: 23rpx;
-  font-weight: 700;
-  color: #98a2b3;
-  letter-spacing: 0;
-}
-
-.stat-label {
-  display: block;
-  font-size: 19rpx;
+.capacity-main {
+  font-size: 22rpx;
   font-weight: 650;
   line-height: 1.35;
   color: #667085;
+  overflow-wrap: anywhere;
+}
+
+.capacity-side {
+  flex-shrink: 0;
+  font-size: 21rpx;
+  font-weight: 750;
+  line-height: 1.35;
+  color: #475467;
+  white-space: nowrap;
+}
+
+.capacity-track {
+  height: 12rpx;
+  border-radius: 999rpx;
+  background: #eef2f4;
+  overflow: hidden;
+  margin-top: 14rpx;
+}
+
+.capacity-fill {
+  height: 100%;
+  border-radius: 999rpx;
+  background: linear-gradient(90deg, #e63946, #ff8c42);
 }
 
 .hint {
@@ -1874,6 +1907,20 @@ defineExpose({ reload: () => load(false) });
 
   .summary-card {
     padding: 22rpx 22rpx 20rpx;
+  }
+
+  .capacity-block {
+    margin-top: 16rpx;
+    padding-top: 14rpx;
+  }
+
+  .capacity-value {
+    font-size: 32rpx;
+  }
+
+  .capacity-main,
+  .capacity-side {
+    font-size: 20rpx;
   }
 
   .team-card {
