@@ -14,7 +14,7 @@ $chat-border: #E8E4DE;
 $chat-divider: #F0ECE7;
 
 // -----------------------------------------------------------------------------
-// Brand & gradients
+// Brand & gradients (all gradients live here; .vue styles must use tokens)
 // -----------------------------------------------------------------------------
 $chat-brand-red: #E63946;
 $chat-brand-orange: #FF8C42;
@@ -24,6 +24,43 @@ $chat-blush-border: #F6D4C8;
 $chat-blush-subtle: #FFF2ED;
 $chat-gradient-signature: linear-gradient(135deg, #E63946 0%, #FF8C42 100%);
 $chat-gradient-cta: linear-gradient(135deg, #E63946 0%, #F05B3D 58%, #FF8C42 100%);
+$chat-gradient-horizontal: linear-gradient(90deg, #E63946 0%, #FF8C42 100%);
+
+// -----------------------------------------------------------------------------
+// Campusly card grammar, Apricot header & Peach Wash surfaces
+// -----------------------------------------------------------------------------
+$chat-peach-wash: linear-gradient(130deg, #FFF3EE 0%, #FFFAF5 100%);
+$chat-peach-border: #F3D9CE;
+$chat-header-apricot: linear-gradient(180deg, #FFF6F1 0%, #FFFBF8 100%);
+$chat-apricot-border: #F4E0D6;
+$chat-card-border: #EAE5DE;
+$chat-ai-card-border: #F1DDD4;
+$chat-ai-avatar-border: #F5D5C8;
+$chat-quote-bg: #FAF5F1;
+$chat-quote-border: #EFE6DE;
+$chat-source-chip-bg: #FAF6F2;
+$chat-source-chip-border: #EDE6DE;
+$chat-role-pill-bg: #FFF0E8;
+$chat-role-pill-fg: #A84418;
+$chat-org-tag-bg: #FFEAE2;
+$chat-org-tag-fg: #B4371F;
+$chat-answer-bg: #FFF1EA;
+$chat-answer-fg: #A83A1A;
+$chat-queue-bg: #FFF9F0;
+$chat-queue-border: #F4DFC1;
+$chat-queue-kicker-fg: #B45309;
+$chat-queue-btn-bg: #FFEAE2;
+$chat-queue-btn-fg: #B82925;
+$chat-composer-bg: #F6F4F0;
+$chat-composer-border: #E8E3DC;
+$chat-composer-chip-border: #EFE4DD;
+$chat-composer-chip-fg: #B92B27;
+$chat-search-bg: #F5F2EE;
+$chat-search-border: #ECE7E0;
+$chat-unread-pill-bg: #FFE8E1;
+$chat-unread-pill-fg: #C1121F;
+$chat-elev-card: 0 1px 2px rgba(28, 25, 23, 0.03);
+$chat-elev-squircle: 0 4px 10px rgba(230, 57, 70, 0.22);
 
 // -----------------------------------------------------------------------------
 // Semantic states (pills, 3px accents, lightweight notices only)
@@ -42,16 +79,16 @@ $chat-neu-bg: #F2EFEA;
 $chat-neu-border: #E8E4DE;
 
 // -----------------------------------------------------------------------------
-// Tonal editorial avatars
+// Campusly youthful tonal avatars (matches home.vue & DESIGN.md)
 // -----------------------------------------------------------------------------
-$chat-avatar-coral-bg: #FDECE8;
-$chat-avatar-coral-fg: #B53029;
-$chat-avatar-apricot-bg: #FDEFD9;
-$chat-avatar-apricot-fg: #9E4A16;
-$chat-avatar-sage-bg: #E6F5EF;
-$chat-avatar-sage-fg: #1E6B52;
-$chat-avatar-slate-bg: #E8F1F8;
-$chat-avatar-slate-fg: #2B5B84;
+$chat-avatar-peach-bg: #FFE8E1;
+$chat-avatar-peach-fg: #B3402B;
+$chat-avatar-sky-bg: #E3F2FD;
+$chat-avatar-sky-fg: #1565C0;
+$chat-avatar-marigold-bg: #FFF3D6;
+$chat-avatar-marigold-fg: #8A5A00;
+$chat-avatar-mint-bg: #E6F5EF;
+$chat-avatar-mint-fg: #1E6B52;
 $chat-avatar-stone-bg: #EFECE8;
 $chat-avatar-stone-fg: #57534E;
 
@@ -78,7 +115,9 @@ $chat-text-meta-line: 16px;
 // Geometry, spacing, elevation, controls
 // -----------------------------------------------------------------------------
 $chat-radius-sm: 8px;
+$chat-radius-control: 10px;
 $chat-radius-md: 12px;
+$chat-radius-card: 14px;
 $chat-radius-lg: 16px;
 $chat-radius-sheet: 20px;
 $chat-radius-pill: 999px;
@@ -127,6 +166,37 @@ $chat-avatar-stream: 30px;
   --chat-blush-subtle: #{$chat-blush-subtle};
   --chat-gradient-signature: #{$chat-gradient-signature};
   --chat-gradient-cta: #{$chat-gradient-cta};
+  --chat-gradient-horizontal: #{$chat-gradient-horizontal};
+
+  --chat-peach-wash: #{$chat-peach-wash};
+  --chat-peach-border: #{$chat-peach-border};
+  --chat-header-apricot: #{$chat-header-apricot};
+  --chat-apricot-border: #{$chat-apricot-border};
+  --chat-card-border: #{$chat-card-border};
+  --chat-ai-card-border: #{$chat-ai-card-border};
+  --chat-quote-bg: #{$chat-quote-bg};
+  --chat-quote-border: #{$chat-quote-border};
+  --chat-source-chip-bg: #{$chat-source-chip-bg};
+  --chat-source-chip-border: #{$chat-source-chip-border};
+  --chat-role-pill-bg: #{$chat-role-pill-bg};
+  --chat-role-pill-fg: #{$chat-role-pill-fg};
+  --chat-org-tag-bg: #{$chat-org-tag-bg};
+  --chat-org-tag-fg: #{$chat-org-tag-fg};
+  --chat-answer-bg: #{$chat-answer-bg};
+  --chat-answer-fg: #{$chat-answer-fg};
+  --chat-queue-bg: #{$chat-queue-bg};
+  --chat-queue-border: #{$chat-queue-border};
+  --chat-queue-kicker-fg: #{$chat-queue-kicker-fg};
+  --chat-queue-btn-bg: #{$chat-queue-btn-bg};
+  --chat-queue-btn-fg: #{$chat-queue-btn-fg};
+  --chat-composer-bg: #{$chat-composer-bg};
+  --chat-composer-border: #{$chat-composer-border};
+  --chat-composer-chip-border: #{$chat-composer-chip-border};
+  --chat-composer-chip-fg: #{$chat-composer-chip-fg};
+  --chat-search-bg: #{$chat-search-bg};
+  --chat-search-border: #{$chat-search-border};
+  --chat-unread-pill-bg: #{$chat-unread-pill-bg};
+  --chat-unread-pill-fg: #{$chat-unread-pill-fg};
 
   --chat-ok-fg: #{$chat-ok-fg};
   --chat-ok-bg: #{$chat-ok-bg};
@@ -152,7 +222,9 @@ $chat-avatar-stream: 30px;
   --chat-text-meta: #{$chat-text-meta};
 
   --chat-radius-sm: #{$chat-radius-sm};
+  --chat-radius-control: #{$chat-radius-control};
   --chat-radius-md: #{$chat-radius-md};
+  --chat-radius-card: #{$chat-radius-card};
   --chat-radius-lg: #{$chat-radius-lg};
   --chat-radius-pill: #{$chat-radius-pill};
 
@@ -271,6 +343,7 @@ $chat-avatar-stream: 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: $chat-tap-min;
   min-height: $chat-tap-min;
   padding: 0 14px;
   border: none;

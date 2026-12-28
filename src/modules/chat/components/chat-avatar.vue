@@ -12,6 +12,7 @@ const props = withDefaults(
     agent?: boolean;
     group?: boolean;
     ring?: boolean;
+    gradient?: boolean;
   }>(),
   {
     seed: '',
@@ -19,6 +20,7 @@ const props = withDefaults(
     agent: false,
     group: false,
     ring: false,
+    gradient: false,
   },
 );
 
@@ -38,6 +40,13 @@ const style = computed(() => {
     return {
       width: px,
       height: px,
+    };
+  }
+  if (props.gradient) {
+    return {
+      width: px,
+      height: px,
+      color: '#FFFFFF',
     };
   }
   return {
@@ -60,7 +69,12 @@ const sparkSize = computed(() => {
     class="chat-avatar"
     :class="[
       `chat-avatar--${sizeTier}`,
-      { 'chat-avatar--agent': agent, 'chat-avatar--ring': ring, 'chat-avatar--group': group },
+      {
+        'chat-avatar--agent': agent,
+        'chat-avatar--ring': ring,
+        'chat-avatar--group': group,
+        'chat-avatar--gradient': gradient && !agent,
+      },
     ]"
     :style="style"
     :aria-label="agent ? 'Campusly Assistant' : name"
@@ -143,8 +157,13 @@ const sparkSize = computed(() => {
 
 .chat-avatar--agent {
   background: $chat-blush-subtle;
-  border: 1px solid $chat-blush-border;
+  border: 1px solid $chat-ai-avatar-border;
   border-radius: 13px;
+}
+
+.chat-avatar--gradient {
+  background: $chat-gradient-signature;
+  box-shadow: $chat-elev-squircle;
 }
 
 .chat-avatar--agent.chat-avatar--header {

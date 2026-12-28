@@ -9,12 +9,12 @@ export interface AvatarTone {
     foreground: string;
 }
 
-/** Five equal-lightness tonal editorial pastels from the locked visual spec. */
+/** Five youthful Campusly tonal washes matching home.vue and DESIGN.md. */
 export const AVATAR_TONES: AvatarTone[] = [
-    { background: '#FDECE8', foreground: '#B53029' }, // Coral
-    { background: '#FDEFD9', foreground: '#9E4A16' }, // Apricot
-    { background: '#E6F5EF', foreground: '#1E6B52' }, // Sage
-    { background: '#E8F1F8', foreground: '#2B5B84' }, // Slate
+    { background: '#FFE8E1', foreground: '#B3402B' }, // Peach
+    { background: '#E3F2FD', foreground: '#1565C0' }, // Sky
+    { background: '#FFF3D6', foreground: '#8A5A00' }, // Marigold
+    { background: '#E6F5EF', foreground: '#1E6B52' }, // Mint
     { background: '#EFECE8', foreground: '#57534E' }, // Stone
 ];
 
