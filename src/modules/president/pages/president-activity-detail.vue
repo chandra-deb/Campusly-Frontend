@@ -86,16 +86,22 @@ const canManageVolunteers = computed(() => hasPower('volunteer.manage'));
 const canViewSpecialChecks = computed(() => org.value?.role === 'PRESIDENT');
 const canViewBlocks = computed(() => org.value?.role === 'PRESIDENT');
 const activity = ref<ActivityDetailWithSessions | null>(null);
-const teamCapacityBadge = computed(() => {
+const teamSizeMeta = computed(() => {
   const current = activity.value;
   if (!current || current.registration_mode !== 'TEAM') return '';
-  const confirmed = current.confirmed_team_count ?? 0;
-  const limit = current.max_teams;
-  const members = current.registered_member_count ?? 0;
-  const size = current.team_size_min && current.team_size_max
-    ? ` · ${current.team_size_min}–${current.team_size_max} members each`
-    : '';
-  return `${confirmed} / ${limit ?? 'Unlimited'} teams · ${members} members${size}`;
+  if (!current.team_size_min || !current.team_size_max) return '';
+  return `${current.team_size_min}–${current.team_size_max} members each`;
+});
+const mainRegistrationActionLabel = computed(() =>
+  activity.value?.registration_mode === 'TEAM' ? 'Manage Teams' : 'Registrations',
+);
+const hasMoreActions = computed(() => {
+  if (!activity.value) return false;
+  return Boolean(
+    canViewSpecialChecks.value ||
+    canViewBlocks.value ||
+    activity.value.status === 'PUBLISHED',
+  );
 });
 const hostRolesEditable = computed(() =>
   activity.value?.parent_activity_id == null &&
@@ -105,6 +111,22 @@ const canCreateRoles = computed(() =>
   canManageRoles.value && hostRolesEditable.value && hasPower('activity.create'),
 );
 const canLinkRoles = computed(() => canManageRoles.value && hostRolesEditable.value);
+const canOpenManageRoles = computed(() =>
+  Boolean(canCreateRoles.value || canLinkRoles.value || (canPublish.value && hostRolesEditable.value)),
+);
+const rolesHeaderActionLabel = computed(() => {
+  if (!canOpenManageRoles.value) return '';
+  if (clusterRoles.value.length > 1) return 'Manage roles';
+  if (canCreateRoles.value) return '+ Add role';
+  return canLinkRoles.value ? 'Manage roles' : '';
+});
+const showMoreActions = ref(false);
+const showManageRoles = ref(false);
+const showSessionActions = ref(false);
+const sessionActionId = ref<number | null>(null);
+const sessionAction = computed(() =>
+  sessions.value.find((session) => session.id === sessionActionId.value) ?? null,
+);
 const isInitialLoading = ref(true);
 const clockNow = ref(Date.now());
 const sessionStates = reactive<Record<number, SessionState>>({});
@@ -227,11 +249,6 @@ function sessionPhase(session: PresidentActivitySession): 'upcoming' | 'live' | 
   return 'upcoming';
 }
 
-function phaseLabel(session: PresidentActivitySession): string {
-  const phase = sessionPhase(session);
-  return phase === 'live' ? 'In progress' : phase === 'past' ? 'Past session' : 'Upcoming';
-}
-
 function formatSession(session: PresidentActivitySession): string {
   const startAt = new Date(session.start_time);
   const endAt = new Date(session.end_time);
@@ -240,6 +257,159 @@ function formatSession(session: PresidentActivitySession): string {
   const from = startAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const to = endAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return `${day} · ${from}–${to}`;
+}
+
+function formatSessionTimeRange(session: PresidentActivitySession): string {
+  const startAt = new Date(session.start_time);
+  const endAt = new Date(session.end_time);
+  if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime())) return session.session_date;
+  const from = startAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const to = endAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return `${from} – ${to}`;
+}
+
+function sessionDateParts(session: PresidentActivitySession): { dow: string; day: string; mon: string } {
+  let date = new Date(session.start_time);
+  if (Number.isNaN(date.getTime()) && session.session_date) {
+    const [year, month, day] = session.session_date.split('-').map(Number);
+    if (Number.isFinite(year) && Number.isFinite(month) && Number.isFinite(day)) {
+      date = new Date(year, month - 1, day);
+    }
+  }
+  if (Number.isNaN(date.getTime())) return { dow: '', day: '--', mon: '' };
+  return {
+    dow: date.toLocaleDateString([], { weekday: 'short' }).slice(0, 3).toUpperCase(),
+    day: String(date.getDate()),
+    mon: date.toLocaleDateString([], { month: 'short' }).slice(0, 3).toUpperCase(),
+  };
+}
+
+function phaseRelative(session: PresidentActivitySession): string {
+  const phase = sessionPhase(session);
+  if (phase === 'live') return 'Live now';
+  if (phase === 'past') return 'Completed';
+  const startAt = new Date(session.start_time).getTime();
+  if (!Number.isFinite(startAt)) return 'Upcoming';
+  const diff = startAt - clockNow.value;
+  if (diff <= 0) return 'Upcoming';
+  const minutes = Math.ceil(diff / 60_000);
+  if (minutes < 60) return `Upcoming · in ${minutes} min`;
+  const hours = Math.round(diff / 3_600_000);
+  if (hours < 24) return `Upcoming · in ${hours} hr${hours === 1 ? '' : 's'}`;
+  const days = Math.ceil(diff / 86_400_000);
+  if (days <= 14) return `Upcoming · in ${days} day${days === 1 ? '' : 's'}`;
+  return 'Upcoming';
+}
+
+function roleChipMeta(role: RelatedRoleSummary): string {
+  const mode = roleModeLabel(role);
+  if (role.registration_mode === 'TEAM') return `${mode} · ${roleSeatsLabel(role)}`;
+  const current = role.current_participants ?? 0;
+  const max = role.max_participants;
+  return `${mode} · ${max ? `${current}/${max}` : current}`;
+}
+
+function statusPillClass(status?: string): string {
+  return `status-${String(status ?? '').toLowerCase()}`;
+}
+
+function roleInitial(role: RelatedRoleSummary): string {
+  return (role.role_label || '?').trim().charAt(0).toUpperCase() || '?';
+}
+
+function sessionRoleTags(session: PresidentActivitySession): Array<{ key: string; label: string; all: boolean }> {
+  if (!showSessionRoleControls.value) return [];
+  const state = roleStateFor(session);
+  if (state.appliesToAll) return [{ key: 'all', label: 'All roles', all: true }];
+  const tags = clusterRoles.value
+    .filter((role) => state.selectedActivityIds.includes(role.id))
+    .map((role) => ({ key: `role-${role.id}`, label: role.role_label, all: false }));
+  return tags.length ? tags : [{ key: 'all', label: 'All roles', all: true }];
+}
+
+function hasSessionActions(session: PresidentActivitySession): boolean {
+  if (isChildActivity.value) return false;
+  const phase = sessionPhase(session);
+  const canEditSession = canEditSessions.value && phase !== 'past';
+  const canViewWindows = canReadAttendance.value && phase !== 'live';
+  return Boolean(canEditSession || canManageVolunteers.value || canViewWindows);
+}
+
+function openSessionActions(session: PresidentActivitySession) {
+  if (!hasSessionActions(session)) return;
+  sessionActionId.value = session.id;
+  showSessionActions.value = true;
+}
+
+function closeSessionActions() {
+  showSessionActions.value = false;
+}
+
+function editSessionFromAction(session: PresidentActivitySession) {
+  showSessionActions.value = false;
+  edit(session);
+}
+
+function deleteSessionFromAction(session: PresidentActivitySession) {
+  showSessionActions.value = false;
+  remove(session);
+}
+
+function showWindowsFromAction(session: PresidentActivitySession) {
+  showSessionActions.value = false;
+  const state = stateFor(session);
+  state.expanded = true;
+  if (!state.windows.length && !state.stats) void loadSessionData(session);
+}
+
+function openManageRoles() {
+  if (isChildActivity.value || !activity.value) return;
+  showManageRoles.value = true;
+}
+
+function handleSingleRoleTap() {
+  if (canOpenManageRoles.value) openManageRoles();
+}
+
+function handleRolesHeaderAction() {
+  if (clusterRoles.value.length > 1 || !canCreateRoles.value) openManageRoles();
+  else openAddRole();
+}
+
+function openAddRoleFromManage() {
+  showManageRoles.value = false;
+  openAddRole();
+}
+
+function openLinkRoleFromManage() {
+  showManageRoles.value = false;
+  void openLinkRole();
+}
+
+function handleRoleChipTap(role: RelatedRoleSummary) {
+  if (!activity.value) return;
+  if (role.id === activity.value.id) {
+    if (canOpenManageRoles.value) openManageRoles();
+    return;
+  }
+  go(APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL, `activityId=${role.id}`);
+}
+
+function shareFromMoreActions() {
+  showMoreActions.value = false;
+  copyActivityLink();
+}
+
+function specialChecksFromMoreActions() {
+  showMoreActions.value = false;
+  if (!id) return;
+  go(APP_ROUTES.PRESIDENT_SPECIAL_CHECKS, `activityId=${id}`);
+}
+
+function blockStudentsFromMoreActions() {
+  showMoreActions.value = false;
+  if (!activity.value || activity.value.status === 'DRAFT') return;
+  go(APP_ROUTES.PRESIDENT_BLOCK_CREATE, `activityId=${id}`);
 }
 
 async function loadSessionData(session: PresidentActivitySession) {
@@ -1129,6 +1299,13 @@ function liveWindowScanned(session: PresidentActivitySession): number | null {
   return stateFor(session).stats?.windows.find((item) => item.window_id === window.id)?.total_scanned ?? null;
 }
 
+function liveWindowProgress(session: PresidentActivitySession): number {
+  const scanned = liveWindowScanned(session);
+  const total = stateFor(session).stats?.total_registered ?? 0;
+  if (scanned === null || total <= 0) return 0;
+  return Math.min(100, Math.round((scanned / total) * 100));
+}
+
 function runWindowAction(session: PresidentActivitySession, action: () => Promise<unknown>) {
   if (!canManageAttendance.value) return;
   const state = stateFor(session);
@@ -1251,27 +1428,28 @@ onUnload(() => {
     <template v-else>
       <view class="head">
         <view class="heading-copy">
-          <text class="title">{{ activity?.title || 'Manage activity' }}</text>
-          <text class="tag">{{ activity?.status }}</text>
-          <text v-if="isChildActivity && activity?.role_label" class="child-role-badge">{{ activity.role_label }}</text>
-          <text v-if="activity?.entry_mode === 'WALK_IN'" class="walk-in-badge">Walk-in</text>
-          <text v-if="activity?.registration_mode === 'TEAM'" class="team-capacity-badge">{{ teamCapacityBadge }}</text>
+          <view class="title-line">
+            <text class="title">{{ activity?.title || 'Manage activity' }}</text>
+            <text class="tag" :class="statusPillClass(activity?.status)">{{ activity?.status }}</text>
+            <text v-if="isChildActivity && activity?.role_label" class="child-role-badge">{{ activity.role_label }}</text>
+            <text v-if="activity?.entry_mode === 'WALK_IN'" class="walk-in-badge">Walk-in</text>
+          </view>
+          <view v-if="activity?.registration_mode === 'TEAM'" class="meta-row">
+            <text class="meta-chip meta-chip-accent">{{ activity.confirmed_team_count ?? 0 }} / {{ activity.max_teams ?? 'Unlimited' }} teams</text>
+            <text class="meta-chip">{{ activity.registered_member_count ?? 0 }} members</text>
+            <text v-if="teamSizeMeta" class="meta-chip">{{ teamSizeMeta }}</text>
+          </view>
         </view>
         <up-button v-if="activity?.status === 'DRAFT' && canPublish" type="primary" size="small" :disabled="publishing" :loading="publishing" @click="publish">Publish</up-button>
       </view>
 
-      <view class="links">
-        <up-button v-if="canReadRegistrations" :plain="true" @click="openRegistrations">{{ activity?.registration_mode === 'TEAM' ? 'Manage Teams' : 'Registrations' }}</up-button>
-        <up-button v-if="canRoster" :plain="true" :disabled="!activity" @click="openAttendanceRoster">Attendance roster</up-button>
-        <up-button v-if="canViewSpecialChecks" :plain="true" :disabled="!id" @click="go(APP_ROUTES.PRESIDENT_SPECIAL_CHECKS, `activityId=${id}`)">Special Checks</up-button>
-        <up-button :plain="true" :disabled="activity?.status !== 'PUBLISHED'" @click="copyActivityLink">
-          <view class="link-button-content"><up-icon name="share" size="16" /><text>Share activity</text></view>
-        </up-button>
-        <up-button v-if="canViewBlocks" :plain="true" :disabled="!activity || activity.status === 'DRAFT'" @click="go(APP_ROUTES.PRESIDENT_BLOCK_CREATE, `activityId=${id}`)">
-          <view class="link-button-content"><up-icon name="lock" size="16" /><text>Block students</text></view>
-        </up-button>
+      <view v-if="canReadRegistrations || canRoster || hasMoreActions" class="actions-row">
+        <button v-if="canReadRegistrations" class="action-btn action-primary" :disabled="!activity" @click="openRegistrations">{{ mainRegistrationActionLabel }}</button>
+        <button v-if="canRoster" class="action-btn action-secondary" :disabled="!activity" @click="openAttendanceRoster">Attendance roster</button>
+        <button v-if="hasMoreActions" class="more-actions-btn" aria-label="More actions" @click="showMoreActions = true">
+          <view class="more-dot" /><view class="more-dot" /><view class="more-dot" />
+        </button>
       </view>
-      <text v-if="canViewSpecialChecks" class="muted">Special Checks: an organizer-only flag for this activity</text>
 
       <view v-if="isChildActivity && activity" class="child-host-banner">
         <view class="child-host-copy">
@@ -1292,32 +1470,49 @@ onUnload(() => {
 
       <view v-if="activity && !isChildActivity" class="roles-section">
         <view class="section-head roles-section-head">
-          <view>
+          <view class="section-title-wrap">
             <text class="section">Roles</text>
-            <text class="section-hint">Each role registers independently · Sessions and attendance stay on the Host</text>
+            <text v-if="clusterRoles.length > 1" class="count-pill">{{ clusterRoles.length }}</text>
           </view>
-          <view v-if="canCreateRoles || canLinkRoles" class="roles-head-actions">
-            <up-button v-if="canCreateRoles" size="mini" type="primary" @click="openAddRole">+ Add Role</up-button>
-            <up-button v-if="canLinkRoles" size="mini" :plain="true" @click="openLinkRole">Link Existing Activity</up-button>
-          </view>
+          <button v-if="rolesHeaderActionLabel" class="text-link-btn" @click="handleRolesHeaderAction">{{ rolesHeaderActionLabel }}</button>
         </view>
-        <view class="roles-list">
-          <view v-for="role in clusterRoles" :key="role.id" class="role-row">
-            <view class="role-row-copy">
-              <view class="role-row-head">
-                <text class="role-row-label">{{ role.role_label }}</text>
-                <text v-if="role.id === activity.id" class="role-host-badge">Host</text>
-                <text v-else class="role-child-badge">Linked role</text>
-                <text class="role-status-badge" :class="`role-status-${String(role.status).toLowerCase()}`">{{ role.status }}</text>
-              </view>
-              <text class="role-row-meta">
-                {{ roleModeLabel(role) }} · {{ roleSeatsLabel(role) }}<text v-if="role.id !== activity.id"> · {{ roleEligibleSessionsLabel(role, activity.sessions.length) }}</text>
-              </text>
+        <view
+          v-if="clusterRoles.length === 1"
+          class="role-single"
+          :class="{ 'role-single-clickable': canOpenManageRoles }"
+          role="button"
+          :aria-label="`${clusterRoles[0].role_label} role`"
+          @click="handleSingleRoleTap"
+        >
+          <view class="role-icon">{{ roleInitial(clusterRoles[0]) }}</view>
+          <view class="role-copy">
+            <view class="role-name-line">
+              <text class="role-name">{{ clusterRoles[0].role_label }}</text>
+              <text class="mini-badge host">HOST</text>
             </view>
-            <view class="role-row-actions">
-              <up-button v-if="role.id !== activity.id" size="mini" :plain="true" @click="go(APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL, `activityId=${role.id}`)">Open</up-button>
-              <up-button v-if="canPublishChildRole(role)" size="mini" type="primary" :disabled="publishing" @click="publishChildRole(role)">Publish</up-button>
-              <up-button v-if="canManageRoles && hostRolesEditable && role.id !== activity.id && role.status === 'DRAFT'" size="mini" type="error" :plain="true" @click="confirmUnlinkRole(role)">Unlink</up-button>
+            <text class="role-sub">Host role · {{ roleModeLabel(clusterRoles[0]) }} registration</text>
+          </view>
+          <up-icon v-if="canOpenManageRoles" name="arrow-right" size="16" color="#98A2B3" />
+        </view>
+        <view v-else class="role-chips">
+          <view
+            v-for="role in clusterRoles"
+            :key="role.id"
+            class="role-chip"
+            :class="{ active: activity && role.id === activity.id, draft: role.status === 'DRAFT' }"
+            role="button"
+            :aria-label="`Open ${role.role_label}`"
+            @click="handleRoleChipTap(role)"
+          >
+            <view class="role-chip-top">
+              <view class="role-dot" :class="`dot-${String(role.status).toLowerCase()}`" />
+              <text class="role-chip-title">{{ role.role_label }}</text>
+            </view>
+            <text class="role-chip-sub">{{ roleChipMeta(role) }}</text>
+            <view class="role-chip-badges">
+              <text v-if="activity && role.id === activity.id" class="mini-badge host">HOST</text>
+              <text v-else-if="role.status === 'DRAFT'" class="mini-badge draft">DRAFT</text>
+              <text v-else class="mini-badge published">{{ role.status }}</text>
             </view>
           </view>
         </view>
@@ -1328,61 +1523,52 @@ onUnload(() => {
       </view>
 
       <view class="section-head">
-        <view>
+        <view class="section-title-wrap">
           <text class="section">Sessions</text>
-          <text class="section-hint">{{ isChildActivity ? 'Read-only eligible sessions · attendance stays on the Host' : 'Attendance and stats stay with each session' }}</text>
+          <text v-if="sessions.length" class="count-pill">{{ sessions.length }}</text>
         </view>
         <up-button v-if="isChildActivity" size="small" type="primary" @click="openHostActivity">Manage sessions &amp; attendance on Host</up-button>
-        <up-button v-else-if="canEditSessions" size="small" type="primary" @click="edit()">+ Add</up-button>
+        <button v-else-if="canEditSessions" class="soft-action-btn" @click="edit()">+ Add session</button>
       </view>
       <up-empty v-if="activity && !sessions.length" mode="list" text="No sessions yet" />
 
       <view v-for="session in sessions" :key="session.id" class="session-card" :class="`session-${sessionPhase(session)}`">
         <view class="session-head">
+          <view class="session-date" :class="`date-${sessionPhase(session)}`">
+            <text class="date-dow">{{ sessionDateParts(session).dow }}</text>
+            <text class="date-day">{{ sessionDateParts(session).day }}</text>
+            <text class="date-mon">{{ sessionDateParts(session).mon }}</text>
+          </view>
           <view class="session-copy">
-            <view class="session-title-row"><text class="session-title">Session {{ session.session_number }}</text><text class="phase" :class="`phase-${sessionPhase(session)}`">{{ phaseLabel(session) }}</text></view>
-            <text class="muted">{{ formatSession(session) }}</text>
-            <text v-if="session.location" class="muted">{{ session.location }}</text>
-          </view>
-          <view class="edit-actions">
-            <up-button v-if="!isChildActivity && sessionPhase(session) === 'upcoming' && canEditSessions" size="mini" :plain="true" @click="edit(session)">Edit</up-button>
-            <up-button v-if="!isChildActivity && sessionPhase(session) !== 'past' && canEditSessions" size="mini" type="error" :plain="true" @click="remove(session)">Delete</up-button>
-            <PresidentVolunteerManager v-if="!isChildActivity && canManageVolunteers" :session-id="session.id" :org-id="org?.orgId" trigger="button" />
-          </view>
-        </view>
-
-        <view v-if="showSessionRoleControls && sessionPhase(session) !== 'past'" class="session-role-panel">
-          <text class="session-role-title">Session roles</text>
-          <view class="role-check-list">
-            <view
-              class="role-check-row"
-              role="checkbox"
-              :aria-checked="roleStateFor(session).appliesToAll ? 'true' : 'false'"
-              :class="{ checked: roleStateFor(session).appliesToAll, disabled: !canEditSessions || roleStateFor(session).saving }"
-              @click="toggleSessionAllRoles(session)"
-            >
-              <view class="role-check-box">{{ roleStateFor(session).appliesToAll ? '✓' : '' }}</view>
-              <text class="role-check-label">All roles</text>
+            <view class="session-title-row">
+              <text class="session-time">{{ formatSessionTimeRange(session) }}</text>
+              <view class="phase" :class="`phase-${sessionPhase(session)}`">
+                <view v-if="sessionPhase(session) === 'live'" class="live-dot" />
+                <text>{{ phaseRelative(session) }}</text>
+              </view>
             </view>
-            <view
-              v-for="role in clusterRoles"
-              :key="`${session.id}-${role.id}`"
-              class="role-check-row"
-              role="checkbox"
-              :aria-checked="sessionRoleChecked(session, role.id) ? 'true' : 'false'"
-              :class="{ checked: sessionRoleChecked(session, role.id), disabled: !canEditSessions || roleStateFor(session).saving || roleStateFor(session).appliesToAll }"
-              @click="toggleSessionRole(session, role.id)"
-            >
-              <view class="role-check-box">{{ sessionRoleChecked(session, role.id) ? '✓' : '' }}</view>
-              <text class="role-check-label">{{ role.role_label }}</text>
+            <view class="session-meta-row">
+              <view v-if="session.location" class="session-location">
+                <up-icon name="map" size="12" color="#667085" />
+                <text>{{ session.location }}</text>
+              </view>
+              <text v-for="tag in sessionRoleTags(session)" :key="tag.key" class="role-tag" :class="{ 'role-tag-all': tag.all }">{{ tag.label }}</text>
             </view>
           </view>
-          <text v-if="roleStateFor(session).error" class="role-form-error">{{ roleStateFor(session).error }}</text>
+          <button
+            v-if="hasSessionActions(session)"
+            class="session-actions-btn"
+            aria-label="Session actions"
+            @click="openSessionActions(session)"
+          >
+            <up-icon name="more-dot-fill" size="18" color="#667085" />
+          </button>
         </view>
 
         <view v-if="isChildActivity" class="child-session-summary">
           <text class="window-hint">Read-only eligible session · attendance and check-in are managed on the Host.</text>
         </view>
+
         <view v-else-if="sessionPhase(session) === 'past'" class="past-summary">
           <template v-if="canAttendanceStats">
             <view v-if="stateFor(session).loading" class="inline-loading">Loading attendance summary…</view>
@@ -1402,43 +1588,58 @@ onUnload(() => {
           <text v-else class="window-hint">Attendance stats aren’t available for your role.</text>
         </view>
 
-        <view v-else class="attendance-panel">
-          <view class="attendance-line">
-            <text class="attendance-label">{{ liveWindow(session) ? 'Attendance window active' : 'Attendance' }}</text>
-            <text class="attendance-value" v-if="liveWindow(session) && liveWindowScanned(session) !== null">{{ liveWindowScanned(session) }} scanned in this window</text>
-            <text class="attendance-value" v-else-if="stateFor(session).stats">{{ stateFor(session).stats!.completion_stats.completed_all }} / {{ stateFor(session).stats!.total_registered }} completed all windows</text>
-            <text class="attendance-value" v-else>{{ liveWindow(session) ? 'Live' : 'Not started' }}</text>
-          </view>
-
-          <view v-if="stateFor(session).loading" class="inline-loading">Loading session…</view>
-          <template v-else-if="canReadAttendance">
-            <template v-if="liveWindow(session)">
-              <view class="window-live"><view class="live-dot" /><text>Window {{ liveWindow(session)!.window_number }} · Closes {{ liveWindow(session)!.closes_at ? new Date(liveWindow(session)!.closes_at!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'manually' }}</text></view>
-              <view class="attendance-actions">
-                <up-button v-if="canManageAttendance" size="small" type="primary" :disabled="stateFor(session).busy" @click="showQr(session)">Show QR</up-button>
-                <up-button v-if="canManageAttendance" size="small" :plain="true" :disabled="stateFor(session).busy" @click="extendWindow(session, liveWindow(session)!)">+10 min</up-button>
-                <up-button v-if="canManageAttendance" size="small" type="error" :plain="true" :disabled="stateFor(session).busy" @click="toggleWindow(session, liveWindow(session)!)">End</up-button>
-                <up-button size="small" :plain="true" @click="toggleDetails(session)">{{ stateFor(session).expanded ? 'Hide windows' : 'Windows' }}</up-button>
-              </view>
-            </template>
+        <view v-else-if="sessionPhase(session) === 'live'" class="attendance-panel">
+          <template v-if="canReadAttendance">
+            <view v-if="stateFor(session).loading" class="inline-loading">Loading session…</view>
             <template v-else>
-              <text class="window-hint">{{ canManageAttendance ? (sessionPhase(session) === 'live' ? 'Start a 30-minute check-in window.' : 'Window controls will be available when the session starts.') : 'Attendance windows are read-only for your role.' }}</text>
-              <view class="attendance-actions">
-                <up-button v-if="canManageAttendance" size="small" type="primary" :disabled="sessionPhase(session) !== 'live' || stateFor(session).busy" @click="startAttendance(session)">Start attendance</up-button>
-                <up-button size="small" :plain="true" @click="toggleDetails(session)">{{ stateFor(session).expanded ? 'Hide windows' : 'Windows' }}</up-button>
-              </view>
+              <template v-if="liveWindow(session)">
+                <view v-if="liveWindowScanned(session) !== null && stateFor(session).stats && stateFor(session).stats!.total_registered > 0" class="live-progress">
+                  <view class="att-row">
+                    <text class="att-label">{{ showSessionRoleControls ? 'Checked in across roles' : 'Checked in' }}</text>
+                    <text class="att-value">{{ liveWindowScanned(session) }} / {{ stateFor(session).stats!.total_registered }} checked in</text>
+                  </view>
+                  <view class="progress-track"><view class="progress-fill" :style="{ width: `${liveWindowProgress(session)}%` }" /></view>
+                </view>
+                <view class="window-live">
+                  <view class="live-dot" />
+                  <text>Window {{ liveWindow(session)!.window_number }} · Closes {{ liveWindow(session)!.closes_at ? new Date(liveWindow(session)!.closes_at!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'manually' }}</text>
+                  <view v-if="canManageAttendance" class="window-inline-actions">
+                    <up-button size="mini" :plain="true" :disabled="stateFor(session).busy" @click="extendWindow(session, liveWindow(session)!)">+10 min</up-button>
+                    <up-button size="mini" type="error" :plain="true" :disabled="stateFor(session).busy" @click="toggleWindow(session, liveWindow(session)!)">End</up-button>
+                  </view>
+                </view>
+                <view class="attendance-actions">
+                  <view v-if="canManageAttendance" class="live-cta-primary">
+                    <up-button size="small" type="primary" :disabled="stateFor(session).busy" @click="showQr(session)">Open attendance</up-button>
+                  </view>
+                  <view class="live-cta-secondary">
+                    <up-button size="small" :plain="true" @click="toggleDetails(session)">{{ stateFor(session).expanded ? 'Hide windows' : 'Windows' }}</up-button>
+                  </view>
+                </view>
+              </template>
+              <template v-else>
+                <text class="window-hint">{{ canManageAttendance ? 'Start a 30-minute check-in window.' : 'Attendance windows are read-only for your role.' }}</text>
+                <view class="attendance-actions">
+                  <view v-if="canManageAttendance" class="live-cta-primary">
+                    <up-button size="small" type="primary" :disabled="stateFor(session).busy" @click="startAttendance(session)">Start attendance</up-button>
+                  </view>
+                  <view class="live-cta-secondary">
+                    <up-button size="small" :plain="true" @click="toggleDetails(session)">{{ stateFor(session).expanded ? 'Hide windows' : 'Windows' }}</up-button>
+                  </view>
+                </view>
+              </template>
             </template>
-
-            <view v-if="stateFor(session).expanded" class="window-list">
-              <view v-for="windowItem in stateFor(session).windows" :key="windowItem.id" class="window-row">
-                <view><text class="window-name">Window {{ windowItem.window_number }}</text><text class="window-time">{{ windowPhase(windowItem) === 'live' ? 'Active' : windowPhase(windowItem) === 'scheduled' ? 'Scheduled' : 'Closed' }} · {{ new Date(windowItem.opens_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}</text></view>
-                <up-button v-if="canManageAttendance && windowPhase(windowItem) === 'live'" size="mini" :plain="true" @click="showQr(session)">QR</up-button>
-                <up-button v-else-if="canManageAttendance && windowPhase(windowItem) === 'stopped'" size="mini" :plain="true" :disabled="stateFor(session).busy" @click="toggleWindow(session, windowItem)">Reactivate</up-button>
-              </view>
-              <text v-if="!stateFor(session).windows.length" class="window-hint">No attendance windows yet.</text>
-            </view>
           </template>
           <text v-else class="window-hint">Attendance isn’t available for your role.</text>
+        </view>
+
+        <view v-if="!isChildActivity && sessionPhase(session) !== 'past' && stateFor(session).expanded" class="window-list">
+          <view v-for="windowItem in stateFor(session).windows" :key="windowItem.id" class="window-row">
+            <view><text class="window-name">Window {{ windowItem.window_number }}</text><text class="window-time">{{ windowPhase(windowItem) === 'live' ? 'Active' : windowPhase(windowItem) === 'scheduled' ? 'Scheduled' : 'Closed' }} · {{ new Date(windowItem.opens_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}</text></view>
+            <up-button v-if="canManageAttendance && windowPhase(windowItem) === 'live'" size="mini" :plain="true" @click="showQr(session)">QR</up-button>
+            <up-button v-else-if="canManageAttendance && windowPhase(windowItem) === 'stopped'" size="mini" :plain="true" :disabled="stateFor(session).busy" @click="toggleWindow(session, windowItem)">Reactivate</up-button>
+          </view>
+          <text v-if="!stateFor(session).windows.length" class="window-hint">No attendance windows yet.</text>
         </view>
       </view>
 
@@ -1791,6 +1992,126 @@ onUnload(() => {
           <view class="form-actions">
             <up-button :plain="true" :disabled="savingLinkRole" @click="showLinkRole = false">Cancel</up-button>
             <up-button type="primary" :disabled="savingLinkRole || !selectedLinkChildId" :loading="savingLinkRole" @click="submitLinkRole">Link Activity</up-button>
+          </view>
+        </view>
+      </up-popup>
+      <up-popup v-model:show="showMoreActions" mode="bottom" round="16">
+        <view class="sheet action-sheet">
+          <view class="sheet-head">
+            <view>
+              <text class="section">More actions</text>
+              <text class="section-hint">Tools for {{ activity?.title || 'this activity' }}</text>
+            </view>
+            <up-icon name="close" color="#909193" size="20" @click="showMoreActions = false" />
+          </view>
+          <view class="sheet-action-list">
+            <button v-if="activity?.status === 'PUBLISHED'" class="sheet-action-row" @click="shareFromMoreActions">
+              <view class="sheet-action-copy">
+                <text class="sheet-action-title">Share activity</text>
+                <text class="sheet-action-hint">Copy the public activity link</text>
+              </view>
+              <up-icon name="share" size="18" color="#667085" />
+            </button>
+            <button v-if="canViewSpecialChecks" class="sheet-action-row" :disabled="!id" @click="specialChecksFromMoreActions">
+              <view class="sheet-action-copy">
+                <text class="sheet-action-title">Special Checks</text>
+                <text class="sheet-action-hint">Organizer-only flag and check windows for this activity</text>
+              </view>
+              <up-icon name="arrow-right" size="16" color="#98A2B3" />
+            </button>
+            <button v-if="canViewBlocks" class="sheet-action-row" :disabled="!activity || activity.status === 'DRAFT'" @click="blockStudentsFromMoreActions">
+              <view class="sheet-action-copy">
+                <text class="sheet-action-title">Block students</text>
+                <text class="sheet-action-hint">{{ activity?.status === 'DRAFT' ? 'Available after publishing' : 'Restrict selected students from registering' }}</text>
+              </view>
+              <up-icon name="lock" size="16" color="#98A2B3" />
+            </button>
+          </view>
+        </view>
+      </up-popup>
+
+      <up-popup v-model:show="showManageRoles" mode="bottom" round="16">
+        <view class="sheet role-form-sheet manage-roles-sheet">
+          <view class="sheet-head">
+            <view>
+              <text class="section">Roles</text>
+              <text class="section-hint">Each role registers independently · Sessions and attendance stay on the Host</text>
+            </view>
+            <up-icon name="close" color="#909193" size="20" @click="showManageRoles = false" />
+          </view>
+          <view v-if="canCreateRoles || canLinkRoles" class="manage-role-actions">
+            <up-button v-if="canCreateRoles" size="small" type="primary" @click="openAddRoleFromManage">+ Add role</up-button>
+            <up-button v-if="canLinkRoles" size="small" :plain="true" @click="openLinkRoleFromManage">Link Existing Activity</up-button>
+          </view>
+          <view class="roles-list">
+            <view v-for="role in clusterRoles" :key="`manage-${role.id}`" class="role-row">
+              <view class="role-row-copy">
+                <view class="role-row-head">
+                  <text class="role-row-label">{{ role.role_label }}</text>
+                  <text v-if="activity && role.id === activity.id" class="role-host-badge">Host</text>
+                  <text v-else class="role-child-badge">Linked role</text>
+                  <text class="role-status-badge" :class="`role-status-${String(role.status).toLowerCase()}`">{{ role.status }}</text>
+                </view>
+                <text class="role-row-meta">
+                  {{ roleModeLabel(role) }} · {{ roleSeatsLabel(role) }}<text v-if="activity && role.id !== activity.id"> · {{ roleEligibleSessionsLabel(role, activity.sessions.length) }}</text>
+                </text>
+              </view>
+              <view class="role-row-actions">
+                <up-button v-if="activity && role.id !== activity.id" size="mini" :plain="true" @click="go(APP_ROUTES.PRESIDENT_ACTIVITY_DETAIL, `activityId=${role.id}`)">Open</up-button>
+                <up-button v-if="canPublishChildRole(role)" size="mini" type="primary" :disabled="publishing" @click="publishChildRole(role)">Publish</up-button>
+                <up-button v-if="canManageRoles && hostRolesEditable && activity && role.id !== activity.id && role.status === 'DRAFT'" size="mini" type="error" :plain="true" @click="confirmUnlinkRole(role)">Unlink</up-button>
+              </view>
+            </view>
+          </view>
+          <view v-if="roleActionError" class="role-form-error-box">
+            <text class="role-form-error">{{ roleActionError }}</text>
+            <text v-if="roleActionErrorCode" class="role-form-error-code">{{ roleActionErrorCode }}</text>
+          </view>
+        </view>
+      </up-popup>
+
+      <up-popup v-model:show="showSessionActions" mode="bottom" round="16">
+        <view v-if="sessionAction" class="sheet session-actions-sheet">
+          <view class="sheet-head">
+            <view>
+              <text class="section">Session {{ sessionAction.session_number }}</text>
+              <text class="section-hint">{{ formatSession(sessionAction) }}<text v-if="sessionAction.location"> · {{ sessionAction.location }}</text></text>
+            </view>
+            <up-icon name="close" color="#909193" size="20" @click="closeSessionActions" />
+          </view>
+          <view class="session-sheet-actions">
+            <up-button v-if="canEditSessions && sessionPhase(sessionAction) === 'upcoming'" :plain="true" @click="editSessionFromAction(sessionAction)">Edit session</up-button>
+            <PresidentVolunteerManager v-if="!isChildActivity && canManageVolunteers" :session-id="sessionAction.id" :org-id="org?.orgId" trigger="button" />
+            <up-button v-if="!isChildActivity && canReadAttendance && sessionPhase(sessionAction) !== 'live'" :plain="true" @click="showWindowsFromAction(sessionAction)">Attendance windows</up-button>
+            <up-button v-if="canEditSessions && sessionPhase(sessionAction) !== 'past'" type="error" :plain="true" @click="deleteSessionFromAction(sessionAction)">Delete session</up-button>
+          </view>
+          <view v-if="showSessionRoleControls && sessionPhase(sessionAction) !== 'past'" class="session-role-panel">
+            <text class="session-role-title">Session roles</text>
+            <view class="role-check-list">
+              <view
+                class="role-check-row"
+                role="checkbox"
+                :aria-checked="roleStateFor(sessionAction).appliesToAll ? 'true' : 'false'"
+                :class="{ checked: roleStateFor(sessionAction).appliesToAll, disabled: !canEditSessions || roleStateFor(sessionAction).saving }"
+                @click="toggleSessionAllRoles(sessionAction)"
+              >
+                <view class="role-check-box">{{ roleStateFor(sessionAction).appliesToAll ? '✓' : '' }}</view>
+                <text class="role-check-label">All roles</text>
+              </view>
+              <view
+                v-for="role in clusterRoles"
+                :key="`action-${sessionAction.id}-${role.id}`"
+                class="role-check-row"
+                role="checkbox"
+                :aria-checked="sessionRoleChecked(sessionAction, role.id) ? 'true' : 'false'"
+                :class="{ checked: sessionRoleChecked(sessionAction, role.id), disabled: !canEditSessions || roleStateFor(sessionAction).saving || roleStateFor(sessionAction).appliesToAll }"
+                @click="toggleSessionRole(sessionAction, role.id)"
+              >
+                <view class="role-check-box">{{ sessionRoleChecked(sessionAction, role.id) ? '✓' : '' }}</view>
+                <text class="role-check-label">{{ role.role_label }}</text>
+              </view>
+            </view>
+            <text v-if="roleStateFor(sessionAction).error" class="role-form-error">{{ roleStateFor(sessionAction).error }}</text>
           </view>
         </view>
       </up-popup>
@@ -2420,5 +2741,735 @@ onUnload(() => {
 .publish-sheet-actions :deep(.u-button) {
   width: 100%;
   margin: 0;
+}
+
+/* Activity overview redesign */
+.actions-row {
+  display: flex;
+  align-items: stretch;
+  gap: 12rpx;
+}
+.action-btn {
+  height: 78rpx;
+  margin: 0;
+  padding: 0 16rpx;
+  border-radius: 22rpx;
+  border: 1rpx solid #e4e7ec;
+  background: #fff;
+  color: #344054;
+  font-family: inherit;
+  font-size: 24rpx;
+  font-weight: 750;
+  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  box-shadow: 0 2rpx 8rpx rgba(16, 24, 40, 0.04);
+}
+.action-btn::after,
+.more-actions-btn::after,
+.session-actions-btn::after,
+.soft-action-btn::after,
+.text-link-btn::after,
+.sheet-action-row::after {
+  border: 0;
+}
+.action-primary {
+  flex: 1.12;
+  min-width: 0;
+  border: none;
+  background: linear-gradient(135deg, #e63946 0%, #ff8c42 100%);
+  color: #fff;
+  box-shadow: 0 8rpx 20rpx rgba(230, 57, 70, 0.24);
+}
+.action-secondary {
+  flex: 1;
+  min-width: 0;
+  background: #fff;
+  color: #344054;
+  border-color: #e4e7ec;
+}
+.action-btn[disabled] {
+  opacity: 0.5;
+}
+.more-actions-btn {
+  flex: 0 0 78rpx;
+  width: 78rpx;
+  height: 78rpx;
+  margin: 0;
+  padding: 0;
+  border-radius: 22rpx;
+  border: 1rpx solid #e4e7ec;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+  box-shadow: 0 2rpx 8rpx rgba(16, 24, 40, 0.04);
+}
+.more-dot {
+  width: 7rpx;
+  height: 7rpx;
+  border-radius: 50%;
+  background: #344054;
+}
+
+.head {
+  align-items: flex-start;
+  gap: 16rpx;
+}
+.heading-copy {
+  flex: 1;
+  gap: 8rpx;
+}
+.title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10rpx;
+}
+.title {
+  font-size: 38rpx;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+  overflow-wrap: anywhere;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background: #f2f4f7;
+  color: #475467;
+  font-size: 18rpx;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+.tag.status-published,
+.tag.status-active {
+  background: #e7f7ee;
+  color: #127a43;
+}
+.tag.status-draft {
+  background: #fff4e5;
+  color: #b54708;
+}
+.tag.status-cancelled {
+  background: #fef3f2;
+  color: #b42318;
+}
+.tag.status-completed,
+.tag.status-archived {
+  background: #f2f4f7;
+  color: #475467;
+}
+.child-role-badge,
+.walk-in-badge {
+  font-size: 18rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  font-weight: 750;
+  line-height: 1.4;
+}
+.child-role-badge {
+  background: #eef4ff;
+  color: #1d4ed8;
+}
+.walk-in-badge {
+  background: #e8f1ff;
+  color: #1558a8;
+}
+.meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 10rpx;
+}
+.meta-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4rpx 10rpx;
+  border-radius: 10rpx;
+  border: 1rpx solid #eaecf0;
+  background: #fff;
+  color: #475467;
+  font-size: 20rpx;
+  font-weight: 700;
+  line-height: 1.45;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.meta-chip-accent {
+  background: #fff4f1;
+  border-color: #ffe1d9;
+  color: #b42318;
+}
+
+.section-head {
+  align-items: center;
+  gap: 16rpx;
+  padding: 0 2rpx;
+}
+.section-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  min-width: 0;
+}
+.section {
+  font-size: 30rpx;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #1a1a1a;
+}
+.count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32rpx;
+  height: 30rpx;
+  padding: 0 10rpx;
+  border-radius: 999rpx;
+  background: #eaecf0;
+  color: #475467;
+  font-size: 19rpx;
+  font-weight: 800;
+  line-height: 1;
+}
+.text-link-btn {
+  border: none;
+  background: transparent;
+  padding: 8rpx 4rpx;
+  margin: 0;
+  color: $primary;
+  font-family: inherit;
+  font-size: 22rpx;
+  font-weight: 750;
+  line-height: 1.3;
+  display: inline-flex;
+  align-items: center;
+  min-height: 52rpx;
+}
+.soft-action-btn {
+  height: 60rpx;
+  margin: 0;
+  padding: 0 20rpx;
+  border-radius: 20rpx;
+  border: 1rpx solid #e4e7ec;
+  background: #fff;
+  color: #344054;
+  font-family: inherit;
+  font-size: 21rpx;
+  font-weight: 750;
+  line-height: 1.2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  box-shadow: 0 2rpx 8rpx rgba(16, 24, 40, 0.03);
+}
+
+.roles-section {
+  background: transparent;
+  border-radius: 0;
+  padding: 0;
+  gap: 12rpx;
+  box-shadow: none;
+}
+.roles-section-head {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+.role-single {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 16rpx 18rpx;
+  border: 1rpx solid #eaecf0;
+  border-radius: 20rpx;
+  background: #fff;
+  box-shadow: 0 4rpx 14rpx rgba(16, 24, 40, 0.04);
+}
+.role-icon {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 20rpx;
+  background: #fff1ed;
+  color: #c1121f;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 24rpx;
+  font-weight: 800;
+}
+.role-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+.role-name-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+.role-name {
+  font-size: 25rpx;
+  font-weight: 750;
+  color: #1a1a1a;
+  overflow-wrap: anywhere;
+}
+.role-sub {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #667085;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.mini-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  font-size: 17rpx;
+  font-weight: 800;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+}
+.mini-badge.host {
+  background: #fff1ed;
+  color: #c1121f;
+}
+.mini-badge.draft {
+  background: #fff4e5;
+  color: #b54708;
+}
+.mini-badge.published {
+  background: #e7f7ee;
+  color: #127a43;
+}
+.role-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+.role-chip {
+  flex: 1 1 190rpx;
+  min-width: 0;
+  min-height: 128rpx;
+  padding: 16rpx 16rpx 14rpx;
+  border: 2rpx solid #eaecf0;
+  border-radius: 22rpx;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  box-sizing: border-box;
+  box-shadow: 0 4rpx 14rpx rgba(16, 24, 40, 0.035);
+}
+.role-chip.active {
+  border-color: rgba($primary, 0.6);
+  background: #fff8f6;
+  box-shadow: 0 6rpx 16rpx rgba(230, 57, 70, 0.11);
+}
+.role-chip.draft {
+  background: #fffdf8;
+}
+.role-chip-top {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
+}
+.role-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: #12b76a;
+  flex-shrink: 0;
+}
+.role-dot.dot-draft {
+  background: #f79009;
+}
+.role-dot.dot-cancelled,
+.role-dot.dot-completed,
+.role-dot.dot-archived {
+  background: #98a2b3;
+}
+.role-chip-title {
+  font-size: 23rpx;
+  font-weight: 750;
+  color: #1a1a1a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.role-chip-sub {
+  font-size: 19rpx;
+  font-weight: 600;
+  color: #667085;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.role-chip-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6rpx;
+  margin-top: 2rpx;
+}
+
+.session-card {
+  padding: 20rpx 20rpx 18rpx;
+  border: 1rpx solid #eaecf0;
+  border-radius: 24rpx;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  box-shadow: 0 4rpx 14rpx rgba(16, 24, 40, 0.045);
+}
+.session-card.session-live {
+  border-color: #bfead1;
+  box-shadow: 0 6rpx 18rpx rgba(18, 122, 67, 0.08);
+}
+.session-head {
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 16rpx;
+}
+.session-date {
+  width: 96rpx;
+  height: 104rpx;
+  border-radius: 22rpx;
+  background: #f4f5f7;
+  color: #344054;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.session-date.date-live {
+  background: #e7f7ee;
+  color: #127a43;
+}
+.date-dow,
+.date-mon {
+  font-size: 16rpx;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #7b8392;
+}
+.session-date.date-live .date-dow,
+.session-date.date-live .date-mon {
+  color: #3a9a68;
+}
+.date-day {
+  font-size: 36rpx;
+  font-weight: 800;
+  margin: 5rpx 0 3rpx;
+  letter-spacing: -0.03em;
+}
+.session-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding-top: 2rpx;
+}
+.session-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+.session-time {
+  font-size: 26rpx;
+  font-weight: 750;
+  color: #1a1a1a;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 4rpx 10rpx;
+  border-radius: 999rpx;
+  background: #eef4ff;
+  color: #175cd3;
+  font-size: 18rpx;
+  font-weight: 800;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.phase-live {
+  background: #e7f7ee;
+  color: #127a43;
+}
+.phase-past {
+  background: #f2f4f7;
+  color: #475467;
+}
+.phase .live-dot {
+  width: 10rpx;
+  height: 10rpx;
+  margin: 0;
+}
+.session-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx;
+}
+.session-location {
+  display: inline-flex;
+  align-items: center;
+  gap: 4rpx;
+  font-size: 21rpx;
+  font-weight: 600;
+  color: #667085;
+  line-height: 1.4;
+}
+.role-tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2rpx 10rpx;
+  border-radius: 10rpx;
+  background: #f2f4f7;
+  color: #475467;
+  font-size: 18rpx;
+  font-weight: 750;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.role-tag-all {
+  background: #f4f5f7;
+  color: #5d6472;
+}
+.session-actions-btn {
+  flex-shrink: 0;
+  width: 60rpx;
+  height: 60rpx;
+  margin: -4rpx -4rpx 0 0;
+  padding: 0;
+  border: none;
+  border-radius: 16rpx;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.attendance-panel,
+.past-summary {
+  margin-top: 16rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid #edf0f3;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+.attendance-label {
+  font-size: 21rpx;
+  color: #667085;
+}
+.attendance-value {
+  font-size: 21rpx;
+  font-weight: 750;
+  color: #1a1a1a;
+}
+.live-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+.att-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+.att-label {
+  font-size: 21rpx;
+  font-weight: 600;
+  color: #667085;
+}
+.att-value {
+  font-size: 21rpx;
+  font-weight: 800;
+  color: #127a43;
+}
+.progress-track {
+  height: 10rpx;
+  border-radius: 999rpx;
+  background: #eef2f4;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  border-radius: 999rpx;
+  background: linear-gradient(90deg, #12b76a, #3ddc97);
+}
+.window-live {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 10rpx;
+  color: #18834d;
+  font-size: 20rpx;
+}
+.window-inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  margin-left: auto;
+}
+.window-inline-actions :deep(.u-button) {
+  margin: 0;
+  min-height: 44rpx;
+  padding: 0 9rpx;
+  font-size: 19rpx;
+}
+.attendance-actions {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 10rpx;
+}
+.live-cta-primary {
+  flex: 1.25;
+  min-width: 0;
+}
+.live-cta-secondary {
+  flex: 0.75;
+  min-width: 0;
+}
+.attendance-actions :deep(.u-button) {
+  width: 100%;
+  margin: 0;
+  height: 68rpx;
+  padding: 0 10rpx;
+  border-radius: 20rpx;
+  font-size: 21rpx;
+}
+.window-list {
+  margin-top: 14rpx;
+  padding-top: 12rpx;
+  border-top: 1rpx solid #edf0f3;
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+.window-row {
+  padding: 8rpx 0;
+}
+.window-name {
+  font-size: 22rpx;
+  font-weight: 650;
+}
+.window-time {
+  font-size: 19rpx;
+  color: $text-secondary;
+  margin-top: 4rpx;
+}
+.child-session-summary {
+  margin-top: 14rpx;
+  padding-top: 14rpx;
+  border-top: 1rpx solid #edf0f3;
+}
+.child-session-summary .window-hint {
+  margin-top: 0;
+}
+
+.action-sheet {
+  gap: 18rpx;
+}
+.sheet-action-list {
+  display: flex;
+  flex-direction: column;
+}
+.sheet-action-row {
+  width: 100%;
+  margin: 0;
+  padding: 20rpx 4rpx;
+  border: none;
+  border-bottom: 1rpx solid #f0f2f4;
+  border-radius: 0;
+  background: transparent;
+  color: #1a1a1a;
+  font-family: inherit;
+  line-height: 1.4;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+.sheet-action-row:last-child {
+  border-bottom: none;
+}
+.sheet-action-row[disabled] {
+  opacity: 0.45;
+}
+.sheet-action-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  min-width: 0;
+}
+.sheet-action-title {
+  font-size: 25rpx;
+  font-weight: 750;
+  color: #1a1a1a;
+}
+.sheet-action-hint {
+  font-size: 20rpx;
+  font-weight: 500;
+  color: $text-secondary;
+  line-height: 1.45;
+}
+.manage-role-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+.manage-role-actions :deep(.u-button) {
+  margin: 0;
+}
+.manage-roles-sheet .role-row {
+  background: #fafbfc;
+}
+.session-actions-sheet {
+  gap: 18rpx;
+}
+.session-sheet-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+.session-sheet-actions :deep(.u-button) {
+  width: 100%;
+  margin: 0;
+}
+.session-role-panel {
+  border-top: 1rpx solid #edf0f3;
+  padding-top: 16rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
 }
 </style>
