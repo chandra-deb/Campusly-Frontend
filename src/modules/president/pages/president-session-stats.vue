@@ -33,6 +33,15 @@ const isLoading = ref(true);
 const errorMessage = ref('');
 const isCompletionRosterLoading = ref(false);
 const completionRosterError = ref('');
+const windowStatsError = ref('');
+
+function hasClusterRoles(breakdown?: RoleAttendanceBreakdown[] | null): boolean {
+  const rows = breakdown ?? [];
+  if (rows.length > 1) return true;
+  return rows.some((role) => Boolean(role.role_label?.trim()));
+}
+
+const showRoleBreakdown = computed(() => hasClusterRoles(stats.value?.role_breakdown));
 
 const completionRate = computed(() => {
   const total = stats.value?.total_registered ?? 0;
@@ -41,6 +50,7 @@ const completionRate = computed(() => {
 });
 
 const roleFilterOptions = computed(() => {
+  if (!showRoleBreakdown.value) return [];
   const labels: string[] = [];
   for (const role of stats.value?.role_breakdown ?? []) {
     const label = role.role_label?.trim();
@@ -82,9 +92,16 @@ async function loadStats() {
 
   isLoading.value = true;
   errorMessage.value = '';
+  completionStudents.value = null;
+  completionRosterError.value = '';
+  windowStatsById.value = {};
+  windowStatsError.value = '';
   try {
     stats.value = await getSessionAttendanceStats(activityId.value, sessionId.value);
     await loadWindowStatsSnapshots();
+    if (showCompletionRoster.value) {
+      await loadCompletionRoster(true);
+    }
   } catch (error) {
     if (!await handlePresidentApiError(error)) {
       errorMessage.value = error instanceof Error ? error.message : 'Failed to load session stats';
@@ -97,11 +114,13 @@ async function loadStats() {
 async function loadWindowStatsSnapshots() {
   if (!activityId.value || !stats.value) return;
   const currentActivityId = activityId.value;
+  let failedCount = 0;
   const entries = await Promise.all(stats.value.windows.map(async (window) => {
     try {
       const snapshot = await getWindowAttendanceStats(currentActivityId, window.window_id);
       return [window.window_id, snapshot] as const;
     } catch {
+      failedCount += 1;
       return null;
     }
   }));
@@ -110,6 +129,14 @@ async function loadWindowStatsSnapshots() {
     if (entry) next[entry[0]] = entry[1];
   }
   windowStatsById.value = next;
+  windowStatsError.value = failedCount
+    ? `Could not load ${failedCount} window breakdown${failedCount === 1 ? '' : 's'}.`
+    : '';
+}
+
+function retryWindowStats() {
+  windowStatsError.value = '';
+  void loadWindowStatsSnapshots();
 }
 
 async function fetchWindowStats(windowId: number): Promise<WindowAttendanceStats | null> {
@@ -121,8 +148,9 @@ async function fetchWindowStats(windowId: number): Promise<WindowAttendanceStats
   return snapshot;
 }
 
-async function loadCompletionRoster() {
-  if (completionStudents.value !== null || isCompletionRosterLoading.value) return;
+async function loadCompletionRoster(force = false) {
+  if (!force && completionStudents.value !== null) return;
+  if (isCompletionRosterLoading.value) return;
   if (!stats.value || !activityId.value) return;
 
   const windows = stats.value.windows;
@@ -212,7 +240,7 @@ function roleRate(role: RoleAttendanceBreakdown): number {
 }
 
 function retryCompletionRoster() {
-  void loadCompletionRoster();
+  void loadCompletionRoster(true);
 }
 
 function completionStatusLabel(status: CompletionStatus): string {
@@ -308,7 +336,7 @@ onLoad(async (query = {}) => {
         </view>
       </view>
 
-      <view v-if="stats.role_breakdown?.length" class="detail-card role-breakdown-card">
+      <view v-if="showRoleBreakdown" class="detail-card role-breakdown-card">
         <view class="detail-heading">
           <view>
             <text class="section-title">Attendance by role</text>
@@ -432,6 +460,11 @@ onLoad(async (query = {}) => {
         <text class="section-title">Attendance windows</text>
       </view>
 
+      <view v-if="windowStatsError" class="inline-error window-stats-notice" role="status">
+        <text>{{ windowStatsError }}</text>
+        <up-button size="mini" type="primary" :plain="true" @click="retryWindowStats">Retry</up-button>
+      </view>
+
       <up-empty v-if="!stats.windows.length" mode="list" text="No attendance windows for this session" />
 
       <view v-else class="window-list">
@@ -455,7 +488,7 @@ onLoad(async (query = {}) => {
           <view class="window-card-footer">
             <text class="window-metric">{{ window.total_scanned }} / {{ stats.total_registered }} scanned</text>
           </view>
-          <view v-if="windowStatsById[window.window_id]?.role_breakdown?.length" class="window-role-breakdown">
+          <view v-if="hasClusterRoles(windowStatsById[window.window_id]?.role_breakdown)" class="window-role-breakdown">
             <view
               v-for="role in windowStatsById[window.window_id].role_breakdown"
               :key="`${window.window_id}-${role.activity_id}`"
@@ -656,7 +689,8 @@ onLoad(async (query = {}) => {
 }
 
 .completion-chip {
-  min-height: 44rpx;
+  min-height: 64rpx;
+  padding: 8rpx 18rpx;
   border: 2px solid transparent;
   display: flex;
   align-items: center;
@@ -855,6 +889,9 @@ onLoad(async (query = {}) => {
   color: $text-primary;
   font-size: $body-md-size;
   font-weight: 700;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .role-breakdown-meta {
@@ -869,6 +906,10 @@ onLoad(async (query = {}) => {
 }
 
 .role-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64rpx;
   padding: 8rpx 20rpx;
   border-radius: $radius-full;
   border: 2px solid transparent;
@@ -877,6 +918,10 @@ onLoad(async (query = {}) => {
   font-size: $label-sm-size;
   font-weight: $label-bold-weight;
   box-shadow: $shadow-ambient;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  box-sizing: border-box;
 }
 
 .role-filter-pill.active {
@@ -893,7 +938,7 @@ onLoad(async (query = {}) => {
 }
 
 .student-role-badge {
-  flex-shrink: 0;
+  flex-shrink: 1;
   padding: 3rpx 12rpx;
   border-radius: $radius-full;
   background: #fff1e9;
@@ -901,6 +946,9 @@ onLoad(async (query = {}) => {
   font-size: 18rpx;
   font-weight: 700;
   line-height: 1.4;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .window-role-breakdown {
@@ -921,10 +969,19 @@ onLoad(async (query = {}) => {
 
 .window-role-label {
   color: $text-secondary;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .window-role-value {
   color: $text-primary;
   font-weight: $label-bold-weight;
+  flex-shrink: 0;
+}
+
+.window-stats-notice {
+  margin-bottom: $spacing-xs;
 }
 </style>

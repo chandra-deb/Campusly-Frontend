@@ -212,7 +212,8 @@ function handleTabChange(tabIndex: number | string) {
 .role-pill {
   display: inline-flex;
   align-items: center;
-  flex-shrink: 0;
+  flex-shrink: 1;
+  max-width: 100%;
   padding: 4rpx 14rpx;
   border-radius: 999rpx;
   background: #fff1e9;
@@ -220,6 +221,8 @@ function handleTabChange(tabIndex: number | string) {
   font-size: 20rpx;
   font-weight: 700;
   line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .progress-meta {

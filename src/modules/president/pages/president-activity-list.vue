@@ -372,7 +372,7 @@ async function fetchActivities(reset = false) {
   activitiesError.value = false;
   loading.value = true;
   try {
-    const items = await getActivities({ org_id: org.value.orgId, status: tab.value === 'ALL' ? undefined : tab.value, skip, limit: 20 });
+    const items = await getActivities({ org_id: org.value.orgId, status: tab.value === 'ALL' ? undefined : tab.value, skip, limit: 20, include_children: false });
     activities.value.push(...items);
     skip += items.length;
     more.value = items.length === 20;
