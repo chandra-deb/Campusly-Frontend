@@ -229,6 +229,8 @@ export interface StudentRegistrationStatus {
     /** Set only while the student is blocked by the organization and NOT_REGISTERED. Free text typed by the president. */
     block_reason?: string | null;
     other_active_role?: OtherActiveRoleInfo | null;
+    /** True when an organizer removed this student from the event cluster. */
+    cancelled_from_event?: boolean;
 }
 
 export interface RegisterForActivityRequest {
@@ -300,6 +302,8 @@ export interface ActivityDetailWithStatus extends ActivitySummary {
     created_at: string;
     updated_at: string;
     sessions: ActivitySession[];
+    /** All sessions in a clustered event (including child-only sessions), for the unselected Host overview. */
+    cluster_sessions?: ActivitySession[];
     stamp_rules: StampRule[];
     registration_status: StudentRegistrationStatus;
 }
@@ -783,6 +787,7 @@ export function mapStudentRegistrationStatus(raw: unknown): StudentRegistrationS
         used_member_invite: readBoolean(source.used_member_invite, false),
         block_reason: readNullableString(source.block_reason)?.trim() || null,
         other_active_role: mapOtherActiveRoleInfo(source.other_active_role),
+        cancelled_from_event: readBoolean(source.cancelled_from_event, false),
     };
 }
 
@@ -1032,11 +1037,37 @@ export function extractActivityErrorMessage(error: unknown, fallback = 'Request 
     const body = asRecord(failure.data);
     const detail = body.detail;
     if (typeof detail === 'string' && detail.trim()) {
-        return detail;
+        return detail.trim();
+    }
+    if (Array.isArray(detail)) {
+        const parts = detail
+            .map((item) => {
+                const entry = asRecord(item);
+                const messageText = readString(entry.msg).trim() || readString(entry.message).trim();
+                if (!messageText) return '';
+                const location = Array.isArray(entry.loc)
+                    ? entry.loc
+                        .filter((part) => typeof part === 'string' || typeof part === 'number')
+                        .map((part) => String(part))
+                        .filter((part) => part && part !== 'body' && part !== 'query' && part !== 'path')
+                    : [];
+                return location.length ? `${location.join('.')}: ${messageText}` : messageText;
+            })
+            .filter(Boolean);
+        if (parts.length) {
+            return parts.join('; ');
+        }
+    }
+    if (detail && typeof detail === 'object') {
+        const detailRecord = asRecord(detail);
+        const detailMessage = readString(detailRecord.msg).trim() || readString(detailRecord.message).trim();
+        if (detailMessage) {
+            return detailMessage;
+        }
     }
     const message = body.message;
     if (typeof message === 'string' && message.trim()) {
-        return message;
+        return message.trim();
     }
     if (typeof failure.message === 'string' && failure.message.trim()) {
         return failure.message;
@@ -1068,6 +1099,7 @@ export function mapActivityDetailWithStatus(raw: unknown): ActivityDetailWithSta
         created_at: readString(source.created_at),
         updated_at: readString(source.updated_at),
         sessions: asArray(source.sessions).map(mapActivitySession),
+        cluster_sessions: asArray(source.cluster_sessions).map(mapActivitySession),
         stamp_rules: asArray(source.stamp_rules).map(mapStampRule),
         registration_status: mapStudentRegistrationStatus(source.registration_status),
     };

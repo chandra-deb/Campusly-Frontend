@@ -199,7 +199,29 @@ test('activity detail maps session role eligibility and other_active_role', () =
     assert.equal(legacy.sessions[0].applies_to_all_roles, true);
     assert.deepEqual(legacy.sessions[0].eligible_activity_ids, []);
     assert.equal(legacy.registration_status.other_active_role, null);
+    assert.equal(legacy.registration_status.cancelled_from_event, false);
     assert.deepEqual(legacy.related_roles, []);
+    assert.deepEqual(legacy.cluster_sessions, []);
+});
+
+test('activity detail maps cluster_sessions and cancelled_from_event', () => {
+    const clusterSession = {
+        id: 503,
+        start_time: '2026-12-30T19:00:00+00:00',
+        end_time: '2026-12-30T20:00:00+00:00',
+        location: 'Child Only Studio',
+        status: 'SCHEDULED',
+        applies_to_all_roles: false,
+        eligible_activity_ids: [102],
+    };
+    const detail = activity.mapActivityDetailWithStatus(hostDetail({
+        cluster_sessions: [clusterSession],
+        registration_status: { ...registrationStatus, cancelled_from_event: true },
+    }));
+    assert.equal(detail.cluster_sessions.length, 1);
+    assert.equal(detail.cluster_sessions[0].location, 'Child Only Studio');
+    assert.deepEqual(detail.cluster_sessions[0].eligible_activity_ids, [102]);
+    assert.equal(detail.registration_status.cancelled_from_event, true);
 });
 
 test('activity roles response and unlink response map per frozen contract', () => {
@@ -228,15 +250,21 @@ test('attendance mark and participation history carry matched role fields', () =
         success: true,
         marked_at: '2026-12-30T16:05:00+00:00',
         message: 'Checked in',
+        session_number: 2,
+        window_number: 1,
         matched_activity_id: 102,
         role_label: 'Audience',
     });
     assert.equal(mark.matched_activity_id, 102);
     assert.equal(mark.role_label, 'Audience');
+    assert.equal(mark.session_number, 2);
+    assert.equal(mark.window_number, 1);
 
     const legacyMark = activity.mapAttendanceMarkResponse({ success: true, message: 'Marked' });
     assert.equal(legacyMark.matched_activity_id, null);
     assert.equal(legacyMark.role_label, null);
+    assert.equal(legacyMark.session_number, null);
+    assert.equal(legacyMark.window_number, null);
 
     const history = activity.mapParticipationHistoryResponse({
         total_activities: 1,
@@ -283,6 +311,23 @@ test('activity error helpers extract canonical error codes and overlap details',
     assert.equal(overlap.overlap_count, 2);
     assert.deepEqual(overlap.conflicting_student_ids, [42, 87]);
     assert.equal(overlap.detail, 'Students are actively registered in both activities.');
+
+    assert.equal(
+        activity.extractActivityErrorMessage({
+            data: {
+                detail: [
+                    { loc: ['body', 'role_label'], msg: 'String should have at least 1 character' },
+                    { loc: ['body', 'registration_close'], msg: 'Registration close must be after open' },
+                ],
+            },
+        }),
+        'role_label: String should have at least 1 character; registration_close: Registration close must be after open',
+    );
+    assert.equal(
+        activity.extractActivityErrorMessage({ data: { detail: { msg: 'Session does not exist' } } }),
+        'Session does not exist',
+    );
+    assert.equal(activity.extractActivityErrorMessage({ data: { detail: 'Plain detail' } }), 'Plain detail');
 });
 
 test('president activity detail maps related roles, parent summary and session eligibility', () => {
