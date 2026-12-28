@@ -43,6 +43,11 @@ const competitionPlatform = ref('');
 const requiresApproval = ref(false);
 const selectedReviewerEmails = ref<string[]>([]);
 const questions = ref<CreateQuestionPayload[]>([]);
+const teamMode = ref(false);
+const teamSizeMin = ref('2');
+const teamSizeMax = ref('4');
+const maxTeams = ref('');
+const maxWaitingTeams = ref('');
 const maxParticipants = ref('');
 const hasWaitlist = ref(false);
 const waitlistMax = ref('');
@@ -128,17 +133,38 @@ function validateStep(target: Step): boolean {
     }
 
     if (target === 2) {
-        if (maxParticipants.value && Number(maxParticipants.value) <= 0) {
-            showValidation('Maximum participants must be greater than 0');
-            return false;
-        }
-        if (hasWaitlist.value && waitlistMax.value && Number(waitlistMax.value) <= 0) {
-            showValidation('Waitlist size must be greater than 0');
-            return false;
-        }
-        if (hasPriority.value && requiresApproval.value) {
-            showValidation('Turn off manual approval to use priority allocation');
-            return false;
+        if (teamMode.value) {
+            const min = Number(teamSizeMin.value);
+            const max = Number(teamSizeMax.value);
+            if (
+                !teamSizeMin.value || !teamSizeMax.value
+                || !Number.isInteger(min) || !Number.isInteger(max)
+                || min < 1 || max < 1 || min > max
+            ) {
+                showValidation('Set valid team sizes (minimum 1, minimum <= maximum)');
+                return false;
+            }
+            if (maxTeams.value && (!Number.isInteger(Number(maxTeams.value)) || Number(maxTeams.value) <= 0)) {
+                showValidation('Maximum confirmed teams must be a positive number');
+                return false;
+            }
+            if (hasWaitlist.value && maxWaitingTeams.value && (!Number.isInteger(Number(maxWaitingTeams.value)) || Number(maxWaitingTeams.value) <= 0)) {
+                showValidation('Maximum waitlisted teams must be a positive number');
+                return false;
+            }
+        } else {
+            if (maxParticipants.value && Number(maxParticipants.value) <= 0) {
+                showValidation('Maximum participants must be greater than 0');
+                return false;
+            }
+            if (hasWaitlist.value && waitlistMax.value && Number(waitlistMax.value) <= 0) {
+                showValidation('Waitlist size must be greater than 0');
+                return false;
+            }
+            if (hasPriority.value && requiresApproval.value) {
+                showValidation('Turn off manual approval to use priority allocation');
+                return false;
+            }
         }
     }
 
@@ -280,6 +306,29 @@ async function searchReviewers(query: string) {
 
 watch(entryMode, () => {
     step.value = 0;
+    if (entryMode.value === 'WALK_IN') {
+        teamMode.value = false;
+    }
+});
+
+watch(teamMode, (enabled) => {
+    if (enabled) {
+        requiresApproval.value = false;
+        questions.value = [];
+        selectedReviewerEmails.value = [];
+        priorityDepartments.value = [];
+        priorityAcademicLevels.value = [];
+        maxParticipants.value = '';
+        waitlistMax.value = '';
+    }
+    markDirty();
+});
+
+watch(hasWaitlist, (enabled) => {
+    if (!enabled) {
+        waitlistMax.value = '';
+        maxWaitingTeams.value = '';
+    }
 });
 
 watch(requiresApproval, (enabled) => {
@@ -368,6 +417,11 @@ async function submit() {
             category: category.value,
             type: type.value,
             requiredPlatformForCompetition: competitionPlatform.value,
+            registrationMode: teamMode.value ? 'TEAM' : 'INDIVIDUAL',
+            teamSizeMin: teamSizeMin.value,
+            teamSizeMax: teamSizeMax.value,
+            maxTeams: maxTeams.value,
+            maxWaitlistedTeams: maxWaitingTeams.value,
             maxParticipants: maxParticipants.value,
             hasWaitlist: hasWaitlist.value,
             waitlistMax: waitlistMax.value,
@@ -497,12 +551,13 @@ onLoad(() => undefined);
 
             <view v-else-if="sourceStep === 1" class="step-content">
                 <view class="section-intro"><view class="intro-icon purple">📝</view><view><text class="section-title">Application process</text><text class="section-subtitle">Choose how students register</text></view></view>
-                <view class="toggle-card" :class="{ selected: requiresApproval }">
+                <view v-if="teamMode" class="info-card instant"><text class="info-icon">👥</text><view><text class="info-title">Team registration</text><text class="info-copy">Teams use immediate leader-managed registration and FIFO. Questionnaires, manual approval and allocation preferences are unavailable.</text></view></view>
+                <view v-if="!teamMode" class="toggle-card" :class="{ selected: requiresApproval }">
                     <view class="toggle-icon">✓</view><view class="toggle-copy"><text class="toggle-title">Application-based registration</text><text class="toggle-hint">Students answer questions and wait for approval</text></view>
                     <up-switch v-model="requiresApproval" activeColor="#E63946" @change="markDirty" />
                 </view>
-                <view v-if="!requiresApproval" class="info-card instant"><text class="info-icon">⚡</text><view><text class="info-title">{{ hasPriority ? 'Priority allocation' : 'Direct registration' }}</text><text class="info-copy">{{ hasPriority ? 'Students apply without a questionnaire. Places are allocated after registration closes.' : 'Students register directly. You can add allocation preferences in the next step.' }}</text></view></view>
-                <view v-else class="form-card">
+                <view v-if="!teamMode && !requiresApproval" class="info-card instant"><text class="info-icon">⚡</text><view><text class="info-title">{{ hasPriority ? 'Priority allocation' : 'Direct registration' }}</text><text class="info-copy">{{ hasPriority ? 'Students apply without a questionnaire. Places are allocated after registration closes.' : 'Students register directly. You can add allocation preferences in the next step.' }}</text></view></view>
+                <view v-else-if="!teamMode" class="form-card">
                     <view class="subsection-head"><view><text class="subsection-title">Application questionnaire</text><text class="field-hint">Ask applicants for the information you need</text></view><up-button type="primary" size="small" icon="plus" @click="openQuestionSheet">Add question</up-button></view>
                     <view v-if="!questions.length" class="empty-box"><text class="empty-icon">❓</text><text class="empty-title">No questions yet</text><text class="empty-copy">Add at least one question before continuing.</text></view>
                     <view v-for="(question, index) in questions" :key="question.id" class="question-row"><view class="question-number">{{ index + 1 }}</view><view class="question-copy"><text class="question-label">{{ question.label }}</text><text class="field-hint">{{ question.type }} · {{ question.required ? 'Required' : 'Optional' }}</text></view><up-icon name="trash" color="#E63946" @click="removeQuestion(index)" /></view>
@@ -514,12 +569,25 @@ onLoad(() => undefined);
             <view v-else-if="sourceStep === 2" class="step-content">
                 <view class="section-intro"><view class="intro-icon amber">👥</view><view><text class="section-title">Capacity settings</text><text class="section-subtitle">Set participant limits and priority options</text></view></view>
                 <view class="form-card">
-                    <text class="field-label">Maximum participants <text class="optional">(optional)</text></text>
-                    <up-input v-model="maxParticipants" type="number" placeholder="Leave empty for unlimited" border="surround" @input="markDirty" />
+                    <view class="toggle-line"><view><text class="toggle-title">Team registration</text><text class="toggle-hint">The leader selects the initial roster; one confirmed team uses one place</text></view><up-switch v-model="teamMode" activeColor="#E63946" /></view>
+                    <text v-if="teamMode" class="field-hint">Teams use immediate leader-managed registration and FIFO. Settings freeze when published.</text>
+                    <template v-if="teamMode">
+                        <text class="field-label">Minimum members (including leader)</text>
+                        <up-input v-model="teamSizeMin" type="number" placeholder="e.g. 2" border="surround" @input="markDirty" />
+                        <text class="field-label">Maximum members (including leader)</text>
+                        <up-input v-model="teamSizeMax" type="number" placeholder="e.g. 4" border="surround" @input="markDirty" />
+                        <text class="field-label">Maximum confirmed teams <text class="optional">(optional)</text></text>
+                        <up-input v-model="maxTeams" type="number" placeholder="Empty = unlimited teams" border="surround" @input="markDirty" />
+                    </template>
+                    <template v-else>
+                        <text class="field-label">Maximum participants <text class="optional">(optional)</text></text>
+                        <up-input v-model="maxParticipants" type="number" placeholder="Leave empty for unlimited" border="surround" @input="markDirty" />
+                    </template>
                     <view class="toggle-line"><view><text class="toggle-title">Enable waitlist</text><text class="toggle-hint">Allow students to join waitlist when capacity is full</text></view><up-switch v-model="hasWaitlist" activeColor="#E63946" @change="markDirty" /></view>
-                    <view v-if="hasWaitlist" class="conditional-box"><text class="field-label">Maximum waitlist size <text class="optional">(optional)</text></text><up-input v-model="waitlistMax" type="number" placeholder="Optional — e.g. 20" border="surround" /></view>
+                    <view v-if="hasWaitlist && teamMode" class="conditional-box"><text class="field-label">Maximum waitlisted teams <text class="optional">(optional)</text></text><up-input v-model="maxWaitingTeams" type="number" placeholder="Optional — e.g. 5" border="surround" @input="markDirty" /></view>
+                    <view v-if="hasWaitlist && !teamMode" class="conditional-box"><text class="field-label">Maximum waitlist size <text class="optional">(optional)</text></text><up-input v-model="waitlistMax" type="number" placeholder="Optional — e.g. 20" border="surround" /></view>
                 </view>
-                <view class="form-card">
+                <view v-if="!teamMode" class="form-card">
                     <view class="subsection-head"><view><text class="subsection-title">Priority registration</text><text class="field-hint">Choose preferred majors, academic levels, or both</text></view><text class="optional">Optional</text></view>
                     <text v-if="requiresApproval" class="field-hint">Priority allocation is unavailable with manual questionnaire approval. Turn it off in the Application step to select preferences.</text>
                     <template v-else>
@@ -546,8 +614,8 @@ onLoad(() => undefined);
                 <view class="section-intro"><view class="intro-icon green">✓</view><view><text class="section-title">Review and create</text><text class="section-subtitle">Check your details before creating the draft</text></view></view>
                 <view class="summary-card"><view class="summary-head"><text class="summary-title">Basic information</text><text class="edit-link" @click="step = 0">Edit</text></view><text class="summary-main">{{ title || 'Untitled activity' }}</text><text class="summary-copy">{{ selectedType?.icon }} {{ selectedType?.label }} · {{ category || 'No category' }}</text><text v-if="description" class="summary-copy">{{ description }}</text><text class="summary-copy">Organization: {{ org?.orgName }}</text></view>
                 <template v-if="!isWalkIn">
-                <view class="summary-card"><view class="summary-head"><text class="summary-title">Application process</text><text class="edit-link" @click="step = 1">Edit</text></view><text class="summary-copy">{{ requiresApproval ? `Application-based · ${questions.length} question(s)` : hasPriority ? 'Application pending allocation' : 'Instant registration' }}</text><text v-if="requiresApproval && selectedReviewerEmails.length" class="summary-copy">{{ selectedReviewerEmails.length }} reviewer(s)</text></view>
-                <view class="summary-card"><view class="summary-head"><text class="summary-title">Capacity</text><text class="edit-link" @click="step = 2">Edit</text></view><text class="summary-copy">{{ maxParticipants ? `${maxParticipants} participants` : 'Unlimited participants' }} · {{ hasWaitlist ? `Waitlist ${waitlistMax || 'enabled'}` : 'No waitlist' }}</text></view>
+                <view class="summary-card"><view class="summary-head"><text class="summary-title">Application process</text><text class="edit-link" @click="step = 1">Edit</text></view><text class="summary-copy">{{ teamMode ? 'Instant team registration' : requiresApproval ? `Application-based · ${questions.length} question(s)` : hasPriority ? 'Application pending allocation' : 'Instant registration' }}</text><text v-if="!teamMode && requiresApproval && selectedReviewerEmails.length" class="summary-copy">{{ selectedReviewerEmails.length }} reviewer(s)</text></view>
+                <view class="summary-card"><view class="summary-head"><text class="summary-title">Capacity</text><text class="edit-link" @click="step = 2">Edit</text></view><text class="summary-copy">{{ teamMode ? `${maxTeams || 'Unlimited'} teams · ${teamSizeMin}–${teamSizeMax} members each` : maxParticipants ? `${maxParticipants} participants` : 'Unlimited participants' }} · {{ hasWaitlist ? `Waitlist ${teamMode ? `${maxWaitingTeams || 'Unlimited'} teams` : waitlistMax || 'enabled'}` : 'No waitlist' }}</text></view>
                 <view v-if="hasPriority" class="summary-card"><view class="summary-head"><text class="summary-title">Priority preferences</text><text class="edit-link" @click="step = 2">Edit</text></view><text class="summary-copy">Majors: {{ priorityDepartments.join(', ') || 'No preference' }}</text><text class="summary-copy">Academic levels: {{ priorityAcademicLevels.map(level => ACADEMIC_LEVEL_LABELS[level]).join(', ') || 'No preference' }}</text><text class="summary-copy">Allocation scheduled one minute after closing. A place is confirmed only after allocation completes.</text></view>
                 <view class="summary-card"><view class="summary-head"><text class="summary-title">Schedule</text><text class="edit-link" @click="step = 3">Edit</text></view><text class="summary-copy">{{ formatDate(registrationOpen) }}</text><text class="summary-copy">to {{ formatDate(registrationClose) }}</text></view>
                 </template>
