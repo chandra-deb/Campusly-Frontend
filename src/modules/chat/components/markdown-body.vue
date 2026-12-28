@@ -319,10 +319,12 @@ function openInternalLink(url: string | null): void {
 }
 
 .md-quoted {
-  padding-left: 10px;
-  border-left: 3px solid $chat-border;
+  padding: 8px 10px;
+  border-radius: $chat-radius-sm;
+  background: $chat-quote-bg;
+  border: 1px solid $chat-quote-border;
   color: inherit;
-  opacity: 0.92;
+  opacity: 0.96;
 }
 
 .md-link {

@@ -12,6 +12,8 @@ const props = withDefaults(
     highlight?: boolean;
     showSender?: boolean;
     senderRole?: 'leader' | 'member' | null;
+    /** Same-sender follow-up: no avatar or card header, timestamp bottom-right. */
+    continued?: boolean;
     /** Leaders only: this message is stored as an active knowledge item. */
     remembered?: boolean;
   }>(),
@@ -20,6 +22,7 @@ const props = withDefaults(
     highlight: false,
     showSender: true,
     senderRole: null,
+    continued: false,
     remembered: false,
   },
 );
@@ -45,30 +48,39 @@ function openScheduled() {
 </script>
 
 <template>
-  <view :class="['message-row', { 'message-row--mine': mine }]">
+  <view
+    :class="[
+      'message-row',
+      { 'message-row--mine': mine, 'message-row--continued': continued },
+    ]"
+  >
     <ChatAvatar
-      v-if="!mine"
+      v-if="!mine && !continued"
       :name="message.senderName"
       :seed="message.senderId"
       :size="30"
     />
-    <view class="message-main">
-      <view v-if="showSender && !mine" class="sender-row">
-        <text class="sender-name">{{ message.senderName }}</text>
-        <text v-if="senderRole === 'leader'" class="sender-tag">Leader</text>
-      </view>
+    <view :class="['message-main', { 'message-main--mine': mine }]">
       <view
         :class="[
-          'bubble',
-          mine ? 'bubble--mine' : 'bubble--other',
-          { 'bubble--highlight': highlight, 'bubble--recalled': message.recalled },
+          'message-card',
+          mine ? 'message-card--mine' : 'message-card--other',
+          {
+            'message-card--continued': continued,
+            'message-card--highlight': highlight,
+            'message-card--recalled': message.recalled,
+          },
         ]"
         @longpress.stop="onLongPress"
       >
-        <view v-if="message.recalled" class="bubble-text">
-          <text class="recalled-text">Message recalled</text>
+        <view v-if="!continued" class="card-head">
+          <view class="sender-wrap">
+            <text class="sender-name">{{ mine ? 'You' : message.senderName }}</text>
+            <text v-if="senderRole === 'leader'" class="micro-tag micro-tag--org">Organizer</text>
+          </view>
+          <text class="card-time">{{ formatTime(message.createdAt) }}</text>
         </view>
-        <template v-else>
+        <template v-if="!message.recalled">
           <view
             v-if="replyTo"
             class="quoted"
@@ -101,13 +113,18 @@ function openScheduled() {
               <text>View Scheduled</text>
             </view>
           </view>
-          <view class="bubble-text">
+        </template>
+        <view :class="['card-content', { 'card-content--continued': continued }]">
+          <view v-if="message.recalled" class="bubble-text">
+            <text class="recalled-text">Message recalled</text>
+          </view>
+          <view v-else class="bubble-text">
             <MarkdownBody :content="message.text" :mentions="message.mentions" />
           </view>
-        </template>
-      </view>
-      <view :class="['bubble-meta', { 'bubble-meta--mine': mine }]">
-        <text class="bubble-time">{{ formatTime(message.createdAt) }}</text>
+          <text v-if="continued" class="card-time card-time--bottom">
+            {{ formatTime(message.createdAt) }}
+          </text>
+        </view>
       </view>
       <view
         v-if="remembered && !message.recalled"
@@ -133,14 +150,18 @@ function openScheduled() {
 .message-row {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
   padding: 0 16px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   box-sizing: border-box;
 }
 
 .message-row--mine {
   justify-content: flex-end;
+}
+
+.message-row--continued:not(.message-row--mine) {
+  padding-left: 54px;
 }
 
 .message-main {
@@ -150,63 +171,111 @@ function openScheduled() {
   min-width: 0;
 }
 
-.sender-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 4px 4px;
+.message-main--mine {
+  align-items: flex-end;
+  max-width: 82%;
 }
 
-.sender-name {
-  font-size: $chat-text-label;
-  line-height: $chat-text-label-line;
-  font-weight: 600;
-  color: $chat-ink-secondary;
-}
-
-.sender-tag {
-  padding: 1px 6px;
-  border-radius: $chat-radius-sm;
-  background: $chat-warn-bg;
-  border: 1px solid $chat-warn-border;
-  color: $chat-warn-fg;
-  font-size: $chat-text-meta;
-  line-height: $chat-text-meta-line;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.bubble {
-  position: relative;
-  padding: 10px 14px;
-  border-radius: $chat-radius-lg;
+.message-card {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: $chat-radius-card;
   box-sizing: border-box;
   transition: box-shadow 0.2s ease;
+  @include chat-focus-ring;
 }
 
-.bubble--other {
+.message-card--other {
   background: $chat-surface;
-  border: 1px solid $chat-border;
-  border-bottom-left-radius: 4px;
-  box-shadow: $chat-elev-flat;
+  border: 1px solid $chat-card-border;
+  color: $chat-ink;
+  box-shadow: $chat-elev-card;
 }
 
-.bubble--mine {
-  background: $chat-blush;
-  border: 1px solid $chat-blush-border;
-  border-bottom-right-radius: 4px;
-  box-shadow: $chat-elev-flat;
+.message-card--mine {
+  background: $chat-peach-wash;
+  border: 1px solid $chat-peach-border;
+  color: $chat-ink;
+  box-shadow: $chat-elev-card;
 }
 
-.bubble--highlight {
+.message-card--highlight {
   animation: bubble-flash 2.8s ease;
 }
 
-.bubble--recalled,
-.bubble--mine.bubble--recalled {
+.message-card--recalled,
+.message-card--mine.message-card--recalled {
   background: $chat-soft;
   border: 1px solid $chat-border;
   box-shadow: none;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.sender-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.sender-name {
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  color: $chat-ink;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-time {
+  flex-shrink: 0;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
+  white-space: nowrap;
+}
+
+.micro-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: $chat-radius-sm;
+  border: 1px solid transparent;
+  background: $chat-neu-bg;
+  color: $chat-neu-fg;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.micro-tag--org {
+  background: $chat-org-tag-bg;
+  color: $chat-org-tag-fg;
+}
+
+.card-content--continued {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.card-content--continued .bubble-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.card-time--bottom {
+  margin-left: auto;
 }
 
 .bubble-text {
@@ -263,85 +332,86 @@ function openScheduled() {
   word-break: break-word;
 }
 
-.bubble--mine .notice-badge {
+.message-card--mine .notice-badge {
   background: rgba(255, 255, 255, 0.62);
-  border-color: $chat-blush-border;
+  border-color: $chat-peach-border;
 }
 
-.bubble--mine .notice-badge-text {
+.message-card--mine .notice-badge-text {
   color: $chat-ink-secondary;
 }
 
-.bubble--mine .notice-scheduled-link {
+.message-card--mine .notice-scheduled-link {
   background: $chat-surface;
-  border-color: $chat-blush-border;
+  border-color: $chat-peach-border;
   color: $chat-brand-ink;
 }
 
-.bubble--mine .bubble-text {
+.message-card--mine .bubble-text {
   --md-mention-color: #{$chat-brand-ink};
   --md-mention-agent-color: #{$chat-brand-ink};
   color: $chat-ink;
 }
 
-.bubble--mine .bubble-text :deep(.md-mention) {
+.message-card--mine .bubble-text :deep(.md-mention) {
   text-decoration: underline;
-  text-decoration-color: $chat-blush-border;
+  text-decoration-color: $chat-peach-border;
 }
 
-.bubble--mine .bubble-text :deep(.md-link) {
+.message-card--mine .bubble-text :deep(.md-link) {
   color: $chat-brand-ink;
 }
 
-.bubble--mine .bubble-text :deep(.md-link::before) {
+.message-card--mine .bubble-text :deep(.md-link::before) {
   background: $chat-surface;
-  border-color: $chat-blush-border;
+  border-color: $chat-peach-border;
 }
 
-.bubble--mine .bubble-text :deep(.md-code-inline) {
+.message-card--mine .bubble-text :deep(.md-code-inline) {
   background: rgba(255, 255, 255, 0.62);
   color: $chat-ink;
 }
 
-.bubble--mine .bubble-text :deep(.md-code-block) {
+.message-card--mine .bubble-text :deep(.md-code-block) {
   background: rgba(255, 255, 255, 0.62);
-  border-color: $chat-blush-border;
+  border-color: $chat-peach-border;
 }
 
-.bubble--mine .bubble-text :deep(.md-code-text) {
+.message-card--mine .bubble-text :deep(.md-code-text) {
   color: $chat-ink;
 }
 
-.bubble--mine .bubble-text :deep(.md-marker) {
+.message-card--mine .bubble-text :deep(.md-marker) {
   color: $chat-muted;
 }
 
-.bubble--mine .bubble-text :deep(.md-quoted) {
-  border-left-color: $chat-blush-border;
+.message-card--mine .bubble-text :deep(.md-quoted) {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: $chat-peach-border;
 }
 
-.bubble--mine .bubble-text :deep(.md-hr) {
-  background: $chat-blush-border;
+.message-card--mine .bubble-text :deep(.md-hr) {
+  background: $chat-peach-border;
 }
 
-.bubble--mine .bubble-text :deep(.md-table) {
-  border-color: $chat-blush-border;
+.message-card--mine .bubble-text :deep(.md-table) {
+  border-color: $chat-peach-border;
 }
 
-.bubble--mine .bubble-text :deep(.md-tr) {
-  border-bottom-color: $chat-blush-border;
+.message-card--mine .bubble-text :deep(.md-tr) {
+  border-bottom-color: $chat-peach-border;
 }
 
-.bubble--mine .bubble-text :deep(.md-td) {
-  border-right-color: $chat-blush-border;
+.message-card--mine .bubble-text :deep(.md-td) {
+  border-right-color: $chat-peach-border;
 }
 
-.bubble--mine .bubble-text :deep(.md-tr--head) {
+.message-card--mine .bubble-text :deep(.md-tr--head) {
   background: rgba(255, 255, 255, 0.5);
 }
 
-.bubble--recalled .bubble-text,
-.bubble--mine.bubble--recalled .bubble-text {
+.message-card--recalled .bubble-text,
+.message-card--mine.message-card--recalled .bubble-text {
   color: $chat-muted;
 }
 
@@ -358,27 +428,23 @@ function openScheduled() {
   gap: 2px;
   margin-bottom: 8px;
   padding: 8px 10px;
-  border-left: 3px solid $chat-brand-red;
-  border-radius: $chat-radius-sm;
-  background: $chat-soft;
+  border: 1px solid $chat-quote-border;
+  border-radius: $chat-radius-control;
+  background: $chat-quote-bg;
   box-sizing: border-box;
   @include chat-focus-ring;
 }
 
-.bubble--mine .quoted {
-  border-left-color: $chat-brand-red;
+.message-card--mine .quoted {
   background: rgba(255, 255, 255, 0.62);
+  border-color: $chat-peach-border;
 }
 
 .quoted-name {
   font-size: $chat-text-meta;
   line-height: $chat-text-meta-line;
-  font-weight: 600;
-  color: $chat-brand-ink;
-}
-
-.bubble--mine .quoted-name {
-  color: $chat-brand-ink;
+  font-weight: 700;
+  color: $chat-ink-secondary;
 }
 
 .quoted-text {
@@ -390,31 +456,6 @@ function openScheduled() {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-}
-
-.bubble--mine .quoted-text {
-  color: $chat-ink-secondary;
-}
-
-.bubble-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-  padding-left: 4px;
-}
-
-.bubble-meta--mine {
-  justify-content: flex-end;
-  padding-right: 4px;
-}
-
-.bubble-time {
-  font-size: $chat-text-meta;
-  line-height: $chat-text-meta-line;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  color: $chat-muted;
 }
 
 .remembered {
@@ -431,6 +472,7 @@ function openScheduled() {
   border-radius: $chat-radius-pill;
   box-sizing: border-box;
   isolation: isolate;
+  font-family: var(--chat-font);
   @include chat-focus-ring;
 
   &::before {
@@ -478,7 +520,7 @@ function openScheduled() {
 }
 
 @keyframes bubble-flash {
-  0%, 100% { box-shadow: none; }
+  0%, 100% { box-shadow: $chat-elev-card; }
   12% { box-shadow: 0 0 0 3px rgba(230, 57, 70, 0.22); }
   50% { box-shadow: 0 0 0 2px rgba(230, 57, 70, 0.12); }
 }
