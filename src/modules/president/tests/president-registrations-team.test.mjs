@@ -96,6 +96,22 @@ const TeamManagerStub = {
   }, 'Team Registration Manager'),
 };
 
+const IndividualManagerStub = {
+  props: ['activityId', 'summary', 'canReview', 'presidentContext', 'showExport', 'organizationId', 'activityStatus', 'requiresApproval'],
+  setup: (props) => () => h('div', {
+    class: 'individual-manager-stub',
+    'data-activity-id': props.activityId,
+    'data-title': props.summary?.activity_title,
+    'data-reg-mode': props.summary?.registration_mode,
+    'data-can-review': String(Boolean(props.canReview)),
+    'data-president-context': String(Boolean(props.presidentContext)),
+    'data-show-export': String(Boolean(props.showExport)),
+    'data-org-id': props.organizationId ?? '',
+    'data-status': props.activityStatus ?? '',
+    'data-requires-approval': String(props.requiresApproval ?? ''),
+  }, 'Individual Registration Manager'),
+};
+
 function makeHarness({ role = presidentRole, registrations = teamSummaryResponse, detail = teamDetailResponse, page = 'president-registrations' } = {}) {
   const requests = [];
   const httpClient = {
@@ -126,8 +142,10 @@ function makeHarness({ role = presidentRole, registrations = teamSummaryResponse
   };
   if (page === 'president-registrations') {
     overrides['../components/team-registration-manager.vue'] = { default: TeamManagerStub };
+    overrides['../components/individual-registration-manager.vue'] = { default: IndividualManagerStub };
   } else {
     overrides['@/modules/president/components/team-registration-manager.vue'] = { default: TeamManagerStub };
+    overrides['@/modules/president/components/individual-registration-manager.vue'] = { default: IndividualManagerStub };
   }
   const path = page === 'president-registrations'
     ? 'src/modules/president/pages/president-registrations.vue'
@@ -139,6 +157,7 @@ function makeHarness({ role = presidentRole, registrations = teamSummaryResponse
 async function render(hh) {
   return hh.html({
     TeamRegistrationManager: TeamManagerStub,
+    IndividualRegistrationManager: IndividualManagerStub,
     'up-loading-page': { setup: () => () => null },
     'up-empty': { setup: () => () => null },
     'up-button': { setup: (_, { slots }) => () => h('button', slots.default?.()) },
@@ -196,8 +215,40 @@ test('president registrations keeps the individual roster view for INDIVIDUAL ac
   await flush();
   const html = await render(hh);
   assert.doesNotMatch(html, /team-manager-stub/);
-  assert.match(html, /Aisha/);
-  assert.match(html, /Registered/);
+  assert.match(html, /Individual Registration Manager/);
+  assert.match(html, /data-activity-id="101"/);
+  assert.match(html, /data-reg-mode="INDIVIDUAL"/);
+  assert.match(html, /data-can-review="true"/);
+  assert.match(html, /data-president-context="true"/);
+  assert.match(html, /data-show-export="true"/);
+  assert.match(html, /data-org-id="12"/);
+  assert.match(html, /data-status="PUBLISHED"/);
+  assert.match(html, /data-requires-approval="false"/);
+});
+
+test('shared activity registrations renders the shared individual roster for INDIVIDUAL activities', async () => {
+  const individual = {
+    ...teamSummaryResponse,
+    registration_mode: 'INDIVIDUAL',
+    max_participants: 20,
+    registrations: [{
+      id: 1, student_id: 7, student_name: 'Aisha', student_university_id: '2023001', student_department: 'CST',
+      status: 'REGISTERED', registered_at: '2099-12-01T00:00:00Z', used_member_invite: false,
+    }],
+    registered_count: 1,
+  };
+  const { h: hh } = makeHarness({ page: 'shared', role: memberRole, registrations: individual });
+  await hh.fire('onLoad', { activityId: '101' });
+  await flush();
+  const html = await render(hh);
+  assert.doesNotMatch(html, /team-manager-stub/);
+  assert.match(html, /Individual Registration Manager/);
+  assert.match(html, /data-activity-id="101"/);
+  assert.match(html, /data-reg-mode="INDIVIDUAL"/);
+  assert.match(html, /data-can-review="true"/);
+  assert.match(html, /data-president-context="false"/);
+  assert.match(html, /data-show-export="false"/);
+  assert.match(html, /data-org-id/);
 });
 
 test('shared activity registrations swaps to team management for TEAM activities when context president', async () => {
