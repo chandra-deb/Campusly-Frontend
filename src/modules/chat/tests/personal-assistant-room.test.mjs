@@ -1063,6 +1063,50 @@ test('decision 403 followed by a 403 proposal refresh sets sticky forbidden and 
     }
 });
 
+test('decision plumbing forwards narrowing overrides on approve only', async () => {
+    const proposal = makeProposal();
+    const overrides = {
+        send_notice: true,
+        selected_notice_conversation_ids: ['g-cess', 'g-code-sprint'],
+        save_as_knowledge: false,
+        create_group: false,
+        publish_children: false,
+    };
+    const { repo, state } = createFakeRepo({
+        messages: [makeProposalMessage(1)],
+        proposals: { 'prop-1': proposal },
+    });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h);
+        await s.onProposalDecision(s.messages.value[0], {
+            decision: 'approve',
+            variant: 'publish',
+            overrides,
+        });
+        assert.deepEqual(state.decideCalls.at(-1), {
+            proposalId: 'prop-1',
+            input: {
+                revision: 1,
+                decision: 'approve',
+                variant: 'publish',
+                overrides,
+            },
+        });
+        await s.onProposalDecision(s.messages.value[0], {
+            decision: 'cancel',
+            overrides,
+        });
+        assert.deepEqual(state.decideCalls.at(-1), {
+            proposalId: 'prop-1',
+            input: { revision: 1, decision: 'cancel' },
+        });
+        assert.equal('overrides' in state.decideCalls.at(-1).input, false);
+    } finally {
+        scope.stop();
+    }
+});
+
 test('initial proposal GET 403 sets forbidden and refreshes personal DM eligibility', async () => {
     const { repo } = createFakeRepo({ messages: [makeProposalMessage(1)] });
     repo.getProposal = async () => {

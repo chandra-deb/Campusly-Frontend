@@ -511,6 +511,30 @@ export function decideProposal(
     if (input.decision === 'approve' && input.variant !== undefined && input.variant !== null) {
         payload.variant = input.variant;
     }
+    if (input.decision === 'approve' && input.overrides && typeof input.overrides === 'object') {
+        const overrides: NonNullable<ProposalDecisionRequest['overrides']> = {};
+        if (typeof input.overrides.send_notice === 'boolean') {
+            overrides.send_notice = input.overrides.send_notice;
+        }
+        if (Array.isArray(input.overrides.selected_notice_conversation_ids)) {
+            overrides.selected_notice_conversation_ids =
+                input.overrides.selected_notice_conversation_ids.filter(
+                    (item): item is string => typeof item === 'string' && item.trim().length > 0,
+                );
+        }
+        if (typeof input.overrides.save_as_knowledge === 'boolean') {
+            overrides.save_as_knowledge = input.overrides.save_as_knowledge;
+        }
+        if (typeof input.overrides.create_group === 'boolean') {
+            overrides.create_group = input.overrides.create_group;
+        }
+        if (typeof input.overrides.publish_children === 'boolean') {
+            overrides.publish_children = input.overrides.publish_children;
+        }
+        if (Object.keys(overrides).length > 0) {
+            payload.overrides = overrides;
+        }
+    }
     return request<ProposalDetailResponse>({
         url: MESSAGING_ENDPOINTS.PROPOSAL_DECISIONS(proposalId),
         method: 'POST',

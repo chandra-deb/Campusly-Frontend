@@ -3,6 +3,7 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import type {
+    ProposalDecisionOverrides,
     ProposalDetailResponse,
     ProposalStatus,
     ProposalVariant,
@@ -1453,7 +1454,11 @@ function isProposalDetail(value: unknown): value is ProposalDetailResponse {
 
 async function onProposalDecision(
   message: ChatMessage,
-  input: { decision: 'approve' | 'cancel'; variant?: ProposalVariant },
+  input: {
+    decision: 'approve' | 'cancel';
+    variant?: ProposalVariant;
+    overrides?: ProposalDecisionOverrides | null;
+  },
 ): Promise<void> {
   const pointer = message.personalAssistant;
   if (!pointer || pointer.kind !== 'proposal') return;
@@ -1469,12 +1474,41 @@ async function onProposalDecision(
     revision: number;
     decision: 'approve' | 'cancel';
     variant?: ProposalVariant;
+    overrides?: ProposalDecisionOverrides;
   } = {
     revision: pointer.revision,
     decision: input.decision,
   };
   if (input.decision === 'approve' && input.variant !== undefined) {
     payload.variant = input.variant;
+  }
+  if (
+    input.decision === 'approve' &&
+    input.overrides &&
+    typeof input.overrides === 'object'
+  ) {
+    const overrides: ProposalDecisionOverrides = {};
+    if (typeof input.overrides.send_notice === 'boolean') {
+      overrides.send_notice = input.overrides.send_notice;
+    }
+    if (Array.isArray(input.overrides.selected_notice_conversation_ids)) {
+      overrides.selected_notice_conversation_ids =
+        input.overrides.selected_notice_conversation_ids.filter(
+          (item): item is string => typeof item === 'string' && item.trim().length > 0,
+        );
+    }
+    if (typeof input.overrides.save_as_knowledge === 'boolean') {
+      overrides.save_as_knowledge = input.overrides.save_as_knowledge;
+    }
+    if (typeof input.overrides.create_group === 'boolean') {
+      overrides.create_group = input.overrides.create_group;
+    }
+    if (typeof input.overrides.publish_children === 'boolean') {
+      overrides.publish_children = input.overrides.publish_children;
+    }
+    if (Object.keys(overrides).length > 0) {
+      payload.overrides = overrides;
+    }
   }
   try {
     const updated = await repo.decideProposal(pointer.proposalId, payload);
