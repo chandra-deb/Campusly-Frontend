@@ -1,7 +1,9 @@
 import type {
     PatchScheduledActionRequest,
+    ProposalDecisionOverrides,
     ProposalDecisionRequest,
     ProposalDetailResponse,
+    ProposalExecutionResultResponse,
     ProposalVariant,
     ResumeScheduledActionRequest,
     ScheduleTriggerWire,
@@ -65,6 +67,7 @@ import {
     CORE_FACT_TOPICS,
     buildPersonalAttendanceReport,
     buildPersonalCloneProposal,
+    buildPersonalDebateBrainstormReply,
     buildPersonalKrishnaDisambiguation,
     buildPersonalVolunteerBundleProposal,
     buildPersonalWorkshopProposal,
@@ -76,6 +79,13 @@ import {
     isPersonalAssistantAttendanceReportPrompt,
     isPersonalAssistantClonePrompt,
     isPersonalAssistantCreatePrompt,
+    isPersonalAssistantDebateBrainstormPrompt,
+    isPersonalAssistantDebateLaunchPrompt,
+    isPersonalAssistantDebateLaunchTweakPrompt,
+    isPersonalAssistantDebatePartialPrompt,
+    isPersonalAssistantDebateReminderChipPrompt,
+    isPersonalAssistantDebateRetryPrompt,
+    isPersonalAssistantDebateSchedulePrompt,
     isPersonalAssistantSideQuestion,
     isPersonalAssistantTweakPrompt,
     isPersonalAssistantVolunteerPrompt,
@@ -88,9 +98,20 @@ import {
     type AssistantDecision,
     type LeaderStatementEffect,
 } from './assistant-engine';
+import {
+    buildDebateLaunchRevision,
+    buildDebateLaunchScheduleProposal,
+    buildDebateLaunchProposal,
+    buildDebatePartialLaunchProposal,
+    buildInboundDebateLaunchRequestProposal,
+    debateLaunchFollowUpSuggestions,
+    emptyLaunchExecutionResult,
+    V3_LAUNCH_ELIGIBLE_GROUPS,
+    V3_LAUNCH_PA_CONVERSATION_ID,
+} from './v3-launch-fixtures';
 import { formatShortDate } from '../../utils/chat-time';
 import { extractMentions } from '../../utils/chat-text';
-import { missingPowerLabel } from '../../utils/personal-proposal-preview';
+import { missingPowerLabel, parseHydratedGroups } from '../../utils/personal-proposal-preview';
 import {
     buildGroupNoticePartialPendingProposal,
     buildGroupNoticeProposal,
@@ -202,14 +223,270 @@ function personalAssistantError(
     return error;
 }
 
+function recordOf(value: unknown): Record<string, unknown> | null {
+    return value && typeof value === 'object' && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : null;
+}
+
+function stringListOf(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    const out: string[] = [];
+    for (const item of value) {
+        if (typeof item !== 'string') continue;
+        const trimmed = item.trim();
+        if (trimmed && !out.includes(trimmed)) out.push(trimmed);
+    }
+    return out;
+}
+
+function sanitizeDecisionOverrides(
+    raw: ProposalDecisionOverrides | null | undefined,
+): ProposalDecisionOverrides | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const out: ProposalDecisionOverrides = {};
+    if (typeof raw.send_notice === 'boolean') out.send_notice = raw.send_notice;
+    if (Array.isArray(raw.selected_notice_conversation_ids)) {
+        out.selected_notice_conversation_ids = stringListOf(
+            raw.selected_notice_conversation_ids,
+        );
+    }
+    if (typeof raw.save_as_knowledge === 'boolean') {
+        out.save_as_knowledge = raw.save_as_knowledge;
+    }
+    if (typeof raw.create_group === 'boolean') out.create_group = raw.create_group;
+    if (typeof raw.publish_children === 'boolean') {
+        out.publish_children = raw.publish_children;
+    }
+    return Object.keys(out).length > 0 ? out : null;
+}
+
+function isLaunchBundleAction(action: Record<string, unknown>): boolean {
+    if (action.type !== 'create_activity_bundle') return false;
+    const related = Array.isArray(action.related_roles) ? action.related_roles : [];
+    if (related.length > 0) return true;
+    if (recordOf(action.post_publish_notice)) return true;
+    return typeof action.registration_mode === 'string' &&
+        action.registration_mode.toUpperCase() === 'TEAM';
+}
+
+function buildLaunchExecutionResult(
+    proposal: ProposalDetailResponse,
+    variant: ProposalVariant,
+    overrides: ProposalDecisionOverrides | null,
+): ProposalExecutionResultResponse | null {
+    const firstAction = recordOf(proposal.actions[0]);
+    if (!firstAction) return null;
+    const isCreate = firstAction.type === 'create_activity_bundle';
+    if (!isCreate && firstAction.type !== 'publish_activity') return null;
+    const notice = recordOf(firstAction.post_publish_notice);
+    if (!isCreate && !notice) return null;
+    if (isCreate && !isLaunchBundleAction(firstAction)) return null;
+
+    const title =
+        typeof firstAction.title === 'string' && firstAction.title.trim()
+            ? firstAction.title.trim()
+            : proposal.title.replace(/^(?:Create|Launch|Publish)\s+/i, '').trim() ||
+              'activity';
+    const sessions = Array.isArray(firstAction.sessions) ? firstAction.sessions : [];
+    const relatedRoles = Array.isArray(firstAction.related_roles)
+        ? firstAction.related_roles
+              .map((item) => recordOf(item))
+              .filter((item): item is Record<string, unknown> => item !== null)
+        : [];
+    const hostActivityId =
+        typeof firstAction.activity_id === 'number' && firstAction.activity_id > 0
+            ? firstAction.activity_id
+            : 106;
+    const hostRoleLabel =
+        typeof firstAction.role_label === 'string' && firstAction.role_label.trim()
+            ? firstAction.role_label.trim()
+            : 'Participants';
+    const createGroup =
+        overrides?.create_group !== undefined
+            ? overrides.create_group === true
+            : firstAction.create_group !== false;
+    const publishChildren =
+        overrides?.publish_children !== undefined
+            ? overrides.publish_children === true
+            : firstAction.publish_children !== false;
+
+    const createdRoleActivityIds: NonNullable<
+        ProposalExecutionResultResponse['created_role_activity_ids']
+    > = [];
+    if (isCreate) {
+        const hostStatus = variant === 'draft' ? 'DRAFT' : 'PUBLISHED';
+        createdRoleActivityIds.push({
+            activity_id: hostActivityId,
+            role_label: hostRoleLabel,
+            status: hostStatus,
+        });
+        relatedRoles.forEach((role, index) => {
+            const label =
+                typeof role.role_label === 'string' && role.role_label.trim()
+                    ? role.role_label.trim()
+                    : `Role ${index + 2}`;
+            createdRoleActivityIds.push({
+                activity_id: hostActivityId + index + 1,
+                role_label: label,
+                status:
+                    variant === 'draft'
+                        ? 'DRAFT'
+                        : publishChildren
+                          ? 'PUBLISHED'
+                          : 'DRAFT',
+            });
+        });
+    }
+
+    const baseResult = emptyLaunchExecutionResult('', {
+        activity_id: hostActivityId,
+        activity_status: variant === 'draft' ? 'DRAFT' : 'PUBLISHED',
+        created_session_ids:
+            variant === 'draft'
+                ? sessions.length > 0
+                    ? [601]
+                    : []
+                : sessions.length > 0
+                  ? sessions.map((_, index) => 601 + index)
+                  : [],
+        created_role_activity_ids: createdRoleActivityIds,
+        applied_overrides: overrides ?? null,
+    });
+
+    if (variant === 'draft') {
+        return {
+            ...baseResult,
+            summary: `Saved ${title} as a draft.`,
+            group_conversation_id: null,
+        };
+    }
+
+    const groupCreated = isCreate && createGroup;
+    const groupConversationId = groupCreated
+        ? `550e8400-e29b-41d4-a716-446655440${String(hostActivityId).padStart(3, '0')}`
+        : null;
+    baseResult.group_conversation_id = groupConversationId;
+
+    const hydratedGroups = parseHydratedGroups(proposal.hydrated_entities?.groups);
+    const groupFor = (conversationId: string) =>
+        hydratedGroups.find(
+            (group) =>
+                group.conversation_id === conversationId || group.group_id === conversationId,
+        ) ?? null;
+
+    const delivered: NonNullable<
+        ProposalExecutionResultResponse['delivered_groups']
+    > = [];
+    const failed: NonNullable<
+        ProposalExecutionResultResponse['failed_groups']
+    > = [];
+    const knowledgeItemIds: number[] = [];
+    let noticeTargetCount = 0;
+    let noticeSentCount = 0;
+    const effectiveSendNotice = Boolean(notice) && overrides?.send_notice !== false;
+    if (notice && effectiveSendNotice) {
+        const baseIds = stringListOf(notice.conversation_ids);
+        const selectedOverride = Array.isArray(overrides?.selected_notice_conversation_ids)
+            ? new Set(overrides!.selected_notice_conversation_ids)
+            : null;
+        const targetIds = selectedOverride
+            ? baseIds.filter((id) => selectedOverride.has(id))
+            : baseIds;
+        noticeTargetCount = targetIds.length;
+        const saveKnowledge =
+            overrides?.save_as_knowledge !== undefined
+                ? overrides.save_as_knowledge === true
+                : notice.save_as_knowledge === true;
+        const partial = proposal.proposal_id.includes('partial');
+        const failIndex = partial && targetIds.length > 0 ? targetIds.length - 1 : -1;
+        for (let index = 0; index < targetIds.length; index += 1) {
+            const conversationId = targetIds[index]!;
+            const group = groupFor(conversationId);
+            const name = group?.name ?? 'Group';
+            if (index === failIndex) {
+                failed.push({
+                    group_id: group?.group_id ?? conversationId,
+                    conversation_id: conversationId,
+                    name,
+                    error_code: 'messaging_unavailable',
+                    error: 'Group unavailable — could not deliver notice',
+                });
+                continue;
+            }
+            const knowledgeSaved = saveKnowledge && group?.assistant_enabled !== false;
+            const itemId = knowledgeSaved ? 900 + index : null;
+            if (itemId !== null) knowledgeItemIds.push(itemId);
+            delivered.push({
+                group_id: group?.group_id ?? conversationId,
+                conversation_id: conversationId,
+                name,
+                message_id: `mock-launch-notice-${proposal.proposal_id}-${index + 1}`,
+                seq: 301 + index,
+                knowledge_saved: saveKnowledge ? knowledgeSaved : null,
+                knowledge_item_id: itemId,
+                knowledge_error: null,
+            });
+            noticeSentCount += 1;
+        }
+    }
+
+    const followUps: string[] = [];
+    if (failed.length > 0) followUps.push('🔁 Retry failed notice delivery');
+    if (isCreate || notice) {
+        for (const suggestion of debateLaunchFollowUpSuggestions()) {
+            if (!followUps.includes(suggestion)) followUps.push(suggestion);
+        }
+    }
+
+    const summaryParts: string[] = [];
+    if (isCreate) {
+        const rolesCount = createdRoleActivityIds.length;
+        summaryParts.push(
+            rolesCount > 1
+                ? `Created and published ${title} with ${rolesCount} roles`
+                : `Created and published ${title}`,
+        );
+        if (groupCreated) summaryParts.push('activity group created');
+        else summaryParts.push('no activity group');
+        if (relatedRoles.length > 0 && !publishChildren) {
+            summaryParts.push('child roles saved as drafts');
+        }
+    } else {
+        summaryParts.push(`Published ${title}`);
+    }
+    if (notice) {
+        if (!effectiveSendNotice) {
+            summaryParts.push('announcement skipped');
+        } else if (noticeTargetCount > 0) {
+            summaryParts.push(
+                failed.length > 0
+                    ? `Delivered to ${noticeSentCount}/${noticeTargetCount} groups · ${failed.length} failed`
+                    : `Delivered to ${noticeSentCount}/${noticeTargetCount} groups`,
+            );
+        }
+    }
+    return {
+        ...baseResult,
+        summary: `${summaryParts.join(' · ')}.`,
+        delivered_groups: delivered,
+        failed_groups: failed,
+        knowledge_item_ids: knowledgeItemIds,
+        follow_up_suggestions: followUps,
+    };
+}
+
 function buildPersonalExecutionResult(
     proposal: ProposalDetailResponse,
     variant: ProposalVariant,
+    overrides: ProposalDecisionOverrides | null = null,
 ) {
     const firstAction = (proposal.actions[0] ?? {}) as Record<string, unknown>;
     const actionType = typeof firstAction.type === 'string' ? firstAction.type : '';
     const v3Result = buildV3M2ExecutionResult(proposal, variant);
     if (v3Result) return v3Result;
+    const launchResult = buildLaunchExecutionResult(proposal, variant, overrides);
+    if (launchResult) return launchResult;
     if (actionType === 'schedule_action') {
         const count = proposal.actions.filter(
             (action) => action && action.type === 'schedule_action',
@@ -2726,19 +3003,73 @@ export class MockChatRepository implements ChatRepository {
                 { current_proposal: clone(proposal) },
             );
         }
+        const firstApprovedAction = (proposal.actions[0] ?? {}) as Record<string, unknown>;
+        const noticeAction = recordOf(firstApprovedAction.post_publish_notice);
+        const overrides = sanitizeDecisionOverrides(input.overrides);
+        if (overrides && noticeAction) {
+            const allowedTargets = new Set(stringListOf(noticeAction.conversation_ids));
+            if (Array.isArray(overrides.selected_notice_conversation_ids)) {
+                const invalid = overrides.selected_notice_conversation_ids.some(
+                    (id) => !allowedTargets.has(id),
+                );
+                if (invalid) {
+                    throw personalAssistantError(
+                        422,
+                        'validation_failed',
+                        'Selected notice groups must be a subset of the proposed targets.',
+                    );
+                }
+            }
+        }
+        const isLaunchHandoff =
+            variant === 'execute' &&
+            proposal.kind === 'create_activity_bundle' &&
+            Boolean(noticeAction) &&
+            !proposal.allowed_variants.includes('publish');
+        if (isLaunchHandoff) {
+            const title =
+                typeof firstApprovedAction.title === 'string' && firstApprovedAction.title.trim()
+                    ? firstApprovedAction.title.trim()
+                    : proposal.title.replace(/^Create\s+/i, '').trim() || 'activity';
+            const handedOffId = `mock-prop-member-req-from-${proposal.proposal_id}`;
+            proposal.status = 'executed';
+            proposal.decision = {
+                decision: 'approve',
+                variant,
+                decided_at: nowIso,
+            };
+            proposal.execution_result = emptyLaunchExecutionResult(
+                `Sent request to Organization President to publish & announce ${title}.`,
+                { handed_off_proposal_id: handedOffId },
+            );
+            proposal.updated_at = nowIso;
+            if (this.state.personalAssistant.activeProposalId === proposal.proposal_id) {
+                this.state.personalAssistant.activeProposalId = null;
+            }
+            this.createInboundLaunchRequest(proposal, handedOffId);
+            const handoffPayload = personalAssistantProposalReply(proposal, variant);
+            const handoffMessage = this.pushPersonalAgentMessage(handoffPayload);
+            this.save();
+            this.emitPersonalMessage(handoffMessage);
+            return normalizeProposalDetail(clone(proposal));
+        }
         proposal.status = 'executed';
         proposal.decision = {
             decision: 'approve',
             variant,
             decided_at: nowIso,
+            ...(overrides ? { overrides } : {}),
         };
-        proposal.execution_result = buildPersonalExecutionResult(proposal, variant);
+        proposal.execution_result = buildPersonalExecutionResult(
+            proposal,
+            variant,
+            overrides,
+        );
         proposal.updated_at = nowIso;
         this.applyScheduledProposalEffects(proposal);
         if (this.state.personalAssistant.activeProposalId === proposal.proposal_id) {
             this.state.personalAssistant.activeProposalId = null;
         }
-        const firstApprovedAction = (proposal.actions[0] ?? {}) as Record<string, unknown>;
         if (firstApprovedAction.type === 'submit_president_request') {
             this.createInboundMemberRequest(proposal);
         }
@@ -2864,6 +3195,28 @@ export class MockChatRepository implements ChatRepository {
     private proposalPointerSuggestions(
         proposal: ProposalDetailResponse,
     ): Array<{ label: string; message: string }> {
+        if (
+            proposal.kind === 'create_activity_bundle' &&
+            proposal.status === 'pending_approval' &&
+            (proposal.proposal_id.includes('debate-launch') ||
+                Boolean(
+                    recordOf(
+                        ((proposal.actions[0] ?? {}) as Record<string, unknown>)
+                            .post_publish_notice,
+                    ),
+                ))
+        ) {
+            return [
+                {
+                    label: 'Change audience to 80 seats',
+                    message: 'change audience to 80 seats',
+                },
+                {
+                    label: 'Remove Tech Team from notice',
+                    message: 'remove Tech Team from notice',
+                },
+            ];
+        }
         if (
             proposal.kind === 'create_activity_bundle' &&
             proposal.status === 'pending_approval' &&
@@ -3148,6 +3501,24 @@ export class MockChatRepository implements ChatRepository {
         );
     }
 
+    private createInboundLaunchRequest(
+        source: ProposalDetailResponse,
+        handedOffId: string,
+    ): void {
+        if (this.state.proposals[handedOffId]) return;
+        const p2 = buildInboundDebateLaunchRequestProposal(this.now(), handedOffId);
+        p2.request_reason =
+            source.request_reason ||
+            'Please publish Debate Competition and announce it to the 5 eligible groups.';
+        this.state.proposals[p2.proposal_id] = p2;
+        this.pushProposalToConversation(
+            PERSONAL_ASSISTANT_CONVERSATION_ID,
+            'u-lin',
+            p2,
+            'Request from Krishna Roy — review and approve or decline.',
+        );
+    }
+
     private maybePersonalAssistantReply(message: ChatMessage): void {
         const text = message.text;
         if (!text.trim()) return;
@@ -3161,9 +3532,14 @@ export class MockChatRepository implements ChatRepository {
     private applyPersonalPowerScope(proposal: ProposalDetailResponse): ProposalDetailResponse {
         const powers = this.currentOperationalPowers();
         if (proposal.kind === 'create_activity_bundle' && !powers.has('activity.publish')) {
+            const firstAction = (proposal.actions[0] ?? {}) as Record<string, unknown>;
+            const hasLaunchNotice = Boolean(recordOf(firstAction.post_publish_notice));
             proposal.allowed_variants = (proposal.allowed_variants ?? []).filter(
                 (variant) => variant !== 'publish',
             );
+            if (hasLaunchNotice && !proposal.allowed_variants.includes('execute')) {
+                proposal.allowed_variants = [...proposal.allowed_variants, 'execute'];
+            }
             if (proposal.allowed_variants.length === 0) {
                 proposal.allowed_variants = ['draft'];
             }
@@ -3174,7 +3550,19 @@ export class MockChatRepository implements ChatRepository {
             if (!blockers.includes('Missing activity.publish permission.')) {
                 blockers.unshift('Missing activity.publish permission.');
             }
+            if (
+                hasLaunchNotice &&
+                !powers.has('group_notice.send') &&
+                !blockers.includes('Missing group_notice.send permission.')
+            ) {
+                blockers.push('Missing group_notice.send permission.');
+            }
             proposal.publish_blockers = blockers;
+        } else if (
+            proposal.kind === 'publish_activity' &&
+            !powers.has('activity.publish')
+        ) {
+            // Keep existing behavior for publish_activity requests.
         }
         return proposal;
     }
@@ -3191,6 +3579,110 @@ export class MockChatRepository implements ChatRepository {
     private handlePersonalAssistantPrompt(text: string): void {
         const lower = text.toLowerCase();
         const powers = this.currentOperationalPowers();
+
+        if (isPersonalAssistantDebateBrainstormPrompt(text)) {
+            this.replyPersonal(buildPersonalDebateBrainstormReply());
+            return;
+        }
+        if (isPersonalAssistantDebatePartialPrompt(text)) {
+            if (!powers.has('group_notice.send') || !powers.has('activity.publish')) {
+                this.replyPersonalPermissionNeeded(
+                    'Permission needed',
+                    'You need activity.publish and group_notice.send in this organization to publish and announce an activity.',
+                    'Show our upcoming activities',
+                    'Show our upcoming activities',
+                );
+                return;
+            }
+            const proposal = this.applyPersonalPowerScope(
+                buildDebatePartialLaunchProposal(this.now()),
+            );
+            this.publishPersonalProposal(
+                proposal,
+                'Partial-delivery scenario: approving this launch publishes both roles and delivers 4 of 5 notices — one group will fail.',
+                this.proposalPointerSuggestions(proposal),
+            );
+            return;
+        }
+        if (isPersonalAssistantDebateSchedulePrompt(text)) {
+            if (!powers.has('group_notice.send') || !powers.has('activity.publish')) {
+                this.replyPersonalPermissionNeeded(
+                    'Permission needed',
+                    'You need activity.publish and group_notice.send in this organization to schedule a launch and reminders together.',
+                    'Show our upcoming activities',
+                    'Show our upcoming activities',
+                );
+                return;
+            }
+            const proposal = this.applyPersonalPowerScope(
+                buildDebateLaunchScheduleProposal(this.now()),
+            );
+            this.publishPersonalProposal(
+                proposal,
+                '4-step launch: publish Debate Competition, announce it, remind groups 24h before close, and open check-in 15m before start.',
+            );
+            return;
+        }
+        if (isPersonalAssistantDebateLaunchPrompt(text)) {
+            if (!powers.has('activity.create')) {
+                this.replyPersonalPermissionNeeded(
+                    'Permission needed',
+                    'You do not have activity.create in this organization, so I can’t draft the Debate Competition launch card.',
+                    'Show our upcoming activities',
+                    'Show our upcoming activities',
+                );
+                return;
+            }
+            const canPublishDirectly = powers.has('activity.publish');
+            const proposal = this.applyPersonalPowerScope(
+                buildDebateLaunchProposal(this.now(), {
+                    conversationId: this.personalConversationId(),
+                    ...(canPublishDirectly
+                        ? {}
+                        : { proposalId: 'mock-prop-drafter-debate-launch-1' }),
+                }),
+            );
+            const body = proposal.allowed_variants.includes('publish')
+                ? 'Interactive launch card ready: 2 roles (Debaters 8×4 teams + Audience 60 with 20 waitlist) and 5 eligible notice groups. Review, tweak any section, then publish and notify.'
+                : 'Draft launch card ready. Direct publish and announcement need President approval — request it in one tap or save as a draft.';
+            this.publishPersonalProposal(
+                proposal,
+                body,
+                this.proposalPointerSuggestions(proposal),
+            );
+            return;
+        }
+        if (isPersonalAssistantDebateReminderChipPrompt(text)) {
+            const isCheckin = /check-?in/i.test(text);
+            this.replyPersonal({
+                kind: 'reply',
+                headline: isCheckin ? 'Check-in window ready to schedule' : 'Close reminder ready to schedule',
+                body: isCheckin
+                    ? 'I can open a STATIC_QR check-in window 15 minutes before Debate Competition Session 1 starts. Schedule a launch chain to review every step before approving.'
+                    : 'I can remind the groups 24 hours before Debate Competition registration closes. Schedule a launch chain to review every step before approving.',
+                suggestions: [
+                    {
+                        label: 'Open 4-step scheduler card',
+                        message: 'schedule debate launch and reminders',
+                    },
+                ],
+            });
+            return;
+        }
+        if (isPersonalAssistantDebateRetryPrompt(text)) {
+            this.replyPersonal({
+                kind: 'reply',
+                headline: 'Retry queued',
+                body: 'I queued a retry for the failed notice group. The other groups already received the announcement.',
+                suggestions: [
+                    {
+                        label: 'Back to launch card',
+                        message: 'Make Debate Competition: 8 teams of 4, 60 audience with 20 waitlist, publish and notify all org groups',
+                    },
+                ],
+            });
+            return;
+        }
 
         if (
             /\b(schedule (?:a |the )?group notice|schedule (?:a |the )?(?:python workshop |workshop )?launch|chained launch|schedule.*publish.*notice)\b/i.test(
@@ -3407,6 +3899,50 @@ export class MockChatRepository implements ChatRepository {
         }
 
         const active = this.activePersonalProposal();
+        const activeFirstAction = active
+            ? ((active.actions[0] ?? {}) as Record<string, unknown>)
+            : null;
+        const activeIsDebateLaunch = Boolean(
+            active &&
+                active.kind === 'create_activity_bundle' &&
+                active.status === 'pending_approval' &&
+                activeFirstAction &&
+                (recordOf(activeFirstAction.post_publish_notice) ||
+                    (Array.isArray(activeFirstAction.related_roles) &&
+                        activeFirstAction.related_roles.length > 0)),
+        );
+        if (active && activeIsDebateLaunch) {
+            if (
+                isPersonalAssistantDebateLaunchTweakPrompt(text) ||
+                isPersonalAssistantTweakPrompt(text)
+            ) {
+                const next = this.applyPersonalPowerScope(
+                    buildDebateLaunchRevision(this.now(), active, text),
+                );
+                active.status = 'superseded';
+                active.updated_at = this.now().toISOString();
+                this.state.proposals[next.proposal_id] = next;
+                this.state.personalAssistant.activeProposalId = next.proposal_id;
+                const message = this.pushPersonalProposalMessage(next, next.revision, {
+                    body: `Updated ${next.title} (revision ${next.revision}) — review the highlighted role or notice changes.`,
+                    suggestions: this.proposalPointerSuggestions(next),
+                });
+                this.save();
+                this.emitPersonalMessage(message);
+                return;
+            }
+            if (isPersonalAssistantApproveText(text)) {
+                this.replyPersonal({
+                    kind: 'reply',
+                    headline: 'Use the card button',
+                    body: active.allowed_variants.includes('publish')
+                        ? 'Tap Publish & Notify or Save as Draft on the card above to confirm.'
+                        : 'Tap Request President to Publish & Announce or Save as Draft on the card above.',
+                    suggestions: [],
+                });
+                return;
+            }
+        }
         if (
             active &&
             active.kind === 'create_activity_bundle' &&

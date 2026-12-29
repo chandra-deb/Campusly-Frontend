@@ -551,10 +551,76 @@ export interface ScheduledActionEditRevRequest {
     expected_edit_rev: number;
 }
 
+export type ActivityRegistrationMode = 'INDIVIDUAL' | 'TEAM';
+
+export interface CreateActivityBundleRelatedRole {
+    role_label: string;
+    title?: string | null;
+    description?: string | null;
+    entry_mode?: 'REGISTERED' | 'WALK_IN';
+    registration_mode?: ActivityRegistrationMode;
+    max_participants?: number | null;
+    has_waitlist?: boolean;
+    waitlist_max?: number | null;
+    team_size_min?: number | null;
+    team_size_max?: number | null;
+    max_teams?: number | null;
+    max_waitlisted_teams?: number | null;
+    team_grace_seconds?: number | null;
+    registration_open?: string | null;
+    registration_close?: string | null;
+    priority_departments?: string[];
+    priority_academic_levels?: string[];
+    requires_approval?: boolean;
+    questionnaire_schema?: Record<string, unknown>;
+    eligible_session_numbers?: number[] | null;
+}
+
+export interface PostPublishNoticeAction {
+    conversation_ids: string[];
+    title?: string | null;
+    text: string;
+    save_as_knowledge?: boolean;
+    knowledge_topic?: string | null;
+    knowledge_statement?: string | null;
+    include_created_group?: boolean;
+}
+
+/**
+ * Additive V3-M3 fields accepted on `create_activity_bundle` actions (and
+ * `post_publish_notice` on `publish_activity` actions). Wire payloads remain
+ * untyped `Record<string, unknown>` in proposal actions for backwards
+ * compatibility with earlier fixtures.
+ */
+export interface CreateActivityBundleAction {
+    type: 'create_activity_bundle';
+    registration_mode?: ActivityRegistrationMode;
+    team_size_min?: number | null;
+    team_size_max?: number | null;
+    max_teams?: number | null;
+    max_waitlisted_teams?: number | null;
+    team_grace_seconds?: number | null;
+    role_label?: string | null;
+    publish_children?: boolean;
+    related_roles?: CreateActivityBundleRelatedRole[];
+    post_publish_notice?: PostPublishNoticeAction | null;
+    [key: string]: unknown;
+}
+
+export interface ProposalDecisionOverrides {
+    send_notice?: boolean;
+    selected_notice_conversation_ids?: string[];
+    save_as_knowledge?: boolean;
+    create_group?: boolean;
+    publish_children?: boolean;
+}
+
 export interface ProposalDecisionRequest {
     revision: number;
     decision: 'approve' | 'cancel';
     variant?: ProposalVariant | null;
+    /** Interactive narrowing overrides; only sent when `decision === 'approve'`. */
+    overrides?: ProposalDecisionOverrides | null;
 }
 
 export interface GroupDeliveryItemResponse {
@@ -576,6 +642,12 @@ export interface GroupDeliveryErrorResponse {
     error: string;
 }
 
+export interface CreatedRoleActivityResponse {
+    activity_id: number;
+    role_label: string;
+    status: string;
+}
+
 export interface ProposalExecutionResultResponse {
     summary: string;
     activity_id?: number | null;
@@ -584,6 +656,8 @@ export interface ProposalExecutionResultResponse {
     created_window_ids: number[];
     assigned_volunteer_student_ids: number[];
     group_conversation_id?: string | null;
+    created_role_activity_ids?: CreatedRoleActivityResponse[];
+    applied_overrides?: ProposalDecisionOverrides | null;
     delivered_groups?: GroupDeliveryItemResponse[];
     failed_groups?: GroupDeliveryErrorResponse[];
     affected_student_ids?: number[];
@@ -631,6 +705,11 @@ export interface ProposalHydratedGroupResponse {
     conversation_id: string;
     name: string;
     activity_id?: number | null;
+    group_kind?: 'org' | 'activity';
+    activity_title?: string | null;
+    is_recent_activity_group?: boolean;
+    can_post_notice?: boolean;
+    ineligible_reason?: string | null;
     assistant_enabled: boolean;
     member_count: number | null;
 }
@@ -705,6 +784,7 @@ export interface ProposalDetailResponse {
         decision: 'approve' | 'cancel';
         variant?: ProposalVariant | null;
         decided_at: string;
+        overrides?: ProposalDecisionOverrides | null;
     } | null;
     execution_result?: ProposalExecutionResultResponse | null;
     error?: ProposalErrorResponse | null;

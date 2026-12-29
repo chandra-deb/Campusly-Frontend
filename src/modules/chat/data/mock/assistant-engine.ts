@@ -10,6 +10,7 @@ import type {
 } from '../../models/chat.types';
 import type { ProposalDetailResponse, ProposalVariant } from '../../models/chat.models';
 import { formatShortDate } from '../../utils/chat-time';
+import { buildDebateBrainstormReply } from './v3-launch-fixtures';
 import {
     PERSONAL_ASSISTANT_CONVERSATION_ID,
     PERSONAL_ASSISTANT_ORGANIZATION,
@@ -1193,6 +1194,83 @@ export function buildPersonalWorkshopRevision(
         execution_result: null,
         error: null,
     });
+}
+
+export function isPersonalAssistantDebateBrainstormPrompt(text: string): boolean {
+    const trimmed = text.trim();
+    if (!trimmed) return false;
+    return (
+        /\bdebate\b/i.test(trimmed) &&
+        /\b(brainstorm|outline|ideas?|plan(?:ning)?|shape)\b/i.test(trimmed)
+    );
+}
+
+export function isPersonalAssistantDebateLaunchPrompt(text: string): boolean {
+    const trimmed = text.trim();
+    if (!trimmed) return false;
+    if (isPersonalAssistantDebateBrainstormPrompt(trimmed)) return false;
+    if (/\bdebate\b/i.test(trimmed)) {
+        if (
+            /\b(make|create|launch|build|publish|notify|audience|teams?\s+of)\b/i.test(trimmed)
+        ) {
+            return true;
+        }
+    }
+    return (
+        /\bdebate\s+competition\b/i.test(trimmed) &&
+        /\b(launch|build|ready|card|notice)\b/i.test(trimmed)
+    );
+}
+
+export function isPersonalAssistantDebatePartialPrompt(text: string): boolean {
+    return /\b(?:test\s+launch\s+partial\s+notice|partial\s+launch\s+notice|simulate\s+partial\s+launch)\b/i.test(
+        text,
+    );
+}
+
+export function isPersonalAssistantDebateSchedulePrompt(text: string): boolean {
+    const trimmed = text.trim();
+    if (!trimmed) return false;
+    if (
+        /\bschedule\b[^.!?]{0,60}\bdebate\b[^.!?]{0,60}\b(launch|reminders?)\b/i.test(
+            trimmed,
+        )
+    ) {
+        return true;
+    }
+    return /\bdebate\b[^.!?]{0,40}\b(schedule|reminders?)\b/i.test(trimmed) &&
+        /\b(launch|publish|remind)\b/i.test(trimmed);
+}
+
+export function isPersonalAssistantDebateLaunchTweakPrompt(text: string): boolean {
+    const trimmed = text.trim();
+    if (!trimmed) return false;
+    return (
+        /\baudience\b[^.!?]{0,40}\b\d{1,4}\s*seats?\b/i.test(trimmed) ||
+        /\b\d{1,4}\s*seats?[^.!?]{0,30}\baudience\b/i.test(trimmed) ||
+        /\baudience[^.!?]{0,30}\bwalk[- ]?in\b/i.test(trimmed) ||
+        /\b(?:remove|exclude|add|include)\b[^.!?]{0,20}\btech\s+team\b/i.test(trimmed) ||
+        /\b(?:turn\s+off|skip|remove)\b[^.!?]{0,20}\b(?:the\s+)?announcement\b/i.test(
+            trimmed,
+        )
+    );
+}
+
+export function buildPersonalDebateBrainstormReply(): Extract<
+    PersonalAssistantMessage,
+    { kind: 'reply' }
+> {
+    return buildDebateBrainstormReply();
+}
+
+export function isPersonalAssistantDebateReminderChipPrompt(text: string): boolean {
+    return /remind groups 24h before close|open check-in 15m before start|remind.*close|check-in.*start/i.test(
+        text,
+    );
+}
+
+export function isPersonalAssistantDebateRetryPrompt(text: string): boolean {
+    return /\bretry\b[^.!?]{0,40}\b(failed|delivery|group|notice|launch)\b/i.test(text);
 }
 
 export function isPersonalAssistantClonePrompt(text: string): boolean {
