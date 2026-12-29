@@ -77,6 +77,14 @@ module.exports = defineCase({
       const teams = await api.get(`/activities/${fx.id}/teams`, 'president');
       const team = (teams.teams || []).find((t) => t.team_id === fx.team.team_id);
       expect(team?.status).toBe('CANCELLED');
+      await page.locator('.sheet-tab').filter({ hasText: 'History' }).first().click();
+      const entry = page
+        .locator('.history-entry')
+        .filter({ hasText: 'Team cancelled' })
+        .filter({ hasText: 'Audit team management reason' })
+        .first();
+      await entry.waitFor({ state: 'visible', timeout: 12000 });
+      expect(await entry.innerText()).toMatch(/override/i);
     });
   },
 });

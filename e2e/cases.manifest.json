@@ -2748,6 +2748,803 @@
       ],
       "dependsOn": [],
       "status": "implemented"
+    },
+    {
+      "id": "auth.protected-president-routes-anonymous",
+      "title": "Signed-out management deep links redirect to Student Login with return URL",
+      "role": "none",
+      "route": "modules/president/pages/president-activity-list",
+      "steps": [
+        "While signed out open direct URLs for dashboard, shared review, org team, roster, special checks and registrations",
+        "Inspect the redirected login URL"
+      ],
+      "expected": "Every protected deep link redirects to Student Login and preserves the original path/query in returnUrl.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "auth",
+        "route-guard",
+        "president"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.president-area-route-guards",
+      "title": "Student is denied direct access to president management routes",
+      "role": "student",
+      "route": "modules/president/pages/president-activity-list",
+      "steps": [
+        "As a student open direct URLs for president dashboard, org team, roster, registrations and shared president context",
+        "Call the org-team members API as the student"
+      ],
+      "expected": "Every route bounces to Me without management content and the org-team API returns 403.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "route-guard",
+        "president",
+        "permission"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.president-area-route-guards",
+      "title": "Volunteer is denied direct access to president management routes",
+      "role": "volunteer",
+      "route": "modules/president/pages/president-activity-list",
+      "steps": [
+        "As a volunteer open direct URLs for president dashboard, org team, roster, registrations and shared president context",
+        "Call the org-team members API as the volunteer"
+      ],
+      "expected": "Every route bounces to Me without management content and the org-team API returns 403.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "route-guard",
+        "president",
+        "permission"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.special-check-route-guard",
+      "title": "Student sees a denied state on the president Special Check page",
+      "role": "student",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "As a student open the president Special Check page directly with an activity id",
+        "Call Special Check window/list APIs as the student"
+      ],
+      "expected": "The page shows Special Check Unavailable with a president/permission message, no Open control, and APIs return 403.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "route-guard",
+        "president",
+        "special-check",
+        "permission"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.special-check-route-guard",
+      "title": "Volunteer sees a denied state on the president Special Check page",
+      "role": "volunteer",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "As a volunteer open the president Special Check page directly with an activity id",
+        "Call Special Check window/list APIs as the volunteer"
+      ],
+      "expected": "The page shows Special Check Unavailable with a president/permission message, no Open control, and APIs return 403.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "route-guard",
+        "president",
+        "special-check",
+        "permission"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.manage-tab-visibility",
+      "title": "President sees and uses the Manage tab after role hydration",
+      "role": "president",
+      "route": "modules/student/pages/home",
+      "steps": [
+        "Open Me as president and verify the President management card and Manage tab",
+        "Open Home and tap Manage"
+      ],
+      "expected": "The President management card and Manage tab are visible and tapping Manage opens president-activity-list with President dashboard.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "home",
+        "navigation",
+        "role"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.acting-president-allowed-access",
+      "title": "Acting president gets delegated management access but read-only Org Team",
+      "role": "none",
+      "route": "modules/president/pages/president-activity-list",
+      "steps": [
+        "Assign Ganesh as acting president and sign in as Ganesh",
+        "Verify Me card, Manage tab, Acting President dashboard and Org Team/audit views"
+      ],
+      "expected": "Acting president sees Acting President dashboard, Org Team shortcut, read-only members and audit history; backend reports can_manage_members=false.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "org-team",
+        "acting-president",
+        "permission",
+        "roles"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.acting-president-denied-actions",
+      "title": "Acting president cannot manage Org Team members or acting assignments",
+      "role": "none",
+      "route": "modules/president/pages/org-team",
+      "steps": [
+        "Open Org Team Members and Acting Presidents tabs as acting president Ganesh",
+        "Attempt member add, title patch, acting assignment and acting revocation through the API"
+      ],
+      "expected": "Org Team hides Add/Remove/Assign controls with read-only banners and all management mutations return 403.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "org-team",
+        "acting-president",
+        "permission",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.delegated-member-allowed-access",
+      "title": "Delegated Event Ops member sees only allowed management areas",
+      "role": "none",
+      "route": "modules/president/pages/president-activity-list",
+      "steps": [
+        "Add Vishnu as an Event Ops org member and sign in as Vishnu",
+        "Inspect Me, dashboard actions and registration list read access"
+      ],
+      "expected": "Event Ops member sees Manage card/tab, Find student and read-only registrations, but no Org Team/Blocks/Create/Review controls.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "org-team",
+        "delegated",
+        "permission",
+        "roles"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.delegated-member-org-team-denied",
+      "title": "Delegated member is denied Org Team members, audit and mutations",
+      "role": "none",
+      "route": "modules/president/pages/org-team",
+      "steps": [
+        "Open Org Team as delegated Event Ops member Vishnu",
+        "Call Org Team member, acting-president, audit and mutation APIs as Vishnu"
+      ],
+      "expected": "Org Team page shows Could not load Org Team with permission text and member/acting/audit APIs return 403.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "org-team",
+        "delegated",
+        "permission",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.delegated-member-review-and-special-denied",
+      "title": "Delegated member cannot review applications, create activities or use Special Checks",
+      "role": "none",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "As Event Ops member attempt application review and activity creation APIs",
+        "Open president Special Check page and call Special Check API"
+      ],
+      "expected": "Review, create-activity and special-check actions return 403, pending application remains unchanged and page shows Special Check Unavailable.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "delegated",
+        "permission",
+        "special-check",
+        "review",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.shared-review-invited-reviewer-approve",
+      "title": "Invited non-president reviewer approves a pending application",
+      "role": "none",
+      "route": "modules/shared/pages/activity-registrations",
+      "steps": [
+        "Sign in as a student listed in reviewer_emails and open the shared review page without president context",
+        "Open a pending application and approve it"
+      ],
+      "expected": "Reviewer sees Review pending, approves Lakshmi with Application approved feedback and backend status becomes REGISTERED.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "shared",
+        "registrations",
+        "review",
+        "reviewer"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.shared-review-invited-reviewer-reject",
+      "title": "Invited non-president reviewer rejects a pending application",
+      "role": "none",
+      "route": "modules/shared/pages/activity-registrations",
+      "steps": [
+        "Sign in as a student listed in reviewer_emails and open the shared review page without president context",
+        "Open a pending application, tap Reject and confirm"
+      ],
+      "expected": "Reject confirmation modal is clickable above the review sheet, rejection feedback appears and backend status becomes REJECTED.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "shared",
+        "registrations",
+        "review",
+        "reviewer"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.shared-review-unauthorized-denied",
+      "title": "Unauthorized student is denied shared review and review submission",
+      "role": "student",
+      "route": "modules/shared/pages/activity-registrations",
+      "steps": [
+        "As a plain student open the shared review page for an approval-required activity",
+        "Attempt registration list and review APIs as the student"
+      ],
+      "expected": "Page shows Failed to load with a permission message, no review controls or rows, and both APIs return 403.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "shared",
+        "registrations",
+        "review",
+        "permission",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.member-invite-banner-share",
+      "title": "Valid member invite shows the invite banner and keeps invite in share link",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open the public /activities/<id>/register?invite=... link as an org member",
+        "Verify Member Invite banner, copy Share link and reload"
+      ],
+      "expected": "Detail shows Member Invite and Register with Priority, Share copies /activity?id=...&invite=..., reload keeps the banner, and backend usage_count=0.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "invite",
+        "share"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.member-invite-priority-register",
+      "title": "Org member registers for a priority activity with a member invite",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open a priority activity via valid member invite and tap Apply for allocation",
+        "Check pending-allocation UI and backend registration state"
+      ],
+      "expected": "UI shows Member priority applied and Application pending allocation, clears banner, and backend persists used_member_invite=true with PENDING_PRIORITY.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "invite",
+        "priority",
+        "registration"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.member-invite-waitlist-priority",
+      "title": "Org member joins a full activity waitlist with priority from a member invite",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open a full waitlist activity via valid member invite and tap Join Waitlist with Priority",
+        "Check waitlist UI and backend receipt/waitlist entry"
+      ],
+      "expected": "UI shows Member priority applied and Waitlisted, backend registration receipt returns WAITLIST with used_member_invite=true, and waitlist entry is position 1.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "invite",
+        "waitlist",
+        "priority"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.member-invite-invalid-token-error",
+      "title": "Invalid member invite token is rejected with an invite error",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open activity detail with a bogus invite token and tap Register with Priority",
+        "Call register with the bogus token"
+      ],
+      "expected": "UI shows an invite error toast and remains Registration Open; backend returns 400 and student stays NOT_REGISTERED.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "invite",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.member-invite-rotated-token-error",
+      "title": "Rotated-out member invite token is rejected as expired",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Regenerate the member invite link and open detail with the old token",
+        "Tap Register with Priority and call register with the old token"
+      ],
+      "expected": "UI shows This invite link has expired, backend rejects old token with 400 while the new token is active, and student stays NOT_REGISTERED.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "invite",
+        "expired",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.member-invite-revoked-token-error",
+      "title": "Revoked member invite token is rejected with the inactive-link error",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Revoke the member invite link and open detail with the old token",
+        "Tap Register with Priority and call register with the old token"
+      ],
+      "expected": "UI shows the no-active-invite-link error, backend reports has_invite=false, registration returns 400 and student stays NOT_REGISTERED.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "invite",
+        "revoked",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.member-invite-org-member-only-error",
+      "title": "Non-organization student cannot use an organization member invite",
+      "role": "none",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "As a non-org-member student open detail with a valid invite and tap Register with Priority",
+        "Call register with the invite as the non-member"
+      ],
+      "expected": "UI shows the only-for-organization-members message, backend returns 400 and student stays NOT_REGISTERED.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "invite",
+        "permission",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.role-conflict-go-to-active-role",
+      "title": "Student with an active role sees the one-role notice and can go to the active role",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Register for the Host role, switch to the child role and inspect the role notice",
+        "Attempt a second active registration and tap Go to Audit Participant"
+      ],
+      "expected": "Switch shows You have an active role and disabled action; backend rejects second role with ALREADY_IN_OTHER_ROLE; Go to active role returns to Host with Registered/Withdraw.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "roles",
+        "conflict"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-team-waitlist",
+      "title": "Student creates a team that lands on the team waitlist",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "With confirmed team places full, create a team as student from the UI",
+        "Check waitlist status/UI, backend team state and Home My teams row"
+      ],
+      "expected": "Team is WAITLISTED at queue #1 with complete/promotion_eligible true, UI shows Team waitlisted/Waiting team #1 and Home shows Queue #1.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "team",
+        "waitlist"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-team-waitlist-full",
+      "title": "Student sees team registration unavailable when the team waitlist is full",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "With confirmed team places and the team waitlist full, open the team activity as a student",
+        "Attempt a direct team creation API call"
+      ],
+      "expected": "UI reports Team registration unavailable with the full capacity counts and hides the create form; API returns 409 TEAM_WAITLIST_FULL and creates no team.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "team",
+        "waitlist",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-team-promotion",
+      "title": "Waitlisted team is promoted when the confirmed team withdraws",
+      "role": "none",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "As confirmed team leader withdraw the whole team from the UI",
+        "Sign in as the waitlisted team leader and inspect promoted status"
+      ],
+      "expected": "Confirmed team becomes WITHDRAWN, waiting team is promoted to CONFIRMED, and promoted leader sees Team confirmed without waitlist copy.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "team",
+        "waitlist",
+        "promotion"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-team-member-leave",
+      "title": "Team member leaves the team and sees the ended membership state",
+      "role": "none",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "As a non-leader team member tap Leave team and confirm",
+        "Check previous-membership UI, backend GRACE state and leader leave rejection"
+      ],
+      "expected": "Member sees Yes left the team/Previous membership, backend team enters GRACE at 1 member, and leader leave API returns 400 LEADER_MUST_WITHDRAW_TEAM.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "team",
+        "leave"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-team-grace-repair",
+      "title": "Leader sees the grace-period under-minimum state and repairs the roster",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open a grace-period team as leader and inspect Needs members/grace notice",
+        "Select an eligible member, add selected members and verify restored status"
+      ],
+      "expected": "Leader sees Needs members and grace deadline with GRACE backend state; adding Sita restores CONFIRMED with 2 members and clears grace_expires_at.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "team",
+        "grace"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.team-manager-add-member",
+      "title": "President adds a member to a team with a required reason",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Open a team Manage tab and inspect submit disabled before candidate/reason",
+        "Select Sita, enter reason, confirm Add members and open History"
+      ],
+      "expected": "Add members stays disabled until candidate and reason exist; saving results in CONFIRMED 4-member team with ADMIN_ADD_MEMBER reason and a 4-student affected history entry.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "team",
+        "admin-action"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.team-manager-remove-member",
+      "title": "President removes a team member while keeping the team confirmed",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Choose Remove member, select Ganesh, enter reason and confirm",
+        "Verify roster/backend status and History"
+      ],
+      "expected": "Member is removed (3 to 2), team stays CONFIRMED, and ADMIN_REMOVE_MEMBER event with reason appears in History.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "team",
+        "admin-action"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.team-manager-remove-under-minimum",
+      "title": "President removes a member with the cancel-if-below-minimum policy",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Choose Remove member and Cancel the team if below minimum, then enter reason and confirm",
+        "Verify team terminal state and override history"
+      ],
+      "expected": "Team becomes CANCELLED with 0 members and ADMINISTRATIVE_REMOVAL, and History shows Member removed with Override and reason.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "team",
+        "admin-action"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.team-manager-replace-leader",
+      "title": "President replaces a team leader without removing the old leader",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Choose Replace leader, promote Ganesh, enter reason and confirm",
+        "Verify leader/member roster, History and same-leader API rejection"
+      ],
+      "expected": "Ganesh becomes leader while all 3 members remain, ADMIN_REPLACE_LEADER history has reason, and same-leader API returns 400 TEAM_NO_CHANGE.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "team",
+        "admin-action"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.team-manager-confirm-waiting",
+      "title": "President cannot confirm a waiting team when no team place is free",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Open Manage for a waitlisted team and choose Confirm waiting team",
+        "Enter reason and confirm with no free team place"
+      ],
+      "expected": "UI explains a free place is required, reports All team places are occupied., and team stays WAITLISTED without ADMIN_CONFIRM_TEAM history.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "team",
+        "admin-action",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.team-manager-reinstate-team",
+      "title": "President reinstates a cancelled team with a new complete roster",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Open Manage for a cancelled team, select Sita and Vishnu and choose Sita as leader",
+        "Enter reason, confirm Reinstate team and inspect History"
+      ],
+      "expected": "Team becomes CONFIRMED with 2 members and Sita as leader, and ADMIN_REINSTATE_TEAM with reason appears in History.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "team",
+        "admin-action"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.team-manager-reason-validation",
+      "title": "Team Manage requires a nonblank reason before and after submission",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Select a candidate in Manage and test empty/whitespace/valid reasons",
+        "POST a blank-reason admin action directly"
+      ],
+      "expected": "Submit stays disabled for empty/whitespace reason and enables for valid text; backend rejects blank reason without changing team status/version/history.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "team",
+        "validation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.org-team-add-member-validation",
+      "title": "Org Team rejects duplicate, president and expired-expiry member additions",
+      "role": "president",
+      "route": "modules/president/pages/org-team",
+      "steps": [
+        "Add Member search Sita (existing member) and submit; then search Shiva (president) and submit",
+        "POST member additions with past and under-60-second expiry"
+      ],
+      "expected": "UI shows duplicate/president rejection messages without adding either, and API returns 422 for past/too-soon expiry with no member created.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "org-team",
+        "validation",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.org-team-edit-powers-expiry",
+      "title": "President changes member powers preset and expiry from the edit sheet",
+      "role": "president",
+      "route": "modules/president/pages/org-team",
+      "steps": [
+        "Open Kartikeya edit sheet with Event Ops/7 days and choose Applications Reviewer/30 days, save",
+        "Verify card tags, backend direct/effective powers/expiry and /auth/me"
+      ],
+      "expected": "Card shows Applications Reviewer, backend direct_powers=[registration.review] with ~30-day expiry and implied powers, and /auth/me swaps attendance.manage for review power.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "org-team",
+        "powers",
+        "expiry"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.org-team-audit-filter-limit",
+      "title": "Org Team audit history supports student filter and bounded pagination limits",
+      "role": "president",
+      "route": "modules/president/pages/org-team",
+      "steps": [
+        "Generate audit entries for Surya and query audit API with student filter and limit 1–100",
+        "Open Change History and compare rendered rows with bounded audit entries"
+      ],
+      "expected": "student_id filter returns only Surya rows, limit caps sorted entries, invalid limits/student_id return 422, and UI shows Surya audit rows capped at 50.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "org-team",
+        "audit",
+        "filter",
+        "pagination"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
     }
   ],
   "exclusions": [
