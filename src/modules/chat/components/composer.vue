@@ -618,8 +618,11 @@ onUnmounted(() => {
 }
 
 .composer-field :deep(.uni-textarea-placeholder) {
+  padding: 11px 0;
+  box-sizing: border-box;
   color: $chat-muted;
   font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
 }
 
 .composer-input :deep(.uni-textarea-wrapper) {
