@@ -14,8 +14,9 @@ import type { ProposalDetailResponse } from '../../models/chat.models';
 import type { ScheduledActionResponse } from '../../models/chat.models';
 import { v3M2SeedProposals } from './v3-m2-fixtures';
 import { v3S1SeedProposals, v3S1SeedScheduledActions } from './v3-s1-fixtures';
+import { v3LaunchSeedProposals } from './v3-launch-fixtures';
 
-export const DEMO_STATE_VERSION = 9;
+export const DEMO_STATE_VERSION = 10;
 
 export const PERSONAL_ASSISTANT_CONVERSATION_ID = 'dm-personal-assistant';
 export const PERSONAL_ASSISTANT_DRAFTER_CONVERSATION_ID = 'dm-personal-assistant-drafter';
@@ -1504,6 +1505,7 @@ function seedProposals(now: Date): Record<string, ProposalDetailResponse> {
     const out: Record<string, ProposalDetailResponse> = {
         ...v3M2SeedProposals(now),
         ...v3S1SeedProposals(now),
+        ...v3LaunchSeedProposals(now),
     };
     for (const fixture of fixtures) {
         out[fixture.proposal_id] = fixture;

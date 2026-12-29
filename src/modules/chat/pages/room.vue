@@ -3,6 +3,7 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app';
 import { APP_ROUTES, toPageUrl } from '@/app/routes/app-routes';
 import type {
+    ProposalDecisionOverrides,
     ProposalDetailResponse,
     ProposalStatus,
     ProposalVariant,
@@ -1302,6 +1303,65 @@ function proposalForbiddenForMessage(message: ChatMessage): boolean {
   return proposalForbidden.value[pointer.proposalId] === true;
 }
 
+function normalizeSuggestionText(value: unknown): string {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+function replySuggestionKeys(message: ChatMessage): string[] {
+  const pointer = message?.personalAssistant;
+  if (!message || message.senderKind !== 'agent' || !pointer || pointer.kind !== 'reply') {
+    return [];
+  }
+  const keys: string[] = [];
+  const suggestions = Array.isArray(pointer.suggestions) ? pointer.suggestions : [];
+  for (const suggestion of suggestions) {
+    if (!suggestion) continue;
+    const label = normalizeSuggestionText(suggestion.label);
+    const text = normalizeSuggestionText(suggestion.message);
+    if (label) keys.push(label);
+    if (text) keys.push(text);
+  }
+  return keys;
+}
+
+const hiddenExecutedFollowUpMessageIds = computed<Record<string, boolean>>(() => {
+  const hidden: Record<string, boolean> = {};
+  const list = messages.value;
+  for (let index = 0; index < list.length; index += 1) {
+    const message = list[index];
+    const pointer = message?.personalAssistant;
+    if (
+      !message ||
+      message.senderKind !== 'agent' ||
+      !pointer ||
+      pointer.kind !== 'proposal'
+    ) {
+      continue;
+    }
+    const proposal = proposalCache.value[pointer.proposalId];
+    const raw = proposal?.execution_result?.follow_up_suggestions;
+    if (!Array.isArray(raw) || raw.length === 0) continue;
+    const followUps = new Set<string>();
+    for (const item of raw) {
+      const key = normalizeSuggestionText(item);
+      if (key) followUps.add(key);
+    }
+    if (followUps.size === 0) continue;
+    for (let laterIndex = index + 1; laterIndex < list.length; laterIndex += 1) {
+      const keys = replySuggestionKeys(list[laterIndex]);
+      if (keys.some((key) => followUps.has(key))) {
+        hidden[message.id] = true;
+        break;
+      }
+    }
+  }
+  return hidden;
+});
+
+function shouldHideExecutedFollowUps(message: ChatMessage): boolean {
+  return hiddenExecutedFollowUpMessageIds.value[message.id] === true;
+}
+
 async function refreshProposal(proposalId: string, force = false): Promise<void> {
   if (!proposalId) return;
   if (!force) {
@@ -1453,7 +1513,11 @@ function isProposalDetail(value: unknown): value is ProposalDetailResponse {
 
 async function onProposalDecision(
   message: ChatMessage,
-  input: { decision: 'approve' | 'cancel'; variant?: ProposalVariant },
+  input: {
+    decision: 'approve' | 'cancel';
+    variant?: ProposalVariant;
+    overrides?: ProposalDecisionOverrides | null;
+  },
 ): Promise<void> {
   const pointer = message.personalAssistant;
   if (!pointer || pointer.kind !== 'proposal') return;
@@ -1469,12 +1533,41 @@ async function onProposalDecision(
     revision: number;
     decision: 'approve' | 'cancel';
     variant?: ProposalVariant;
+    overrides?: ProposalDecisionOverrides;
   } = {
     revision: pointer.revision,
     decision: input.decision,
   };
   if (input.decision === 'approve' && input.variant !== undefined) {
     payload.variant = input.variant;
+  }
+  if (
+    input.decision === 'approve' &&
+    input.overrides &&
+    typeof input.overrides === 'object'
+  ) {
+    const overrides: ProposalDecisionOverrides = {};
+    if (typeof input.overrides.send_notice === 'boolean') {
+      overrides.send_notice = input.overrides.send_notice;
+    }
+    if (Array.isArray(input.overrides.selected_notice_conversation_ids)) {
+      overrides.selected_notice_conversation_ids =
+        input.overrides.selected_notice_conversation_ids.filter(
+          (item): item is string => typeof item === 'string' && item.trim().length > 0,
+        );
+    }
+    if (typeof input.overrides.save_as_knowledge === 'boolean') {
+      overrides.save_as_knowledge = input.overrides.save_as_knowledge;
+    }
+    if (typeof input.overrides.create_group === 'boolean') {
+      overrides.create_group = input.overrides.create_group;
+    }
+    if (typeof input.overrides.publish_children === 'boolean') {
+      overrides.publish_children = input.overrides.publish_children;
+    }
+    if (Object.keys(overrides).length > 0) {
+      payload.overrides = overrides;
+    }
   }
   try {
     const updated = await repo.decideProposal(pointer.proposalId, payload);
@@ -2665,6 +2758,7 @@ onUnmounted(() => {
                   :submitting="proposalSubmittingForMessage(item.message)"
                   :decision-error="proposalDecisionErrorForMessage(item.message)"
                   :forbidden="proposalForbiddenForMessage(item.message)"
+                  :hide-executed-follow-ups="shouldHideExecutedFollowUps(item.message)"
                   @decision="onProposalDecision(item.message, $event)"
                   @retry="onProposalRetry(item.message)"
                   @open-activity="openPresidentActivity"

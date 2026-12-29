@@ -1,7 +1,9 @@
 import type {
+    CreatedRoleActivityResponse,
     GroupDeliveryErrorResponse,
     GroupDeliveryItemResponse,
     HydratedScheduledActionResponse,
+    ProposalDecisionOverrides,
     ProposalHydratedEscalationResponse,
     ProposalHydratedGroupResponse,
     ProposalHydratedKnowledgeResponse,
@@ -114,13 +116,32 @@ export function parseHydratedGroups(raw: unknown): ProposalHydratedGroupResponse
             item.member_count >= 0
                 ? item.member_count
                 : null;
+        const rawGroupKind = asString(item.group_kind);
+        const groupKind: ProposalHydratedGroupResponse['group_kind'] =
+            rawGroupKind === 'activity' || rawGroupKind === 'org'
+                ? rawGroupKind
+                : activityId !== null
+                  ? 'activity'
+                  : 'org';
+        const activityTitle = asString(item.activity_title) || null;
+        const ineligibleReason = asString(item.ineligible_reason) || null;
+        const canPostNotice =
+            typeof item.can_post_notice === 'boolean'
+                ? item.can_post_notice
+                : ineligibleReason === null;
         out.push({
             group_id: groupId,
             conversation_id: conversationId,
             name: name || 'Group',
             activity_id: activityId,
+            group_kind: groupKind,
+            activity_title: activityTitle,
+            is_recent_activity_group: item.is_recent_activity_group === true,
+            can_post_notice: canPostNotice,
+            ineligible_reason: ineligibleReason,
             assistant_enabled: item.assistant_enabled === true,
             member_count: memberCount,
+            created_at: asString(item.created_at) || null,
         });
     }
     return out;
@@ -464,6 +485,37 @@ export function computePowerDiff(input: {
         presetLabel,
         presetId,
     };
+}
+
+export function parseDecisionOverrides(raw: unknown): ProposalDecisionOverrides | null {
+    const item = asRecord(raw);
+    if (!item) return null;
+    const out: ProposalDecisionOverrides = {};
+    if (typeof item.send_notice === 'boolean') out.send_notice = item.send_notice;
+    if (Array.isArray(item.selected_notice_conversation_ids)) {
+        out.selected_notice_conversation_ids = asStringList(item.selected_notice_conversation_ids);
+    }
+    if (typeof item.save_as_knowledge === 'boolean') out.save_as_knowledge = item.save_as_knowledge;
+    if (typeof item.create_group === 'boolean') out.create_group = item.create_group;
+    if (typeof item.publish_children === 'boolean') out.publish_children = item.publish_children;
+    return Object.keys(out).length > 0 ? out : null;
+}
+
+export function parseCreatedRoleActivities(raw: unknown): CreatedRoleActivityResponse[] {
+    if (!Array.isArray(raw)) return [];
+    const out: CreatedRoleActivityResponse[] = [];
+    for (let i = 0; i < raw.length; i += 1) {
+        const item = asRecord(raw[i]);
+        if (!item) continue;
+        const activityId = asPositiveInt(item.activity_id);
+        if (activityId === null) continue;
+        out.push({
+            activity_id: activityId,
+            role_label: asString(item.role_label) || 'Role',
+            status: asString(item.status) || 'PUBLISHED',
+        });
+    }
+    return out;
 }
 
 export function parseDeliveredGroups(raw: unknown): GroupDeliveryItemResponse[] {

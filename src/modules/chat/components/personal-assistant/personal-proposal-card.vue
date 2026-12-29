@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type {
+    CreatedRoleActivityResponse,
     GroupDeliveryErrorResponse,
     GroupDeliveryItemResponse,
     HydratedScheduledActionResponse,
+    ProposalDecisionOverrides,
     ProposalDetailResponse,
     ProposalHydratedActivityResponse,
     ProposalHydratedEscalationResponse,
@@ -35,6 +37,23 @@ import {
     parseHydratedScheduledActions,
 } from '../../utils/personal-proposal-preview';
 import {
+    announcementPillLabel,
+    buildLaunchCardView,
+    buildLaunchDecisionOverrides,
+    createLaunchState,
+    defaultSectionExpanded,
+    deliveryCountLabel,
+    describeAppliedOverrides,
+    formatRoleStatusLabel,
+    launchNoticeEffectiveSend,
+    launchPublishButtonLabel,
+    parseCreatedRoleActivitiesFromResult,
+    type LaunchCardState,
+    type LaunchCardView,
+    type LaunchSectionKey,
+    type NoticeGroupFilter,
+} from '../../utils/launch-proposal-view';
+import {
     formatShanghaiScheduleLabel,
     formatWaitingDelayLabel,
     pauseReasonCopy,
@@ -42,6 +61,7 @@ import {
 } from '../../utils/scheduled-actions';
 import { formatShortDate, formatTime } from '../../utils/chat-time';
 import ChatAvatar from '../chat-avatar.vue';
+import LaunchCardSections from './launch-card-sections.vue';
 import MarkdownBody from '../markdown-body.vue';
 
 type ProposalPointer = Extract<PersonalAssistantMessage, { kind: 'proposal' }>;
@@ -232,6 +252,7 @@ const props = withDefaults(
         submitting?: boolean;
         decisionError?: string;
         forbidden?: boolean;
+        hideExecutedFollowUps?: boolean;
     }>(),
     {
         proposal: null,
@@ -240,13 +261,19 @@ const props = withDefaults(
         submitting: false,
         decisionError: '',
         forbidden: false,
+        hideExecutedFollowUps: false,
     },
 );
 
 const emit = defineEmits<{
     (
         event: 'decision',
-        payload: { decision: 'approve' | 'cancel'; variant?: ProposalVariant },
+        payload: {
+            revision: number;
+            decision: 'approve' | 'cancel';
+            variant?: ProposalVariant;
+            overrides?: ProposalDecisionOverrides | null;
+        },
     ): void;
     (event: 'retry'): void;
     (event: 'open-activity', activityId: number): void;
@@ -334,6 +361,7 @@ const executedLabel = computed(() => {
     if (current.kind === 'create_activity_bundle' && current.decision?.decision === 'approve') {
         if (current.decision.variant === 'publish') return 'Approved · Published';
         if (current.decision.variant === 'draft') return 'Approved · Draft saved';
+        if (current.decision.variant === 'execute') return 'Request sent';
     }
     return 'Done';
 });
@@ -1507,6 +1535,118 @@ function buildV3ActionCardForAction(
     return card;
 }
 
+const launchView = computed<LaunchCardView | null>(() => buildLaunchCardView(detail.value));
+const isRichLaunchCard = computed(() => Boolean(launchView.value?.isRichLaunchCard));
+const launchState = ref<LaunchCardState>(createLaunchState(launchView.value));
+const stepExpandedOverrides = ref<Record<string, boolean>>({});
+const proposalIdentity = computed(() =>
+    detail.value ? `${detail.value.proposal_id}:${detail.value.revision}` : '',
+);
+watch(proposalIdentity, () => {
+    launchState.value = createLaunchState(launchView.value);
+    stepExpandedOverrides.value = {};
+    expandedPreviewKeys.value = {};
+});
+
+const allowedVariantSet = computed<Set<ProposalVariant>>(
+    () =>
+        new Set<ProposalVariant>(
+            Array.isArray(detail.value?.allowed_variants) ? detail.value!.allowed_variants : [],
+        ),
+);
+const isLaunchHandoff = computed(
+    () =>
+        Boolean(
+            launchView.value?.isCreateBundle &&
+                launchView.value?.hasNotice &&
+                allowedVariantSet.value.has('execute') &&
+                !allowedVariantSet.value.has('publish'),
+        ),
+);
+const canToggleLaunch = computed(() => actionable.value && !isLaunchHandoff.value);
+const launchLockNote = computed(() =>
+    isLaunchHandoff.value
+        ? 'Notice preview is read-only — publishing and announcements need Organization President approval.'
+        : '',
+);
+const summaryBadgeLabel = computed(() => {
+    if (launchView.value?.badgeLabel) return launchView.value.badgeLabel;
+    if (isMultiStepCard.value) return 'Multi-Step Bundle';
+    return '';
+});
+const announcementPillText = computed(() =>
+    announcementPillLabel(launchView.value, launchState.value),
+);
+
+function isLaunchSectionExpanded(key: LaunchSectionKey): boolean {
+    const override = launchState.value.expandedSections[key];
+    if (typeof override === 'boolean') return override;
+    return defaultSectionExpanded(launchView.value, key);
+}
+
+function toggleLaunchSection(key: LaunchSectionKey): void {
+    const next = !isLaunchSectionExpanded(key);
+    launchState.value = {
+        ...launchState.value,
+        expandedSections: { ...launchState.value.expandedSections, [key]: next },
+    };
+}
+
+function toggleSendNotice(): void {
+    if (!canToggleLaunch.value) return;
+    launchState.value = {
+        ...launchState.value,
+        sendNotice: !launchState.value.sendNotice,
+    };
+}
+
+function toggleNoticeGroup(conversationId: string): void {
+    if (!canToggleLaunch.value || !launchState.value.sendNotice) return;
+    const id = conversationId.trim();
+    if (!id) return;
+    const selected = launchState.value.selectedNoticeIds.includes(id)
+        ? launchState.value.selectedNoticeIds.filter((item) => item !== id)
+        : [...launchState.value.selectedNoticeIds, id];
+    launchState.value = { ...launchState.value, selectedNoticeIds: selected };
+}
+
+function setNoticeFilter(filter: NoticeGroupFilter): void {
+    launchState.value = { ...launchState.value, noticeFilter: filter };
+}
+
+function toggleSaveKnowledge(): void {
+    if (
+        !canToggleLaunch.value ||
+        !launchNoticeEffectiveSend(launchView.value, launchState.value)
+    ) {
+        return;
+    }
+    launchState.value = {
+        ...launchState.value,
+        saveAsKnowledge: !launchState.value.saveAsKnowledge,
+    };
+}
+
+function toggleCreateGroup(): void {
+    if (!canToggleLaunch.value) return;
+    launchState.value = { ...launchState.value, createGroup: !launchState.value.createGroup };
+}
+
+function togglePublishChildren(): void {
+    if (!canToggleLaunch.value) return;
+    launchState.value = {
+        ...launchState.value,
+        publishChildren: !launchState.value.publishChildren,
+    };
+}
+
+function toggleNoticePreview(): void {
+    launchState.value = {
+        ...launchState.value,
+        noticePreviewExpanded: !launchState.value.noticePreviewExpanded,
+    };
+}
+
 const v3ActionCards = computed<V3ActionCard[]>(() => {
     const out: V3ActionCard[] = [];
     const list = actions.value;
@@ -1521,6 +1661,46 @@ const v3ActionCards = computed<V3ActionCard[]>(() => {
     }
     return out;
 });
+
+const isMultiStepCard = computed(() => {
+    const scheduleCount = actions.value.filter(
+        (action) => action && asString(action.type) === 'schedule_action',
+    ).length;
+    return scheduleCount >= 3 || v3ActionCards.value.length >= 3;
+});
+const multiStepTitle = computed(() => {
+    const count = v3ActionCards.value.length;
+    const scheduleCount = actions.value.filter(
+        (action) => action && asString(action.type) === 'schedule_action',
+    ).length;
+    return scheduleCount > 1 ? `${count} scheduled steps` : `${count} steps`;
+});
+
+function isStepExpanded(key: string, index: number): boolean {
+    const override = stepExpandedOverrides.value[key];
+    if (typeof override === 'boolean') return override;
+    return index < 2;
+}
+
+function toggleStep(key: string, index: number): void {
+    stepExpandedOverrides.value = {
+        ...stepExpandedOverrides.value,
+        [key]: !isStepExpanded(key, index),
+    };
+}
+
+const allStepsExpanded = computed(() =>
+    v3ActionCards.value.every((card, index) => isStepExpanded(card.key, index)),
+);
+
+function toggleAllSteps(): void {
+    const expand = !allStepsExpanded.value;
+    const next: Record<string, boolean> = { ...stepExpandedOverrides.value };
+    for (const card of v3ActionCards.value) {
+        next[card.key] = expand;
+    }
+    stepExpandedOverrides.value = next;
+}
 
 const createAction = computed<Record<string, unknown> | null>(() => {
     for (const action of actions.value) {
@@ -2012,11 +2192,46 @@ const actionButtons = computed<ActionButton[]>(() => {
     );
     const preferred = current.preferred_variant;
     const buttons: ActionButton[] = [];
+    const launchPublishLabel = (): string => {
+        if (isRichLaunchCard.value && launchView.value) {
+            return launchPublishButtonLabel(launchView.value, launchState.value);
+        }
+        return primaryActionType.value === 'publish_activity'
+            ? 'Approve & Publish'
+            : 'Create & Publish';
+    };
+    if (isLaunchHandoff.value && launchView.value) {
+        if (allowed.has('execute')) {
+            buttons.push({
+                key: 'handoff',
+                label: 'Request President to Publish & Announce',
+                decision: 'approve',
+                variant: 'execute',
+                emphasis: true,
+                tone: 'primary',
+            });
+        }
+        if (allowed.has('draft')) {
+            buttons.push({
+                key: 'draft',
+                label: 'Save as Draft',
+                decision: 'approve',
+                variant: 'draft',
+                emphasis: false,
+                tone: 'secondary',
+            });
+        }
+        buttons.push({
+            key: 'cancel',
+            label: isMemberRequest.value ? 'Decline' : 'Cancel',
+            decision: 'cancel',
+            emphasis: false,
+            tone: 'ghost',
+        });
+        return buttons;
+    }
     if (allowed.has('publish') && allowed.has('draft')) {
-        const publishLabel =
-            primaryActionType.value === 'publish_activity'
-                ? 'Approve & Publish'
-                : 'Create & Publish';
+        const publishLabel = launchPublishLabel();
         buttons.push({
             key: 'publish',
             label: publishLabel,
@@ -2045,10 +2260,7 @@ const actionButtons = computed<ActionButton[]>(() => {
     } else if (allowed.has('publish')) {
         buttons.push({
             key: 'publish',
-            label:
-                primaryActionType.value === 'publish_activity'
-                    ? 'Approve & Publish'
-                    : 'Create & Publish',
+            label: launchPublishLabel(),
             decision: 'approve',
             variant: 'publish',
             emphasis: true,
@@ -2069,9 +2281,7 @@ const actionButtons = computed<ActionButton[]>(() => {
         if (first) {
             const label =
                 first === 'publish'
-                    ? primaryActionType.value === 'publish_activity'
-                        ? 'Approve & Publish'
-                        : 'Create & Publish'
+                    ? launchPublishLabel()
                     : first === 'draft'
                       ? 'Save as Draft'
                       : executeApproveLabel.value;
@@ -2103,6 +2313,39 @@ const deliveredGroups = computed<GroupDeliveryItemResponse[]>(() =>
 const failedGroups = computed<GroupDeliveryErrorResponse[]>(() =>
     parseFailedGroups(executionResult.value?.failed_groups),
 );
+const createdRoleActivities = computed<CreatedRoleActivityResponse[]>(() =>
+    parseCreatedRoleActivitiesFromResult(executionResult.value),
+);
+const appliedOverrideNotes = computed<string[]>(() =>
+    describeAppliedOverrides(executionResult.value),
+);
+const followUpSuggestions = computed<string[]>(() => {
+    if (props.hideExecutedFollowUps) return [];
+    const raw = executionResult.value?.follow_up_suggestions;
+    if (!Array.isArray(raw)) return [];
+    const out: string[] = [];
+    for (const item of raw) {
+        if (typeof item !== 'string') continue;
+        const trimmed = item.trim();
+        if (trimmed && !out.includes(trimmed)) out.push(trimmed);
+    }
+    return out;
+});
+const deliverySummaryLabel = computed(() =>
+    deliveryCountLabel(deliveredGroups.value.length, failedGroups.value.length),
+);
+
+function diffBulletEmphasis(change: string): boolean {
+    return /\b(team|role|roles|audience|debat|notice|group|groups|announce|waitlist|seats?)\b/i.test(
+        change,
+    );
+}
+
+function openCreatedRoleActivity(activityId: number): void {
+    if (Number.isSafeInteger(activityId) && activityId > 0) {
+        emit('open-activity', activityId);
+    }
+}
 const handedOffProposalId = computed(() => {
     const raw = executionResult.value?.handed_off_proposal_id;
     return typeof raw === 'string' && raw.trim() ? raw.trim() : '';
@@ -2153,12 +2396,24 @@ function choose(button: ActionButton) {
     if (props.submitting || props.forbidden) return;
     if (button.decision === 'approve' && hasMissingPowers.value) return;
     if (button.decision === 'cancel') {
-        emit('decision', { decision: 'cancel' });
+        emit('decision', { revision: pointerRevision.value, decision: 'cancel' });
         return;
     }
+    let overrides: ProposalDecisionOverrides | null = null;
+    if (
+        launchView.value &&
+        isRichLaunchCard.value &&
+        !isLaunchHandoff.value &&
+        button.variant !== 'draft' &&
+        (button.variant === 'publish' || button.variant === 'execute')
+    ) {
+        overrides = buildLaunchDecisionOverrides(launchView.value, launchState.value);
+    }
     emit('decision', {
+        revision: pointerRevision.value,
         decision: 'approve',
         ...(button.variant !== undefined ? { variant: button.variant } : {}),
+        ...(overrides ? { overrides } : {}),
     });
 }
 
@@ -2249,8 +2504,40 @@ function sendSuggestion(message: string) {
         </view>
 
         <template v-else>
+          <view v-if="summaryBadgeLabel" class="pa-card-badge" data-role="card-badge">
+            <text>{{ summaryBadgeLabel }}</text>
+          </view>
           <text class="pa-title">{{ detail.title || pointer?.summary }}</text>
-          <text v-if="oldRevision ? pointer?.summary : detail.summary" class="pa-summary">{{
+          <view
+            v-if="launchView?.metaLine || launchView?.rolePills?.length || launchView?.notice"
+            class="pa-summary-header"
+            data-role="summary-header"
+          >
+            <text v-if="launchView?.metaLine" class="pa-launch-meta" data-role="summary-meta">
+              {{ launchView.metaLine }}
+            </text>
+            <view v-if="launchView?.rolePills?.length || launchView?.notice" class="pa-summary-pills">
+              <view
+                v-for="pill in launchView?.rolePills || []"
+                :key="pill"
+                class="pa-role-summary-pill"
+                data-role="role-summary-pill"
+              >
+                <text>{{ pill }}</text>
+              </view>
+              <view
+                v-if="launchView?.notice"
+                class="pa-announcement-pill"
+                data-role="announcement-pill"
+              >
+                <text>{{ announcementPillText }}</text>
+              </view>
+            </view>
+          </view>
+          <text
+            v-if="(oldRevision || !isRichLaunchCard) && (oldRevision ? pointer?.summary : detail.summary)"
+            class="pa-summary"
+          >{{
             oldRevision ? pointer?.summary : detail.summary
           }}</text>
           <view v-if="detail.cloned_from" class="pa-clone-pill">
@@ -2277,13 +2564,34 @@ function sendSuggestion(message: string) {
             </view>
             <view v-if="showDiff" class="pa-diff">
               <text class="pa-diff-title">{{ diffTitle }}</text>
-              <view v-for="(change, index) in detail.changes_from_previous" :key="`diff-${index}`" class="pa-bullet-row">
+              <view
+                v-for="(change, index) in detail.changes_from_previous"
+                :key="`diff-${index}`"
+                :class="['pa-bullet-row', { 'pa-bullet-row--emphasis': diffBulletEmphasis(change) }]"
+              >
                 <text class="pa-bullet">•</text>
                 <text class="pa-bullet-text">{{ change }}</text>
               </view>
             </view>
 
-            <view v-if="createAction" class="pa-detail-block">
+            <view v-if="isRichLaunchCard && launchView" class="pa-detail-block pa-launch-block">
+              <LaunchCardSections
+                :view="launchView"
+                :state="launchState"
+                :interactive="canToggleLaunch"
+                :lock-note="launchLockNote"
+                @toggle-section="toggleLaunchSection"
+                @toggle-send-notice="toggleSendNotice"
+                @toggle-notice-group="toggleNoticeGroup"
+                @set-notice-filter="setNoticeFilter"
+                @toggle-save-knowledge="toggleSaveKnowledge"
+                @toggle-create-group="toggleCreateGroup"
+                @toggle-publish-children="togglePublishChildren"
+                @toggle-notice-preview="toggleNoticePreview"
+              />
+            </view>
+
+            <view v-else-if="createAction" class="pa-detail-block">
               <view
                 v-for="row in bundleRows"
                 :key="row.key"
@@ -2385,11 +2693,68 @@ function sendSuggestion(message: string) {
             </view>
 
             <view
-              v-for="card in v3ActionCards"
+              v-if="isMultiStepCard && v3ActionCards.length >= 3"
+              class="pa-multistep-toolbar"
+              data-role="multistep-toolbar"
+            >
+              <view class="pa-multistep-copy">
+                <text class="pa-multistep-title">{{ multiStepTitle }}</text>
+                <text class="pa-multistep-note">Steps 3+ start collapsed.</text>
+              </view>
+              <view
+                class="pa-multistep-toggle"
+                role="button"
+                tabindex="0"
+                data-action="toggle-steps"
+                :aria-expanded="allStepsExpanded ? 'true' : 'false'"
+                :aria-label="allStepsExpanded ? 'Collapse all steps' : 'Expand all steps'"
+                @click="toggleAllSteps"
+                @keydown.enter.prevent="toggleAllSteps"
+                @keydown.space.prevent="toggleAllSteps"
+              >
+                <text>{{ allStepsExpanded ? 'Collapse all' : 'Expand all' }}</text>
+              </view>
+            </view>
+
+            <view
+              v-for="(card, cardIndex) in v3ActionCards"
               :key="card.key"
               :class="['pa-action-block', 'pa-v3-card', `pa-v3-card--${card.type}`]"
             >
-              <text class="pa-action-title">{{ card.title }}</text>
+              <view
+                v-if="isMultiStepCard"
+                class="pa-step-collapse-head"
+                role="button"
+                tabindex="0"
+                :aria-expanded="isStepExpanded(card.key, cardIndex) ? 'true' : 'false'"
+                :aria-label="`${card.title} step details`"
+                @click="toggleStep(card.key, cardIndex)"
+                @keydown.enter.prevent="toggleStep(card.key, cardIndex)"
+                @keydown.space.prevent="toggleStep(card.key, cardIndex)"
+              >
+                <view class="pa-step-collapse-copy">
+                  <text class="pa-action-title">{{ card.title }}</text>
+                  <text
+                    v-if="
+                      !isStepExpanded(card.key, cardIndex) &&
+                      (card.scheduleStep || card.scheduleHeader || card.scheduleChain)
+                    "
+                    class="pa-step-collapse-summary"
+                  >
+                    {{
+                      [card.scheduleStep, card.scheduleHeader, card.scheduleChain]
+                        .filter((part) => Boolean(part))
+                        .join(' · ')
+                    }}
+                  </text>
+                </view>
+                <text class="pa-step-chevron">{{ isStepExpanded(card.key, cardIndex) ? '▾' : '▸' }}</text>
+              </view>
+              <text v-else class="pa-action-title">{{ card.title }}</text>
+              <view
+                v-show="!isMultiStepCard || isStepExpanded(card.key, cardIndex)"
+                class="pa-v3-card-body"
+              >
 
               <view
                 v-if="card.scheduleStep || card.scheduleHeader || card.scheduleChain"
@@ -2642,6 +3007,7 @@ function sendSuggestion(message: string) {
               <view v-if="card.requestReason" class="pa-request-reason-inline">
                 <text class="pa-request-reason-text">Reason: {{ card.requestReason }}</text>
               </view>
+              </view>
             </view>
 
             <view
@@ -2669,9 +3035,62 @@ function sendSuggestion(message: string) {
           <view v-else-if="effectiveStatus === 'executed'" class="pa-executed">
             <text v-if="executionResult?.summary" class="pa-executed-summary">{{ executionResult.summary }}</text>
             <view
+              v-if="createdRoleActivities.length || executionResult?.group_conversation_id"
+              class="pa-receipt-badge-row"
+            >
+              <view
+                v-if="executionResult?.group_conversation_id"
+                class="pa-receipt-badge"
+                data-role="group-created-badge"
+              >
+                <text>✓ Group created</text>
+              </view>
+              <view
+                v-if="createdRoleActivities.length"
+                class="pa-receipt-badge pa-receipt-badge--soft"
+              >
+                <text>{{ createdRoleActivities.length }} role{{ createdRoleActivities.length === 1 ? '' : 's' }} created</text>
+              </view>
+            </view>
+            <view v-if="createdRoleActivities.length" class="pa-receipt-roles" data-role="receipt-roles">
+              <text class="pa-section-title">Created roles</text>
+              <view
+                v-for="role in createdRoleActivities"
+                :key="`role-receipt-${role.activity_id}-${role.role_label}`"
+                class="pa-receipt-role-row"
+                role="button"
+                tabindex="0"
+                :aria-label="`Open ${role.role_label}`"
+                @click="openCreatedRoleActivity(role.activity_id)"
+                @keydown.enter.prevent="openCreatedRoleActivity(role.activity_id)"
+                @keydown.space.prevent="openCreatedRoleActivity(role.activity_id)"
+              >
+                <view class="pa-receipt-role-copy">
+                  <text class="pa-receipt-role-label">{{ role.role_label }}</text>
+                  <text class="pa-receipt-role-meta">Role activity · tap to open</text>
+                </view>
+                <view
+                  :class="[
+                    'pa-receipt-role-status',
+                    {
+                      'pa-receipt-role-status--published': role.status.toUpperCase() === 'PUBLISHED',
+                      'pa-receipt-role-status--draft': role.status.toUpperCase() === 'DRAFT',
+                    },
+                  ]"
+                >
+                  <text>{{ formatRoleStatusLabel(role.status) }}</text>
+                </view>
+              </view>
+            </view>
+            <view
               v-if="deliveredGroups.length || failedGroups.length"
               class="pa-delivery-block"
             >
+              <text
+                v-if="deliverySummaryLabel"
+                class="pa-delivery-summary"
+                data-role="delivery-summary"
+              >{{ deliverySummaryLabel }}</text>
               <view v-if="deliveredGroups.length" class="pa-delivery-list">
                 <view
                   v-for="(item, index) in deliveredGroups"
@@ -2705,6 +3124,18 @@ function sendSuggestion(message: string) {
                   class="pa-failed-item"
                 >
                   <text class="pa-failed-text">✕ {{ item.name }} — {{ item.error }}</text>
+                </view>
+              </view>
+            </view>
+            <view v-if="appliedOverrideNotes.length" class="pa-applied-overrides" data-role="applied-overrides">
+              <text class="pa-section-title">Applied choices</text>
+              <view class="pa-applied-override-row">
+                <view
+                  v-for="note in appliedOverrideNotes"
+                  :key="note"
+                  class="pa-applied-override-pill"
+                >
+                  <text>{{ note }}</text>
                 </view>
               </view>
             </view>
@@ -2753,6 +3184,22 @@ function sendSuggestion(message: string) {
               >
                 <text>View Scheduled</text>
                 <up-icon name="arrow-right" size="13" color="#ffffff" />
+              </view>
+            </view>
+            <view v-if="followUpSuggestions.length" class="pa-followup-row" data-role="follow-up-chips">
+              <view
+                v-for="suggestion in followUpSuggestions"
+                :key="suggestion"
+                class="pa-followup-chip"
+                role="button"
+                tabindex="0"
+                :aria-label="suggestion"
+                @click="sendSuggestion(suggestion)"
+                @keydown.enter.prevent="sendSuggestion(suggestion)"
+                @keydown.space.prevent="sendSuggestion(suggestion)"
+              >
+                <text>{{ suggestion }}</text>
+                <up-icon name="arrow-right" size="12" color="#C82333" />
               </view>
             </view>
           </view>
@@ -4278,6 +4725,324 @@ function sendSuggestion(message: string) {
 
 .pa-group-chip--new {
   @include chat-pill-success;
+}
+
+.pa-card-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  max-width: 100%;
+  margin-bottom: 6px;
+  padding: 2px 10px;
+  border-radius: $chat-radius-pill;
+  background: $chat-blush;
+  border: 1px solid $chat-blush-border;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: $chat-brand-ink;
+  box-sizing: border-box;
+  word-break: break-word;
+}
+
+.pa-summary-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pa-launch-meta {
+  display: block;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-ink-secondary;
+  word-break: break-word;
+}
+
+.pa-summary-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pa-role-summary-pill,
+.pa-announcement-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: $chat-radius-pill;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  box-sizing: border-box;
+  word-break: break-word;
+}
+
+.pa-role-summary-pill {
+  background: $chat-soft;
+  border: 1px solid $chat-border;
+  color: $chat-ink;
+}
+
+.pa-announcement-pill {
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  color: $chat-brand-ink;
+}
+
+.pa-bullet-row--emphasis {
+  margin-top: 4px;
+  padding: 4px 6px;
+  border-radius: $chat-radius-sm;
+  background: $chat-warn-bg;
+  border: 1px solid $chat-warn-border;
+  box-sizing: border-box;
+}
+
+.pa-diff .pa-bullet-row--emphasis .pa-bullet,
+.pa-diff .pa-bullet-row--emphasis .pa-bullet-text {
+  color: $chat-warn-fg;
+  font-weight: 600;
+}
+
+.pa-launch-block {
+  gap: 10px;
+}
+
+.pa-multistep-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  border: 1px solid $chat-divider;
+  box-sizing: border-box;
+}
+
+.pa-multistep-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pa-multistep-title {
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 700;
+  color: $chat-ink;
+}
+
+.pa-multistep-note {
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
+}
+
+.pa-multistep-toggle {
+  @include chat-chip-hit(34px);
+  flex-shrink: 0;
+  padding: 0 12px;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  color: $chat-brand-ink;
+
+  &::before {
+    background: $chat-blush;
+    border-color: $chat-blush-border;
+  }
+}
+
+.pa-step-collapse-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: $chat-radius-md;
+  background: $chat-soft;
+  box-sizing: border-box;
+  @include chat-focus-ring;
+}
+
+.pa-step-collapse-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pa-step-collapse-summary {
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-ink-secondary;
+  word-break: break-word;
+}
+
+.pa-step-chevron {
+  flex-shrink: 0;
+  font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
+  font-weight: 700;
+  color: $chat-brand-ink;
+  transition: transform 0.16s ease;
+}
+
+.pa-v3-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pa-receipt-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pa-receipt-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  @include chat-pill-success;
+}
+
+.pa-receipt-badge--soft {
+  @include chat-pill-neutral;
+}
+
+.pa-receipt-roles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pa-receipt-role-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: $chat-radius-md;
+  background: $chat-surface;
+  border: 1px solid $chat-border;
+  box-sizing: border-box;
+  @include chat-focus-ring;
+}
+
+.pa-receipt-role-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pa-receipt-role-label {
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-ink;
+  word-break: break-word;
+}
+
+.pa-receipt-role-meta {
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
+}
+
+.pa-receipt-role-status {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  @include chat-pill-neutral;
+}
+
+.pa-receipt-role-status--published {
+  @include chat-pill-success;
+}
+
+.pa-receipt-role-status--draft {
+  @include chat-pill-warning;
+}
+
+.pa-delivery-summary {
+  display: block;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 700;
+  color: $chat-ink;
+}
+
+.pa-applied-overrides {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pa-applied-override-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.pa-applied-override-pill {
+  padding: 2px 8px;
+  border-radius: $chat-radius-pill;
+  background: $chat-blush-subtle;
+  border: 1px solid $chat-blush-border;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
+  box-sizing: border-box;
+  word-break: break-word;
+}
+
+.pa-followup-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+
+.pa-followup-chip {
+  @include chat-chip-hit(34px);
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 12px;
+  font-size: $chat-text-label;
+  line-height: $chat-text-label-line;
+  font-weight: 600;
+  color: $chat-brand-ink;
+  word-break: break-word;
+
+  &::before {
+    background: $chat-blush;
+    border-color: $chat-blush-border;
+  }
 }
 
 .pa-mini-spinner {
