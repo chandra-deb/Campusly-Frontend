@@ -307,6 +307,40 @@ A 38-case targeted run was recorded from a fresh boot after adding 37 Task 1 beh
 - President team manager add member, remove member, cancel-if-below-minimum policy, replace leader, confirm-waiting capacity block, reinstate team, reason validation, and cancel reason/history.
 - Org Team duplicate/president/past-expiry add validation, powers/expiry edit with backend and `/auth/me` checks, and audit history student filter/limit bounds plus UI rendering.
 
+## Task 2 targeted behavioral expansion run
+
+A 24-case targeted run was recorded from a fresh boot after adding 24 Task 2 behavioral cases across attendance windows, QR attendance, Special Check QR/scanner and Special Check import. The full 133-case suite was not rerun in this phase; the 20261229-124240 full-suite report above remains the latest full run, and the Task 1 targeted run below remains unchanged.
+
+- **Run ID:** `task2-20261229-145502`
+- **Execution:** one clean-boot targeted run of the real local stack; headed Chrome under Xvfb at 430×932; continuous video recording; 24 selected cases in manifest order.
+- **Counts:** **23 PASS / 1 FAIL / 0 BLOCKED / 0 SKIPPED** (24 total).
+- **Video to watch:** `e2e/.local/videos/task2-20261229-145502.mp4` (gitignored; copy of `raw-window.mp4`, 200.08s / ~3:20, 15.8 MB).
+- **Artifacts:** [artifacts/runs/task2-20261229-145502/report.html](artifacts/runs/task2-20261229-145502/report.html) · `results.json` · `case-index.csv` · `raw-window.mp4` · `logs/` · `screenshots/` · `traces/`.
+- **Retry history:** first clean-boot recorded attempt `task2-20261229-145502` produced 23 PASS / 1 FAIL / 0 BLOCKED; **retry count: 0** for the recorded run. The recorded run artifacts above are the first-attempt artifacts. `node e2e/runner/validate.js` and `node e2e/runner/coverage.js` pass; `verify-run.sh` is full-suite-only and reports the 170 unselected manifest rows as missing for any targeted run.
+
+### Task 2 product findings
+
+| # | Case ID | Video | Evidence | Finding |
+|---:|---|---|---|---|
+| 1 | `president.special-check-import-xlsx` | [02:38–02:46](artifacts/runs/task2-20261229-145502/raw-window.mp4#t=158.4) | [screenshot](artifacts/runs/task2-20261229-145502/screenshots/president.special-check-import-xlsx-fail.png) · [trace](artifacts/runs/task2-20261229-145502/traces/president.special-check-import-xlsx.zip) | **Special Check XLSX import drops the first data row (same root cause as `president.special-check-import-list`).** The real UI accepted an XLSX workbook with headers `Student ID, Student Name, Score` and two data rows (Ganesh 85, Lakshmi 72), detected `ID: Student ID` and `Score: Score`, but displayed `1 IDs`, only Lakshmi and score 72; Ganesh was absent. Expected `2 IDs` with both students and scores, because the workbook has two data rows and the parser already strips the header in `readSpreadsheetFile`, while `buildImportRows` skips index 0 again. CSV and XLSX share the same row-building path. |
+
+- **Expected:** Uploading the XLSX workbook imports both data rows, displays `2 IDs`, and lists Ganesh (85) and Lakshmi (72).
+- **Actual:** The UI reports `1 IDs` and lists only Lakshmi (72); the first data row (Ganesh, 85) is dropped.
+- **Reproduction notes:** As president open Special Check → Import list for a seeded activity, upload an XLSX with `Student ID, Student Name, Score` header and Ganesh/Lakshmi rows; inspect the import bar, stats and candidate list.
+- **Recorded assertion/error:** `expect(received).toContain(expected) // indexOf` — expected substring `"2 IDs"` not found; received import body shows `1 IDs` and only Lakshmi.
+
+### Task 2 coverage added
+
+- **Scheduled attendance windows (Session Details):** Schedule mode future start time + custom 45-minute duration with backend `opens_at`/`closes_at` and Scheduled row checks; invalid durations (0/61) and start-in-past validation with disabled submission; overlapping-window validation against an API-prepared scheduled window.
+- **Manage Activity controls:** API-prepared active window renders live controls immediately; +10 min extends backend `closes_at`, Open attendance navigates to volunteer shift, End deactivates the window and restores Start attendance (kept independent of the known stale-clock Start-attendance finding).
+- **Attendance end-to-end:** Volunteer shift displays the live QR/window, real volunteer confirmation UI for student check-in, backend progress/scans/status persist and reopened volunteer Recent Check-ins feed shows Arjun.
+- **Attendance confirmation edge/error branches:** not-registered error + API 403; standard duplicate reopen + API 409 and `total_scanned` stays 1; not-yet-open and expired windows + API 400; role-not-eligible session restriction + API 403 `ROLE_NOT_ELIGIBLE_FOR_SESSION`; clustered-activity static QR volunteer-required guidance; scanner permission fallback, Retry and Back to Home.
+- **Volunteer manual attendance edges:** no-match search empty state and ambiguous multi-result search; walk-in candidate `Walk-in · Audit Walker` role badge, manual mark creating walk-in registration and `Checked in · Audit Walker` feed/API role label, and duplicate Already-marked modal with no second scan.
+- **Special Check QR:** countdown ticking and QR pattern rotation across the 30-second interval without reload; live recognition overlay polling after a real API mark while page stays open; closed-window unavailable state and retry recovery after opening the window.
+- **Special Check scanner/window:** on-shift scanner closed → open → re-closed polling transitions with no-match search; manual mark duplicate message/backend single mark; open-conflict and stale-close race errors with cancel confirmation.
+- **Special Check import:** XLSX workbook import (surfacing the shared first-row-loss bug); manual column remapping including empty ID column error and remapped score filtering; blank/duplicate ID skipping; malformed/empty/decimal score handling and No matches empty state; already-marked detection before/after re-import; unregistered ID display with no Mark/bulk actions.
+- **Not feasible without mocking:** per-student attendance-load failure (`failedAttendanceIds` warning) was not forced because it requires inducing a backend failure; no mock stack was used. Camera-based live QR decoding was not exercised because no camera device was available under Xvfb; the real permission fallback/Retry/Back and real QR-token link paths were exercised instead.
+
 ## Repositories at run time
 
 - `cams_h5`: `development` @ `84e52de` (dirty)
