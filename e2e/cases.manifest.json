@@ -4072,6 +4072,832 @@
       ],
       "dependsOn": [],
       "status": "implemented"
+    },
+    {
+      "id": "president.create-activity-priority-preferences",
+      "title": "President creates a priority activity with majors and academic levels",
+      "role": "president",
+      "route": "modules/president/pages/create-activity",
+      "steps": [
+        "Enable manual approval and confirm priority controls are unavailable on Capacity",
+        "Disable approval, choose preferred majors and academic levels, and inspect the Review summary",
+        "Create the draft, verify persisted priority fields, publish via real API and open student detail"
+      ],
+      "expected": "Approval blocks priority selection; choosing CST/AI majors and Bachelor's/Master's levels shows in the summary, persists in backend fields, and the published activity shows Priority Registration and Apply for allocation.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "create",
+        "priority"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.create-activity-question-types",
+      "title": "President authors a multi-type questionnaire and manages questions and reviewers",
+      "role": "president",
+      "route": "modules/president/pages/create-activity",
+      "steps": [
+        "Add single-choice and multiple-choice questions with option add/remove and validation errors",
+        "Add text max-length and number min/max questions with invalid input checks and remove a temporary question",
+        "Remove and re-add a reviewer, check the summary counts, create the draft and verify backend schema"
+      ],
+      "expected": "Validation toasts block empty question/options, non-positive max length and min>max; the four questions persist with exact types, options, required flags, max_length and min/max bounds, and the reviewer persists.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "create",
+        "questionnaire",
+        "validation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.create-activity-capacity-validation",
+      "title": "Create Activity validates individual and team capacity and waitlist boundaries",
+      "role": "president",
+      "route": "modules/president/pages/create-activity",
+      "steps": [
+        "Enter 0 participants and 0 waitlist max and attempt Next",
+        "Switch to Team registration and test invalid sizes, 0 max teams and 0 max waitlisted teams",
+        "Correct the boundaries and confirm the wizard advances to Registration schedule"
+      ],
+      "expected": "Each invalid boundary shows its specific validation toast and keeps the wizard on Capacity; valid individual/team values advance to Registration schedule.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "create",
+        "validation",
+        "capacity"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.create-activity-schedule-validation",
+      "title": "Create Activity validates registration schedule ordering",
+      "role": "president",
+      "route": "modules/president/pages/create-activity",
+      "steps": [
+        "Attempt Next without registration dates",
+        "Set registration open after registration close and attempt Next",
+        "Correct the close date and advance to Review"
+      ],
+      "expected": "Missing dates show Set both registration dates; open after close shows Registration open must be before close and blocks Review; a valid range advances to Review with the schedule summary.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "create",
+        "validation",
+        "schedule"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.session-form-validation",
+      "title": "Session form requires complete date/time and a valid registration schedule",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open Add session on a scheduled draft and confirm Save is disabled without times",
+        "Select a start time at or before registration close and inspect the validation error",
+        "Open Add session on a draft without registration dates and inspect the missing-schedule error"
+      ],
+      "expected": "Add session requires date/start/end, rejects start times at or before registration close with Save disabled and no session created, and reports missing registration close on an unscheduled draft.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "session",
+        "validation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-question-types-apply",
+      "title": "Student validates and submits multi-type questionnaire answers",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open the application form and confirm all question types render with submit disabled",
+        "Enter text, single choice, multiple choice and an out-of-range number to see validation",
+        "Fix the number, submit and verify typed answers in backend"
+      ],
+      "expected": "Required answers gate submission, out-of-range number shows Maximum value is 10, and successful submission stores string, single-choice, array and numeric answers under PENDING_APPROVAL.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "registration",
+        "application",
+        "questionnaire"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.unlink-role-confirmation",
+      "title": "President unlinks a draft role after cancelling then confirming",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open Manage roles for a Host with a DRAFT child role and tap Unlink",
+        "Cancel the Unlink role confirmation and verify the link remains in UI/backend",
+        "Confirm Unlink and verify the child is detached and host session eligibility is cleaned"
+      ],
+      "expected": "Cancel keeps the role linked; Confirm shows Role unlinked, removes it from host roles, clears child parent_activity_id and dates, and removes the child from host session eligible role IDs.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "roles",
+        "unlink"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.publish-host-only",
+      "title": "President publishes only the Host and leaves draft roles unpublished",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open Publish on a DRAFT Host with one DRAFT child role and inspect the publish sheet",
+        "Choose Publish Host only and verify toast, UI status and backend statuses"
+      ],
+      "expected": "Publish sheet offers both branches; Publish Host only sets the Host PUBLISHED while the child role remains DRAFT and still linked.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "publish",
+        "roles"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.publish-host-all-draft-roles",
+      "title": "President publishes the Host together with all draft roles",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open Publish on a DRAFT Host with two DRAFT child roles",
+        "Choose Publish Host + all draft roles and verify all statuses and role chips"
+      ],
+      "expected": "Toast reports Host and draft roles published, Host and both child roles become PUBLISHED in backend and UI, and no DRAFT chip remains.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "publish",
+        "roles"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.session-role-eligibility",
+      "title": "President configures per-session role eligibility from session actions",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open Session actions for a Host session with All roles eligible",
+        "Turn All roles off, untick roles one by one, and verify backend applies_to_all_roles and eligible IDs",
+        "Attempt to untick the last eligible role, then restore eligibility and All roles"
+      ],
+      "expected": "All roles toggles applies_to_all_roles and explicit eligible IDs; per-role changes persist; unticking the last role shows Select at least one role and keeps backend state; restoring All roles returns all roles.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "session",
+        "roles",
+        "eligibility"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-session-eligibility",
+      "title": "Student only sees sessions eligible for their active role",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Verify for-student detail for a child role returns only its eligible Host session",
+        "Open the child activity detail and inspect the Sessions list and role label"
+      ],
+      "expected": "The registered child-role student sees only the eligible session (1 Session, Hall B) and not the ineligible session location; backend matches.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "roles",
+        "session",
+        "eligibility"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.review-approval-note",
+      "title": "President approves an application with a persisted review note",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Open a pending application, verify answers and enter a review note",
+        "Approve and verify toast, list refresh, backend REGISTERED and my-application review_note"
+      ],
+      "expected": "Approval succeeds, the list shows Registered, backend registration status is REGISTERED and the exact review note is returned by the student my-application endpoint.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "review",
+        "application",
+        "note"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.review-reject-modal-isolated",
+      "title": "President reject confirmation modal is actionable above the review sheet",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Open a pending application and trigger Reject",
+        "Inspect the Reject confirmation modal and click its primary button normally",
+        "Verify Application rejected toast and backend REJECTED on success"
+      ],
+      "expected": "The Reject confirmation modal is layered above the review sheet so its primary button is clickable normally, then the application persists as REJECTED.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "review",
+        "application",
+        "modal"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-rejected-state",
+      "title": "Rejected application persists its note and shows the rejected student state",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Submit a rejection with review note through the real review endpoint and verify backend persistence",
+        "Open the activity detail as the rejected student and inspect the status card and CTA"
+      ],
+      "expected": "The backend stores REJECTED with the exact review note (my-application), and the activity detail shows Application rejected with no Apply Now action.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "application",
+        "rejected",
+        "review"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.export-attendance-current-filter",
+      "title": "President exports attendance with Default and Current filter scopes",
+      "role": "president",
+      "route": "modules/president/pages/president-roster",
+      "steps": [
+        "Apply the None attendance filter and verify the four non-attendees are listed",
+        "Export Default CSV and verify attendees are present while non-attendees are absent",
+        "Export Current filter CSV and verify exactly the four filtered rows with None counts"
+      ],
+      "expected": "Default CSV exports full/partial attendees such as Arjun and excludes None students; Current filter CSV is named attendance-none.csv with exactly four None rows and 0% attendance.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "roster",
+        "export",
+        "csv",
+        "filter"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.export-registrations-with-filter",
+      "title": "President exports registered students while a registration filter is active",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Apply an Experience level = Beginner filter and verify the filtered list",
+        "Export CSV while the filter is active",
+        "Verify header, registered-only rows and that filtered UI state remains"
+      ],
+      "expected": "Export CSV downloads all REGISTERED students (Ganesh and Lakshmi) with three header+rows lines and excludes pending Parvati while Filtered state stays active.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "export",
+        "csv",
+        "filter"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.block-ui-lifecycle",
+      "title": "UI-created block blocks registration, is visible to the student, and UI unblock restores registration",
+      "role": "president",
+      "route": "modules/president/pages/president-block-create",
+      "steps": [
+        "Create a manual block for Arjun through Block students flow and verify backend batch",
+        "Open student activity detail as Arjun and verify blocked card/reason with no Register Now",
+        "Unblock Arjun in blocks UI and verify backend removal, then register as student again"
+      ],
+      "expected": "Block creation persists, student sees blocked card with reason and backend block_reason, UI unblock removes the block, and the student can Register Now with backend REGISTERED.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "student",
+        "blocks",
+        "lifecycle"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.unblock-confirm-cancel",
+      "title": "Cancelling unblock confirmations keeps students blocked",
+      "role": "president",
+      "route": "modules/president/pages/president-blocks",
+      "steps": [
+        "Open a block batch and cancel single-student Unblock confirmation",
+        "Cancel whole-batch Unblock all confirmation",
+        "Select one student, trigger Unblock selected and cancel"
+      ],
+      "expected": "Each cancellation keeps the modal-closed batch, selected count and both blocked students in UI and backend.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "blocks",
+        "unblock",
+        "cancel"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.block-confirm-cancel",
+      "title": "Cancelling the block confirmation keeps the flow open without creating a block",
+      "role": "president",
+      "route": "modules/president/pages/president-block-create",
+      "steps": [
+        "Reach Reason & rules with one manual student and request Block 1 student",
+        "Inspect Block dialog content and Cancel",
+        "Verify Reason & rules remains and no backend batch exists"
+      ],
+      "expected": "Confirmation modal explains rules and no-cancel-existing-registrations; Cancel keeps the flow on Reason & rules with no batch created.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "blocks",
+        "cancel"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.block-activity-count-expiry",
+      "title": "Activity-count block expires after one organization activity closes registration",
+      "role": "president",
+      "route": "modules/president/pages/president-blocks",
+      "steps": [
+        "Create a max_activities=1 block for Hanuman and inspect 0 of 1 activity passed in UI",
+        "Publish a later organization activity with a near-future registration close and wait past it",
+        "Trigger sweep via a new block and verify Hanuman block is gone from API/UI and student status"
+      ],
+      "expected": "Count-limited block shows progress, expires after one later activity closes registration, disappears from blocks UI/backend, and student block_reason becomes null.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "blocks",
+        "expiry",
+        "lifecycle"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.block-date-expiry",
+      "title": "Date-limited block expires automatically at its expiry time",
+      "role": "president",
+      "route": "modules/president/pages/president-blocks",
+      "steps": [
+        "Create a short future-dated block and verify active UI/backend/student block_reason",
+        "Wait past expires_at and verify block disappears from backend/UI and student status"
+      ],
+      "expected": "Date-limited block is active before expiry then automatically absent from blocks UI/API and student block_reason after expiry without manual unblock.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "blocks",
+        "expiry",
+        "lifecycle"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-detail-invalid-id",
+      "title": "Student activity detail handles missing and non-existent activity IDs",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open activity detail without an id and tap Retry",
+        "Open activity detail with id=999999 and tap Retry"
+      ],
+      "expected": "Missing id shows Missing activity id with Retry; unknown id shows a not-found error with Retry; retries remain graceful error states.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "error",
+        "empty"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.progress-detail-invalid-id",
+      "title": "Progress detail handles missing and invalid activity IDs",
+      "role": "student",
+      "route": "modules/student/pages/progress-detail",
+      "steps": [
+        "Open progress detail without activityId and tap Retry",
+        "Open progress detail with activityId=999999 and tap Retry"
+      ],
+      "expected": "Missing id shows Invalid activity ID/Could not load detail with Retry; unknown id shows a retryable error; retries keep the error card.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "progress",
+        "error",
+        "empty"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-rankings-invalid-id",
+      "title": "Activity rankings handles missing and invalid activity IDs",
+      "role": "student",
+      "route": "modules/student/pages/activity-rankings",
+      "steps": [
+        "Open rankings without an id and tap Retry",
+        "Open rankings with id=999999 and tap Retry"
+      ],
+      "expected": "Missing id shows Missing or invalid activity ID. with Retry; unknown id shows a retryable error state with Retry.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "rankings",
+        "error",
+        "empty"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-participants-invalid-id",
+      "title": "Participants page handles missing and invalid activity IDs",
+      "role": "student",
+      "route": "modules/student/pages/activity-participants",
+      "steps": [
+        "Open participants without an id and tap Try Again",
+        "Open participants with activityId=999999 and tap Try Again"
+      ],
+      "expected": "Missing id shows Failed to load/Missing activity id with Try Again; unknown id shows a retryable error card that stays graceful after retry.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "participants",
+        "error",
+        "empty"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.registrations-invalid-id",
+      "title": "President registrations page handles missing and invalid activity IDs",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Open registrations without activityId and tap Try Again",
+        "Open registrations with activityId=999999 and tap Try Again"
+      ],
+      "expected": "Missing id shows Failed to load/Missing activity id with Try Again; unknown id shows a retryable not-found error.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "error",
+        "empty"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.roster-invalid-id",
+      "title": "Attendance roster redirects missing and non-existent activity IDs to the dashboard",
+      "role": "president",
+      "route": "modules/president/pages/president-roster",
+      "steps": [
+        "Open attendance roster without activityId",
+        "Open attendance roster with activityId=999999"
+      ],
+      "expected": "Both cases redirect back to the president activity list instead of rendering an empty roster.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "roster",
+        "error",
+        "empty"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.session-stats-invalid-id",
+      "title": "Session stats handles missing and invalid activity or session IDs",
+      "role": "president",
+      "route": "modules/president/pages/president-session-stats",
+      "steps": [
+        "Open session stats without activity/session ids and tap Try Again",
+        "Open session stats with unknown activityId/sessionId and tap Try Again"
+      ],
+      "expected": "Missing ids show Could not load session stats/Missing activity or session id with Try Again; unknown ids show a retryable error card.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "stats",
+        "error",
+        "empty"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-checks-invalid-id",
+      "title": "Special Check page handles missing and invalid activity IDs",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Open Special Checks without activityId and tap Try again",
+        "Open Special Checks with activityId=999999 and tap Try again"
+      ],
+      "expected": "Both show Special Check Unavailable with Try again and remain on the unavailable state after retry.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "special-check",
+        "error",
+        "empty"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.block-create-empty-states",
+      "title": "Block students handles invalid activity context and empty search states",
+      "role": "president",
+      "route": "modules/president/pages/president-block-create",
+      "steps": [
+        "Open block create with invalid activityId handoff context and search an unknown activity",
+        "Skip to name search and search an unknown student"
+      ],
+      "expected": "Invalid context falls back to step 1; unknown activity query shows No activities to show; unknown student search shows No students found.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "blocks",
+        "error",
+        "empty"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.shared-review-invalid-id",
+      "title": "Shared review page handles missing and invalid activity IDs",
+      "role": "president",
+      "route": "modules/shared/pages/activity-registrations",
+      "steps": [
+        "Open shared review without activityId and tap Try Again",
+        "Open shared review with activityId=999999 and tap Try Again"
+      ],
+      "expected": "Missing id shows Failed to load/Missing activity id with Try Again; unknown id shows a retryable not-found error.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "shared",
+        "registrations",
+        "error",
+        "empty"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.activity-detail-invalid-id",
+      "title": "President Manage Activity shows a graceful error state for missing or invalid IDs",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open Manage Activity without activityId",
+        "Open Manage Activity with activityId=999999",
+        "Check for explicit error/empty messaging and Retry/Back recovery controls"
+      ],
+      "expected": "Missing and invalid activity IDs show a clear error/empty state with a Retry or Back affordance instead of an editable Manage Activity shell.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "error",
+        "empty"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-detail-not-yet-open",
+      "title": "Student sees not-yet-open registration state before registration opens",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Create a published activity with registration opening in the future and inspect backend for-student state",
+        "Open student activity detail and inspect status text and CTA"
+      ],
+      "expected": "Backend reports REGISTRATION_NOT_STARTED and disabled actions; UI shows Registration opens soon/Applications are not open yet with disabled Registration Opens Soon CTA.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "registration",
+        "time"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-detail-registration-closed",
+      "title": "Student sees registration closed after the registration deadline",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Create a published activity whose registration closed in the past and inspect backend state",
+        "Open student activity detail and inspect status text and CTA"
+      ],
+      "expected": "Backend reports REGISTRATION_CLOSED; UI shows Registration Closed/The registration period has ended with no Register Now/Apply Now actions.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "registration",
+        "time"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-detail-ended",
+      "title": "Student sees ended state for an activity whose sessions have passed",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Create a published activity with ended sessions and inspect backend for-student state",
+        "Open student activity detail and inspect ended state and actions"
+      ],
+      "expected": "Backend reports ACTIVITY_ENDED; UI shows Activity Ended/Who Joined and hides registration actions.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "registration",
+        "time"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.responsive-narrow-360",
+      "title": "Representative student pages fit a 360x800 viewport without horizontal overflow",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Set viewport to 360x800 and open student activity detail, participants, progress detail and activity browse",
+        "Assert no document horizontal overflow and key controls remain inside viewport"
+      ],
+      "expected": "All four student pages fit 360px width without horizontal overflow and keep titles, CTA, tabs, search and filter chips visible.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "responsive",
+        "layout"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.responsive-narrow-360",
+      "title": "Representative president pages fit a 360x800 viewport without horizontal overflow",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-list",
+      "steps": [
+        "Set viewport to 360x800 and open dashboard, create-activity, registrations, roster and blocks",
+        "Assert no document horizontal overflow and key controls remain inside viewport"
+      ],
+      "expected": "All five president pages fit 360px width without horizontal overflow and keep Create activity, Next, Filter, Export CSV, Export Attendance, search and Block controls visible.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "responsive",
+        "layout"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.unlink-role-backend-cleanup",
+      "title": "Unlinking a draft role detaches the child and cleans host session eligibility",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Confirm the Host with a linked DRAFT role and restricted Host session eligibility",
+        "Unlink through the real DELETE endpoint used after confirmation and verify roles/parent/date/session cleanup",
+        "Open Host Manage roles and former child detail UI to confirm linked-role UI is removed"
+      ],
+      "expected": "Host roles no longer include the child, child parent_activity_id is null with cleared dates, Host session eligibility no longer lists the child, and both pages show the detached standalone draft state.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "roles",
+        "unlink",
+        "cleanup"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
     }
   ],
   "exclusions": [
