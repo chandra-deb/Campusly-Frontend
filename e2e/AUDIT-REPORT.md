@@ -278,6 +278,35 @@ All 15 failures below are product findings in the final clean-boot run. No failu
 - Excluded routes (10): account utilities `register`, `verify-email`, `forgot-password`, `reset-password`; chat/messaging surfaces `inbox`, `room`, `group-info`, `create-group`, `join`, `scheduled`.
 - No product UI source files were modified by the audit. Only `e2e/` harness/case files were added or updated (plus the pre-existing seed compatibility fix in `campusly-ai-engine/scripts/seed_demo.py`).
 
+## Task 1 targeted behavioral expansion run
+
+A 38-case targeted run was recorded from a fresh boot after adding 37 Task 1 behavioral cases and deepening `president.manage-team-registrations`. The full 133-case suite was not rerun in this phase; the 20261229-124240 full-suite report above remains the latest full run.
+
+- **Run ID:** `task1-20261229-141503`
+- **Execution:** one clean-boot targeted run of the real local stack; headed Chrome under Xvfb at 430×932; continuous video recording; 38 selected cases in manifest order.
+- **Counts:** **36 PASS / 2 FAIL / 0 BLOCKED / 0 SKIPPED** (38 total).
+- **Video to watch:** `e2e/.local/videos/task1-20261229-141503.mp4` (gitignored; copy of `raw-window.mp4`, ~5:00).
+- **Artifacts:** [artifacts/runs/task1-20261229-141503/report.html](artifacts/runs/task1-20261229-141503/report.html) · `results.json` · `case-index.csv` · `raw-window.mp4` · `logs/`.
+- **Retry history:** first recorded attempt `task1-20261229-140754` produced 35 PASS / 3 FAIL / 0 BLOCKED. Its third failure, `president.team-manager-reason-validation`, was a harness timing race (the submit-enabled assertion ran before Vue flushed the textarea input). The wait was fixed in `e2e/lib/team-ui.js` only; the first-attempt artifacts remain at `artifacts/runs/task1-20261229-140754/report.html`. The clean-boot rerun `task1-20261229-141503` produced 36 PASS / 2 FAIL / 0 BLOCKED; **retry count: 1**.
+
+### Task 1 product findings
+
+| # | Case ID | Video | Evidence | Finding |
+|---:|---|---|---|---|
+| 1 | `auth.protected-president-routes-anonymous` | [00:18–00:33](artifacts/runs/task1-20261229-141503/raw-window.mp4#t=18.8) | [screenshot](artifacts/runs/task1-20261229-141503/screenshots/auth.protected-president-routes-anonymous-fail.png) · [trace](artifacts/runs/task1-20261229-141503/traces/auth.protected-president-routes-anonymous.zip) | **Signed-out management deep links lose their return URL.** Direct anonymous visits to president dashboard, shared president context, org team, roster and registrations initially redirect to login, but the page's own president-org bootstrap also runs, bounces to `/modules/student/pages/me` with “You don't have management access”, and the final login URL records `returnUrl=/modules/student/pages/me` instead of the requested path and query. The Special Check route is unaffected. |
+| 2 | `president.shared-review-invited-reviewer-reject` | [02:19–02:30](artifacts/runs/task1-20261229-141503/raw-window.mp4#t=139.1) | [screenshot](artifacts/runs/task1-20261229-141503/screenshots/president.shared-review-invited-reviewer-reject-fail.png) · [trace](artifacts/runs/task1-20261229-141503/traces/president.shared-review-invited-reviewer-reject.zip) | **Invited reviewer Reject confirmation modal is covered by the review sheet** (same z-index layering defect as `president.review-individual-application`). The confirmation modal renders underneath the open up-popup review sheet, so normal Playwright clicks cannot reach its confirm button. Forced DOM confirmation does persist REJECTED in the backend, but the UI path is blocked. |
+
+### Task 1 coverage added
+
+- Route guards for anonymous/student/volunteer direct URLs, denied Special Check pages and President Manage-tab visibility.
+- Acting-president and delegated Event Ops member permission matrices (allowed areas plus 403/read-only denials).
+- Non-president invited reviewer approve/reject on the shared review page and unauthorized student denial.
+- Member-invite banner/share preservation, priority registration, priority waitlist, and invalid/rotated/revoked/org-member-only errors with backend state checks.
+- Student one-active-role conflict notice, disabled second role and Go to active role navigation.
+- Student team waitlist, full-waitlist unavailable state, FIFO promotion, non-leader Leave team, grace-period/under-minimum state and roster repair.
+- President team manager add member, remove member, cancel-if-below-minimum policy, replace leader, confirm-waiting capacity block, reinstate team, reason validation, and cancel reason/history.
+- Org Team duplicate/president/past-expiry add validation, powers/expiry edit with backend and `/auth/me` checks, and audit history student filter/limit bounds plus UI rendering.
+
 ## Repositories at run time
 
 - `cams_h5`: `development` @ `84e52de` (dirty)

@@ -28,6 +28,8 @@ Artifacts land in `e2e/artifacts/runs/<run-id>/`:
 - `report.html` — summary table with links to video timestamps, screenshots and traces
 - `screenshots/`, `traces/`, `logs/` (`runner.log`, `stack-up.log`, `seed.log`, `h5-dev.log`, `xvfb.log`, `ffmpeg.log`)
 
+Run artifacts and videos stay gitignored. For easy viewing of a recorded run, copy its final `raw-window.mp4` to the gitignored `e2e/.local/videos/<run-id>.mp4`; never commit videos, screenshots or traces.
+
 ## Verify a run
 
 ```bash
@@ -89,7 +91,7 @@ If a new page is added to `src/pages.json`, `node runner/coverage.js` fails unti
 
 ## Implemented cases
 
-All 133 manifest rows are `implemented` and backed by auto-discovered `cases/**/*.case.js` files covering the full in-scope traditional-UI inventory. See `AUDIT-REPORT.md` for the latest full audit run findings.
+All 170 manifest rows are `implemented` and backed by auto-discovered `cases/**/*.case.js` files covering the full in-scope traditional-UI inventory. The 133-case baseline full audit run and the Task 1 targeted behavioral expansion run are recorded in `AUDIT-REPORT.md`.
 
 ## Options
 
