@@ -153,6 +153,7 @@ test('emoji picker renders tabs, search, and recent emoji by default', async () 
         recent: ['😊', '🎉'],
     });
     assert.match(html, /aria-label="Emoji picker"/);
+    assert.doesNotMatch(html, /class="emoji-tray-title"/);
     assert.match(html, /placeholder="Search emoji"/);
     assert.equal((html.match(/role="tab"/g) ?? []).length, 9);
     assert.match(html, /aria-label="Recent emoji"/);

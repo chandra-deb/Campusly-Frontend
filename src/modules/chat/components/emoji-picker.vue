@@ -89,7 +89,6 @@ function close() {
 <template>
   <view class="emoji-tray" role="region" aria-label="Emoji picker">
     <view class="emoji-tray-head">
-      <text class="emoji-tray-title">Emoji</text>
       <view class="emoji-search">
         <up-icon name="search" color="#6E6862" size="17" />
         <input
@@ -216,15 +215,6 @@ function close() {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.emoji-tray-title {
-  flex-shrink: 0;
-  font-size: $chat-text-label;
-  line-height: $chat-text-label-line;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: $chat-ink;
 }
 
 .emoji-search {
