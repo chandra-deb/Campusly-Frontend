@@ -91,7 +91,7 @@ If a new page is added to `src/pages.json`, `node runner/coverage.js` fails unti
 
 ## Implemented cases
 
-All 194 manifest rows are `implemented` and backed by auto-discovered `cases/**/*.case.js` files covering the full in-scope traditional-UI inventory. The 133-case baseline full audit run plus the Task 1 and Task 2 targeted behavioral expansion runs are recorded in `AUDIT-REPORT.md`.
+All 232 manifest rows are `implemented` and backed by auto-discovered `cases/**/*.case.js` files covering the full in-scope traditional-UI inventory. The 133-case baseline full audit run plus the Task 1, Task 2 and Task 3 targeted behavioral expansion runs are recorded in `AUDIT-REPORT.md`.
 
 ## Options
 
