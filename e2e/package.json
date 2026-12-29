@@ -1,0 +1,17 @@
+{
+  "name": "campusly-ui-audit",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Repeatable Playwright UI audit harness for Campusly H5 (traditional UI)",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node runner/run.js",
+    "case:validate": "node runner/validate.js",
+    "coverage": "node runner/coverage.js",
+    "verify": "bash scripts/ci/verify-run.sh",
+    "audit": "bash scripts/ci/run.sh"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}
