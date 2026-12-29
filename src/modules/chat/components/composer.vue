@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { ChatMember, ChatMessage } from '../models/chat.types';
 import type { DraftSourceChip } from '../utils/draft-sources';
 import { activeMentionQuery, applyMention } from '../utils/chat-text';
 import { formatDuration } from '../utils/chat-time';
+import {
+  EMOJI_TEXT_LIMIT,
+  insertEmojiAtSelection,
+  loadRecentEmojis,
+  saveRecentEmojis,
+  withRecentEmoji,
+} from '../utils/emoji';
 import { CHAT_DATA_SOURCE } from '../data/chat.config';
 import MentionPicker from './mention-picker.vue';
+import EmojiPicker from './emoji-picker.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -60,6 +68,9 @@ const TRANSCRIPTS = [
 ];
 
 const inputFocus = ref(false);
+const emojiOpen = ref(false);
+const recentEmojis = ref<string[]>([]);
+const caretPosition = ref<number | null>(null);
 const recording = ref(false);
 const transcribing = ref(false);
 const seconds = ref(0);
@@ -107,18 +118,6 @@ const showMentionPicker = computed(
     !recording.value &&
     !transcribing.value,
 );
-const showAiChip = computed(
-  () =>
-    props.allowMentions &&
-    props.assistantEnabled &&
-    props.showAssistant &&
-    !isDraftActive.value &&
-    !recording.value &&
-    !transcribing.value &&
-    !props.disabled &&
-    !props.sending,
-);
-
 watch(
   () => props.draftState,
   (state) => {
@@ -136,9 +135,85 @@ function update(value: string) {
 }
 
 function onInput(event: unknown) {
-  const detail = (event as { detail?: { value?: string } }).detail;
+  const detail = (event as { detail?: { value?: string; cursor?: number | null } }).detail;
+  if (typeof detail?.cursor === 'number') {
+    caretPosition.value = detail.cursor;
+  }
   update(detail?.value ?? '');
 }
+
+function onFocus() {
+  if (emojiOpen.value) {
+    emojiOpen.value = false;
+  }
+}
+
+function onBlur(event: unknown) {
+  const detail = (event as { detail?: { cursor?: number | null } }).detail;
+  if (typeof detail?.cursor === 'number') {
+    caretPosition.value = detail.cursor;
+  }
+}
+
+function toggleEmojiPicker() {
+  if (props.disabled || props.sending) return;
+  if (emojiOpen.value) {
+    emojiOpen.value = false;
+    return;
+  }
+  emojiOpen.value = true;
+  inputFocus.value = false;
+  if (typeof uni !== 'undefined' && typeof uni.hideKeyboard === 'function') {
+    uni.hideKeyboard();
+  }
+}
+
+function closeEmojiPicker() {
+  emojiOpen.value = false;
+}
+
+function insertEmoji(emoji: string) {
+  if (props.disabled || props.sending) return;
+  const result = insertEmojiAtSelection(
+    props.modelValue,
+    emoji,
+    caretPosition.value,
+    null,
+    EMOJI_TEXT_LIMIT,
+  );
+  if (!result.inserted) return;
+  caretPosition.value = result.cursor;
+  update(result.value);
+  const nextRecents = withRecentEmoji(recentEmojis.value, emoji);
+  recentEmojis.value = nextRecents;
+  saveRecentEmojis(nextRecents);
+}
+
+onMounted(() => {
+  recentEmojis.value = loadRecentEmojis();
+});
+
+watch(
+  () => props.modelValue,
+  (value) => {
+    if (!value) {
+      caretPosition.value = null;
+      return;
+    }
+    if (caretPosition.value !== null) {
+      caretPosition.value = Math.min(caretPosition.value, value.length);
+    }
+  },
+);
+
+watch(
+  () => [props.disabled, props.sending, recording.value, transcribing.value, props.draftState] as const,
+  ([disabled, sending, isRecording, isTranscribing, draftState]) => {
+    if (disabled || sending || isRecording || isTranscribing || draftState === 'drafting') {
+      emojiOpen.value = false;
+    }
+  },
+);
 
 function selectMention(name: string) {
   inputFocus.value = false;
@@ -148,13 +223,9 @@ function selectMention(name: string) {
   });
 }
 
-function insertAssistantMention() {
-  if (!showAiChip.value) return;
-  selectMention('Assistant');
-}
-
 function submit() {
   if (!canSend.value) return;
+  emojiOpen.value = false;
   emit('send');
 }
 
@@ -225,7 +296,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <view class="composer-wrap">
+  <view class="composer-wrap" :class="{ 'composer-wrap--emoji-open': emojiOpen }">
     <MentionPicker
       :show="showMentionPicker"
       :query="mentionQuery ?? ''"
@@ -357,19 +428,6 @@ onUnmounted(() => {
         },
       ]"
     >
-      <view
-        v-if="showAiChip"
-        class="composer-ai-chip"
-        role="button"
-        tabindex="0"
-        aria-label="Mention Assistant"
-        @click.stop="insertAssistantMention"
-        @keydown.enter.stop.prevent="insertAssistantMention"
-        @keydown.space.stop.prevent="insertAssistantMention"
-      >
-        <text class="composer-ai-spark">✦</text>
-        <text class="composer-ai-label">AI</text>
-      </view>
       <view class="composer-field">
         <textarea
           class="composer-input"
@@ -383,8 +441,33 @@ onUnmounted(() => {
           :style="{ height: `${inputHeight}px` }"
           confirm-type="send"
           @input="onInput"
+          @focus="onFocus"
+          @blur="onBlur"
           @confirm="submit"
         />
+      </view>
+      <view
+        class="emoji-btn"
+        :class="{ 'emoji-btn--active': emojiOpen }"
+        role="button"
+        tabindex="0"
+        :aria-label="emojiOpen ? 'Close emoji picker' : 'Open emoji picker'"
+        :aria-expanded="emojiOpen ? 'true' : 'false'"
+        @click.stop="toggleEmojiPicker"
+        @keydown.enter.stop.prevent="toggleEmojiPicker"
+        @keydown.space.stop.prevent="toggleEmojiPicker"
+      >
+        <svg width="21" height="21" viewBox="0 0 21 21" fill="none" aria-hidden="true">
+          <circle cx="10.5" cy="10.5" r="8.2" stroke="currentColor" stroke-width="1.7" />
+          <circle cx="7.6" cy="8.4" r="1.15" fill="currentColor" />
+          <circle cx="13.4" cy="8.4" r="1.15" fill="currentColor" />
+          <path
+            d="M6.7 12.4c.9 1.5 2.3 2.3 3.8 2.3s2.9-.8 3.8-2.3"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          />
+        </svg>
       </view>
       <!-- TODO(F8): replace the mock voice capture/transcript with real audio input when available -->
       <view
@@ -426,6 +509,13 @@ onUnmounted(() => {
         </template>
       </view>
     </view>
+
+    <EmojiPicker
+      v-if="emojiOpen"
+      :recent="recentEmojis"
+      @select="insertEmoji"
+      @close="closeEmojiPicker"
+    />
 
     <view v-if="draftState === 'ready' && draftSources.length" class="draft-sources">
       <text class="draft-sources-label">Grounded in</text>
@@ -479,6 +569,10 @@ onUnmounted(() => {
   font-family: var(--chat-font);
 }
 
+.composer-wrap--emoji-open {
+  padding-bottom: 0;
+}
+
 .composer {
   display: flex;
   align-items: flex-end;
@@ -499,51 +593,6 @@ onUnmounted(() => {
 .composer--draft {
   background: $chat-blush-subtle;
   border-color: $chat-blush-border;
-}
-
-.composer-ai-chip {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  flex-shrink: 0;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 7px;
-  border: none;
-  background: transparent;
-  color: $chat-composer-chip-fg;
-  font-family: $chat-font;
-  font-size: $chat-text-meta;
-  line-height: $chat-text-meta-line;
-  font-weight: 700;
-  box-sizing: border-box;
-  isolation: isolate;
-  @include chat-focus-ring;
-
-  &::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 5px;
-    bottom: 5px;
-    border-radius: 9px;
-    background: $chat-surface;
-    border: 1px solid $chat-composer-chip-border;
-    z-index: -1;
-  }
-}
-
-.composer-ai-spark {
-  font-size: $chat-text-meta;
-  line-height: 1;
-}
-
-.composer-ai-label {
-  font-size: $chat-text-meta;
-  line-height: 1;
 }
 
 .composer-field {
@@ -569,8 +618,11 @@ onUnmounted(() => {
 }
 
 .composer-field :deep(.uni-textarea-placeholder) {
+  padding: 11px 0;
+  box-sizing: border-box;
   color: $chat-muted;
   font-size: $chat-text-subhead;
+  line-height: $chat-text-subhead-line;
 }
 
 .composer-input :deep(.uni-textarea-wrapper) {
@@ -602,6 +654,27 @@ onUnmounted(() => {
   color: $chat-ink;
   background: transparent;
   box-sizing: border-box;
+}
+
+.emoji-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: $chat-radius-control;
+  background: transparent;
+  border: none;
+  color: $chat-ink-secondary;
+  box-sizing: border-box;
+  @include chat-focus-ring;
+}
+
+.emoji-btn--active {
+  background: $chat-blush;
+  color: $chat-brand-red;
+  box-shadow: inset 0 0 0 1px $chat-blush-border;
 }
 
 .mic-btn {

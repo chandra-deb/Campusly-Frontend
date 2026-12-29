@@ -75,7 +75,7 @@ test('chat cards use Campusly card grammar: no left accent bars, no tails, no to
     assert.match(composer, /\$chat-composer-bg/);
     assert.match(composer, /\$chat-composer-border/);
     assert.match(composer, /\$chat-gradient-signature/);
-    assert.match(composer, /class="composer-ai-chip"/);
+    assert.doesNotMatch(composer, /class="composer-ai-chip"/);
     assert.match(composer, /border-radius:\s*\$chat-radius-card/);
 
     const inbox = readFileSync(resolve(CHAT_ROOT, 'pages/inbox.vue'), 'utf8');
