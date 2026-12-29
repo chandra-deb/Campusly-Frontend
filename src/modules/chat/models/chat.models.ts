@@ -712,6 +712,7 @@ export interface ProposalHydratedGroupResponse {
     ineligible_reason?: string | null;
     assistant_enabled: boolean;
     member_count: number | null;
+    created_at?: string | null;
 }
 
 export interface ProposalHydratedEscalationResponse {

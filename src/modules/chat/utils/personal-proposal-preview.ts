@@ -141,6 +141,7 @@ export function parseHydratedGroups(raw: unknown): ProposalHydratedGroupResponse
             ineligible_reason: ineligibleReason,
             assistant_enabled: item.assistant_enabled === true,
             member_count: memberCount,
+            created_at: asString(item.created_at) || null,
         });
     }
     return out;

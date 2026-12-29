@@ -5,6 +5,7 @@ import type {
     ProposalDecisionOverrides,
     ProposalDetailResponse,
     ProposalExecutionResultResponse,
+    ProposalHydratedActivityResponse,
     ProposalHydratedGroupResponse,
 } from '../models/chat.models';
 import { formatShortDate, formatTime } from './chat-time';
@@ -97,6 +98,7 @@ export interface LaunchCardView {
     badgeLabel: string;
     title: string;
     activityTitle: string;
+    activityStatusLabel: string;
     description: string;
     metaLine: string;
     rolePills: string[];
@@ -108,6 +110,7 @@ export interface LaunchCardView {
     notice: LaunchNoticeView | null;
     createGroup: boolean;
     publishChildren: boolean;
+    canTogglePublishChildren: boolean;
     registrationWindow: string;
     teamGraceNote: string;
     sessions: LaunchSessionView[];
@@ -339,7 +342,7 @@ function buildRoleView(
     return {
         key: input.key,
         host: input.host,
-        roleLabel: input.roleLabel || (input.host ? 'Participants' : 'Role'),
+        roleLabel: input.roleLabel || (input.host ? 'Participant' : 'Role'),
         title: input.title || input.roleLabel,
         description: input.description,
         entryModeLabel: mode.entryModeLabel,
@@ -375,6 +378,23 @@ function buildRoleView(
             input.priorityAcademicLevels,
         ),
     };
+}
+
+function parseHydratedActivities(raw: unknown): ProposalHydratedActivityResponse[] {
+    if (!Array.isArray(raw)) return [];
+    const out: ProposalHydratedActivityResponse[] = [];
+    for (const item of raw) {
+        const record = asRecord(item);
+        if (!record) continue;
+        const id = asPositiveInt(record.id);
+        if (id === null) continue;
+        out.push({
+            id,
+            title: asString(record.title) || 'Activity',
+            status: asString(record.status),
+        });
+    }
+    return out;
 }
 
 function parseSessions(action: Record<string, unknown>): LaunchSessionView[] {
@@ -538,9 +558,17 @@ export function buildLaunchCardView(
     if (!createAction && !publishAction) return null;
 
     const hydratedGroups = parseHydratedGroups(proposal.hydrated_entities?.groups);
+    const hydratedActivities = parseHydratedActivities(proposal.hydrated_entities?.activities);
     const source = createAction ?? publishAction!;
     const isCreateBundle = Boolean(createAction);
     const isPublishActivity = !createAction && Boolean(publishAction);
+    const sourceActivityId = asPositiveInt(source.activity_id);
+    const hydratedActivity =
+        sourceActivityId !== null
+            ? hydratedActivities.find((activity) => activity.id === sourceActivityId) ?? null
+            : null;
+    const hydratedActivityTitle = asString(hydratedActivity?.title);
+    const hydratedActivityStatus = asString(hydratedActivity?.status);
 
     const relatedRaw = Array.isArray(source.related_roles) ? source.related_roles : [];
     const relatedRoles = relatedRaw.filter(
@@ -560,12 +588,18 @@ export function buildLaunchCardView(
     const sessions = parseSessions(source);
     const rawSessions = Array.isArray(source.sessions) ? source.sessions : [];
     const activityTitle =
-        asString(source.title) || proposal.title.replace(/^(?:Create|Launch|Publish)\s+/i, '').trim();
-    const roleLabel = asString(source.role_label) || 'Participants';
+        (isPublishActivity && hydratedActivityTitle ? hydratedActivityTitle : '') ||
+        asString(source.title) ||
+        proposal.title.replace(/^(?:Create|Launch|Publish)\s+/i, '').trim() ||
+        hydratedActivityTitle;
+    const activityStatusLabel = hydratedActivityStatus
+        ? formatRoleStatusLabel(hydratedActivityStatus)
+        : '';
+    const roleLabel = asString(source.role_label) || 'Participant';
     const hostRole = buildRoleView({
         key: 'role-host',
         host: true,
-        roleLabel: activityTitle ? roleLabel : roleLabel || 'Host',
+        roleLabel,
         title: activityTitle || roleLabel,
         description: asString(source.description),
         entryMode: source.entry_mode,
@@ -587,6 +621,11 @@ export function buildLaunchCardView(
         // Host role applies to every session unless related_roles specify.
         fallbackSessionCount: sessions.length || rawSessions.length,
     });
+    if (isPublishActivity) {
+        // PublishActivityAction carries no role/capacity fields; avoid showing
+        // a synthetic "Open capacity" label for an already-created activity.
+        hostRole.capacityLabel = '';
+    }
     const childRoles: LaunchRoleView[] = rawRelatedRoles.map((role, index) => {
         const raw = role as unknown as Record<string, unknown>;
         const label = asString(raw.role_label) || `Role ${index + 2}`;
@@ -620,8 +659,13 @@ export function buildLaunchCardView(
             fallbackSessionCount: 0,
         });
     });
-    const roles = [hostRole, ...childRoles];
-    const rolePills = roles.map((role) => `${role.roleLabel} · ${role.capacityLabel}`);
+    const allRoles = [hostRole, ...childRoles];
+    const roles = isPublishActivity ? [] : allRoles;
+    const rolePills = isPublishActivity
+        ? []
+        : allRoles.map((role) => `${role.roleLabel} · ${role.capacityLabel}`);
+    const canTogglePublishChildren =
+        roles.length > 1 || source.publish_children === true;
 
     let kind: LaunchCardKind = null;
     if (notice) kind = 'launch_announce';
@@ -645,13 +689,25 @@ export function buildLaunchCardView(
         if (firstSession?.date) metaParts.push(firstSession.date);
         if (firstSession?.location) metaParts.push(firstSession.location);
     }
-    const metaLine = metaParts.join(' · ');
-    const eventSummary =
-        metaLine ||
+    const publishMetaParts = [
+        hydratedActivityTitle || activityTitle,
+        activityStatusLabel,
+    ].filter(Boolean);
+    const metaLine = isPublishActivity
+        ? publishMetaParts.join(' · ')
+        : metaParts.join(' · ');
+    const publishEventSummary =
+        publishMetaParts.join(' · ') ||
         [formatLocalDateTime(asString(source.registration_open)), asString(source.description)]
             .filter(Boolean)
-            .join(' · ') ||
-        'No schedule details yet';
+            .join(' · ');
+    const eventSummary = isPublishActivity
+        ? publishEventSummary
+        : metaLine ||
+          [formatLocalDateTime(asString(source.registration_open)), asString(source.description)]
+              .filter(Boolean)
+              .join(' · ') ||
+          'No schedule details yet';
     const rolesSummary = roles
         .map((role) => `${role.roleLabel} (${role.capacityLabel})`)
         .join(' · ');
@@ -668,6 +724,7 @@ export function buildLaunchCardView(
         badgeLabel,
         title: proposal.title,
         activityTitle,
+        activityStatusLabel,
         description: asString(source.description),
         metaLine,
         rolePills,
@@ -678,7 +735,10 @@ export function buildLaunchCardView(
         rolesSummary,
         notice,
         createGroup: source.create_group !== false,
-        publishChildren: source.publish_children !== false,
+        publishChildren: isCreateBundle
+            ? source.publish_children !== false
+            : source.publish_children === true,
+        canTogglePublishChildren,
         registrationWindow,
         teamGraceNote,
         sessions,
@@ -738,6 +798,16 @@ export function launchNoticeSelectedCount(
     ).length;
 }
 
+export function launchNoticeEffectiveSend(
+    view: LaunchCardView | null,
+    state: Pick<LaunchCardState, 'sendNotice' | 'selectedNoticeIds' | 'createGroup'>,
+): boolean {
+    const notice = view?.notice;
+    if (!notice || !state.sendNotice) return false;
+    if (launchNoticeSelectedCount(view, state) > 0) return true;
+    return notice.includeCreatedGroup && state.createGroup;
+}
+
 export function launchPublishButtonLabel(
     view: LaunchCardView | null,
     state: Pick<LaunchCardState, 'sendNotice' | 'selectedNoticeIds'>,
@@ -768,20 +838,31 @@ export function buildLaunchDecisionOverrides(
         const selected = notice.eligibleGroups
             .filter((group) => state.selectedNoticeIds.includes(group.conversationId))
             .map((group) => group.conversationId);
-        const effectiveSend = state.sendNotice && selected.length > 0;
+        const effectiveSend = launchNoticeEffectiveSend(view, state);
         if (!effectiveSend) {
             overrides.send_notice = false;
-        } else if (selected.length !== notice.eligibleGroups.length) {
-            overrides.selected_notice_conversation_ids = selected;
-        }
-        if (notice.hasKnowledgeDetails && state.saveAsKnowledge !== notice.saveAsKnowledge) {
-            overrides.save_as_knowledge = state.saveAsKnowledge;
+            if (!state.saveAsKnowledge && notice.saveAsKnowledge) {
+                overrides.save_as_knowledge = false;
+            }
+        } else {
+            if (selected.length !== notice.eligibleGroups.length) {
+                overrides.selected_notice_conversation_ids = selected;
+            }
+            if (state.saveAsKnowledge !== notice.saveAsKnowledge) {
+                overrides.save_as_knowledge = state.saveAsKnowledge;
+            }
         }
     }
-    if (view.isCreateBundle && state.createGroup !== view.createGroup) {
+    if (
+        (view.isCreateBundle || view.isPublishActivity) &&
+        state.createGroup !== view.createGroup
+    ) {
         overrides.create_group = state.createGroup;
     }
-    if (view.roles.length > 1 && state.publishChildren !== view.publishChildren) {
+    if (
+        (view.roles.length > 1 || view.canTogglePublishChildren) &&
+        state.publishChildren !== view.publishChildren
+    ) {
         overrides.publish_children = state.publishChildren;
     }
     return Object.keys(overrides).length > 0 ? overrides : null;

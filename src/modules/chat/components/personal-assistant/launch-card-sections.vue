@@ -9,6 +9,7 @@ import type {
 } from '../../utils/launch-proposal-view';
 import {
     defaultSectionExpanded,
+    launchNoticeEffectiveSend,
     launchNoticeSelectedCount,
 } from '../../utils/launch-proposal-view';
 import MarkdownBody from '../markdown-body.vue';
@@ -39,6 +40,17 @@ const emit = defineEmits<{
 
 const notice = computed(() => props.view.notice);
 const selectedCount = computed(() => launchNoticeSelectedCount(props.view, props.state));
+const effectiveSend = computed(() =>
+    launchNoticeEffectiveSend(props.view, props.state),
+);
+const rolesSectionVisible = computed(
+    () => props.view.roles.length > 0 || props.view.canTogglePublishChildren,
+);
+const rolesSectionTitle = computed(() =>
+    props.view.roles.length > 0
+        ? `Roles & Capacity (${props.view.roleCount})`
+        : 'Roles & Publishing',
+);
 const hasBothKinds = computed(() => {
     const current = notice.value;
     return Boolean(current && current.orgGroups.length > 0 && current.activityGroups.length > 0);
@@ -62,22 +74,35 @@ const noticeLong = computed(() => {
 const noticeSectionSummary = computed(() => {
     const current = notice.value;
     if (!current) return '';
-    if (!props.state.sendNotice) return 'Not sending · announcement paused';
-    const parts = [`📢 ${selectedCount.value}/${current.totalEligibleCount} groups`];
+    if (!effectiveSend.value) return '📢 Off · announcement skipped';
+    const parts: string[] = [];
+    if (selectedCount.value > 0) {
+        parts.push(`📢 ${selectedCount.value}/${current.totalEligibleCount} groups`);
+    } else {
+        parts.push('📢 New activity group');
+    }
     if (current.totalSkippedCount > 0) {
         parts.push(`${current.totalSkippedCount} skipped`);
     }
-    if (current.hasKnowledgeDetails && props.state.saveAsKnowledge) {
+    if (props.state.saveAsKnowledge) {
         parts.push('saves knowledge');
     }
     return parts.join(' · ');
 });
 const rolesSectionSummary = computed(() => {
-    const summary = props.view.rolesSummary;
-    if (!props.view.roles.every((role) => role.host)) {
+    const view = props.view;
+    if (view.roles.length === 0) {
+        if (!view.canTogglePublishChildren) return '';
         return props.state.publishChildren
-            ? summary
-            : `${summary} · children as drafts`;
+            ? 'Child roles publish with the host activity'
+            : 'Child roles saved as drafts';
+    }
+    const summary = view.rolesSummary;
+    if (
+        (!view.roles.every((role) => role.host) || view.canTogglePublishChildren) &&
+        !props.state.publishChildren
+    ) {
+        return summary ? `${summary} · children as drafts` : 'children as drafts';
     }
     return summary;
 });
@@ -107,7 +132,7 @@ function onToggleSendNotice(): void {
 }
 
 function onToggleSaveKnowledge(): void {
-    if (!props.interactive) return;
+    if (!props.interactive || !effectiveSend.value) return;
     emit('toggle-save-knowledge');
 }
 
@@ -163,7 +188,13 @@ function memberCountLabel(group: LaunchNoticeGroupView): string {
       <view v-show="isExpanded('event')" class="pa-accordion-body">
         <text v-if="view.description" class="pa-launch-description">{{ view.description }}</text>
         <view class="pa-launch-meta-grid">
-          <view class="pa-launch-meta-row">
+          <view v-if="view.isPublishActivity" class="pa-launch-meta-row" data-role="publish-activity-meta">
+            <text class="pa-launch-meta-label">Activity</text>
+            <text class="pa-launch-meta-value">
+              {{ view.activityTitle }}<template v-if="view.activityStatusLabel"> · {{ view.activityStatusLabel }}</template>
+            </text>
+          </view>
+          <view v-else class="pa-launch-meta-row">
             <text class="pa-launch-meta-label">Host role</text>
             <text class="pa-launch-meta-value">{{ view.hostRole.roleLabel }} · {{ view.hostRole.capacityLabel }}</text>
           </view>
@@ -191,7 +222,7 @@ function memberCountLabel(group: LaunchNoticeGroupView): string {
           </view>
         </view>
         <view
-          v-if="view.isCreateBundle"
+          v-if="view.isCreateBundle || view.isPublishActivity"
           class="pa-launch-toggle-row"
           data-toggle="create-group"
         >
@@ -226,6 +257,7 @@ function memberCountLabel(group: LaunchNoticeGroupView): string {
 
     <!-- Roles & Capacity -->
     <view
+      v-if="rolesSectionVisible"
       :class="['pa-accordion', { 'pa-accordion--expanded': isExpanded('roles') }]"
       data-section="roles"
     >
@@ -240,7 +272,7 @@ function memberCountLabel(group: LaunchNoticeGroupView): string {
         @keydown.space.prevent="toggleSection('roles')"
       >
         <view class="pa-accordion-head-copy">
-          <text class="pa-accordion-title">Roles &amp; Capacity ({{ view.roleCount }})</text>
+          <text class="pa-accordion-title">{{ rolesSectionTitle }}</text>
           <text class="pa-accordion-summary">{{ rolesSectionSummary }}</text>
         </view>
         <text class="pa-accordion-chevron">{{ isExpanded('roles') ? '▾' : '▸' }}</text>
@@ -307,12 +339,12 @@ function memberCountLabel(group: LaunchNoticeGroupView): string {
           </view>
         </view>
         <view
-          v-if="view.roles.length > 1"
+          v-if="view.roles.length > 1 || view.canTogglePublishChildren"
           class="pa-launch-toggle-row"
           data-toggle="publish-children"
         >
           <view class="pa-launch-toggle-copy">
-            <text class="pa-launch-toggle-title">Publish all roles together</text>
+            <text class="pa-launch-toggle-title">Publish child roles together</text>
             <text class="pa-launch-toggle-note">
               {{ state.publishChildren ? 'Child roles go live with the host activity.' : 'Child roles are saved as drafts until you publish them.' }}
             </text>
@@ -329,7 +361,7 @@ function memberCountLabel(group: LaunchNoticeGroupView): string {
             tabindex="0"
             :aria-checked="state.publishChildren ? 'true' : 'false'"
             :aria-disabled="interactive ? 'false' : 'true'"
-            aria-label="Publish all roles together"
+            aria-label="Publish child roles together"
             @click="onTogglePublishChildren"
             @keydown.enter.prevent="onTogglePublishChildren"
             @keydown.space.prevent="onTogglePublishChildren"
@@ -524,7 +556,7 @@ function memberCountLabel(group: LaunchNoticeGroupView): string {
             </view>
           </view>
         </view>
-        <view v-if="notice.includeCreatedGroup" class="pa-new-group-note">
+        <view v-if="notice.includeCreatedGroup && state.createGroup" class="pa-new-group-note">
           <view class="pa-new-group-pill">
             <text>+ New activity group (created on publish)</text>
           </view>
@@ -542,15 +574,17 @@ function memberCountLabel(group: LaunchNoticeGroupView): string {
           </view>
         </view>
         <view
-          v-if="notice.hasKnowledgeDetails"
-          class="pa-launch-toggle-row"
+          :class="[
+            'pa-launch-toggle-row',
+            { 'pa-launch-toggle-row--disabled': !effectiveSend },
+          ]"
           data-toggle="save-knowledge"
         >
           <view class="pa-launch-toggle-copy">
             <text class="pa-launch-toggle-title">Save to group knowledge</text>
             <text class="pa-launch-toggle-note">
               <template v-if="notice.knowledgeTopic">Topic: {{ notice.knowledgeTopic }}</template>
-              <template v-else>Stores the notice facts for the group assistant.</template>
+              <template v-else>Uses notice title &amp; text</template>
             </text>
           </view>
           <view
@@ -558,13 +592,13 @@ function memberCountLabel(group: LaunchNoticeGroupView): string {
               'pa-switch',
               {
                 'pa-switch--on': state.saveAsKnowledge,
-                'pa-switch--disabled': !interactive || !state.sendNotice,
+                'pa-switch--disabled': !interactive || !effectiveSend,
               },
             ]"
             role="switch"
             tabindex="0"
             :aria-checked="state.saveAsKnowledge ? 'true' : 'false'"
-            :aria-disabled="interactive && state.sendNotice ? 'false' : 'true'"
+            :aria-disabled="interactive && effectiveSend ? 'false' : 'true'"
             aria-label="Save to group knowledge"
             @click="onToggleSaveKnowledge"
             @keydown.enter.prevent="onToggleSaveKnowledge"
@@ -780,6 +814,10 @@ function memberCountLabel(group: LaunchNoticeGroupView): string {
   border-radius: $chat-radius-md;
   background: $chat-soft;
   box-sizing: border-box;
+}
+
+.pa-launch-toggle-row--disabled {
+  opacity: 0.65;
 }
 
 .pa-launch-toggle-copy {

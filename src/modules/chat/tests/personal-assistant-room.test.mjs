@@ -88,6 +88,26 @@ function makeProposalMessage(revision = 1, proposalId = 'prop-1') {
     };
 }
 
+function makeReplyMessage(id, createdAt, suggestions, proposalId = 'prop-1') {
+    return {
+        id,
+        conversationId: PA_ID,
+        senderId: 'pa-u-lin',
+        senderName: 'Campusly Assistant',
+        senderKind: 'agent',
+        text: 'Done',
+        createdAt,
+        mentions: [],
+        personalAssistant: {
+            kind: 'reply',
+            headline: 'Done',
+            body: 'Published Python Workshop.',
+            proposalId,
+            suggestions,
+        },
+    };
+}
+
 function makeRoom(messages = []) {
     return {
         conversation: {
@@ -1102,6 +1122,74 @@ test('decision plumbing forwards narrowing overrides on approve only', async () 
             input: { revision: 1, decision: 'cancel' },
         });
         assert.equal('overrides' in state.decideCalls.at(-1).input, false);
+    } finally {
+        scope.stop();
+    }
+});
+
+test('live confirmation reply hides duplicated proposal follow-up chips', async () => {
+    const executed = makeProposal({
+        status: 'executed',
+        execution_result: {
+            summary: 'Published Python Workshop.',
+            created_session_ids: [],
+            created_window_ids: [],
+            assigned_volunteer_student_ids: [],
+            follow_up_suggestions: [
+                '⏰ Remind groups 24h before close',
+                '📋 Open check-in 15m before start',
+            ],
+        },
+    });
+    const proposalMessage = makeProposalMessage(1);
+    const confirmation = makeReplyMessage(
+        'pa-msg-confirm',
+        '2026-12-23T09:02:00Z',
+        [
+            {
+                label: '  ⏰ remind groups 24h before close ',
+                message: '⏰ Remind groups 24h before close',
+            },
+        ],
+    );
+    const { repo } = createFakeRepo({
+        messages: [proposalMessage, confirmation],
+        proposals: { 'prop-1': executed },
+    });
+    const { h, s, scope } = setupRoom(repo, 'api');
+    try {
+        await openRoom(h);
+        assert.equal(s.messages.value.length, 2);
+        assert.equal(s.hiddenExecutedFollowUpMessageIds.value[proposalMessage.id], true);
+        assert.equal(s.shouldHideExecutedFollowUps(s.messages.value[0]), true);
+        assert.equal(s.shouldHideExecutedFollowUps(s.messages.value[1]), false);
+    } finally {
+        scope.stop();
+    }
+});
+
+test('live confirmation reply with empty suggestions keeps proposal follow-up chips', async () => {
+    const executed = makeProposal({
+        status: 'executed',
+        execution_result: {
+            summary: 'Published Python Workshop.',
+            created_session_ids: [],
+            created_window_ids: [],
+            assigned_volunteer_student_ids: [],
+            follow_up_suggestions: ['⏰ Remind groups 24h before close'],
+        },
+    });
+    const proposalMessage = makeProposalMessage(1);
+    const confirmation = makeReplyMessage('pa-msg-confirm', '2026-12-23T09:02:00Z', []);
+    const { repo } = createFakeRepo({
+        messages: [proposalMessage, confirmation],
+        proposals: { 'prop-1': executed },
+    });
+    const { h, s, scope } = setupRoom(repo, 'api');
+    try {
+        await openRoom(h);
+        assert.equal(s.hiddenExecutedFollowUpMessageIds.value[proposalMessage.id], undefined);
+        assert.equal(s.shouldHideExecutedFollowUps(s.messages.value[0]), false);
     } finally {
         scope.stop();
     }

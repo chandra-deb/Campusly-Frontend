@@ -1303,6 +1303,65 @@ function proposalForbiddenForMessage(message: ChatMessage): boolean {
   return proposalForbidden.value[pointer.proposalId] === true;
 }
 
+function normalizeSuggestionText(value: unknown): string {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+function replySuggestionKeys(message: ChatMessage): string[] {
+  const pointer = message?.personalAssistant;
+  if (!message || message.senderKind !== 'agent' || !pointer || pointer.kind !== 'reply') {
+    return [];
+  }
+  const keys: string[] = [];
+  const suggestions = Array.isArray(pointer.suggestions) ? pointer.suggestions : [];
+  for (const suggestion of suggestions) {
+    if (!suggestion) continue;
+    const label = normalizeSuggestionText(suggestion.label);
+    const text = normalizeSuggestionText(suggestion.message);
+    if (label) keys.push(label);
+    if (text) keys.push(text);
+  }
+  return keys;
+}
+
+const hiddenExecutedFollowUpMessageIds = computed<Record<string, boolean>>(() => {
+  const hidden: Record<string, boolean> = {};
+  const list = messages.value;
+  for (let index = 0; index < list.length; index += 1) {
+    const message = list[index];
+    const pointer = message?.personalAssistant;
+    if (
+      !message ||
+      message.senderKind !== 'agent' ||
+      !pointer ||
+      pointer.kind !== 'proposal'
+    ) {
+      continue;
+    }
+    const proposal = proposalCache.value[pointer.proposalId];
+    const raw = proposal?.execution_result?.follow_up_suggestions;
+    if (!Array.isArray(raw) || raw.length === 0) continue;
+    const followUps = new Set<string>();
+    for (const item of raw) {
+      const key = normalizeSuggestionText(item);
+      if (key) followUps.add(key);
+    }
+    if (followUps.size === 0) continue;
+    for (let laterIndex = index + 1; laterIndex < list.length; laterIndex += 1) {
+      const keys = replySuggestionKeys(list[laterIndex]);
+      if (keys.some((key) => followUps.has(key))) {
+        hidden[message.id] = true;
+        break;
+      }
+    }
+  }
+  return hidden;
+});
+
+function shouldHideExecutedFollowUps(message: ChatMessage): boolean {
+  return hiddenExecutedFollowUpMessageIds.value[message.id] === true;
+}
+
 async function refreshProposal(proposalId: string, force = false): Promise<void> {
   if (!proposalId) return;
   if (!force) {
@@ -2699,6 +2758,7 @@ onUnmounted(() => {
                   :submitting="proposalSubmittingForMessage(item.message)"
                   :decision-error="proposalDecisionErrorForMessage(item.message)"
                   :forbidden="proposalForbiddenForMessage(item.message)"
+                  :hide-executed-follow-ups="shouldHideExecutedFollowUps(item.message)"
                   @decision="onProposalDecision(item.message, $event)"
                   @retry="onProposalRetry(item.message)"
                   @open-activity="openPresidentActivity"

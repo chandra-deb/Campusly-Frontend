@@ -45,6 +45,7 @@ import {
     deliveryCountLabel,
     describeAppliedOverrides,
     formatRoleStatusLabel,
+    launchNoticeEffectiveSend,
     launchPublishButtonLabel,
     parseCreatedRoleActivitiesFromResult,
     type LaunchCardState,
@@ -251,6 +252,7 @@ const props = withDefaults(
         submitting?: boolean;
         decisionError?: string;
         forbidden?: boolean;
+        hideExecutedFollowUps?: boolean;
     }>(),
     {
         proposal: null,
@@ -259,6 +261,7 @@ const props = withDefaults(
         submitting: false,
         decisionError: '',
         forbidden: false,
+        hideExecutedFollowUps: false,
     },
 );
 
@@ -1542,6 +1545,7 @@ const proposalIdentity = computed(() =>
 watch(proposalIdentity, () => {
     launchState.value = createLaunchState(launchView.value);
     stepExpandedOverrides.value = {};
+    expandedPreviewKeys.value = {};
 });
 
 const allowedVariantSet = computed<Set<ProposalVariant>>(
@@ -1611,7 +1615,12 @@ function setNoticeFilter(filter: NoticeGroupFilter): void {
 }
 
 function toggleSaveKnowledge(): void {
-    if (!canToggleLaunch.value || !launchState.value.sendNotice) return;
+    if (
+        !canToggleLaunch.value ||
+        !launchNoticeEffectiveSend(launchView.value, launchState.value)
+    ) {
+        return;
+    }
     launchState.value = {
         ...launchState.value,
         saveAsKnowledge: !launchState.value.saveAsKnowledge,
@@ -2311,6 +2320,7 @@ const appliedOverrideNotes = computed<string[]>(() =>
     describeAppliedOverrides(executionResult.value),
 );
 const followUpSuggestions = computed<string[]>(() => {
+    if (props.hideExecutedFollowUps) return [];
     const raw = executionResult.value?.follow_up_suggestions;
     if (!Array.isArray(raw)) return [];
     const out: string[] = [];
