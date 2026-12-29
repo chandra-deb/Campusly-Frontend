@@ -635,6 +635,142 @@ async function ensureLiveSessionActivity() {
   );
 }
 
+async function createSpecialCheckFixture(key, label, registerAccounts = []) {
+  return once(`specialCheck:${key}`, async () => {
+    const now = Date.now();
+    const fx = await createPublishedActivity({
+      key,
+      label,
+      maxParticipants: 10,
+      startMs: now + 36 * 3600e3,
+      endMs: now + 38 * 3600e3,
+      registrationOpenMs: now - 2 * 86400e3,
+      registrationCloseMs: now + 6 * 3600e3,
+    });
+    for (const account of registerAccounts) {
+      await register(account, fx.id);
+    }
+    return fx;
+  });
+}
+
+function ensureSpecialRotationActivity() {
+  return createSpecialCheckFixture('specialRotation', 'Special Check Rotation Event', ['student']);
+}
+
+function ensureSpecialRecognitionActivity() {
+  return createSpecialCheckFixture('specialRecognition', 'Special Check Recognition Event', ['student']);
+}
+
+function ensureSpecialRetryActivity() {
+  return createSpecialCheckFixture('specialRetry', 'Special Check Retry Event', ['student']);
+}
+
+function ensureSpecialScannerActivity() {
+  return createSpecialCheckFixture('specialScanner', 'Special Check Scanner Event', ['sita', 'ganesh']);
+}
+
+function ensureSpecialImportActivity() {
+  return createSpecialCheckFixture('specialImport', 'Special Check Import Event', [
+    'ganesh',
+    'lakshmi',
+    'sita',
+    'vishnu',
+    'parvati',
+  ]);
+}
+
+function ensureSpecialWindowActivity() {
+  return createSpecialCheckFixture('specialWindowActions', 'Special Check Window Event', []);
+}
+
+async function ensureAttendanceNotRegisteredActivity() {
+  return once('attendanceNotRegistered', () => {
+    const now = Date.now();
+    return createPublishedActivity({
+      key: 'attendanceNotRegistered',
+      label: 'Attendance Not Registered Event',
+      maxParticipants: 5,
+      startMs: now - 20 * 60e3,
+      endMs: now + 4 * 3600e3,
+      registrationOpenMs: now - 2 * 86400e3,
+      registrationCloseMs: now - 60 * 60e3,
+    });
+  });
+}
+
+function nextSafeFutureSessionStart() {
+  const now = Date.now();
+  const base = new Date(now + 24 * 3600e3);
+  let ms = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate(), 4, 0, 0);
+  while (ms <= now + 8 * 3600e3) ms += 24 * 3600e3;
+  return ms;
+}
+
+async function ensureAttendanceRoleRestrictionActivity() {
+  return once('attendanceRoleRestriction', async () => {
+    const now = Date.now();
+    const start1 = nextSafeFutureSessionStart();
+    const start2 = start1 + 24 * 3600e3;
+    const host = await createPublishedActivity({
+      key: 'attendanceRoleRestriction',
+      label: 'Attendance Role Restriction Event',
+      maxParticipants: 20,
+      startMs: start1,
+      endMs: start1 + 2 * 3600e3,
+      registrationOpenMs: now - 86400e3,
+      registrationCloseMs: now + 6 * 3600e3,
+      extraSessions: [{ startMs: start2, endMs: start2 + 2 * 3600e3, location: 'Audit Hall 202' }],
+    });
+    const detail = await api.get(`/activities/${host.id}`, 'president');
+    const sessions = detail.sessions || [];
+    const session2 = sessions.find((s) => Number(s.id) !== Number(host.sessionId));
+    if (!session2) throw new Error('Role restriction fixture did not create a second session');
+    const child = await api.post(`/activities/${host.id}/roles`, 'president', {
+      role_label: 'Audit Restricted Crew',
+      host_role_label: 'Audit Participant',
+      title: `Audit Restricted Crew ${RUN_TOKEN}`,
+      description: `Synthetic role-restricted activity for audit ${RUN_TOKEN}.`,
+      entry_mode: 'REGISTERED',
+      registration_mode: 'INDIVIDUAL',
+      max_participants: 10,
+      has_waitlist: true,
+      waitlist_max: 5,
+      registration_open: iso(now - 86400e3),
+      registration_close: iso(now + 6 * 3600e3),
+      eligible_session_ids: [session2.id],
+    });
+    await api.post(`/activities/${child.id}/publish?notify_students=false`, 'president', {});
+    await register('student', child.id);
+    await api.put(`/activities/${host.id}/sessions/${host.sessionId}/roles`, 'president', {
+      applies_to_all_roles: false,
+      activity_ids: [host.id],
+    });
+    return { ...host, childId: child.id };
+  });
+}
+
+async function ensureAttendanceWalkInActivity() {
+  return once('attendanceWalkIn', async () => {
+    const now = Date.now();
+    const fx = await createPublishedActivity({
+      key: 'attendanceWalkIn',
+      label: 'Attendance Walk-in Event',
+      entryMode: 'WALK_IN',
+      location: 'Audit Atrium',
+      startMs: now - 15 * 60e3,
+      endMs: now + 4 * 3600e3,
+    });
+    await api.patch(`/activities/${fx.id}`, 'president', { role_label: 'Audit Walker' });
+    return { ...fx, roleLabel: 'Audit Walker' };
+  });
+}
+
+async function deleteAllSessionWindows(sessionId) {
+  const existing = await api.get(`/attendance/sessions/${sessionId}/windows`, 'president').catch(() => []);
+  for (const win of existing || []) await deleteWindow(win.id);
+}
+
 async function ensureLinkChildDraft() {
   return once('linkChildDraft', () =>
     createPublishedActivity({
@@ -1366,6 +1502,16 @@ function writeCsv(filename, lines) {
   return file;
 }
 
+function writeXlsx(filename, rows, sheetName = 'Sheet1') {
+  const XLSX = require('xlsx');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'campusly-audit-'));
+  const file = path.join(dir, filename);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), sheetName);
+  XLSX.writeFile(workbook, file);
+  return file;
+}
+
 // ---------- Second org fixture for org-team switch ----------
 
 function createSecondOrgFixture() {
@@ -1521,5 +1667,16 @@ module.exports = {
   ensureTeamManagerConfirmWaitingActivity,
   ensureTeamManagerReinstateActivity,
   ensureTeamManagerReasonActivity,
+  ensureSpecialRotationActivity,
+  ensureSpecialRecognitionActivity,
+  ensureSpecialRetryActivity,
+  ensureSpecialScannerActivity,
+  ensureSpecialImportActivity,
+  ensureSpecialWindowActivity,
+  ensureAttendanceNotRegisteredActivity,
+  ensureAttendanceRoleRestrictionActivity,
+  ensureAttendanceWalkInActivity,
+  deleteAllSessionWindows,
+  writeXlsx,
   waitForActivityRegistration,
 };
