@@ -3545,6 +3545,533 @@
       ],
       "dependsOn": [],
       "status": "implemented"
+    },
+    {
+      "id": "president.session-schedule-window",
+      "title": "President schedules a future attendance window with custom duration",
+      "role": "president",
+      "route": "modules/president/pages/president-session-detail",
+      "steps": [
+        "Open Session Details Add window and choose Schedule",
+        "Pick a future start time on the session date and enter a custom 45-minute duration",
+        "Submit and compare the scheduled row, backend opens_at/closes_at and status"
+      ],
+      "expected": "The scheduled window is listed as Scheduled with the chosen time range, is active in the backend, and opens_at/closes_at differ by 45 minutes from the chosen future start.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "session",
+        "attendance",
+        "schedule"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.session-schedule-window-validation",
+      "title": "Session Details validates scheduled window duration and start time",
+      "role": "president",
+      "route": "modules/president/pages/president-session-detail",
+      "steps": [
+        "Open Schedule mode and enter invalid durations 0 and 61",
+        "Enter a valid duration and choose a start time earlier than now on the session date",
+        "Check inline errors, button disabled state and backend windows count"
+      ],
+      "expected": "Invalid durations show the 1-60 minute error and past start shows Start time must be in the future; Schedule window stays disabled and no backend window is created.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "session",
+        "attendance",
+        "validation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.session-schedule-window-overlap",
+      "title": "Session Details rejects overlapping scheduled attendance windows",
+      "role": "president",
+      "route": "modules/president/pages/president-session-detail",
+      "steps": [
+        "Create an existing scheduled window via the API",
+        "Open Add window Schedule mode whose default future time overlaps Window 1",
+        "Check the overlap error, disabled submit and backend windows list"
+      ],
+      "expected": "The form reports Overlaps Window 1, disables Schedule window, and leaves only the existing backend window.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "session",
+        "attendance",
+        "validation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.activity-attendance-controls-active",
+      "title": "President extends, opens and ends an API-prepared active attendance window",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Prepare an active live window before opening Manage Activity",
+        "Verify +10 min, Open attendance and End controls render immediately",
+        "Extend ten minutes, navigate to Open attendance, return and End the window with backend checks"
+      ],
+      "expected": "Manage Activity shows live-window controls immediately, +10 min extends closes_at by ten minutes, Open attendance opens volunteer-shift for the session, and End sets is_active false and restores Start attendance.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "attendance"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.attendance-e2e-feed",
+      "title": "Volunteer QR attendance end-to-end persists and appears in the scan feed",
+      "role": "volunteer",
+      "route": "modules/volunteer/pages/volunteer-shift",
+      "steps": [
+        "Start a live VOLUNTEER window and display its QR from the volunteer shift page",
+        "Use the real volunteer QR link to confirm attendance as the student through attendance-confirmation",
+        "Check backend progress, volunteer scans/status and the reopened volunteer Recent Check-ins feed"
+      ],
+      "expected": "The volunteer page shows the live QR/window, the student confirmation shows Attendance Confirmed with Verified By Raam, backend progress/scans/status persist, and the volunteer feed lists Arjun.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "student",
+        "attendance",
+        "shift",
+        "qr"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.attendance-confirm-not-registered",
+      "title": "Student sees not-registered attendance error and backend rejects the mark",
+      "role": "student",
+      "route": "modules/student/pages/attendance-confirmation",
+      "steps": [
+        "Create a valid attendance window for an activity the student is not registered for",
+        "Open the confirmation link and inspect the error and suggestion copy",
+        "Attempt POST /attendance/mark with the token"
+      ],
+      "expected": "The page shows Unable to Mark Attendance with You are not registered for this activity and rescan guidance, and the backend returns 403.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "attendance",
+        "confirmation",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.attendance-confirm-duplicate",
+      "title": "Student reopening a confirmed standard QR sees already-marked state",
+      "role": "student",
+      "route": "modules/student/pages/attendance-confirmation",
+      "steps": [
+        "Confirm a valid standard QR token once",
+        "Reopen the same token URL and inspect the completed message",
+        "Repeat POST /attendance/mark and check window total_scanned"
+      ],
+      "expected": "Reopening shows Attendance has already been marked with the receipt, the repeat mark returns 409, and total_scanned remains one.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "attendance",
+        "confirmation",
+        "duplicate"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.attendance-confirm-window-time-errors",
+      "title": "Student sees not-open and expired attendance window errors",
+      "role": "student",
+      "route": "modules/student/pages/attendance-confirmation",
+      "steps": [
+        "Create a future scheduled attendance window and open its token link",
+        "Check not-active error copy and backend 400 response",
+        "Create an active but time-expired window and check closed error copy and backend 400 response"
+      ],
+      "expected": "Future window reports This QR code is not yet active. Please wait and expired window reports The attendance window has closed, both with recovery suggestions and backend 400 rejections.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "attendance",
+        "confirmation",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.attendance-confirm-role-restrictions",
+      "title": "Attendance enforces session role eligibility and multi-role volunteer verification",
+      "role": "student",
+      "route": "modules/student/pages/attendance-confirmation",
+      "steps": [
+        "Register the student in a child role excluded from the session and open a volunteer QR link",
+        "Confirm attendance and check the role-not-eligible UI and 403 API error_code",
+        "Delete that window, create a static QR window for the clustered activity and open its token"
+      ],
+      "expected": "Volunteer confirmation shows the role-not-eligible guidance and backend returns ROLE_NOT_ELIGIBLE_FOR_SESSION, while clustered static QR check-in asks for volunteer verification.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "attendance",
+        "confirmation",
+        "role",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.attendance-scan-retry-back",
+      "title": "Student scanner handles permission fallback, Retry and Back",
+      "role": "student",
+      "route": "modules/student/pages/attendance-scan",
+      "steps": [
+        "Open attendance-scan and reach the camera or permission fallback state",
+        "Click Retry and verify the scanner stays usable with fallback or reader state",
+        "Click Back and verify navigation to student Home"
+      ],
+      "expected": "Camera permission fallback explains the requirement with Retry and Back, Retry does not crash, and Back returns to student Home.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "attendance",
+        "scan",
+        "camera",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.shift-manual-search-edge",
+      "title": "Volunteer manual attendance search handles no-match and ambiguous queries",
+      "role": "volunteer",
+      "route": "modules/volunteer/pages/volunteer-shift",
+      "steps": [
+        "Start a live volunteer window and open manual search",
+        "Search a no-match query and inspect the empty state",
+        "Search a query matching multiple registered students and inspect the result list"
+      ],
+      "expected": "No-match search shows No registered student found with only-registered explanation, and ambiguous search lists multiple matching registered students.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "volunteer",
+        "attendance",
+        "manual",
+        "search"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.shift-manual-walk-in-duplicate",
+      "title": "Volunteer manual mark handles walk-in candidate role label and duplicate",
+      "role": "volunteer",
+      "route": "modules/volunteer/pages/volunteer-shift",
+      "steps": [
+        "Search an unregistered student on a live walk-in activity window and inspect the Walk-in role badge",
+        "Confirm Mark Attendance and verify feed, backend walk-in registration, role label and progress",
+        "Search the same student again and inspect the duplicate Already marked state"
+      ],
+      "expected": "The candidate shows Walk-in · Audit Walker, marking creates a walk-in registration and Checked in · Audit Walker feed row, and a repeat mark shows Already marked without a second scan.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "attendance",
+        "manual",
+        "walk-in",
+        "duplicate"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.special-check-qr-rotation",
+      "title": "Student Special Check QR countdown ticks and QR rotates while open",
+      "role": "student",
+      "route": "modules/student/pages/special-check-qr",
+      "steps": [
+        "Open an active Special Check QR page and observe the countdown tick",
+        "Wait for the 30-second interval boundary while keeping the page open",
+        "Compare the rendered QR grid signature before and after rotation"
+      ],
+      "expected": "The countdown updates every second and the QR grid pattern rotates at the interval boundary on the same page without navigating or reloading.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "special-check",
+        "qr"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.special-check-qr-live-recognition",
+      "title": "Student Special Check page switches to recognition while open after a live mark",
+      "role": "student",
+      "route": "modules/student/pages/special-check-qr",
+      "steps": [
+        "Open the active Special Check QR page before the student is marked",
+        "Mark the student through the real bulk-mark API while keeping the page open",
+        "Wait for the recognition overlay and verify the page was not reloaded"
+      ],
+      "expected": "Recognition polling switches the still-open page to You are recognized as Special with progress/home actions and no QR instruction.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "special-check",
+        "qr"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.special-check-qr-retry",
+      "title": "Student retries Special Check after the window opens",
+      "role": "student",
+      "route": "modules/student/pages/special-check-qr",
+      "steps": [
+        "Open Special Check with the window closed and inspect the Unavailable state",
+        "Click Try again while still closed",
+        "Open the window via API and click Try again again"
+      ],
+      "expected": "Closed state shows Ask the president to open Special Check and Try again, retry while closed stays unavailable, and retry after opening activates the rotating QR on the same page.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "special-check",
+        "qr",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.special-check-scan-closed-reopen",
+      "title": "Volunteer Special Check scanner reflects closed, open and re-closed window states",
+      "role": "volunteer",
+      "route": "modules/volunteer/pages/special-check-scan",
+      "steps": [
+        "Open the scanner as an on-shift volunteer while Special Check is closed",
+        "Open the window via API and wait for the scanner and no-match manual search state",
+        "Close the window via API and wait for the Closed state"
+      ],
+      "expected": "Scanner shows Special Check Closed, polls into Recently Marked/manual search with No registered student found for an unknown query, then returns to Special Check Closed when re-closed.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "special-check",
+        "scan",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.special-check-scan-duplicate",
+      "title": "Volunteer manual Special Check marks once and reports a duplicate mark",
+      "role": "volunteer",
+      "route": "modules/volunteer/pages/special-check-scan",
+      "steps": [
+        "Search and manually mark Sita special from the scanner",
+        "Check Recently Marked and backend MANUAL mark count",
+        "Search Sita again and confirm Mark as Special to hit the duplicate path"
+      ],
+      "expected": "First mark adds one MANUAL check and feed row, second attempt reports Sita was already marked special and backend/feed retain exactly one mark.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "special-check",
+        "manual",
+        "duplicate"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-check-window-action-errors",
+      "title": "President sees Special Check window race errors and can cancel closing",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Open the page while closed, open the window via API, then click Open to trigger conflict",
+        "Click Close and cancel the confirmation modal",
+        "Close via API then confirm Close on the stale page to trigger the server error"
+      ],
+      "expected": "Already-open conflict shows the server toast and refreshes to Open, cancel keeps the window open, and closing a stale window shows the no-open-window toast and refreshes to Closed.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "special-check",
+        "error",
+        "window"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-check-import-xlsx",
+      "title": "President imports an XLSX workbook for Special Checks",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Upload an XLSX workbook with Student ID, Student Name and Score headers and two student rows",
+        "Inspect detected column mapping, imported count, names and scores"
+      ],
+      "expected": "The workbook parses, detects Student ID and Score columns, and imports both Ganesh and Lakshmi with scores 85 and 72.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "special-check",
+        "import",
+        "xlsx"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-check-import-column-remap",
+      "title": "President remaps import columns and filters by the remapped score",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Upload CSV with unrecognized headers and confirm Map columns opens",
+        "Select an empty column as Student ID and check the no-ID error",
+        "Remap Student ID to Registration Code and Score to Points, then filter at 80+"
+      ],
+      "expected": "Empty ID mapping reports no student IDs; remapping restores rows with scores and 80+ keeps only Vishnu with score 91.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "special-check",
+        "import",
+        "columns"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-check-import-invalid-ids",
+      "title": "Special Check import skips blank and duplicate student IDs",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Upload a CSV with blank IDs, a duplicate ID and two unique valid IDs",
+        "Inspect imported ID count, row count and duplicate score handling"
+      ],
+      "expected": "Blank and duplicate rows are dropped, two unique IDs render, and the first score for the duplicate ID is kept.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "special-check",
+        "import",
+        "validation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-check-import-score-edge",
+      "title": "Special Check import handles malformed and empty scores with empty filter state",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Upload CSV containing non-numeric, decimal and empty scores",
+        "Verify row score rendering and absence of NaN",
+        "Filter 70+ and 80+ to check decimal matching and No matches state"
+      ],
+      "expected": "Malformed and empty scores have no score value, 72.5 parses and matches 70+, and 80+ shows the No matches empty state.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "special-check",
+        "import",
+        "validation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-check-import-reimport-marked",
+      "title": "Special Check import detects already-marked students before and after re-import",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Mark Sita via API and import a list containing Sita, Ganesh and Lakshmi",
+        "Check Marked tags and Already marked/Not marked yet/Everyone status filters",
+        "Mark Ganesh from the list and re-import the same CSV"
+      ],
+      "expected": "Sita is Marked and excluded from Not marked yet, Marking Ganesh succeeds, and re-import shows only Lakshmi ready to mark with Ganesh and Sita detected as marked.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "special-check",
+        "import",
+        "reimport"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-check-import-unregistered-empty",
+      "title": "Special Check import shows unregistered IDs with no mark action",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Upload a CSV containing only an unregistered student ID",
+        "Inspect the candidate row tags and action controls",
+        "Check the backend marks list excludes the unknown ID"
+      ],
+      "expected": "The row shows Unregistered, has no Mark action and no bulk bar, and the unknown ID is not marked.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "special-check",
+        "import",
+        "empty"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
     }
   ],
   "exclusions": [
