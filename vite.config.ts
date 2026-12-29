@@ -17,8 +17,7 @@ export default defineConfig({
             registerType: "prompt",
             injectRegister: null,
             workbox: {
-              // Share the PWA registration with Webpushr instead of replacing it.
-              importScripts: ["/webpushr-sw.js"],
+              // Webpushr is temporarily disabled in the H5 frontend.
               globPatterns: [
                 "**/*.{js,css,html,json,ico,png,jpg,jpeg,svg,webp,gif,woff,woff2,ttf,eot}",
               ],

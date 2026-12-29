@@ -5,104 +5,13 @@ import { runInNewContext } from 'node:vm';
 
 const output = new URL('../dist/build/h5/', import.meta.url);
 
-test('deployed Webpushr setup uses the existing root-scoped PWA worker', () => {
+test('Webpushr is disabled in the deployed HTML', () => {
   const html = readFileSync(new URL('index.html', output), 'utf8');
-  const window = {};
-  const document = {
-    getElementsByTagName: () => [{ parentNode: { appendChild() {} } }],
-    createElement: () => ({}),
-  };
-  const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
-    .map((match) => match[1])
-    .find((body) => body.includes("webpushr('setup'"));
-  assert.ok(script, 'Webpushr bootstrap must be present in deployed HTML');
-  // Browser global properties are available as global variables.
-  runInNewContext(script, Object.assign(window, { window, document }));
-  const setup = window.webpushr.q.find(([command]) => command === 'setup')[1];
-  assert.equal(setup.sw, '/sw.js');
-  assert.equal(setup.scope, '/');
-});
-
-function deployedReadyScript() {
-  const html = readFileSync(new URL('index.html', output), 'utf8');
-  const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
-    .map((match) => match[1])
-    .find((body) => body.includes('_webpushrScriptReady'));
-  assert.ok(script, 'Webpushr ready callback must be present in deployed HTML');
-  return script;
-}
-
-function deployedHideScript() {
-  const html = readFileSync(new URL('index.html', output), 'utf8');
-  const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
-    .map((match) => match[1])
-    .find((body) => body.includes('_webpushrHideBell'));
-  assert.ok(script, 'Webpushr bell-hiding script must be present in deployed HTML');
-  return script;
-}
-
-function fakeDocument(cookie = '') {
-  const appended = [];
-  const head = { appendChild: (el) => appended.push(el) };
-  const document = {
-    cookie,
-    head,
-    documentElement: head,
-    getElementById: (id) => appended.find((el) => el.id === id) ?? null,
-    createElement: (tagName) => ({ tagName, id: '', textContent: '' }),
-  };
-  return { document, appended };
-}
-
-test('Webpushr bell is hidden on load for an already-subscribed browser', () => {
-  const { document, appended } = fakeDocument('_webpushrSubscriberID=https://example.test/sub');
-  runInNewContext(deployedHideScript(), { document });
-  const styles = appended.filter((el) => el.tagName === 'style');
-  assert.equal(styles.length, 1);
-  assert.match(styles[0].textContent, /#webpushr-prompt-wrapper/);
-  assert.match(styles[0].textContent, /display:\s*none/);
-});
-
-test('Webpushr bell is left visible when the browser has not subscribed', () => {
-  const { document, appended } = fakeDocument('_webpushrOther=1');
-  runInNewContext(deployedHideScript(), { document });
-  assert.deepEqual(appended, []);
-});
-
-function readyScripts() {
-  return `${deployedHideScript()}\n${deployedReadyScript()}`;
-}
-
-test('Webpushr ready callback tags the remembered CAMS user', () => {
-  const calls = [];
-  const window = { __CAMS_CURRENT_USER__: { id: 'uuid-123' } };
-  const webpushr = (...args) => calls.push(args);
-  const { document } = fakeDocument();
-  runInNewContext(`${readyScripts()}\n_webpushrScriptReady();`, { window, webpushr, document });
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], 'attributes');
-  assert.deepEqual({ ...calls[0][1] }, { cams_user_id: 'uuid-123' });
-});
-
-test('Webpushr ready callback does nothing before auth resolves', () => {
-  const calls = [];
-  const window = {};
-  const webpushr = (...args) => calls.push(args);
-  const { document } = fakeDocument();
-  runInNewContext(`${readyScripts()}\n_webpushrScriptReady();`, { window, webpushr, document });
-  assert.deepEqual(calls, []);
-});
-
-test('Webpushr ready callback hides the bell once when subscription completes', () => {
-  const { document, appended } = fakeDocument();
-  const window = { __CAMS_CURRENT_USER__: { id: 'uuid-123' } };
-  const webpushr = () => {};
-  runInNewContext(
-    `${readyScripts()}\n_webpushrScriptReady(); _webpushrScriptReady();`,
-    { window, webpushr, document },
-  );
-  const styles = appended.filter((el) => el.tagName === 'style');
-  assert.equal(styles.length, 1, 'hiding the bell must be idempotent');
+  assert.ok(!html.includes('cdn.webpushr.com'), 'Webpushr SDK must not be loaded while disabled');
+  assert.ok(!html.includes("webpushr('setup'"), 'Webpushr setup script must be absent while disabled');
+  assert.ok(!html.includes('webpushr-jssdk'), 'Webpushr script tag must be absent while disabled');
+  assert.ok(!html.includes('_webpushrScriptReady'), 'Webpushr ready callback must be absent while disabled');
+  assert.ok(!html.includes('_webpushrHideBell'), 'Webpushr bell helper must be absent while disabled');
 });
 
 test('fallback worker is deployed as executable JavaScript loading Webpushr', () => {
@@ -140,7 +49,7 @@ test('Webpushr cannot force immediate activation of PWA updates', () => {
   assert.equal(self.addEventListener, originalAddEventListener);
 });
 
-test('generated PWA worker loads the push handler while retaining offline routes', () => {
+test('generated PWA worker keeps offline routes without loading Webpushr', () => {
   const imports = [];
   let precached = [];
   const routes = [];
@@ -165,7 +74,7 @@ test('generated PWA worker loads the push handler while retaining offline routes
     },
   };
   runInNewContext(readFileSync(new URL('sw.js', output), 'utf8'), context);
-  assert.ok(imports.includes('https://cdn.webpushr.com/sw-server.min.js'), 'PWA worker must load the push handler');
+  assert.ok(!imports.includes('https://cdn.webpushr.com/sw-server.min.js'), 'PWA worker must not load Webpushr while disabled');
   assert.ok(precached.some(({ url }) => url === 'index.html'));
   assert.ok(routes.some(({ handler }) => handler === '/index.html'));
 });

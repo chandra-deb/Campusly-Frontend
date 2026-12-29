@@ -10,20 +10,7 @@
       '<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0' +
       (coverSupport ? ', viewport-fit=cover' : '') + '" />')
   </script>
-  <!-- Webpushr keeps showing a "notification preferences" bell even to subscribers.
-       Hide it for browsers Webpushr already marked as subscribed so it never flashes. -->
-  <script>
-    function _webpushrHideBell() {
-      if (document.getElementById('webpushr-hide-bell-style')) return;
-      var style = document.createElement('style');
-      style.id = 'webpushr-hide-bell-style';
-      style.textContent = '#webpushr-prompt-wrapper { display: none !important; }';
-      (document.head || document.documentElement).appendChild(style);
-    }
-    if (/(?:^|;\s*)_webpushrSubscriberID=[^;]+/.test(document.cookie)) {
-      _webpushrHideBell();
-    }
-  </script>
+  <!-- Webpushr is temporarily disabled in the H5 frontend. -->
   <title>Campusly</title>
   <link rel="icon" type="image/svg+xml" href="/static/cams-funny-icon.svg" />
   <!--preload-links-->
@@ -33,25 +20,6 @@
 <body>
   <div id="app"><!--app-html--></div>
   <script type="module" src="/src/main.ts"></script>
-
-  <!-- Apply the CAMS user attribute as soon as Webpushr's async script loads,
-       even when /auth/me resolved before it. The app sets __CAMS_CURRENT_USER__
-       on every identity change (see webpushr.service.ts). -->
-  <script>
-    function _webpushrScriptReady() {
-      // Webpushr calls this on subscribe success and on load for existing
-      // subscribers; hide the bell in both cases (no reload required).
-      _webpushrHideBell();
-      var user = window.__CAMS_CURRENT_USER__;
-      if (user && user.id && typeof webpushr === 'function') {
-        webpushr('attributes', { cams_user_id: String(user.id) });
-      }
-    }
-  </script>
-
-  <!-- start webpushr code -->
-  <script>(function (w, d, s, id) { if (typeof (w.webpushr) !== 'undefined') return; w.webpushr = w.webpushr || function () { (w.webpushr.q = w.webpushr.q || []).push(arguments) }; var js, fjs = d.getElementsByTagName(s)[0]; js = d.createElement(s); js.id = id; js.async = 1; js.src = "https://cdn.webpushr.com/app.min.js"; fjs.parentNode.appendChild(js); }(window, document, 'script', 'webpushr-jssdk')); webpushr('setup', { 'key': 'BCk1bCctYMidSPxwHHrA14W3lvfON1mcWsldzLX6C9rO6xrTQWrDhlGcgoje6ehlsAGSnCfkPTVpZaQLUXBAOsA', 'sw': '/sw.js', 'scope': '/' });</script>
-  <!-- end webpushr code -->
 </body>
 
 </html>
