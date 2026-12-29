@@ -1,0 +1,286 @@
+# Campusly Traditional-UI Audit Report
+
+## Run summary
+
+- **Run ID:** `20261229-124240`
+- **Scope:** `traditional-ui` — traditional business UI only (messaging/chat/AI-assistant and account-utility screens excluded).
+- **Started:** 2026-12-29T04:44:20.319Z
+- **Finished:** 2026-12-29T04:59:42.927Z
+- **Execution:** one clean-boot run of the real local Campusly stack via `bash e2e/scripts/ci/run.sh` (with Webpushr disabled in the H5 frontend commit `84e52de`); headed Chrome under Xvfb at 430×932 mobile viewport; ffmpeg `x11grab` continuous recording in 5-minute crash-safe segments concatenated to `raw-window.mp4`; cases ran serially in manifest order; **0 retries within this run**, **0 mock/dummy stack**.
+- **Rerun history (Webpushr-disabled verification):** first clean-boot attempt `20261229-121321` produced 116 PASS / 17 FAIL / 0 BLOCKED — the same 15 product findings plus 2 time-of-day harness defects. Both harness defects were fixed in `e2e/` only, then this clean-boot rerun `20261229-124240` produced 118 PASS / 15 FAIL / 0 BLOCKED. **Retry count: 1.** First-attempt artifacts remain at [artifacts/runs/20261229-121321/report.html](artifacts/runs/20261229-121321/report.html).
+- **Base URL:** http://127.0.0.1:5173
+- **Recording:** [artifacts/runs/20261229-124240/raw-window.mp4](artifacts/runs/20261229-124240/raw-window.mp4) — duration 924.56s, 79.5 MB (83361659 bytes)
+- **Machine-readable artifacts:** [report.html](artifacts/runs/20261229-124240/report.html) · [results.json](artifacts/runs/20261229-124240/results.json) · [case-index.csv](artifacts/runs/20261229-124240/case-index.csv) · [logs](artifacts/runs/20261229-124240/logs/)
+
+### Counts
+
+| Total cases | PASS | FAIL | BLOCKED | SKIPPED |
+|---:|---:|---:|---:|---:|
+| 133 | 118 | 15 | 0 | 0 |
+
+| Role | Cases | PASS | FAIL |
+|---|---:|---:|---:|
+| none | 5 | 5 | 0 |
+| president | 59 | 51 | 8 |
+| student | 59 | 52 | 7 |
+| volunteer | 10 | 10 | 0 |
+
+| Priority | Cases | PASS | FAIL |
+|---|---:|---:|---:|
+| P0 | 9 | 9 | 0 |
+| P1 | 78 | 68 | 10 |
+| P2 | 46 | 41 | 5 |
+
+- **Implemented manifest cases:** 133/133 (all implemented; 0 planned).
+- **Route coverage:** 48 routes in `src/pages.json` — 38 covered by cases, 10 explicitly excluded, 0 uncovered.
+
+## Verification
+
+### `node e2e/runner/coverage.js`
+
+```text
+Manifest: 133 cases (133 implemented, 0 planned)
+Pages.json: 48 routes — 38 covered by cases, 10 explicitly excluded, 0 uncovered
+Case files: 133 discovered
+Exclusions listed: 10
+Coverage OK: every non-excluded route from src/pages.json is mapped to manifest cases.
+```
+
+### `bash e2e/scripts/ci/verify-run.sh 20261229-124240`
+
+```text
+Verifying run: /home/chandra/Projects/cams-h5/e2e/artifacts/runs/20261229-124240
+
+  OK: results.json exists (128731 bytes)
+  OK: report.html exists (72719 bytes)
+  OK: case-index.csv exists (44584 bytes)
+  OK: raw-window.mp4 exists (83361659 bytes)
+  OK: logs directory present (8 files)
+  OK: raw-window.mp4 duration 924.560s
+  OK: raw-window.mp4 fully decodes with ffmpeg
+  OK: results.video matches raw-window.mp4 (924.56s, 83361659 bytes)
+  OK: 133 cases: timestamps, video mapping, evidence and statuses checked
+  OK: raw-window.mp4 covers the complete case timeline (last case ends at 924051ms)
+  OK: all 133 manifest cases are implemented and present in results.json in order
+  OK: case-index.csv matches results.json (ids, statuses, timestamps, evidence paths)
+  OK: report.html includes all cases and video reference
+  OK: results.json, case-index.csv, report.html integrity passed
+
+Manifest coverage check:
+  Manifest: 133 cases (133 implemented, 0 planned)
+  Pages.json: 48 routes — 38 covered by cases, 10 explicitly excluded, 0 uncovered
+  Case files: 133 discovered
+  Exclusions listed: 10
+  Coverage OK: every non-excluded route from src/pages.json is mapped to manifest cases.
+  OK: manifest coverage gate passed
+
+VERIFY OK: /home/chandra/Projects/cams-h5/e2e/artifacts/runs/20261229-124240
+```
+
+## Failure summary
+
+All 15 failures below are product findings in the final clean-boot run. No failure is hidden, retried, or waived.
+
+| # | Area | Case ID | Severity guess | Video | Evidence |
+|---:|---|---|---|---|---|
+| 1 | Student — Activities & Discovery | `student.browse-filters` | Medium-High | [01:33–01:50](artifacts/runs/20261229-124240/raw-window.mp4#t=92.9) | [shot](artifacts/runs/20261229-124240/screenshots/student.browse-filters-fail.png) · [trace](artifacts/runs/20261229-124240/traces/student.browse-filters.zip) |
+| 2 | Student — Activities & Discovery | `student.activity-register-instant` | Medium | [02:00–02:04](artifacts/runs/20261229-124240/raw-window.mp4#t=120.2) | [shot](artifacts/runs/20261229-124240/screenshots/student.activity-register-instant-fail.png) · [trace](artifacts/runs/20261229-124240/traces/student.activity-register-instant.zip) |
+| 3 | Student — Activities & Discovery | `student.activity-join-waitlist` | Medium | [02:13–02:21](artifacts/runs/20261229-124240/raw-window.mp4#t=132.8) | [shot](artifacts/runs/20261229-124240/screenshots/student.activity-join-waitlist-fail.png) · [trace](artifacts/runs/20261229-124240/traces/student.activity-join-waitlist.zip) |
+| 4 | Student — Special Check | `student.special-check-qr-active` | Medium | [04:16–04:19](artifacts/runs/20261229-124240/raw-window.mp4#t=256.1) | [shot](artifacts/runs/20261229-124240/screenshots/student.special-check-qr-active-fail.png) · [trace](artifacts/runs/20261229-124240/traces/student.special-check-qr-active.zip) |
+| 5 | Student — Writing | `student.my-writing-create-draft` | Medium | [13:56–14:16](artifacts/runs/20261229-124240/raw-window.mp4#t=836.3) | [shot](artifacts/runs/20261229-124240/screenshots/student.my-writing-create-draft-fail.png) · [trace](artifacts/runs/20261229-124240/traces/student.my-writing-create-draft.zip) |
+| 6 | Student — Writing | `student.writing-collection-create-edit` | High | [14:51–15:04](artifacts/runs/20261229-124240/raw-window.mp4#t=890.7) | [shot](artifacts/runs/20261229-124240/screenshots/student.writing-collection-create-edit-fail.png) · [trace](artifacts/runs/20261229-124240/traces/student.writing-collection-create-edit.zip) |
+| 7 | Student — Writing | `student.activity-reflections-write` | Low | [15:13–15:24](artifacts/runs/20261229-124240/raw-window.mp4#t=913.1) | [shot](artifacts/runs/20261229-124240/screenshots/student.activity-reflections-write-fail.png) · [trace](artifacts/runs/20261229-124240/traces/student.activity-reflections-write.zip) |
+| 8 | President — Attendance & Roster | `president.activity-attendance-controls` | High | [07:44–08:00](artifacts/runs/20261229-124240/raw-window.mp4#t=463.7) | [shot](artifacts/runs/20261229-124240/screenshots/president.activity-attendance-controls-fail.png) · [trace](artifacts/runs/20261229-124240/traces/president.activity-attendance-controls.zip) |
+| 9 | President — Attendance & Roster | `president.session-create-window` | High | [08:35–08:39](artifacts/runs/20261229-124240/raw-window.mp4#t=514.7) | [shot](artifacts/runs/20261229-124240/screenshots/president.session-create-window-fail.png) · [trace](artifacts/runs/20261229-124240/traces/president.session-create-window.zip) |
+| 10 | President — Attendance & Roster | `president.view-attendance-roster` | Medium | [08:51–08:58](artifacts/runs/20261229-124240/raw-window.mp4#t=530.8) | [shot](artifacts/runs/20261229-124240/screenshots/president.view-attendance-roster-fail.png) · [trace](artifacts/runs/20261229-124240/traces/president.view-attendance-roster.zip) |
+| 11 | President — Registrations & Org Team | `president.review-individual-application` | High | [09:41–09:51](artifacts/runs/20261229-124240/raw-window.mp4#t=581.2) | [shot](artifacts/runs/20261229-124240/screenshots/president.review-individual-application-fail.png) · [trace](artifacts/runs/20261229-124240/traces/president.review-individual-application.zip) |
+| 12 | President — Registrations & Org Team | `president.org-team-remove-member` | High | [11:51–11:59](artifacts/runs/20261229-124240/raw-window.mp4#t=710.5) | [shot](artifacts/runs/20261229-124240/screenshots/president.org-team-remove-member-fail.png) · [trace](artifacts/runs/20261229-124240/traces/president.org-team-remove-member.zip) |
+| 13 | President — Blocks | `president.block-from-roster` | High | [09:02–09:19](artifacts/runs/20261229-124240/raw-window.mp4#t=541.7) | [shot](artifacts/runs/20261229-124240/screenshots/president.block-from-roster-fail.png) · [trace](artifacts/runs/20261229-124240/traces/president.block-from-roster.zip) |
+| 14 | President — Special Check | `president.special-check-import-list` | High | [11:15–11:18](artifacts/runs/20261229-124240/raw-window.mp4#t=674.5) | [shot](artifacts/runs/20261229-124240/screenshots/president.special-check-import-list-fail.png) · [trace](artifacts/runs/20261229-124240/traces/president.special-check-import-list.zip) |
+| 15 | President — Special Check | `president.special-check-bulk-mark` | Medium-Low | [11:23–11:29](artifacts/runs/20261229-124240/raw-window.mp4#t=682.7) | [shot](artifacts/runs/20261229-124240/screenshots/president.special-check-bulk-mark-fail.png) · [trace](artifacts/runs/20261229-124240/traces/president.special-check-bulk-mark.zip) |
+
+## Failures by area
+
+### Student — Activities & Discovery
+
+#### `student.browse-filters` — Student filters activities by date, type and organization
+
+- **Severity guess:** Medium-High
+- **Expected:** The Ongoing date bucket lists the seeded ACTIVE ‘AI & Python Bootcamp’; date/type/organization chips filter the visible list.
+- **Actual:** With Ongoing selected (and CESS/All type filters), the list is empty and shows ‘No activities in this view.’ Activity discovery only fetches PUBLISHED and COMPLETED statuses, so ACTIVE ongoing activities are never discoverable.
+- **Video timestamp:** [01:33–01:50](artifacts/runs/20261229-124240/raw-window.mp4#t=92.9)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/student.browse-filters-fail.png), [trace](artifacts/runs/20261229-124240/traces/student.browse-filters.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** Log in as student (202383000002), open Activities, select Ongoing (optionally filter organization CESS). The seeded ACTIVE bootcamp does not appear; GET /api/activities?status=ACTIVE returns it.
+- **Recorded assertion/error:** `waitForAny timed out (AI & Python Bootcamp) for ["AI & Python Bootcamp"]; tail="Upcoming`
+
+#### `student.activity-register-instant` — Student registers for an instant-registration activity
+
+- **Severity guess:** Medium
+- **Expected:** After tapping Register Now, the activity detail immediately shows Registered status with a Withdraw action; backend reports user_state REGISTERED and can_withdraw=true.
+- **Actual:** Registration succeeds and the confirmation message appears, but the Withdraw action is absent until a full page reload. Backend already reports REGISTERED/can_withdraw=true immediately.
+- **Video timestamp:** [02:00–02:04](artifacts/runs/20261229-124240/raw-window.mp4#t=120.2)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/student.activity-register-instant-fail.png), [trace](artifacts/runs/20261229-124240/traces/student.activity-register-instant.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** As an unregistered student open an instant-registration activity, tap Register Now, inspect the registration status card without reloading; reloading reveals Withdraw.
+- **Recorded assertion/error:** `expect(received).toEqual(expected) // deep equality`
+
+#### `student.activity-join-waitlist` — Student joins and leaves a full activity waitlist
+
+- **Severity guess:** Medium
+- **Expected:** Joining a full activity waitlist shows waitlist position/status and immediately offers Leave Waitlist; leaving asks for confirmation and removes the entry.
+- **Actual:** Waitlisted status and position show, but Leave Waitlist is not available until a full page reload. After reload the leave confirmation and withdrawal work, and backend position/state updates.
+- **Video timestamp:** [02:13–02:21](artifacts/runs/20261229-124240/raw-window.mp4#t=132.8)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/student.activity-join-waitlist-fail.png), [trace](artifacts/runs/20261229-124240/traces/student.activity-join-waitlist.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** Open a full waitlist-enabled activity as student, tap Join Waitlist, inspect available actions without reloading.
+- **Recorded assertion/error:** `expect(received).toEqual(expected) // deep equality`
+
+### Student — Special Check
+
+#### `student.special-check-qr-active` — Student displays the rotating Special Check QR
+
+- **Severity guess:** Medium
+- **Expected:** With the Special Check window open, the QR page shows the signed-in student’s name (Arjun), University ID 202383000002, rotating QR, countdown and instructions.
+- **Actual:** The QR, countdown and instructions render, but the identity block displays placeholder values ‘Student’ and ‘University ID Unknown ID’ after direct navigation/full reload. The page never hydrates the auth profile (no /auth/me request during the page session).
+- **Video timestamp:** [04:16–04:19](artifacts/runs/20261229-124240/raw-window.mp4#t=256.1)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/student.special-check-qr-active-fail.png), [trace](artifacts/runs/20261229-124240/traces/student.special-check-qr-active.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** As student 202383000002 with Special Check open, navigate directly/reload #/modules/student/pages/special-check-qr?activityId=2 and inspect the identity block.
+- **Recorded assertion/error:** `expect(received).toContain(expected) // indexOf`
+
+### Student — Writing
+
+#### `student.my-writing-create-draft` — Student creates and saves a writing draft
+
+- **Severity guess:** Medium
+- **Expected:** Closing a dirty composer and choosing Save draft saves a private draft, refreshes My Writing Drafts, and lets the draft reopen with its body intact.
+- **Actual:** Saving through the leave sheet closes the composer and persists the draft, but only emits close (no saved/list invalidation), so the My Writing list remains stale and the newly saved draft is not shown until manual refresh/reload; the case times out waiting for the draft card.
+- **Video timestamp:** [13:56–14:16](artifacts/runs/20261229-124240/raw-window.mp4#t=836.3)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/student.my-writing-create-draft-fail.png), [trace](artifacts/runs/20261229-124240/traces/student.my-writing-create-draft.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** As student open My Writing → Create post, type a draft body, close the composer, choose Save draft; observe the Drafts list without refreshing.
+- **Recorded assertion/error:** `waitForAny timed out (Audit UI draft AUD-my881t3z-um2r — ) for ["Audit UI draft AUD-my881t3z-um2r — "]; tail="rative learning. This synthetic audit reflection describes campus life, engineering bootcamps, attendance, and collaborative learning. This synthetic `
+
+#### `student.writing-collection-create-edit` — Student creates and saves collection details
+
+- **Severity guess:** High
+- **Expected:** Create collection editor shows a visible/editable Collection name input; empty-name validation blocks save; valid name/description saves and edits with unsaved-change guard.
+- **Actual:** The #collection-name input resolves to a hidden zero-height inner input (uni-input wrapper collapses it on the mobile H5 viewport), so users cannot focus/type a collection name and the editor flow is blocked.
+- **Video timestamp:** [14:51–15:04](artifacts/runs/20261229-124240/raw-window.mp4#t=890.7)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/student.writing-collection-create-edit-fail.png), [trace](artifacts/runs/20261229-124240/traces/student.writing-collection-create-edit.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** As student open My collections → Create collection; the Collection name field is not visible/usable and Playwright times out waiting for the input.
+- **Recorded assertion/error:** `locator.waitFor: Timeout 10000ms exceeded.`
+
+#### `student.activity-reflections-write` — Eligible attendee writes a reflection for an activity
+
+- **Severity guess:** Low
+- **Expected:** Write a reflection opens the composer pre-linked to AI & Python Bootcamp with a chip showing the activity title; publishing creates a reflection in the list/API.
+- **Actual:** The composer is pre-linked and publishing succeeds (activity post appears in API), but the selected activity chip renders raw fallback text ‘Activity 2’ instead of ‘AI & Python Bootcamp’ because new-post metadata has no activity titles.
+- **Video timestamp:** [15:13–15:24](artifacts/runs/20261229-124240/raw-window.mp4#t=913.1)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/student.activity-reflections-write-fail.png), [trace](artifacts/runs/20261229-124240/traces/student.activity-reflections-write.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** As eligible attendee (Lakshmi, 202383000004) open the bootcamp Reflections page, tap Write a reflection, inspect the preselected activity chip before publishing.
+- **Recorded assertion/error:** `expect(received).toEqual(expected) // deep equality`
+
+### President — Attendance & Roster
+
+#### `president.activity-attendance-controls` — President controls attendance windows from Manage Activity
+
+- **Severity guess:** High
+- **Expected:** Starting attendance from Manage Activity creates an active window and immediately switches controls to Open attendance, +10 min and End; extend/end actions update server state.
+- **Actual:** Backend creates an active window, but the page continues to show ‘Start attendance’ and the live session card until the 30-second clock timer ticks; the UI never shows Open attendance within the test window, so extend/open/end controls are unreachable.
+- **Video timestamp:** [07:44–08:00](artifacts/runs/20261229-124240/raw-window.mp4#t=463.7)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/president.activity-attendance-controls-fail.png), [trace](artifacts/runs/20261229-124240/traces/president.activity-attendance-controls.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** As president open Manage Activity for the live bootcamp session with no windows, tap Start attendance, and inspect controls immediately (under 30s); the button remains Start attendance.
+- **Recorded assertion/error:** `waitForAny timed out (Open attendance) for ["Open attendance"]; tail="sion`
+
+#### `president.session-create-window` — President creates a live or scheduled attendance window
+
+- **Severity guess:** High
+- **Expected:** Adding a 15-minute Start now attendance window creates an active window listed as Live/Active with Extend, Show QR and Delete actions.
+- **Actual:** The backend window is created and active, but the newly created row is rendered as Scheduled and the active controls/status label do not appear because the session-detail clock ref is not refreshed until the 30-second timer fires.
+- **Video timestamp:** [08:35–08:39](artifacts/runs/20261229-124240/raw-window.mp4#t=514.7)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/president.session-create-window-fail.png), [trace](artifacts/runs/20261229-124240/traces/president.session-create-window.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** As president open Session Details for the live session, Add window, choose 15 min and Start window; inspect the row immediately without waiting 30s.
+- **Recorded assertion/error:** `expect(received).toMatch(expected)`
+
+#### `president.view-attendance-roster` — President views the attendance roster and searches students
+
+- **Severity guess:** Medium
+- **Expected:** Attendance roster initially shows registered students with attendance badges/counts and supports search and attendance filters.
+- **Actual:** Roster opens with the Full filter active and shows an empty list with ‘0 of 20’ even though 20 students are registered; switching to All reveals all 20 and the rest of the roster/search/filter flow works.
+- **Video timestamp:** [08:51–08:58](artifacts/runs/20261229-124240/raw-window.mp4#t=530.8)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/president.view-attendance-roster-fail.png), [trace](artifacts/runs/20261229-124240/traces/president.view-attendance-roster.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** As president open the roster for AI & Python Bootcamp; observe the initial Full filter empty state before selecting All.
+- **Recorded assertion/error:** `expect(received).toEqual(expected) // deep equality`
+
+### President — Registrations & Org Team
+
+#### `president.review-individual-application` — President reviews and approves or rejects an application
+
+- **Severity guess:** High
+- **Expected:** Reject opens a clickable confirmation modal above the application review sheet; Cancel works; Approve updates the registration to REGISTERED.
+- **Actual:** Reject opens the expected confirmation modal in the DOM, but uni.showModal is layered underneath the open up-popup review sheet, so its buttons cannot be clicked. The test records the layering issue and uses a JS click to cancel; Approve then completes and backend status becomes REGISTERED.
+- **Video timestamp:** [09:41–09:51](artifacts/runs/20261229-124240/raw-window.mp4#t=581.2)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/president.review-individual-application-fail.png), [trace](artifacts/runs/20261229-124240/traces/president.review-individual-application.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** Open a pending application review sheet, tap Reject, and try to click the confirmation modal buttons.
+- **Recorded assertion/error:** `expect(received).toEqual(expected) // deep equality`
+
+#### `president.org-team-remove-member` — President removes an org team member
+
+- **Severity guess:** High
+- **Expected:** Removing an org team member shows a clickable confirmation modal above the member sheet and removes them from list and backend.
+- **Actual:** The Remove member? confirmation modal is rendered underneath the open Org Team sheet (z-index), so its Confirm button cannot be clicked. Forced JS click confirms removal works and backend/list refresh, but normal UI interaction is blocked.
+- **Video timestamp:** [11:51–11:59](artifacts/runs/20261229-124240/raw-window.mp4#t=710.5)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/president.org-team-remove-member-fail.png), [trace](artifacts/runs/20261229-124240/traces/president.org-team-remove-member.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** As president open Org Team, open a member sheet, tap Remove Member, and try to confirm in the modal.
+- **Recorded assertion/error:** `expect(received).toEqual(expected) // deep equality`
+
+### President — Blocks
+
+#### `president.block-from-roster` — President starts blocking non-attendees from the roster
+
+- **Severity guess:** High
+- **Expected:** Roster Block… → Both hands off pre-selected non-attendees to Block students and shows the ‘Who should be blocked?’ pre-selected review step.
+- **Actual:** Choosing Both navigates to Block students with no activity selected and no pre-selected students; the page shows activity picker guidance, ‘Pick at least one activity’ and Next. Handoff fails for the ACTIVE activity because block-create only accepts PUBLISHED/COMPLETED activities.
+- **Video timestamp:** [09:02–09:19](artifacts/runs/20261229-124240/raw-window.mp4#t=541.7)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/president.block-from-roster-fail.png), [trace](artifacts/runs/20261229-124240/traces/president.block-from-roster.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** As president open the roster for the ACTIVE bootcamp, tap Block… and choose Both; observe the Block students page instead of the pre-selected student review.
+- **Recorded assertion/error:** `waitForAny timed out (Who should be blocked?) for ["Who should be blocked?"]; tail="um2r`
+
+### President — Special Check
+
+#### `president.special-check-import-list` — President imports a student list for Special Checks
+
+- **Severity guess:** High
+- **Expected:** Uploading a valid CSV with 2 data rows detects columns and shows 2 IDs/imported rows (Ganesh and Lakshmi) with score/attendance stats.
+- **Actual:** The imported list shows only 1 ID/1 imported (Lakshmi); the first data row (Ganesh, score 85) is dropped because the file reader returns rows after the header and buildImportRows skips index 0.
+- **Video timestamp:** [11:15–11:18](artifacts/runs/20261229-124240/raw-window.mp4#t=674.5)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/president.special-check-import-list-fail.png), [trace](artifacts/runs/20261229-124240/traces/president.special-check-import-list.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** Open Special Check → Import list, upload a CSV with header ‘Student ID,Student Name,Score’ followed by Ganesh and Lakshmi rows; stats show 1 imported and Ganesh is absent.
+- **Recorded assertion/error:** `expect(received).toContain(expected) // indexOf`
+
+#### `president.special-check-bulk-mark` — President bulk-marks filtered import candidates
+
+- **Severity guess:** Medium-Low
+- **Expected:** After filtering candidates to one student, Mark all confirms the count, marks the student and reports ‘1/1 processed’ in the result sheet.
+- **Actual:** Backend mark persists for Vishnu, but the result sheet shows ‘1/0 processed’ (processed=1 against a candidate count refreshed to 0) although it reports ‘1 marked’.
+- **Video timestamp:** [11:23–11:29](artifacts/runs/20261229-124240/raw-window.mp4#t=682.7)
+- **Evidence:** [screenshot](artifacts/runs/20261229-124240/screenshots/president.special-check-bulk-mark-fail.png), [trace](artifacts/runs/20261229-124240/traces/president.special-check-bulk-mark.zip), [results.json](artifacts/runs/20261229-124240/results.json)
+- **Reproduction notes:** Import a candidate list, filter Score 60+, tap Mark all, confirm; inspect the progress copy in the result sheet after the post-mark refresh.
+- **Recorded assertion/error:** `expect(received).toBe(expected) // Object.is equality`
+
+## Flaky / infrastructure failures
+
+- **None in the final run `20261229-124240`.** All 133 cases completed with a verdict (0 BLOCKED, 0 SKIPPED); there were 0 retries within this run and it used one fresh full-stack boot with continuous recording.
+- **Harness-only failures in preceding attempt `20261229-121321` (retry count: 1), kept for transparency:** (1) `president.manage-activity-sessions` failed because the e2e fixture used a UTC `session_date` while the browser used `Asia/Shanghai` (the fixture date crossed local midnight); first-failure evidence: [screenshot](artifacts/runs/20261229-121321/screenshots/president.manage-activity-sessions-fail.png), [trace](artifacts/runs/20261229-121321/traces/president.manage-activity-sessions.zip). Fixed in `e2e/lib/fixtures.js` and the date-picker helper in the case. (2) `president.activity-registration-settings` failed because the assertion `/30|15/` accidentally matched the date text “30”; first-failure evidence: [screenshot](artifacts/runs/20261229-121321/screenshots/president.activity-registration-settings-fail.png), [trace](artifacts/runs/20261229-121321/traces/president.activity-registration-settings.zip). Fixed in the case to assert refreshed input values (`30`/`15`). Neither was a product UI failure.
+- The 15 failures in the final run are deterministic product-behavior findings reproduced in the clean-boot run and are listed above with screenshots and traces.
+- Environment/infrastructure health gate passed for H5 5173, Core 8001, AI 8095 and Messaging 28094; `raw-window.mp4` fully decodes and covers the entire case timeline (verified by `verify-run.sh`).
+
+## Scope & exclusions
+
+- Scope document: [SCOPE.md](SCOPE.md); harness documentation: [README.md](README.md); manifest: [cases.manifest.json](cases.manifest.json).
+- Excluded routes (10): account utilities `register`, `verify-email`, `forgot-password`, `reset-password`; chat/messaging surfaces `inbox`, `room`, `group-info`, `create-group`, `join`, `scheduled`.
+- No product UI source files were modified by the audit. Only `e2e/` harness/case files were added or updated (plus the pre-existing seed compatibility fix in `campusly-ai-engine/scripts/seed_demo.py`).
+
+## Repositories at run time
+
+- `cams_h5`: `development` @ `84e52de` (dirty)
+- `CAMS`: `development` @ `a5206f60` (dirty)
+- `campusly_messaging`: `development` @ `c84d7e9` (dirty)
+- `campusly_ai_engine`: `development` @ `5962b87` (dirty)

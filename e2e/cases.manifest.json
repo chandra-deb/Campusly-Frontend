@@ -1,0 +1,2817 @@
+{
+  "schema": "campusly-ui-audit-manifest/1.0",
+  "scope": "traditional-ui",
+  "updatedAt": "2026-12-29",
+  "description": "Full in-scope traditional business UI use-case inventory for Campusly H5. Messaging/chat/assistant and account-utility screens are explicitly excluded.",
+  "derivedFrom": [
+    "cams-h5/src/pages.json",
+    "cams-h5/src/app/routes/app-routes.ts",
+    "cams-h5/p1.md",
+    "cams-h5/p2.md",
+    "cams-h5/AGENTS.md",
+    "cams-h5/docs/",
+    "cams-h5/activity-public-links.md",
+    "cams-h5/attendance-public-links.md"
+  ],
+  "cases": [
+    {
+      "id": "app.entry-redirect",
+      "title": "App entry redirects to login or student home",
+      "role": "none",
+      "route": "pages/index/index",
+      "steps": [
+        "Open the app root URL",
+        "Repeat while signed out and while signed in"
+      ],
+      "expected": "Signed-out entry redirects to the Student Login page; signed-in entry redirects to the student Home page.",
+      "priority": "P0",
+      "tags": [
+        "ui",
+        "app",
+        "navigation",
+        "auth"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "auth.login",
+      "title": "Student signs in with student ID and demo password",
+      "role": "none",
+      "route": "modules/auth/pages/login",
+      "steps": [
+        "Open Student Login",
+        "Enter seeded student ID and password",
+        "Tap Sign in"
+      ],
+      "expected": "Valid credentials sign in and redirect to modules/student/pages/home with the tab bar visible.",
+      "priority": "P0",
+      "tags": [
+        "ui",
+        "auth",
+        "login"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "auth.login-invalid-credentials",
+      "title": "Invalid login stays on the login page with a field error",
+      "role": "none",
+      "route": "modules/auth/pages/login",
+      "steps": [
+        "Open Student Login",
+        "Enter a valid student ID with a wrong password",
+        "Tap Sign in"
+      ],
+      "expected": "An inline error message appears and the user remains on the login page without a session.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "auth",
+        "login",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.view-profile",
+      "title": "Student views their profile details",
+      "role": "student",
+      "route": "modules/student/pages/me",
+      "steps": [
+        "Log in as seeded student Arjun",
+        "Open the Me tab"
+      ],
+      "expected": "STUDENT PROFILE shows Arjun, student ID 202383000002, department CST and Year 3.",
+      "priority": "P0",
+      "tags": [
+        "ui",
+        "student",
+        "profile",
+        "smoke"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.edit-display-name",
+      "title": "Student updates their display name from Me",
+      "role": "student",
+      "route": "modules/student/pages/me",
+      "steps": [
+        "Open Me",
+        "Tap the name edit affordance",
+        "Enter a valid 2-100 character display name and save"
+      ],
+      "expected": "Success feedback is shown; the updated name is displayed on the profile and persists after reload.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "profile"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.update-phone-number",
+      "title": "Student adds, edits or removes a mobile number",
+      "role": "student",
+      "route": "modules/student/pages/me",
+      "steps": [
+        "Open Me",
+        "Open the phone editor",
+        "Enter/validate a mobile number and save; then reopen and remove it"
+      ],
+      "expected": "Valid numbers are saved and displayed with the +86 formatting; invalid input shows a hint; removal restores Not added.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "profile"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.link-competition-profile",
+      "title": "Student links a HackerRank competition profile",
+      "role": "student",
+      "route": "modules/student/pages/me",
+      "steps": [
+        "Open Me",
+        "Open Competition Profiles and tap Add",
+        "Enter the handle and save"
+      ],
+      "expected": "The linked competition profile appears under Competition Profiles with its handle.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "profile",
+        "competition"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.me-duty-card",
+      "title": "Volunteer sees current duty actions on Me",
+      "role": "volunteer",
+      "route": "modules/student/pages/me",
+      "steps": [
+        "Log in as seeded volunteer",
+        "Open Me and inspect the Volunteer duty card"
+      ],
+      "expected": "The volunteer duty card shows the current assignment state with Show attendance QR and/or Start special check actions and Refresh.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "me"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.home-dashboard",
+      "title": "Student lands on the Home dashboard",
+      "role": "student",
+      "route": "modules/student/pages/home",
+      "steps": [
+        "Log in as student",
+        "Inspect the Home page"
+      ],
+      "expected": "Home shows the Campusly header, activity strip, My teams section, Campus voices writing feed and the bottom tab bar.",
+      "priority": "P0",
+      "tags": [
+        "ui",
+        "student",
+        "home"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.home-activity-navigation",
+      "title": "Student opens an activity or All activities from Home",
+      "role": "student",
+      "route": "modules/student/pages/home",
+      "steps": [
+        "Open Home",
+        "Tap an activity card and return",
+        "Tap Browse/All activities"
+      ],
+      "expected": "Activity cards open activity detail with the selected id; Browse opens the activity-browse page.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "home",
+        "activities",
+        "navigation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.home-tab-navigation",
+      "title": "Student navigates the bottom tab bar",
+      "role": "student",
+      "route": "modules/student/pages/home",
+      "steps": [
+        "Open Home",
+        "Tap Activities, Progress, Me and Home tabs",
+        "Verify role-specific Manage tab visibility"
+      ],
+      "expected": "Each tab opens its route with the matching active state; Manage appears only for users with president-area access.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "home",
+        "navigation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.home-volunteer-prompt",
+      "title": "Volunteer sees the Home duty prompt for a ready window",
+      "role": "volunteer",
+      "route": "modules/student/pages/home",
+      "steps": [
+        "With a current volunteer assignment and ready attendance/special-check window, open Home",
+        "Tap Not now, then revisit Home"
+      ],
+      "expected": "The VOLUNTEER DUTY popup offers Show attendance QR / Start special check; dismissal hides it for the same assignment until a fresh assignment signature appears.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "home"
+      ],
+      "dependsOn": [
+        "president.assign-session-volunteers"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "student.home-writing-feed",
+      "title": "Student browses Campus voices on Home",
+      "role": "student",
+      "route": "modules/student/pages/home",
+      "steps": [
+        "Open Home",
+        "Scroll to Campus voices",
+        "Refresh the feed and open My writing when available"
+      ],
+      "expected": "Post cards render in the feed; refresh reloads them; My writing is shown to eligible student composers.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "home",
+        "writing"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.browse-activities",
+      "title": "Student browses all activities",
+      "role": "student",
+      "route": "modules/student/pages/activity-browse",
+      "steps": [
+        "Open Activities from the tab bar",
+        "Inspect the Upcoming list"
+      ],
+      "expected": "Activity cards show title, type badge, organization, event date, registration label and role pills; empty/error states offer retry.",
+      "priority": "P0",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "browse"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.browse-filters",
+      "title": "Student filters activities by date, type and organization",
+      "role": "student",
+      "route": "modules/student/pages/activity-browse",
+      "steps": [
+        "Open All activities",
+        "Switch Upcoming/Ongoing/Past",
+        "Select General/Workshop/Competition and an organization chip"
+      ],
+      "expected": "Selected chips become active and the visible list contains only matching activities, with an empty state when none match.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "browse",
+        "filters"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.browse-open-activity",
+      "title": "Student opens an activity from the browse list",
+      "role": "student",
+      "route": "modules/student/pages/activity-browse",
+      "steps": [
+        "Open All activities",
+        "Tap an activity card"
+      ],
+      "expected": "The activity-detail page opens for the tapped activity with its id in the route query.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "navigation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-detail-view",
+      "title": "Student views activity details and schedule",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open a seeded published activity",
+        "Inspect the hero, quick facts, description and sessions"
+      ],
+      "expected": "The page shows title/status, role context, Quick Facts, About this Activity and the session schedule.",
+      "priority": "P0",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "detail"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-detail-choose-role",
+      "title": "Student changes their active role on a multi-role event",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open a multi-role activity",
+        "Tap Change / choose role",
+        "Select another role"
+      ],
+      "expected": "The role picker lists roles with mode and eligible sessions; selecting one updates the role chip, details and session eligibility.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "roles"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-register-instant",
+      "title": "Student registers for an instant-registration activity",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open an open instant-registration activity as an unregistered student",
+        "Tap Register"
+      ],
+      "expected": "Registration succeeds, the status card changes to registered and a Withdraw action is available.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "registration"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-apply-questionnaire",
+      "title": "Student submits an application questionnaire",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open an application-based activity",
+        "Tap Apply",
+        "Answer required questions and submit"
+      ],
+      "expected": "Validation blocks incomplete answers; submitting stores the application and shows a submitted/View Application state.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "registration",
+        "application"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-register-priority",
+      "title": "Student applies to a priority-registration activity",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open a priority activity as a matching or non-matching student",
+        "Tap Apply/Register and complete any questionnaire"
+      ],
+      "expected": "Priority preferences and match cues are visible; the application enters pending allocation until results finalize.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "registration",
+        "priority"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-join-waitlist",
+      "title": "Student joins and leaves a full activity waitlist",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open a full activity with waitlist enabled",
+        "Tap Join waitlist",
+        "Inspect status then leave the waitlist"
+      ],
+      "expected": "Waitlist position/status is shown; leaving the waitlist requires confirmation and returns to not registered.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "registration",
+        "waitlist"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-withdraw-registration",
+      "title": "Student withdraws from a registered activity",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open an activity the student is registered for",
+        "Tap Withdraw and confirm"
+      ],
+      "expected": "The confirmation dialog explains consequences, withdrawal succeeds, and status becomes previously withdrawn with no re-registration.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "registration",
+        "withdraw"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-team-register",
+      "title": "Student creates a team registration",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open a team-role activity",
+        "Enter a team name and search/select eligible members",
+        "Submit the team"
+      ],
+      "expected": "The team is created with member limits/capacity respected and appears under My team with status and roster.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "team"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-team-manage-members",
+      "title": "Team leader adds and removes team members",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open the team panel as team leader",
+        "Search and add an eligible member",
+        "Remove a member"
+      ],
+      "expected": "Roster and member count update immediately; unavailable candidates explain why they cannot be selected.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "team"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-team-withdraw",
+      "title": "Team leader withdraws or a member leaves the team",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open the team panel",
+        "Use leave team / withdraw team and confirm"
+      ],
+      "expected": "The team status becomes withdrawn or the member is removed with a success toast and refreshed roster/status card.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "team"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-detail-blocked",
+      "title": "Blocked student sees the registration block reason",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open an organization activity as a student with an active block",
+        "Inspect the registration area"
+      ],
+      "expected": "A blocked card shows the reason, contact-president help text, and registration controls are disabled.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "blocks",
+        "error"
+      ],
+      "dependsOn": [
+        "president.create-block-from-activities"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-detail-walk-in",
+      "title": "Student sees walk-in check-in guidance",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open a published walk-in activity",
+        "Inspect the registration/walk-in card"
+      ],
+      "expected": "The Walk-in Check-In card explains no advance registration and shows the next eligible session, location and schedule.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "walkin"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-detail-share-link",
+      "title": "Student copies the public activity share link",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open a published activity",
+        "Tap Share"
+      ],
+      "expected": "The public /activity?id=... link is placed on the clipboard with a confirmation toast.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "share"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-detail-action-cards",
+      "title": "Student opens participants, rankings, progress and special check from detail",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open an activity with participant/rankings/progress/special-check actions",
+        "Tap each action card"
+      ],
+      "expected": "Each card navigates to its dedicated route with the activity id (and title where applicable).",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "navigation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-detail-stamps",
+      "title": "Student views rewards and stamp rules on an activity",
+      "role": "student",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "Open an activity with stamp rules configured",
+        "Inspect the Rewards & Stamps section"
+      ],
+      "expected": "Configured stamp rules are listed with names and descriptions.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "progress"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-public-link-auth-return",
+      "title": "Public activity link redirects through login and preserves query",
+      "role": "none",
+      "route": "modules/student/pages/activity-detail",
+      "steps": [
+        "While signed out open /activity?id=<id> (and /activities/<id>/register?invite=...)",
+        "Sign in as a student"
+      ],
+      "expected": "The app maps the public path to activity detail, redirects to login, then returns to the detail route with the invite parameter preserved.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "public-link",
+        "auth"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.view-participants",
+      "title": "Student views the participant list for an activity",
+      "role": "student",
+      "route": "modules/student/pages/activity-participants",
+      "steps": [
+        "Open Participants for an activity with registrations",
+        "Inspect capacity/team capacity summary, search and tabs"
+      ],
+      "expected": "The page shows page title, activity title, capacity summary, participant rows and All/Registered/Waitlist/Pending tabs.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "participants"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.filter-participants",
+      "title": "Student searches and filters participants by tab",
+      "role": "student",
+      "route": "modules/student/pages/activity-participants",
+      "steps": [
+        "Open Participants",
+        "Search by name or department",
+        "Switch Registered/Waitlist/Pending tabs"
+      ],
+      "expected": "List rows filter to the query and selected tab; no-match state explains the empty search result.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "participants",
+        "search"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.view-activity-rankings",
+      "title": "Student views and searches the competition leaderboard",
+      "role": "student",
+      "route": "modules/student/pages/activity-rankings",
+      "steps": [
+        "Open Leaderboard for a competition activity",
+        "Inspect rank, student, handle, department, score and time",
+        "Search by name/handle/department"
+      ],
+      "expected": "Leaderboard rows are ranked with scores, participant count is shown, and search narrows the list.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "activities",
+        "rankings",
+        "competition"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.view-progress",
+      "title": "Student views progress for a registered activity",
+      "role": "student",
+      "route": "modules/student/pages/progress-list",
+      "steps": [
+        "Log in as seeded student",
+        "Open the Progress tab"
+      ],
+      "expected": "My Progress lists AI & Python Bootcamp with Progress: 1/2 (50%) and an Open Progress button.",
+      "priority": "P0",
+      "tags": [
+        "ui",
+        "student",
+        "progress",
+        "smoke"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.open-progress-detail",
+      "title": "Student opens progress detail from a progress card",
+      "role": "student",
+      "route": "modules/student/pages/progress-list",
+      "steps": [
+        "Open My Progress",
+        "Tap Open Progress on a registered activity"
+      ],
+      "expected": "Progress detail opens with the activity id and title query parameters and the matching journey.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "progress",
+        "navigation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.view-progress-detail",
+      "title": "Student views progress detail with quest stats and session journey",
+      "role": "student",
+      "route": "modules/student/pages/progress-detail",
+      "steps": [
+        "Open Progress Detail for a registered activity",
+        "Inspect completion %, Sessions/Windows/Rate, live verification and session journey"
+      ],
+      "expected": "Quest completion, stats, student identity clock and per-session/window attendance states render correctly.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "progress",
+        "detail"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.progress-competition-stats",
+      "title": "Student views competition platform, ranking and score on progress detail",
+      "role": "student",
+      "route": "modules/student/pages/progress-detail",
+      "steps": [
+        "Open Progress Detail for a competition activity",
+        "Inspect the competition block"
+      ],
+      "expected": "Platform, Ranking and Score show values when available or N/A without breaking the session journey.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "progress",
+        "competition"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.attendance-entry-link",
+      "title": "Attendance entry link forwards query params to confirmation",
+      "role": "student",
+      "route": "modules/student/pages/attendance-entry",
+      "steps": [
+        "Open attendance-entry with valid attendance query params",
+        "Repeat with no params"
+      ],
+      "expected": "Valid links redirect to attendance-confirmation with the params preserved; missing params show Unable to process QR link and Open Activities.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "attendance",
+        "public-link"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.attendance-confirm-standard",
+      "title": "Student confirms standard token attendance",
+      "role": "student",
+      "route": "modules/student/pages/attendance-confirmation",
+      "steps": [
+        "Open confirmation with a valid standard attendance token while the window is open",
+        "Tap Confirm Attendance"
+      ],
+      "expected": "Eligibility info is shown, confirming produces an attendance receipt with activity/session/window/role/verified-by and progress/activities actions.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "attendance",
+        "confirmation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.attendance-confirm-volunteer",
+      "title": "Student confirms volunteer-verified attendance",
+      "role": "student",
+      "route": "modules/student/pages/attendance-confirmation",
+      "steps": [
+        "Open confirmation with t=v, w, v and k volunteer query params",
+        "Tap Confirm Attendance"
+      ],
+      "expected": "The volunteer flow is indicated and confirming marks attendance with a receipt; already-marked windows show an already-recorded state.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "attendance",
+        "confirmation",
+        "volunteer"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.attendance-confirmation-errors",
+      "title": "Student sees clear attendance error states and rescan path",
+      "role": "student",
+      "route": "modules/student/pages/attendance-confirmation",
+      "steps": [
+        "Open confirmation with an invalid/expired token or closed window",
+        "Inspect the error card and tap Scan QR Code Again"
+      ],
+      "expected": "The error state explains the cause with suggestions and expired-QR guidance and routes back to the scanner/home as appropriate.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "attendance",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.attendance-public-link-auth-return",
+      "title": "Public attendance links redirect through login and preserve params",
+      "role": "none",
+      "route": "modules/student/pages/attendance-confirmation",
+      "steps": [
+        "While signed out open /attendance?token=... and /a?t=v&w=...&v=...&k=...",
+        "Sign in as a student"
+      ],
+      "expected": "The public path maps to the attendance confirmation route, login is required, and the original query is preserved after sign-in.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "attendance",
+        "public-link",
+        "auth"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.attendance-scan-camera",
+      "title": "Student opens the QR attendance scanner",
+      "role": "student",
+      "route": "modules/student/pages/attendance-scan",
+      "steps": [
+        "Open Scan Attendance QR",
+        "Inspect camera state, retry and Back controls"
+      ],
+      "expected": "The scanner page renders camera/loading/unavailable states gracefully with Retry and Back, and zoom controls when a live camera is available.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "attendance",
+        "scan",
+        "camera"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.special-check-qr-active",
+      "title": "Student displays the rotating Special Check QR",
+      "role": "student",
+      "route": "modules/student/pages/special-check-qr",
+      "steps": [
+        "With the Special Check window open, open Special Check for a registered activity",
+        "Inspect the QR, student identity and countdown"
+      ],
+      "expected": "The page shows the Special Check hero, student name/id, QR code, refresh countdown and Show this QR to a volunteer instruction.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "special-check",
+        "qr"
+      ],
+      "dependsOn": [
+        "president.special-check-open-close-window"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "student.special-check-recognized",
+      "title": "Student sees the Special recognition state after being marked",
+      "role": "student",
+      "route": "modules/student/pages/special-check-qr",
+      "steps": [
+        "After a volunteer marks the student special, reopen Special Check"
+      ],
+      "expected": "The page shows You are recognized as Special with the activity title, View my progress and Go home actions.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "special-check",
+        "qr"
+      ],
+      "dependsOn": [
+        "volunteer.special-check-manual-mark"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "student.special-check-unavailable",
+      "title": "Student sees Special Check unavailable when no window is open",
+      "role": "student",
+      "route": "modules/student/pages/special-check-qr",
+      "steps": [
+        "Open Special Check while the window is closed or not opened"
+      ],
+      "expected": "Special Check Unavailable appears with Ask the president to open Special Check and a Try again action.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "special-check",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.shared-review-individual",
+      "title": "Reviewer opens individual registrations in the shared review page",
+      "role": "president",
+      "route": "modules/shared/pages/activity-registrations",
+      "steps": [
+        "Open activity-registrations with context=president and an individual activity id",
+        "Inspect summary, tabs, filters and review action"
+      ],
+      "expected": "The shared page renders the Individual registrations manager with activity summary, status tabs, filter and review controls for authorized reviewers.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "shared",
+        "registrations",
+        "review"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.shared-review-team",
+      "title": "Reviewer opens team registrations in the shared review page",
+      "role": "president",
+      "route": "modules/shared/pages/activity-registrations",
+      "steps": [
+        "Open activity-registrations with context=president and a team activity id",
+        "Inspect team roster and history"
+      ],
+      "expected": "The shared page renders the Team registrations manager with capacity summary, status filters, team cards and team management actions.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "shared",
+        "registrations",
+        "team"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.start-attendance-shift",
+      "title": "Volunteer starts an attendance shift and shows the QR",
+      "role": "volunteer",
+      "route": "modules/volunteer/pages/volunteer-shift",
+      "steps": [
+        "Open Volunteer Mode for an eligible session",
+        "Tap Start Shift"
+      ],
+      "expected": "The shift becomes active and shows the rotating attendance QR, window countdown, scan feed and end-shift controls.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "attendance",
+        "shift",
+        "qr"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.shift-manual-attendance",
+      "title": "Volunteer manually searches and marks a student",
+      "role": "volunteer",
+      "route": "modules/volunteer/pages/volunteer-shift",
+      "steps": [
+        "Start an active shift during an open window",
+        "Open manual entry, search by name or ID",
+        "Select a student and confirm Mark"
+      ],
+      "expected": "Search results appear with clear disambiguation; confirming marks attendance and adds the student to the check-in feed.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "attendance",
+        "manual"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.end-shift-summary",
+      "title": "Volunteer ends a shift and views the summary",
+      "role": "volunteer",
+      "route": "modules/volunteer/pages/volunteer-shift",
+      "steps": [
+        "Start an active shift",
+        "Tap End Shift, confirm, then tap Done on the summary"
+      ],
+      "expected": "Ending requires confirmation, then a summary shows shift duration/scans and Done exits the active shift cleanly.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "attendance",
+        "shift"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.shift-window-states",
+      "title": "Volunteer sees upcoming and closed attendance window states",
+      "role": "volunteer",
+      "route": "modules/volunteer/pages/volunteer-shift",
+      "steps": [
+        "Open Volunteer Mode when the window starts later or all windows are closed"
+      ],
+      "expected": "The page shows Shift Starts Soon or All Windows Closed with appropriate guidance and End Shift availability.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "volunteer",
+        "attendance",
+        "shift"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.special-check-open-scanner",
+      "title": "Volunteer opens the Special Check scanner",
+      "role": "volunteer",
+      "route": "modules/volunteer/pages/special-check-scan",
+      "steps": [
+        "Open Special Check scanner while the window is open",
+        "Inspect scan/manual modes and closed/shift-required states"
+      ],
+      "expected": "The scanner shows camera/manual search UI when authorized; otherwise it clearly shows Shift Required or Special Check Closed with Back.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "special-check",
+        "scan"
+      ],
+      "dependsOn": [
+        "president.special-check-open-close-window"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.special-check-manual-mark",
+      "title": "Volunteer manually marks a student as Special",
+      "role": "volunteer",
+      "route": "modules/volunteer/pages/special-check-scan",
+      "steps": [
+        "Open the Special Check scanner during an open window",
+        "Search for a registered student",
+        "Tap Mark and confirm"
+      ],
+      "expected": "The mark succeeds with feedback and the student appears in the marks feed as marked special.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "special-check",
+        "manual"
+      ],
+      "dependsOn": [
+        "volunteer.special-check-open-scanner"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.special-check-start-shift",
+      "title": "Volunteer starts a Special Check shift",
+      "role": "volunteer",
+      "route": "modules/volunteer/pages/special-check-start",
+      "steps": [
+        "Open Start Special Check for an open window and matching assignment",
+        "Tap Start shift"
+      ],
+      "expected": "The page shows Ready to scan and the shift notice; starting navigates to the Special Check scanner.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "volunteer",
+        "special-check",
+        "shift"
+      ],
+      "dependsOn": [
+        "president.special-check-open-close-window"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "volunteer.special-check-start-closed",
+      "title": "Volunteer sees closed or unavailable Special Check start state",
+      "role": "volunteer",
+      "route": "modules/volunteer/pages/special-check-start",
+      "steps": [
+        "Open Start Special Check when the window is closed or assignment is missing"
+      ],
+      "expected": "The page shows Window closed or Unavailable with explanation and Refresh/Back actions.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "volunteer",
+        "special-check",
+        "error"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.dashboard-overview",
+      "title": "President opens the My Activities dashboard",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-list",
+      "steps": [
+        "Log in as seeded president Shiva",
+        "Open the Manage tab"
+      ],
+      "expected": "The President dashboard shows shortcut actions, priority attendance-window status when relevant, and the All activities list with badges and counts.",
+      "priority": "P0",
+      "tags": [
+        "ui",
+        "president",
+        "dashboard"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.dashboard-navigation",
+      "title": "President navigates dashboard shortcuts",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-list",
+      "steps": [
+        "Open the President dashboard",
+        "Use Org Team, Find student and Blocks shortcuts"
+      ],
+      "expected": "Each shortcut opens its matching route (org-team, president-student-lookup, president-blocks).",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "dashboard",
+        "navigation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.dashboard-priority-window-controls",
+      "title": "President manages the priority attendance window from the dashboard",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-list",
+      "steps": [
+        "Open dashboard with a priority session in live/queued/completed state",
+        "Inspect window status, Show QR, Copy QR link, extend, activate/end and create-window controls"
+      ],
+      "expected": "Priority window controls reflect server state and allow opening QR, copying the volunteer link, extending, activating/ending and creating a new window.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "dashboard",
+        "attendance",
+        "window"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.team-activity-manage-shortcut",
+      "title": "President opens team management from a team activity card",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-list",
+      "steps": [
+        "Open dashboard with a team activity",
+        "Tap Manage teams on the team card"
+      ],
+      "expected": "The president is taken to the team registrations manager for that activity.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "dashboard",
+        "team"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.open-create-activity",
+      "title": "President opens the Create Activity form from the dashboard",
+      "role": "president",
+      "route": "modules/president/pages/create-activity",
+      "steps": [
+        "Log in as seeded president Shiva",
+        "Open My Activities dashboard",
+        "Tap Create activity"
+      ],
+      "expected": "The multi-step Create Activity form opens on Basic information with Activity title, Registration entry mode and Next.",
+      "priority": "P0",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "smoke"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.create-activity-validation",
+      "title": "Create Activity blocks invalid or incomplete steps",
+      "role": "president",
+      "route": "modules/president/pages/create-activity",
+      "steps": [
+        "Open Create Activity",
+        "Tap Next with an empty/short title",
+        "Select application approval without questions and try Next"
+      ],
+      "expected": "Validation toasts/errors keep the wizard on the current step and identify the missing field or question.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "create",
+        "validation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.create-activity-registered",
+      "title": "President creates a registered activity draft",
+      "role": "president",
+      "route": "modules/president/pages/create-activity",
+      "steps": [
+        "Fill Basic information",
+        "Choose instant registration",
+        "Set capacity, waitlist and registration schedule",
+        "Review and tap Create activity"
+      ],
+      "expected": "Submitting shows Activity created and navigates to the new activity detail as a DRAFT.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "create"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.create-activity-application-review",
+      "title": "President configures application-based registration with questions and reviewers",
+      "role": "president",
+      "route": "modules/president/pages/create-activity",
+      "steps": [
+        "Open Create Activity and enable Application-based registration",
+        "Add at least one questionnaire question",
+        "Find and add a reviewer"
+      ],
+      "expected": "Questions and reviewer chips appear in the Application step and the review summary shows the application/question/reviewer counts.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "create",
+        "application"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.create-activity-team-settings",
+      "title": "President configures team registration capacity",
+      "role": "president",
+      "route": "modules/president/pages/create-activity",
+      "steps": [
+        "Open Create Activity",
+        "Enable Team registration",
+        "Set min/max members, max teams, waitlist and priority preferences if available"
+      ],
+      "expected": "Team guidance explains immediate leader-managed registration and the summary reflects team sizes, capacity and waitlist settings.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "create",
+        "team"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.create-activity-walk-in",
+      "title": "President creates a walk-in check-in activity",
+      "role": "president",
+      "route": "modules/president/pages/create-activity",
+      "steps": [
+        "Open Create Activity",
+        "Choose Walk-in check-in",
+        "Enter the title and continue through the reduced steps",
+        "Create activity"
+      ],
+      "expected": "The wizard hides registration/application/capacity steps and creates a draft detail marked Walk-in.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "create",
+        "walkin"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.view-activity-manage",
+      "title": "President views the Manage Activity dashboard",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open an activity from My Activities",
+        "Inspect header, actions, roles and sessions"
+      ],
+      "expected": "Manage Activity shows status/entry badges, registration/roster/more-actions, roles list and sessions with attendance state and stats.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "detail"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.publish-draft-activity",
+      "title": "President publishes a draft activity",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open a DRAFT activity",
+        "Tap Publish",
+        "Choose publish scope if draft roles are listed"
+      ],
+      "expected": "The publish sheet/action succeeds and the activity status updates to PUBLISHED with sharing available.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "publish"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.manage-activity-sessions",
+      "title": "President adds, edits and deletes activity sessions",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open Manage Activity",
+        "Tap + Add session and save date/time/location",
+        "Edit an upcoming session, then delete a session"
+      ],
+      "expected": "Sessions appear with formatted date/time/location and registration window; edits update them; delete requires confirmation.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "session"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.add-activity-role",
+      "title": "President adds a child role to a multi-role activity",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open Manage Activity roles",
+        "Tap + Add role",
+        "Fill role label/entry mode and eligible sessions",
+        "Create Role"
+      ],
+      "expected": "The new role appears in the roles list with status, mode and seat summary; validation errors are shown for invalid combos.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "roles"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.link-existing-activity-role",
+      "title": "President links an existing activity as a role",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open Manage Activity roles",
+        "Tap Link Existing Activity",
+        "Choose a DRAFT/PUBLISHED standalone activity and configure labels/sessions",
+        "Link Activity"
+      ],
+      "expected": "The linked activity appears as a linked role with Open/Unlink controls and host-session context.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "roles"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.activity-attendance-controls",
+      "title": "President controls attendance windows from Manage Activity",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open Manage Activity sessions",
+        "Start attendance, extend +10 min, end window and open QR/volunteer shift"
+      ],
+      "expected": "Window status/buttons update from server state and QR/volunteer shift opens for the selected session.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "attendance"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.assign-session-volunteers",
+      "title": "President assigns and removes session volunteers",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open a session actions sheet",
+        "Tap Volunteers",
+        "Search students and toggle assignments"
+      ],
+      "expected": "Current volunteers and search results are listed; assignments toggle with feedback, and volunteers on shift cannot be removed until shift ends.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "volunteer"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.activity-more-actions",
+      "title": "President uses activity more-actions tools",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open More actions",
+        "Use Share activity, Special Checks and Block students"
+      ],
+      "expected": "Share copies the public link; Special Checks and Block students navigate with the activity context.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "navigation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.activity-registration-settings",
+      "title": "President edits draft registration settings",
+      "role": "president",
+      "route": "modules/president/pages/president-activity-detail",
+      "steps": [
+        "Open a DRAFT activity",
+        "Inspect/edit the registration settings section and save"
+      ],
+      "expected": "Draft registration settings display current values, validate input and save with refreshed activity state.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "activity",
+        "settings"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.session-detail-overview",
+      "title": "President views session detail with windows and links",
+      "role": "president",
+      "route": "modules/president/pages/president-session-detail",
+      "steps": [
+        "Open Session Details for an activity session",
+        "Inspect schedule, phase, windows, Roster and Stats links"
+      ],
+      "expected": "Session schedule/phase and attendance windows are listed with status and actions; Roster and Stats navigate to their routes.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "session",
+        "detail"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.session-create-window",
+      "title": "President creates a live or scheduled attendance window",
+      "role": "president",
+      "route": "modules/president/pages/president-session-detail",
+      "steps": [
+        "Open Session Details",
+        "Tap Add window",
+        "Choose Start now or Schedule, duration/start time and create"
+      ],
+      "expected": "The window is created with the chosen duration/start and appears in the attendance windows list with status and actions.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "session",
+        "attendance",
+        "window"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.session-window-controls",
+      "title": "President stops, extends or deletes an attendance window",
+      "role": "president",
+      "route": "modules/president/pages/president-session-detail",
+      "steps": [
+        "Open Session Details with an existing window",
+        "Stop/extend the window, open Volunteer Shift, then delete with confirmation"
+      ],
+      "expected": "Window actions update status/close time; deletion asks for confirmation and removes the window.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "session",
+        "attendance",
+        "window"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.view-attendance-roster",
+      "title": "President views the attendance roster and searches students",
+      "role": "president",
+      "route": "modules/president/pages/president-roster",
+      "steps": [
+        "Open Attendance roster for an activity",
+        "Search by name/student ID/department and switch attendance filters"
+      ],
+      "expected": "Registered students appear with attendance category badges, counts, progress and search/filter results.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "roster",
+        "attendance"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.export-attendance-csv",
+      "title": "President exports attendance as CSV",
+      "role": "president",
+      "route": "modules/president/pages/president-roster",
+      "steps": [
+        "Open Attendance roster",
+        "Tap Export, choose Default or Current filter"
+      ],
+      "expected": "A CSV download is generated for the chosen scope with the expected attendance columns.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "roster",
+        "export"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.block-from-roster",
+      "title": "President starts blocking non-attendees from the roster",
+      "role": "president",
+      "route": "modules/president/pages/president-roster",
+      "steps": [
+        "Open Attendance roster",
+        "Tap Block… and choose Didn't attend / Partial / Both"
+      ],
+      "expected": "The block flow opens pre-populated with the matching students and attendance context for review.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "roster",
+        "blocks"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.roster-student-progress",
+      "title": "President views a student attendance detail from the roster",
+      "role": "president",
+      "route": "modules/president/pages/president-roster",
+      "steps": [
+        "Open Attendance roster",
+        "Tap a student row"
+      ],
+      "expected": "The detail sheet shows attendance completion %, sessions/windows stats and the per-session journey.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "roster",
+        "progress"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.find-student",
+      "title": "President searches for a student by name or ID",
+      "role": "president",
+      "route": "modules/president/pages/president-student-lookup",
+      "steps": [
+        "Open Find a student",
+        "Enter a name or university student ID",
+        "Select a result"
+      ],
+      "expected": "Matching students are listed; selecting one shows identity and current registrations with attendance progress.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "lookup",
+        "student"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.block-from-lookup",
+      "title": "President starts a block from student lookup",
+      "role": "president",
+      "route": "modules/president/pages/president-student-lookup",
+      "steps": [
+        "Open Find a student and select a student",
+        "Tap Block this student"
+      ],
+      "expected": "The block creation flow opens with the selected student pre-filled.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "lookup",
+        "blocks"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.view-session-stats",
+      "title": "President views session attendance report",
+      "role": "president",
+      "route": "modules/president/pages/president-session-stats",
+      "steps": [
+        "Open Stats for a session",
+        "Inspect summary, attendance by role, completion stats and window stats"
+      ],
+      "expected": "A session report shows window count, role breakdown, completion rate and per-window scan metrics.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "stats",
+        "attendance"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.filter-session-stats",
+      "title": "President filters session stats by role and completion state",
+      "role": "president",
+      "route": "modules/president/pages/president-session-stats",
+      "steps": [
+        "Open Session Stats",
+        "Tap a role breakdown and a Full/Partial/None completion filter"
+      ],
+      "expected": "The completion roster filters to matching students and shows a clearable filter state.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "stats",
+        "filters"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.view-registrations",
+      "title": "President views registrations for an individual activity",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Open Registrations for an individual activity",
+        "Inspect summary, tabs, counts and registration rows"
+      ],
+      "expected": "The Registrations manager shows activity summary, capacity, status tabs, list rows and action buttons.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "registrations"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.review-individual-application",
+      "title": "President reviews and approves or rejects an application",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Open Registrations for an approval-required activity",
+        "Open Review pending / tap a pending applicant",
+        "Inspect questionnaire answers and Approve or Reject"
+      ],
+      "expected": "The review sheet shows answers; Approve/Reject asks for confirmation, submits, and refreshes the list with updated status.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "review",
+        "application"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.filter-registrations",
+      "title": "President filters registrations and waitlist",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Open Registrations",
+        "Open Filter",
+        "Choose previous-activity/year/question filters and Apply"
+      ],
+      "expected": "The filter sheet shows available criteria and the list updates to matching registrations with clear-filter controls.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "filters"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.export-registrations-csv",
+      "title": "President exports registrations as CSV",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Open Registrations for an individual activity",
+        "Tap Export CSV"
+      ],
+      "expected": "A CSV download of registrations is produced with the expected columns and current data.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "export"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.manage-team-registrations",
+      "title": "President manages team registrations and statuses",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Open Registrations for a team activity",
+        "Filter teams by status and open a team sheet",
+        "Use a team management action with reason"
+      ],
+      "expected": "Team cards show status/member/grace metadata; the sheet shows roster and management operations with confirmation and reason.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "team"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.team-registration-history",
+      "title": "President views team and activity registration history",
+      "role": "president",
+      "route": "modules/president/pages/president-registrations",
+      "steps": [
+        "Open a team activity registrations page",
+        "Open History for the activity and for a team"
+      ],
+      "expected": "History entries show event type, scope, actor, affected people, reasons, timestamps and load-more support.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "registrations",
+        "team",
+        "history"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.view-blocks",
+      "title": "President views active student blocks",
+      "role": "president",
+      "route": "modules/president/pages/president-blocks",
+      "steps": [
+        "Open Student blocks from dashboard",
+        "Inspect summary and batches"
+      ],
+      "expected": "Active blocks are grouped by reason batch with student rows, expiry/count progress and Unblock actions.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "blocks"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.search-blocks",
+      "title": "President searches blocked students",
+      "role": "president",
+      "route": "modules/president/pages/president-blocks",
+      "steps": [
+        "Open Student blocks",
+        "Enter a blocked student name or student ID in search"
+      ],
+      "expected": "The batch list narrows to matching students and shows a no-match state for unknown queries.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "blocks",
+        "search"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.unblock-student",
+      "title": "President unblocks one student",
+      "role": "president",
+      "route": "modules/president/pages/president-blocks",
+      "steps": [
+        "Open Student blocks",
+        "Tap Unblock on a student row and confirm"
+      ],
+      "expected": "The student is removed from the block batch after confirmation and counts update.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "blocks"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.batch-unblock",
+      "title": "President batch-unblocks students or whole batches",
+      "role": "president",
+      "route": "modules/president/pages/president-blocks",
+      "steps": [
+        "Open Student blocks",
+        "Enter select mode, select students and use Unblock selected; also try Unblock all on a batch"
+      ],
+      "expected": "Selection mode tracks counts, confirmation is requested, and selected students/batches are removed after success.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "blocks"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.create-block-from-activities",
+      "title": "President blocks students selected from activity registrations",
+      "role": "president",
+      "route": "modules/president/pages/president-block-create",
+      "steps": [
+        "Open Block students",
+        "Step 1 pick one or more published/past activities and Next",
+        "Step 2 select registered students",
+        "Step 3 enter reason and end rule, then submit"
+      ],
+      "expected": "Candidates load for selected activities; the done screen lists blocked and skipped students and links to active blocks.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "blocks",
+        "create"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.create-block-manual-student",
+      "title": "President blocks a student added by name search",
+      "role": "president",
+      "route": "modules/president/pages/president-block-create",
+      "steps": [
+        "Open Block students",
+        "Use Or block specific students by name",
+        "Search and add a student, then complete reason and rule"
+      ],
+      "expected": "The searched student is added to the block list and can be submitted without selecting activities.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "blocks",
+        "create"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.block-duration-rules",
+      "title": "President configures date and activity-count block rules",
+      "role": "president",
+      "route": "modules/president/pages/president-block-create",
+      "steps": [
+        "Progress to Step 3",
+        "Enable On a date and choose a preset/custom date",
+        "Enable After a number of activities and adjust the stepper"
+      ],
+      "expected": "Both rule controls validate inputs, explain the first-ending rule, and the review sentence matches the chosen rules.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "blocks",
+        "rules"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.block-validation",
+      "title": "Block creation validates reason and end rules",
+      "role": "president",
+      "route": "modules/president/pages/president-block-create",
+      "steps": [
+        "Progress to Step 3 with a student selected",
+        "Leave reason empty or disable both end rules and submit"
+      ],
+      "expected": "Inline validation errors identify the missing reason/rules and block submission until fixed.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "blocks",
+        "validation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-check-open-close-window",
+      "title": "President opens and closes the Special Check window",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Open Special Checks for an activity",
+        "Toggle Open Special Check, then Close Special Check"
+      ],
+      "expected": "Window status pill changes between Closed/Open, timestamps update and the action gives success/error feedback.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "special-check",
+        "window"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-check-import-list",
+      "title": "President imports a student list for Special Checks",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Open Special Checks Import list tab",
+        "Choose a CSV/XLSX file",
+        "Review/remap student ID and score columns"
+      ],
+      "expected": "The file name, import stats, attendance progress and mapped ID/score columns display; invalid files show an error.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "special-check",
+        "import"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-check-mark-student",
+      "title": "President marks one student special from the import list",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Open Special Checks with an imported list and an open window",
+        "Filter/search a candidate and tap Mark",
+        "Confirm the mark"
+      ],
+      "expected": "The student is marked special with feedback and appears in the Special students tab; already-marked indicators update.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "special-check",
+        "mark"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-check-bulk-mark",
+      "title": "President bulk-marks filtered import candidates",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Open Special Checks with an imported list",
+        "Apply attendance/status/score filters",
+        "Use Mark all filtered and confirm"
+      ],
+      "expected": "The bulk confirmation shows the count, marks eligible candidates, reports results and updates stats/tabs.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "special-check",
+        "mark"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-check-view-marked",
+      "title": "President views marked special students",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Open Special Checks Special students tab"
+      ],
+      "expected": "Marked students are listed with name, university ID, department, marked time and method.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "special-check"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.special-check-window-details",
+      "title": "President inspects Special Check window details",
+      "role": "president",
+      "route": "modules/president/pages/president-special-checks",
+      "steps": [
+        "Open Special Checks and tap Details",
+        "Inspect status, opened/closed times, opened by and total marked"
+      ],
+      "expected": "The details sheet shows window metadata and the appropriate Open/Close Special Check action.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "special-check",
+        "window"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.org-team-view-members",
+      "title": "President views org team members and president",
+      "role": "president",
+      "route": "modules/president/pages/org-team",
+      "steps": [
+        "Open Org Team from the dashboard",
+        "Inspect Members tab"
+      ],
+      "expected": "The sitting president and member list appear with roles, display titles, presets and expiry labels.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "org-team"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.org-team-add-member",
+      "title": "President adds an org team member with delegated powers",
+      "role": "president",
+      "route": "modules/president/pages/org-team",
+      "steps": [
+        "Open Org Team Members tab",
+        "Tap + Add Member",
+        "Search/select a student, choose preset/powers and expiry",
+        "Save"
+      ],
+      "expected": "The member is added and appears in the list with the chosen title, preset and expiry; validation blocks invalid input.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "org-team"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.org-team-edit-member",
+      "title": "President edits a member title, powers or expiry",
+      "role": "president",
+      "route": "modules/president/pages/org-team",
+      "steps": [
+        "Open Org Team Members tab",
+        "Tap a member",
+        "Change display title/powers/expiry and save"
+      ],
+      "expected": "The edit sheet loads current values, saves changes and refreshes the member tags.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "org-team"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.org-team-remove-member",
+      "title": "President removes an org team member",
+      "role": "president",
+      "route": "modules/president/pages/org-team",
+      "steps": [
+        "Open Org Team Members tab",
+        "Open a member and choose Remove with confirmation"
+      ],
+      "expected": "The member is removed after confirmation and the list/count updates.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "org-team"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.org-team-acting-president",
+      "title": "President assigns and revokes an acting president",
+      "role": "president",
+      "route": "modules/president/pages/org-team",
+      "steps": [
+        "Open Org Team Acting Presidents tab",
+        "Tap Assign acting president, search/select a student, assign",
+        "Then remove the acting president"
+      ],
+      "expected": "Acting assignments appear with assigned time/tag and removal requires confirmation; feedback is shown for errors.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "president",
+        "org-team",
+        "acting"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.org-team-audit-history",
+      "title": "President reviews org team change history",
+      "role": "president",
+      "route": "modules/president/pages/org-team",
+      "steps": [
+        "Open Org Team Change History tab"
+      ],
+      "expected": "Power grant/revoke audit rows appear with actor, target, granted/revoked state and Asia/Shanghai timestamps.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "org-team",
+        "audit"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "president.org-team-switch-org",
+      "title": "President switches organizations in Org Team",
+      "role": "president",
+      "route": "modules/president/pages/org-team",
+      "steps": [
+        "When managing multiple organizations, tap another organization chip"
+      ],
+      "expected": "The page reloads members, acting presidents and audit history for the selected organization.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "president",
+        "org-team"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.writing-feed-view",
+      "title": "Student browses the Campus Writing feed",
+      "role": "student",
+      "route": "modules/writing/pages/feed",
+      "steps": [
+        "Open Campus Writing",
+        "Refresh and scroll the feed",
+        "Inspect post cards and empty/error states"
+      ],
+      "expected": "The feed lists public writing cards with author, body, metrics and activity links; refresh/load-more work.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "feed"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.writing-feed-interactions",
+      "title": "Student likes and opens comments from a post card",
+      "role": "student",
+      "route": "modules/writing/pages/feed",
+      "steps": [
+        "Open Campus Writing",
+        "Tap like on a post",
+        "Tap comment to open post detail discussion"
+      ],
+      "expected": "Like state/count toggles optimistically with error recovery; comment opens post detail scrolled to Discussion.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "feed"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.writing-create-post-entry",
+      "title": "Student opens the post composer from the feed",
+      "role": "student",
+      "route": "modules/writing/pages/feed",
+      "steps": [
+        "Open Campus Writing as an eligible student",
+        "Tap the compose trigger"
+      ],
+      "expected": "The composer modal opens with identity, body editor, anonymous and activity-link tools and publish controls.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "composer"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.writing-post-view",
+      "title": "Student views a writing post and its discussion",
+      "role": "student",
+      "route": "modules/writing/pages/post-detail",
+      "steps": [
+        "Open a public post detail",
+        "Inspect author, timestamp, body, linked activities, action row and comments"
+      ],
+      "expected": "Post content, metrics, linked activity chips and comment thread render with retry/empty states.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "post"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.writing-comment-reply",
+      "title": "Student comments on a post and replies to a comment",
+      "role": "student",
+      "route": "modules/writing/pages/post-detail",
+      "steps": [
+        "Open a post detail as a student",
+        "Submit a top-level comment",
+        "Reply to an existing comment"
+      ],
+      "expected": "Comments validate length limits, submit, and appear in the thread/replies with updated counts.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "comments"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.writing-edit-delete-post",
+      "title": "Author edits or deletes their own post",
+      "role": "student",
+      "route": "modules/writing/pages/post-detail",
+      "steps": [
+        "Open own post detail",
+        "Use Post options to edit, save",
+        "Then delete with confirmation"
+      ],
+      "expected": "Editing updates body/activity links and shows Edited; deleting removes the post after confirmation and redirects appropriately.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "post"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.writing-report-content",
+      "title": "Student reports a post or comment",
+      "role": "student",
+      "route": "modules/writing/pages/post-detail",
+      "steps": [
+        "Open another student post",
+        "Use Report in the post menu or a comment menu",
+        "Choose reason and submit"
+      ],
+      "expected": "The report sheet validates and confirms submission without altering public content.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "moderation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.writing-moderate-comments",
+      "title": "Student moderator hides and restores comments",
+      "role": "student",
+      "route": "modules/writing/pages/post-detail",
+      "steps": [
+        "Open a post as a user with comment-management permission",
+        "Open comment management, hide a comment, then restore it"
+      ],
+      "expected": "Hidden comments move to management with restore/load-more controls and public discussion updates.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "moderation"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.writing-profile-view",
+      "title": "Student views a public named writing profile",
+      "role": "student",
+      "route": "modules/writing/pages/profile",
+      "steps": [
+        "Open a student writing profile with student_id"
+      ],
+      "expected": "The profile shows author name, named post/collection counts, public posts and collections; private/anonymous content is absent.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "profile"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.writing-collection-view",
+      "title": "Student views a public writing collection",
+      "role": "student",
+      "route": "modules/writing/pages/collection-detail",
+      "steps": [
+        "Open a collection detail with id"
+      ],
+      "expected": "The collection shows name, author, description, visible post count and posts in author order.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "collection"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.my-writing-list",
+      "title": "Student views My Writing drafts and published posts",
+      "role": "student",
+      "route": "modules/writing/pages/my-writing",
+      "steps": [
+        "Open My Writing",
+        "Switch Drafts and Published filters"
+      ],
+      "expected": "Lists load by status with body previews, identity/date metadata, options and pagination/refresh controls.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "my-writing"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.my-writing-create-draft",
+      "title": "Student creates and saves a writing draft",
+      "role": "student",
+      "route": "modules/writing/pages/my-writing",
+      "steps": [
+        "Open My Writing",
+        "Tap Create post",
+        "Enter a valid body and save draft",
+        "Reopen the draft from Drafts"
+      ],
+      "expected": "The draft is created and listed under Drafts with its preview; reopening restores the body.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "my-writing",
+        "composer"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.my-writing-publish-edit-delete",
+      "title": "Student publishes, edits and deletes own writing",
+      "role": "student",
+      "route": "modules/writing/pages/my-writing",
+      "steps": [
+        "Open My Writing",
+        "Create/publish a post",
+        "Edit the published post",
+        "Delete the post with confirmation"
+      ],
+      "expected": "Publishing moves the post to Published; edits are reflected; deletion requires confirmation and removes the post.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "my-writing"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.my-collections-manage",
+      "title": "Student creates, opens and deletes a writing collection",
+      "role": "student",
+      "route": "modules/writing/pages/my-collections",
+      "steps": [
+        "Open My collections",
+        "Tap Create collection",
+        "Open Edit collection and membership, then delete a collection"
+      ],
+      "expected": "Collections list visible post count; create opens the editor; delete asks for confirmation and removes the collection.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "collections"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.writing-collection-create-edit",
+      "title": "Student creates and saves collection details",
+      "role": "student",
+      "route": "modules/writing/pages/collection-editor",
+      "steps": [
+        "Open Create collection",
+        "Enter name/description and save",
+        "Edit an existing collection and confirm unsaved-change guard"
+      ],
+      "expected": "Validation enforces name/description limits; saving shows notice and updates the collection; leaving with unsaved changes prompts.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "collections"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.writing-collection-membership",
+      "title": "Student manages collection posts and ordering",
+      "role": "student",
+      "route": "modules/writing/pages/collection-editor",
+      "steps": [
+        "Open an existing collection editor",
+        "Add a visible published post",
+        "Set a position and remove a post"
+      ],
+      "expected": "Membership actions update immediately with server order, position inputs and empty/load-more states.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "collections"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-reflections-view",
+      "title": "Student views all reflections for an activity",
+      "role": "student",
+      "route": "modules/writing/pages/activity-reflections",
+      "steps": [
+        "Open Activity reflections with activityId"
+      ],
+      "expected": "The page lists verified-attendance reflections with author, body, interactions, refresh and load-more; ineligible/unavailable states are explained.",
+      "priority": "P1",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "reflections"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    },
+    {
+      "id": "student.activity-reflections-write",
+      "title": "Eligible attendee writes a reflection for an activity",
+      "role": "student",
+      "route": "modules/writing/pages/activity-reflections",
+      "steps": [
+        "Open Activity reflections as an eligible attendee",
+        "Tap Write a reflection, enter body and publish"
+      ],
+      "expected": "The composer opens with the activity pre-linked and publishing refreshes the reflections list.",
+      "priority": "P2",
+      "tags": [
+        "ui",
+        "student",
+        "writing",
+        "reflections",
+        "composer"
+      ],
+      "dependsOn": [],
+      "status": "implemented"
+    }
+  ],
+  "exclusions": [
+    {
+      "route": "modules/auth/pages/register",
+      "reason": "Account-utility screen (student registration) excluded from traditional-UI scope."
+    },
+    {
+      "route": "modules/auth/pages/verify-email",
+      "reason": "Account-utility screen (email verification) excluded from traditional-UI scope."
+    },
+    {
+      "route": "modules/auth/pages/forgot-password",
+      "reason": "Account-utility screen (password recovery) excluded from traditional-UI scope."
+    },
+    {
+      "route": "modules/auth/pages/reset-password",
+      "reason": "Account-utility screen (password reset) excluded from traditional-UI scope."
+    },
+    {
+      "route": "modules/chat/pages/inbox",
+      "reason": "Messaging/chat inbox, personal assistant and DMs excluded from traditional-UI scope."
+    },
+    {
+      "route": "modules/chat/pages/room",
+      "reason": "Chat room including personal/group assistant flows excluded from traditional-UI scope."
+    },
+    {
+      "route": "modules/chat/pages/group-info",
+      "reason": "Group info and group-assistant settings excluded from traditional-UI scope."
+    },
+    {
+      "route": "modules/chat/pages/create-group",
+      "reason": "Messaging group creation excluded from traditional-UI scope."
+    },
+    {
+      "route": "modules/chat/pages/join",
+      "reason": "Messaging group join/invite flow excluded from traditional-UI scope."
+    },
+    {
+      "route": "modules/chat/pages/scheduled",
+      "reason": "Scheduled messaging excluded from traditional-UI scope."
+    }
+  ],
+  "excludedFeatures": [
+    {
+      "feature": "Personal assistant",
+      "reason": "AI-assistant feature excluded (chat module)."
+    },
+    {
+      "feature": "Group assistant",
+      "reason": "AI-assistant feature excluded (chat module)."
+    },
+    {
+      "feature": "Inbox, DMs, groups and scheduled messages",
+      "reason": "Messaging/chat features excluded even when linked from traditional pages."
+    },
+    {
+      "feature": "Official notices",
+      "reason": "Messaging/chat feature excluded."
+    },
+    {
+      "feature": "AI-assisted activity group creation",
+      "reason": "Chat/AI-assistant side effect excluded; activity creation is audited only for traditional activity fields."
+    }
+  ]
+}
