@@ -118,18 +118,6 @@ const showMentionPicker = computed(
     !recording.value &&
     !transcribing.value,
 );
-const showAiChip = computed(
-  () =>
-    props.allowMentions &&
-    props.assistantEnabled &&
-    props.showAssistant &&
-    !isDraftActive.value &&
-    !recording.value &&
-    !transcribing.value &&
-    !props.disabled &&
-    !props.sending,
-);
-
 watch(
   () => props.draftState,
   (state) => {
@@ -233,11 +221,6 @@ function selectMention(name: string) {
   void nextTick(() => {
     inputFocus.value = true;
   });
-}
-
-function insertAssistantMention() {
-  if (!showAiChip.value) return;
-  selectMention('Assistant');
 }
 
 function submit() {
@@ -445,19 +428,6 @@ onUnmounted(() => {
         },
       ]"
     >
-      <view
-        v-if="showAiChip"
-        class="composer-ai-chip"
-        role="button"
-        tabindex="0"
-        aria-label="Mention Assistant"
-        @click.stop="insertAssistantMention"
-        @keydown.enter.stop.prevent="insertAssistantMention"
-        @keydown.space.stop.prevent="insertAssistantMention"
-      >
-        <text class="composer-ai-spark">✦</text>
-        <text class="composer-ai-label">AI</text>
-      </view>
       <view class="composer-field">
         <textarea
           class="composer-input"
@@ -623,51 +593,6 @@ onUnmounted(() => {
 .composer--draft {
   background: $chat-blush-subtle;
   border-color: $chat-blush-border;
-}
-
-.composer-ai-chip {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  flex-shrink: 0;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 7px;
-  border: none;
-  background: transparent;
-  color: $chat-composer-chip-fg;
-  font-family: $chat-font;
-  font-size: $chat-text-meta;
-  line-height: $chat-text-meta-line;
-  font-weight: 700;
-  box-sizing: border-box;
-  isolation: isolate;
-  @include chat-focus-ring;
-
-  &::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 5px;
-    bottom: 5px;
-    border-radius: 9px;
-    background: $chat-surface;
-    border: 1px solid $chat-composer-chip-border;
-    z-index: -1;
-  }
-}
-
-.composer-ai-spark {
-  font-size: $chat-text-meta;
-  line-height: 1;
-}
-
-.composer-ai-label {
-  font-size: $chat-text-meta;
-  line-height: 1;
 }
 
 .composer-field {
