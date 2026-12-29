@@ -928,6 +928,435 @@ async function removeOrgMemberIfPresent(universityId) {
   await api.del(`/organizations/1/members/${sid}`, 'president').catch(() => {});
 }
 
+// ---------- Task 1: permissions, invites, team lifecycle, org team ----------
+
+async function revokeActingPresidentIfPresent(universityId) {
+  const sid = await api.internalStudentId(universityId);
+  await api.del(`/organizations/1/acting-president/${sid}`, 'president').catch(() => {});
+  return sid;
+}
+
+async function ensureActingPresidentFixture(universityId = '202383000003') {
+  return once(`actingPresident:${universityId}`, async () => {
+    const sid = await revokeActingPresidentIfPresent(universityId);
+    await removeOrgMemberIfPresent(universityId);
+    await api.put('/organizations/1/acting-president', 'president', { student_id: sid });
+    return { studentId: sid, universityId };
+  });
+}
+
+async function ensureDelegatedMemberFixture(
+  universityId = '202383000005',
+  presetId = 'event_ops',
+  displayTitle = 'Audit Ops',
+) {
+  return once(`delegatedMember:${universityId}:${presetId}`, async () => {
+    const sid = await revokeActingPresidentIfPresent(universityId);
+    await removeOrgMemberIfPresent(universityId);
+    const member = await api.post('/organizations/1/members', 'president', {
+      student_id: sid,
+      display_title: displayTitle,
+      preset_id: presetId,
+      powers: null,
+      expires_at: iso(Date.now() + 7 * 86400e3),
+    });
+    return { studentId: sid, universityId, displayTitle, presetId, member };
+  });
+}
+
+async function ensurePlainOrgMember(universityId, displayTitle = 'Audit Member') {
+  const uid = String(api.ACCOUNTS[universityId] || universityId);
+  return once(`plainOrgMember:${uid}`, async () => {
+    const sid = await api.internalStudentId(uid);
+    const members = await api.get('/organizations/1/members', 'president');
+    const existing = (members.members || []).find((m) => Number(m.student_id) === Number(sid));
+    if (existing && (existing.direct_powers || []).length === 0) return existing;
+    await revokeActingPresidentIfPresent(uid);
+    await removeOrgMemberIfPresent(uid);
+    return api.post('/organizations/1/members', 'president', {
+      student_id: sid,
+      display_title: displayTitle,
+      preset_id: null,
+      powers: [],
+      expires_at: null,
+    });
+  });
+}
+
+async function ensureNotOrgMember(universityId) {
+  await revokeActingPresidentIfPresent(universityId);
+  await removeOrgMemberIfPresent(universityId);
+}
+
+async function ensureMemberInviteFixture(key, label, opts = {}) {
+  return once(`memberInvite:${key}`, async () => {
+    const fx = await createPublishedActivity({
+      key,
+      label,
+      maxParticipants: opts.maxParticipants ?? 5,
+      hasWaitlist: opts.hasWaitlist ?? false,
+      waitlistMax: opts.waitlistMax,
+      priorityDepartments: opts.priorityDepartments || [],
+      priorityAcademicLevels: opts.priorityAcademicLevels || [],
+    });
+    if (opts.fillWith) await register(opts.fillWith, fx.id);
+    if (opts.memberAccount) {
+      await ensurePlainOrgMember(opts.memberAccount, `${label} Member`);
+    }
+    const invite = await api.post(`/activities/${fx.id}/member-invite`, 'president', {});
+    return {
+      ...fx,
+      inviteToken: invite.invite_token,
+      inviteUrl: invite.invite_url,
+    };
+  });
+}
+
+async function ensureInvitedReviewerActivity() {
+  return once('invitedReviewer', async () => {
+    const fx = await createPublishedActivity({
+      key: 'invitedReviewer',
+      label: 'Invited Reviewer Event',
+      maxParticipants: 6,
+      requiresApproval: true,
+      reviewerEmails: ['202383000003@nuist.edu.cn'],
+      questionnaireSchema: {
+        questions: [
+          {
+            id: 'motivation',
+            type: 'text',
+            label: 'Why do you want to join?',
+            required: true,
+            max_length: 240,
+          },
+          {
+            id: 'experience',
+            type: 'single_choice',
+            label: 'Experience level',
+            required: true,
+            options: ['Beginner', 'Intermediate', 'Advanced'],
+          },
+        ],
+      },
+    });
+    await api.post(`/activities/${fx.id}/register-application`, 'lakshmi', {
+      questionnaire_answers: {
+        motivation: `Reviewer approval target ${RUN_TOKEN}.`,
+        experience: 'Intermediate',
+      },
+    });
+    await api.post(`/activities/${fx.id}/register-application`, 'parvati', {
+      questionnaire_answers: {
+        motivation: `Reviewer rejection target ${RUN_TOKEN}.`,
+        experience: 'Beginner',
+      },
+    });
+    return fx;
+  });
+}
+
+async function ensureDelegatedPendingActivity() {
+  return once('delegatedPending', async () => {
+    const fx = await createPublishedActivity({
+      key: 'delegatedPending',
+      label: 'Delegated Review Read Event',
+      maxParticipants: 8,
+      requiresApproval: true,
+      reviewerEmails: ['202383000001@nuist.edu.cn'],
+      questionnaireSchema: {
+        questions: [
+          {
+            id: 'motivation',
+            type: 'text',
+            label: 'Why do you want to join?',
+            required: true,
+            max_length: 240,
+          },
+        ],
+      },
+    });
+    await api.post(`/activities/${fx.id}/register-application`, 'yamuna', {
+      questionnaire_answers: { motivation: `Delegated pending target ${RUN_TOKEN}.` },
+    });
+    return fx;
+  });
+}
+
+async function ensureRoleConflictActivity() {
+  return once('roleConflict', async () => {
+    const now = Date.now();
+    const host = await createPublishedActivity({
+      key: 'roleConflictHost',
+      label: 'Role Conflict Event',
+      maxParticipants: 20,
+    });
+    const child = await api.post(`/activities/${host.id}/roles`, 'president', {
+      role_label: 'Audit Crew',
+      host_role_label: 'Audit Participant',
+      title: `Audit Role Conflict Crew ${RUN_TOKEN}`,
+      description: `Synthetic role conflict details for audit ${RUN_TOKEN}.`,
+      entry_mode: 'REGISTERED',
+      registration_mode: 'INDIVIDUAL',
+      max_participants: 10,
+      has_waitlist: true,
+      waitlist_max: 5,
+      registration_open: iso(now - 86400e3),
+      registration_close: iso(Math.min(host.sessionStartMs - 3600e3, now + 6 * 3600e3)),
+      eligible_session_ids: [host.sessionId],
+    });
+    await api.post(`/activities/${child.id}/publish?notify_students=false`, 'president', {}).catch(() => {});
+    await register('student', host.id);
+    host.childId = child.id;
+    host.roles = (await api.get(`/activities/${host.id}/roles`, 'student')).roles || [];
+    return host;
+  });
+}
+
+async function createTeamActivityFixture(key, label, opts = {}) {
+  return createPublishedActivity({
+    key,
+    label,
+    registrationMode: 'TEAM',
+    teamSizeMin: opts.teamSizeMin ?? 2,
+    teamSizeMax: opts.teamSizeMax ?? 4,
+    maxTeams: opts.maxTeams ?? 4,
+    hasWaitlist: opts.hasWaitlist ?? true,
+    maxWaitlistedTeams: opts.maxWaitlistedTeams ?? 2,
+  });
+}
+
+async function getTeamForAdmin(activityId, teamId) {
+  return api.get(`/activities/${activityId}/teams/${teamId}`, 'president');
+}
+
+async function teamAdminAction(activityId, teamId, body, key) {
+  const current = await getTeamForAdmin(activityId, teamId);
+  const idempotencyKey =
+    key || `${RUN_TOKEN}-admin-${activityId}-${teamId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  return api.post(
+    `/activities/${activityId}/teams/${teamId}/admin-actions`,
+    'president',
+    { ...body, expected_version: current.version },
+    { headers: { 'Idempotency-Key': idempotencyKey } },
+  );
+}
+
+async function getTeamEventsForAdmin(activityId, teamId, limit = 100) {
+  return api.get(`/activities/${activityId}/teams/${teamId}/events?limit=${limit}`, 'president');
+}
+
+async function ensureTeamWaitlistActivity() {
+  return once('teamWaitlistLifecycle', async () => {
+    const fx = await createTeamActivityFixture('teamWaitlistLifecycle', 'Team Waitlist Event', {
+      maxTeams: 1,
+      maxWaitlistedTeams: 2,
+    });
+    fx.confirmedTeam = await createTeam(
+      fx.id,
+      'lakshmi',
+      `Waitlist Confirmed ${RUN_TOKEN}`,
+      ['202383000012'],
+    );
+    return fx;
+  });
+}
+
+async function ensureTeamWaitlistFullActivity() {
+  return once('teamWaitlistFull', async () => {
+    const fx = await createTeamActivityFixture('teamWaitlistFull', 'Team Waitlist Full Event', {
+      maxTeams: 1,
+      maxWaitlistedTeams: 1,
+    });
+    fx.confirmedTeam = await createTeam(
+      fx.id,
+      'lakshmi',
+      `Full Confirmed ${RUN_TOKEN}`,
+      ['202383000012'],
+    );
+    fx.waitingTeam = await createTeam(
+      fx.id,
+      'parvati',
+      `Full Waiting ${RUN_TOKEN}`,
+      ['202383000011'],
+    );
+    return fx;
+  });
+}
+
+async function ensureTeamPromotionActivity() {
+  return once('teamPromotion', async () => {
+    const fx = await createTeamActivityFixture('teamPromotion', 'Team Promotion Event', {
+      maxTeams: 1,
+      maxWaitlistedTeams: 2,
+    });
+    fx.confirmedTeam = await createTeam(
+      fx.id,
+      'lakshmi',
+      `Promotion Confirmed ${RUN_TOKEN}`,
+      ['202383000012'],
+    );
+    fx.waitingTeam = await createTeam(
+      fx.id,
+      'student',
+      `Promotion Waiting ${RUN_TOKEN}`,
+      ['202383000003'],
+    );
+    return fx;
+  });
+}
+
+async function ensureTeamMemberLeaveActivity() {
+  return once('teamMemberLeave', async () => {
+    const fx = await createTeamActivityFixture('teamMemberLeave', 'Team Member Leave Event', {
+      hasWaitlist: false,
+    });
+    fx.team = await createTeam(
+      fx.id,
+      'student',
+      `Leave Team ${RUN_TOKEN}`,
+      ['202383000003'],
+    );
+    return fx;
+  });
+}
+
+async function ensureTeamGraceRepairActivity() {
+  return once('teamGraceRepair', async () => {
+    const fx = await createTeamActivityFixture('teamGraceRepair', 'Team Grace Repair Event', {
+      hasWaitlist: false,
+    });
+    const team = await createTeam(
+      fx.id,
+      'student',
+      `Grace Team ${RUN_TOKEN}`,
+      ['202383000003'],
+    );
+    const ganeshId = await api.internalStudentId('202383000003');
+    fx.team = await teamAdminAction(fx.id, team.team_id, {
+      action: 'remove_member',
+      reason: 'Audit fixture: create grace state',
+      student_id: ganeshId,
+    });
+    return fx;
+  });
+}
+
+async function ensureTeamManagerAddActivity() {
+  return once('teamManagerAdd', async () => {
+    const fx = await createTeamActivityFixture('teamManagerAdd', 'Team Manager Add Event');
+    fx.team = await createTeam(fx.id, 'student', `Manager Add ${RUN_TOKEN}`, [
+      '202383000003',
+      '202383000004',
+    ]);
+    return fx;
+  });
+}
+
+async function ensureTeamManagerRemoveActivity() {
+  return once('teamManagerRemove', async () => {
+    const fx = await createTeamActivityFixture('teamManagerRemove', 'Team Manager Remove Event');
+    fx.team = await createTeam(fx.id, 'student', `Manager Remove ${RUN_TOKEN}`, [
+      '202383000003',
+      '202383000004',
+    ]);
+    return fx;
+  });
+}
+
+async function ensureTeamManagerUnderMinimumActivity() {
+  return once('teamManagerUnderMinimum', async () => {
+    const fx = await createTeamActivityFixture(
+      'teamManagerUnderMinimum',
+      'Team Manager Under Minimum Event',
+    );
+    fx.team = await createTeam(fx.id, 'student', `Manager Minimum ${RUN_TOKEN}`, [
+      '202383000003',
+    ]);
+    return fx;
+  });
+}
+
+async function ensureTeamManagerReplaceLeaderActivity() {
+  return once('teamManagerReplaceLeader', async () => {
+    const fx = await createTeamActivityFixture(
+      'teamManagerReplaceLeader',
+      'Team Manager Replace Leader Event',
+    );
+    fx.team = await createTeam(fx.id, 'student', `Manager Leader ${RUN_TOKEN}`, [
+      '202383000003',
+      '202383000004',
+    ]);
+    return fx;
+  });
+}
+
+async function ensureTeamManagerConfirmWaitingActivity() {
+  return once('teamManagerConfirmWaiting', async () => {
+    const fx = await createTeamActivityFixture(
+      'teamManagerConfirmWaiting',
+      'Team Manager Confirm Waiting Event',
+      { maxTeams: 1, maxWaitlistedTeams: 2 },
+    );
+    fx.confirmedTeam = await createTeam(fx.id, 'lakshmi', `Confirm Confirmed ${RUN_TOKEN}`, [
+      '202383000012',
+    ]);
+    fx.waitingTeam = await createTeam(
+      fx.id,
+      'student',
+      `Confirm Waiting ${RUN_TOKEN}`,
+      ['202383000003'],
+    );
+    return fx;
+  });
+}
+
+async function ensureTeamManagerReinstateActivity() {
+  return once('teamManagerReinstate', async () => {
+    const fx = await createTeamActivityFixture('teamManagerReinstate', 'Team Manager Reinstate Event');
+    const created = await createTeam(fx.id, 'student', `Manager Reinstate ${RUN_TOKEN}`, [
+      '202383000003',
+    ]);
+    fx.team = await teamAdminAction(fx.id, created.team_id, {
+      action: 'cancel_team',
+      reason: 'Audit fixture: cancel for reinstatement',
+    });
+    return fx;
+  });
+}
+
+async function ensureTeamManagerReasonActivity() {
+  return once('teamManagerReason', async () => {
+    const fx = await createTeamActivityFixture('teamManagerReason', 'Team Manager Reason Event');
+    fx.team = await createTeam(fx.id, 'student', `Manager Reason ${RUN_TOKEN}`, [
+      '202383000003',
+    ]);
+    return fx;
+  });
+}
+
+async function waitForActivityRegistration(activityId, universityId, expectedStatus, timeoutMs = 15000) {
+  const started = Date.now();
+  let last = null;
+  while (Date.now() - started < timeoutMs) {
+    last = await api.get(`/activities/${activityId}/registrations`, 'president');
+    if (expectedStatus === 'WAITLISTED' || expectedStatus === 'WAITLIST') {
+      const entry = (last.waitlist_entries || []).find(
+        (w) => String(w.student_university_id) === String(universityId),
+      );
+      if (entry) return { waitlistEntry: entry, snapshot: last };
+    } else {
+      const row = (last.registrations || []).find(
+        (r) => String(r.student_university_id) === String(universityId) && r.status === expectedStatus,
+      );
+      if (row) return { registration: row, snapshot: last };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  throw new Error(
+    `Registration for ${universityId} on activity ${activityId} did not reach ${expectedStatus}: ${JSON.stringify(last && { registrations: last.registrations, waitlist_entries: last.waitlist_entries })}`,
+  );
+}
+
 // ---------- CSV helper for Special Check import ----------
 
 function writeCsv(filename, lines) {
@@ -1068,4 +1497,29 @@ module.exports = {
   ensureBatchUnblockFixtures,
   ensureOrgMemberPresent,
   removeOrgMemberIfPresent,
+  ensureActingPresidentFixture,
+  ensureDelegatedMemberFixture,
+  ensurePlainOrgMember,
+  ensureNotOrgMember,
+  ensureMemberInviteFixture,
+  ensureInvitedReviewerActivity,
+  ensureDelegatedPendingActivity,
+  ensureRoleConflictActivity,
+  createTeamActivityFixture,
+  getTeamForAdmin,
+  teamAdminAction,
+  getTeamEventsForAdmin,
+  ensureTeamWaitlistActivity,
+  ensureTeamWaitlistFullActivity,
+  ensureTeamPromotionActivity,
+  ensureTeamMemberLeaveActivity,
+  ensureTeamGraceRepairActivity,
+  ensureTeamManagerAddActivity,
+  ensureTeamManagerRemoveActivity,
+  ensureTeamManagerUnderMinimumActivity,
+  ensureTeamManagerReplaceLeaderActivity,
+  ensureTeamManagerConfirmWaitingActivity,
+  ensureTeamManagerReinstateActivity,
+  ensureTeamManagerReasonActivity,
+  waitForActivityRegistration,
 };

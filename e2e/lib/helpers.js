@@ -126,6 +126,15 @@ async function nav(page, route, wait = 1800) {
   await dismissPrompts(page);
 }
 
+async function hardNav(page, route, wait = 1800) {
+  const clean = String(route).replace(/^#?\/?/, '');
+  const url = /^https?:\/\//.test(clean) ? clean : `${BASE}/#/${clean}`;
+  await page.goto('about:blank', { waitUntil: 'domcontentloaded' }).catch(() => {});
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await sleep(wait);
+  await dismissPrompts(page);
+}
+
 async function waitForAny(page, needles, timeout = 30000, label = '') {
   const list = Array.isArray(needles) ? needles : [needles];
   const started = Date.now();
@@ -185,6 +194,7 @@ module.exports = {
   logout,
   login,
   nav,
+  hardNav,
   waitForAny,
   clickText,
   currentHash,

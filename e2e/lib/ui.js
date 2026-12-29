@@ -22,6 +22,19 @@ async function waitBody(page, needle, timeout = 15000) {
   return H.waitForAny(page, list, timeout, list.join(','));
 }
 
+async function waitBodyMatch(page, pattern, timeout = 15000) {
+  const regex = pattern instanceof RegExp ? pattern : new RegExp(pattern, 'i');
+  const started = Date.now();
+  let text = '';
+  while (Date.now() - started < timeout) {
+    text = await bodyText(page);
+    const match = text.match(regex);
+    if (match) return match[0];
+    await sleep(200);
+  }
+  throw new Error(`waitBodyMatch timed out for ${regex}; tail="${String(text).slice(-300)}"`);
+}
+
 async function waitBodyGone(page, needle, timeout = 10000) {
   const started = Date.now();
   while (Date.now() - started < timeout) {
@@ -309,6 +322,41 @@ async function toggleSwitchNear(page, labelText) {
   return false;
 }
 
+async function chooseUniPickerOption(page, trigger, optionText) {
+  await trigger.click();
+  await sleep(350);
+  const result = await page.evaluate((option) => {
+    const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+    const containers = [...document.querySelectorAll('.uni-picker-container')].filter((el) =>
+      el.querySelector('.uni-picker-custom.uni-picker-toggle'),
+    );
+    const container = containers[containers.length - 1];
+    if (!container) return { ok: false, reason: 'No open uni-picker found' };
+    const items = [...container.querySelectorAll('.uni-picker-select .uni-picker-item')];
+    const target = norm(option);
+    const found =
+      items.find((el) => norm(el.textContent) === target) ||
+      items.find((el) => norm(el.textContent).includes(target));
+    if (!found) {
+      return {
+        ok: false,
+        reason: 'Option not found',
+        options: items.map((el) => norm(el.textContent)),
+      };
+    }
+    found.click();
+    return { ok: true };
+  }, optionText);
+  if (!result.ok) {
+    throw new Error(
+      `chooseUniPickerOption(${JSON.stringify(optionText)}): ${result.reason}${
+        result.options ? ` options=${JSON.stringify(result.options)}` : ''
+      }`,
+    );
+  }
+  await sleep(450);
+}
+
 async function setFileForPicker(page, trigger, filePath) {
   // Clicking the trigger calls document.createElement('input') then click().
   // Playwright's filechooser event intercepts that native file dialog.
@@ -324,6 +372,7 @@ module.exports = {
   sleep,
   bodyText,
   waitBody,
+  waitBodyMatch,
   waitBodyGone,
   waitToast,
   clickText,
@@ -343,6 +392,7 @@ module.exports = {
   scrollToText,
   loginAs,
   restoreStudent,
+  chooseUniPickerOption,
   setFileForPicker,
   visiblePicker,
   pickerSelected,
