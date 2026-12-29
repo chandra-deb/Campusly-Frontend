@@ -1493,6 +1493,412 @@ async function waitForActivityRegistration(activityId, universityId, expectedSta
   );
 }
 
+// ---------- Task 3: authoring, roles, publishing, review, exports and blocks ----------
+
+async function createRoleForHost(host, opts = {}) {
+  const now = Date.now();
+  const payload = {
+    role_label: opts.roleLabel,
+    host_role_label: opts.hostRoleLabel || 'Audit Host Role',
+    title: opts.title || title(`Role ${opts.roleLabel}`),
+    description: `Synthetic linked role for audit ${RUN_TOKEN}.`,
+    entry_mode: 'REGISTERED',
+    registration_mode: 'INDIVIDUAL',
+    max_participants: opts.maxParticipants ?? 10,
+    has_waitlist: true,
+    waitlist_max: 5,
+    registration_open: iso(now - 86400e3),
+    registration_close: iso(Math.min(host.sessionStartMs - 3600e3, now + 6 * 3600e3)),
+    eligible_session_ids: opts.eligibleSessionIds ?? [host.sessionId],
+  };
+  return api.post(`/activities/${host.id}/roles`, 'president', payload);
+}
+
+async function ensureUnlinkRoleHostFor(key, label) {
+  const host = await createPublishedActivity({
+    key,
+    label,
+    maxParticipants: 20,
+  });
+  const roleLabel = `Audit Unlink Role ${RUN_TOKEN} ${key}`;
+  const child = await createRoleForHost(host, {
+    roleLabel,
+    hostRoleLabel: 'Audit Unlink Host Role',
+    eligibleSessionIds: [host.sessionId],
+  });
+  await api.put(`/activities/${host.id}/sessions/${host.sessionId}/roles`, 'president', {
+    applies_to_all_roles: false,
+    activity_ids: [host.id, child.id],
+  });
+  return {
+    ...host,
+    childId: child.id,
+    childTitle: child.title,
+    roleLabel,
+    hostRoleLabel: 'Audit Unlink Host Role',
+  };
+}
+
+async function ensureUnlinkRoleHost() {
+  return once('task3UnlinkHost', () => ensureUnlinkRoleHostFor('task3UnlinkHost', 'Role Unlink Host'));
+}
+
+async function ensureUnlinkRoleCleanupHost() {
+  return once('task3UnlinkCleanupHost', () =>
+    ensureUnlinkRoleHostFor('task3UnlinkCleanupHost', 'Role Unlink Cleanup Host'),
+  );
+}
+
+async function ensurePublishHostOnly() {
+  return once('task3PublishHostOnly', async () => {
+    const host = await createPublishedActivity({
+      key: 'task3PublishHostOnly',
+      label: 'Publish Host Only Draft',
+      maxParticipants: 20,
+      publish: false,
+    });
+    const roleLabel = `Audit Host Only Role ${RUN_TOKEN}`;
+    const child = await createRoleForHost(host, {
+      roleLabel,
+      hostRoleLabel: 'Audit Host Only Host',
+      eligibleSessionIds: [host.sessionId],
+    });
+    return { ...host, childId: child.id, childTitle: child.title, roleLabel };
+  });
+}
+
+async function ensurePublishHostAll() {
+  return once('task3PublishHostAll', async () => {
+    const host = await createPublishedActivity({
+      key: 'task3PublishHostAll',
+      label: 'Publish Host All Drafts',
+      maxParticipants: 20,
+      publish: false,
+    });
+    const children = [];
+    for (const suffix of ['A', 'B']) {
+      const roleLabel = `Audit Publish Role ${suffix} ${RUN_TOKEN}`;
+      const child = await createRoleForHost(host, {
+        roleLabel,
+        hostRoleLabel: 'Audit Publish Host',
+        eligibleSessionIds: [host.sessionId],
+      });
+      children.push({ id: child.id, title: child.title, roleLabel });
+    }
+    return { ...host, children };
+  });
+}
+
+async function ensureSessionRoleHost() {
+  return once('task3SessionRoleHost', async () => {
+    const now = Date.now();
+    const start1 = now + 36 * 3600e3;
+    const start2 = now + 60 * 3600e3;
+    const host = await createPublishedActivity({
+      key: 'task3SessionRoleHost',
+      label: 'Session Role Host',
+      maxParticipants: 20,
+      startMs: start1,
+      endMs: start1 + 2 * 3600e3,
+      location: 'Audit Role Hall 1',
+      extraSessions: [
+        { startMs: start2, endMs: start2 + 2 * 3600e3, location: 'Audit Role Hall 2' },
+      ],
+    });
+    const detail = await api.get(`/activities/${host.id}`, 'president');
+    const sessions = detail.sessions || [];
+    const sessionIds = sessions.map((s) => s.id);
+    if (sessionIds.length < 2) throw new Error('Session role fixture did not create two sessions');
+    const children = [];
+    for (const suffix of ['A', 'B']) {
+      const roleLabel = `Audit Session Role ${suffix} ${RUN_TOKEN}`;
+      const child = await createRoleForHost(host, {
+        roleLabel,
+        hostRoleLabel: 'Audit Session Host',
+        eligibleSessionIds: sessionIds,
+      });
+      await api.post(`/activities/${child.id}/publish?notify_students=false`, 'president', {});
+      children.push({ id: child.id, title: child.title, roleLabel });
+    }
+    const refreshed = await api.get(`/activities/${host.id}`, 'president');
+    return {
+      ...host,
+      sessionIds,
+      session1Id: sessionIds[0],
+      session2Id: sessionIds[1],
+      hostRoleLabel: refreshed.role_label || 'Audit Session Host',
+      children,
+    };
+  });
+}
+
+async function ensureSessionEligibilityStudentFixture() {
+  return once('task3SessionEligibilityStudent', async () => {
+    const now = Date.now();
+    const start1 = now + 36 * 3600e3;
+    const start2 = now + 60 * 3600e3;
+    const host = await createPublishedActivity({
+      key: 'task3SessionEligibilityStudent',
+      label: 'Session Eligibility Student Host',
+      maxParticipants: 20,
+      startMs: start1,
+      endMs: start1 + 2 * 3600e3,
+      location: 'Eligibility Hall A',
+      extraSessions: [
+        { startMs: start2, endMs: start2 + 2 * 3600e3, location: 'Eligibility Hall B' },
+      ],
+    });
+    const detail = await api.get(`/activities/${host.id}`, 'president');
+    const sessions = detail.sessions || [];
+    const sessionA = sessions.find((s) => s.location === 'Eligibility Hall A') || sessions[0];
+    const sessionB = sessions.find((s) => s.location === 'Eligibility Hall B') || sessions[1];
+    if (!sessionA || !sessionB) throw new Error('Eligibility fixture sessions missing');
+    const roleLabel = `Audit Eligibility Role ${RUN_TOKEN}`;
+    const child = await createRoleForHost(host, {
+      roleLabel,
+      hostRoleLabel: 'Eligibility Host Role',
+      eligibleSessionIds: [sessionB.id],
+    });
+    await api.post(`/activities/${child.id}/publish?notify_students=false`, 'president', {});
+    await register('student', child.id);
+    return {
+      ...host,
+      childId: child.id,
+      childTitle: child.title,
+      roleLabel,
+      sessionAId: sessionA.id,
+      sessionBId: sessionB.id,
+      sessionALocation: sessionA.location,
+      sessionBLocation: sessionB.location,
+    };
+  });
+}
+
+async function ensureQuestionTypesActivity() {
+  return once('task3QuestionTypes', () =>
+    createPublishedActivity({
+      key: 'task3QuestionTypes',
+      label: 'Question Types Application Event',
+      maxParticipants: 10,
+      requiresApproval: true,
+      reviewerEmails: ['202383000001@nuist.edu.cn'],
+      questionnaireSchema: {
+        questions: [
+          {
+            id: 'pitch',
+            type: 'text',
+            label: 'Short pitch',
+            required: true,
+            max_length: 30,
+          },
+          {
+            id: 'track',
+            type: 'single_choice',
+            label: 'Primary track',
+            required: true,
+            options: ['Alpha', 'Beta'],
+          },
+          {
+            id: 'interests',
+            type: 'multiple_choice',
+            label: 'Interests',
+            required: false,
+            options: ['Labs', 'Talks', 'Social'],
+          },
+          {
+            id: 'hours',
+            type: 'number',
+            label: 'Weekly hours',
+            required: false,
+            min: 1,
+            max: 10,
+          },
+        ],
+      },
+    }),
+  );
+}
+
+async function ensureSessionValidationDraft() {
+  return once('task3SessionValidationDraft', async () => {
+    const now = Date.now();
+    const tomorrow = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Shanghai',
+    }).format(new Date(now + 24 * 3600e3));
+    const closeMs = Date.parse(`${tomorrow}T18:00:00+08:00`);
+    const created = await api.post('/activities', 'president', {
+      org_id: 1,
+      title: title('Session Validation Draft'),
+      description: 'Synthetic draft used to exercise session form validation.',
+      category: 'Technology',
+      type: 'GENERAL',
+      entry_mode: 'REGISTERED',
+      registration_mode: 'INDIVIDUAL',
+      has_waitlist: false,
+      registration_open: iso(now - 3600e3),
+      registration_close: iso(closeMs),
+    });
+    return {
+      id: created.id,
+      title: created.title,
+      registrationOpen: created.registration_open,
+      registrationClose: created.registration_close,
+    };
+  });
+}
+
+async function ensureUnscheduledDraft() {
+  return once('task3UnscheduledDraft', async () => {
+    const created = await api.post('/activities', 'president', {
+      org_id: 1,
+      title: title('Unscheduled Draft'),
+      description: 'Synthetic draft without registration dates for session validation.',
+      category: 'Technology',
+      type: 'GENERAL',
+      entry_mode: 'REGISTERED',
+      registration_mode: 'INDIVIDUAL',
+      has_waitlist: false,
+    });
+    return { id: created.id, title: created.title };
+  });
+}
+
+async function ensureReviewApprovalNoteActivity() {
+  return once('task3ReviewApprovalNote', async () => {
+    const fx = await createPublishedActivity({
+      key: 'task3ReviewApprovalNote',
+      label: 'Review Approval Note Event',
+      maxParticipants: 10,
+      requiresApproval: true,
+      reviewerEmails: ['202383000001@nuist.edu.cn'],
+      questionnaireSchema: {
+        questions: [
+          {
+            id: 'motivation',
+            type: 'text',
+            label: 'Why do you want to join?',
+            required: true,
+            max_length: 240,
+          },
+        ],
+      },
+    });
+    const application = await api.post(`/activities/${fx.id}/register-application`, 'ganesh', {
+      questionnaire_answers: { motivation: `Approval note target ${RUN_TOKEN}.` },
+    });
+    return { ...fx, application };
+  });
+}
+
+async function ensureReviewRejectModalActivity() {
+  return once('task3ReviewRejectModal', async () => {
+    const fx = await createPublishedActivity({
+      key: 'task3ReviewRejectModal',
+      label: 'Review Reject Modal Event',
+      maxParticipants: 10,
+      requiresApproval: true,
+      reviewerEmails: ['202383000001@nuist.edu.cn'],
+      questionnaireSchema: {
+        questions: [
+          {
+            id: 'motivation',
+            type: 'text',
+            label: 'Why do you want to join?',
+            required: true,
+            max_length: 240,
+          },
+        ],
+      },
+    });
+    const application = await api.post(`/activities/${fx.id}/register-application`, 'parvati', {
+      questionnaire_answers: { motivation: `Reject modal target ${RUN_TOKEN}.` },
+    });
+    return { ...fx, application };
+  });
+}
+
+async function ensureRejectStateActivity() {
+  return once('task3RejectState', async () => {
+    const fx = await createPublishedActivity({
+      key: 'task3RejectState',
+      label: 'Rejected Application Event',
+      maxParticipants: 10,
+      requiresApproval: true,
+      reviewerEmails: ['202383000001@nuist.edu.cn'],
+      questionnaireSchema: {
+        questions: [
+          {
+            id: 'motivation',
+            type: 'text',
+            label: 'Why do you want to join?',
+            required: true,
+            max_length: 240,
+          },
+        ],
+      },
+    });
+    const application = await api.post(`/activities/${fx.id}/register-application`, 'student', {
+      questionnaire_answers: { motivation: `Rejection state target ${RUN_TOKEN}.` },
+    });
+    return { ...fx, application };
+  });
+}
+
+async function ensureRegistrationExportFilterActivity() {
+  return once('task3RegistrationExportFilter', async () => {
+    const fx = await createPublishedActivity({
+      key: 'task3RegistrationExportFilter',
+      label: 'Registration Export Filter Event',
+      maxParticipants: 12,
+      requiresApproval: true,
+      reviewerEmails: ['202383000001@nuist.edu.cn'],
+      questionnaireSchema: {
+        questions: [
+          {
+            id: 'experience',
+            type: 'single_choice',
+            label: 'Experience level',
+            required: true,
+            options: ['Beginner', 'Advanced'],
+          },
+        ],
+      },
+    });
+    const approve = async (account, answer) => {
+      const application = await api.post(`/activities/${fx.id}/register-application`, account, {
+        questionnaire_answers: { experience: answer },
+      });
+      await api.post(`/activities/${fx.id}/registrations/${application.id}/review`, 'president', {
+        is_approved: true,
+        review_note: `Approved ${account}`,
+      });
+      return application;
+    };
+    const ganesh = await approve('ganesh', 'Advanced');
+    const lakshmi = await approve('lakshmi', 'Beginner');
+    const parvati = await api.post(`/activities/${fx.id}/register-application`, 'parvati', {
+      questionnaire_answers: { experience: 'Beginner' },
+    });
+    return {
+      ...fx,
+      ganeshRegistrationId: ganesh.id,
+      lakshmiRegistrationId: lakshmi.id,
+      parvatiRegistrationId: parvati.id,
+    };
+  });
+}
+
+async function ensureBlockCancelFixture() {
+  return once('task3BlockCancel', async () => {
+    await cleanupBlocksForStudents(['202383000019', '202383000021']);
+    const reason = `Audit block cancel ${RUN_TOKEN}`;
+    const batch = await createBlockBatch(['202383000019', '202383000021'], reason, {
+      max_activities: 2,
+    });
+    return { batch, reason };
+  });
+}
+
 // ---------- CSV helper for Special Check import ----------
 
 function writeCsv(filename, lines) {
@@ -1679,4 +2085,19 @@ module.exports = {
   deleteAllSessionWindows,
   writeXlsx,
   waitForActivityRegistration,
+  addSessionToActivity: addSession,
+  ensureUnlinkRoleHost,
+  ensureUnlinkRoleCleanupHost,
+  ensurePublishHostOnly,
+  ensurePublishHostAll,
+  ensureSessionRoleHost,
+  ensureSessionEligibilityStudentFixture,
+  ensureQuestionTypesActivity,
+  ensureSessionValidationDraft,
+  ensureUnscheduledDraft,
+  ensureReviewApprovalNoteActivity,
+  ensureReviewRejectModalActivity,
+  ensureRejectStateActivity,
+  ensureRegistrationExportFilterActivity,
+  ensureBlockCancelFixture,
 };
