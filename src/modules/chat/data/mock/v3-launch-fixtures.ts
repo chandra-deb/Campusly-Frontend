@@ -291,7 +291,7 @@ export function buildDebateLaunchProposal(
         expires_at: isoOffset(now, 24 * 3_600_000),
         created_at: created,
         updated_at: created,
-        actions: [debateLaunchAction(now)],
+        actions: [debateLaunchAction(now) as unknown as ProposalDetailResponse['actions'][number]],
         hydrated_entities: {
             activities: [{ id: 106, title: 'Debate Competition', status: 'DRAFT' }],
             sessions: [],
@@ -570,6 +570,7 @@ export function buildDebateLaunchScheduleProposal(
                     activity_id: 106,
                     session_id: 601,
                     attendance_mode: 'STATIC_QR',
+                    is_live: false,
                     opens_at: checkinRunAt,
                     closes_at: checkinCloseAt,
                 },

@@ -1,6 +1,7 @@
 import { request } from '@/app/data/api/http.client';
 import { MESSAGING_ENDPOINTS } from '@/app/core/constants/api.constants';
 import type {
+    ActionSchemaCatalogResponse,
     ActivityGroupsResponse,
     AssistantEscalationsResponse,
     AssistantKnowledgeItemResponse,
@@ -27,6 +28,7 @@ import type {
     PersonalDmResponse,
     ProposalDecisionRequest,
     ProposalDetailResponse,
+    ProposalDraftPatchRequest,
     RedeemMessagingInviteResponse,
     ResolveConflictRequest,
     ResolveConflictResponse,
@@ -152,7 +154,12 @@ export interface CoreMessagingApi {
     listAssistantLedGroups(): Promise<LedGroupsResponse>;
     draftAssistantReply(input: DraftReplyRequest): Promise<DraftReplyResponse>;
     openPersonalAssistantDm(): Promise<PersonalDmResponse>;
+    getActionSchema(): Promise<ActionSchemaCatalogResponse>;
     getProposal(proposalId: string): Promise<ProposalDetailResponse>;
+    patchProposalDraft(
+        proposalId: string,
+        input: ProposalDraftPatchRequest,
+    ): Promise<ProposalDetailResponse>;
     decideProposal(
         proposalId: string,
         input: ProposalDecisionRequest,
@@ -492,10 +499,43 @@ export function openPersonalAssistantDm(): Promise<PersonalDmResponse> {
     });
 }
 
+export function getActionSchema(): Promise<ActionSchemaCatalogResponse> {
+    return request<ActionSchemaCatalogResponse>({
+        url: MESSAGING_ENDPOINTS.ASSISTANT_ACTION_SCHEMA,
+        method: 'GET',
+        retryOnNetworkError: false,
+    });
+}
+
 export function getProposal(proposalId: string): Promise<ProposalDetailResponse> {
     return request<ProposalDetailResponse>({
         url: MESSAGING_ENDPOINTS.PROPOSAL_DETAIL(proposalId),
         method: 'GET',
+        retryOnNetworkError: false,
+    });
+}
+
+export function patchProposalDraft(
+    proposalId: string,
+    input: ProposalDraftPatchRequest,
+): Promise<ProposalDetailResponse> {
+    const payload: ProposalDraftPatchRequest = input.reset_to_ai_baseline
+        ? {
+              expected_revision: input.expected_revision,
+              reset_to_ai_baseline: true,
+          }
+        : {
+              expected_revision: input.expected_revision,
+              actions: input.actions ?? [],
+              ...(input.preferred_variant !== undefined && input.preferred_variant !== null
+                  ? { preferred_variant: input.preferred_variant }
+                  : {}),
+          };
+    return request<ProposalDetailResponse>({
+        url: MESSAGING_ENDPOINTS.PROPOSAL_DRAFT(proposalId),
+        method: 'PATCH',
+        data: payload,
+        timeoutMs: 20_000,
         retryOnNetworkError: false,
     });
 }
@@ -704,7 +744,9 @@ export const defaultCoreMessagingApi: CoreMessagingApi = {
     listAssistantLedGroups,
     draftAssistantReply,
     openPersonalAssistantDm,
+    getActionSchema,
     getProposal,
+    patchProposalDraft,
     decideProposal,
     listScheduledActions,
     getScheduledAction,
