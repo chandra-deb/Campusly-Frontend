@@ -1,9 +1,13 @@
 import type {
+    ActionSchemaCatalogResponse,
     PatchScheduledActionRequest,
     ProposalDecisionOverrides,
     ProposalDecisionRequest,
     ProposalDetailResponse,
+    ProposalDraftPatchRequest,
+    ProposalEditMetaResponse,
     ProposalExecutionResultResponse,
+    ProposalValidationErrorItem,
     ProposalVariant,
     ResumeScheduledActionRequest,
     ScheduleTriggerWire,
@@ -11,6 +15,7 @@ import type {
     ScheduledActionResponse,
     ScheduledActionsListQuery,
     ScheduledActionsListResponse,
+    V2Action,
 } from '../../models/chat.models';
 import { normalizeProposalDetail } from '../../models/chat.models';
 import type {
@@ -62,7 +67,17 @@ import {
     personalAssistantConversationIdForRole,
     personalStatusFor,
     type MockChatState,
+    type MockProposalBaseline,
 } from './seed';
+import { MOCK_ACTION_SCHEMA_CATALOG } from './action-schema.mock';
+import {
+    canonicalizeForCompare,
+    checkDraftActionTypeLock,
+    collectEditedPaths,
+    isPlainRecord,
+    makeDraftValidationError,
+    validateDraftActions,
+} from './proposal-draft-validation';
 import {
     CORE_FACT_TOPICS,
     buildPersonalAttendanceReport,
@@ -221,6 +236,169 @@ function personalAssistantError(
     error.code = code;
     error.data = { error: code, message, ...extra };
     return error;
+}
+
+function draftBodyValidationError(
+    field: string | null,
+    fieldPath: string,
+    message: string,
+    code = 'value_error',
+    topCode = 'validation_failed',
+): Error {
+    return personalAssistantError(422, topCode, message, {
+        errors: [makeDraftValidationError(0, field, fieldPath, code, message)],
+    });
+}
+
+const DRAFT_PATCH_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+    'expected_revision',
+    'actions',
+    'preferred_variant',
+    'reset_to_ai_baseline',
+]);
+
+function validateDraftPatchEnvelope(input: unknown): {
+    expectedRevision: number;
+    actions: Record<string, unknown>[] | null;
+    preferredVariant: ProposalVariant | null;
+    reset: boolean;
+} {
+    if (!isPlainRecord(input)) {
+        throw draftBodyValidationError(
+            null,
+            'body',
+            'Request body must be a JSON object',
+            'dict_type',
+        );
+    }
+    for (const key of Object.keys(input)) {
+        if (!DRAFT_PATCH_ALLOWED_KEYS.has(key)) {
+            throw draftBodyValidationError(
+                key,
+                key,
+                `Extra inputs are not permitted ('${key}')`,
+                'extra_forbidden',
+            );
+        }
+    }
+    if (!Object.prototype.hasOwnProperty.call(input, 'expected_revision') || input.expected_revision === undefined || input.expected_revision === null) {
+        throw draftBodyValidationError(
+            'expected_revision',
+            'expected_revision',
+            'Field required',
+            'missing',
+        );
+    }
+    if (
+        typeof input.expected_revision !== 'number' ||
+        !Number.isSafeInteger(input.expected_revision)
+    ) {
+        throw draftBodyValidationError(
+            'expected_revision',
+            'expected_revision',
+            'Input should be a valid integer',
+            'int_parsing',
+        );
+    }
+    if (input.expected_revision < 1) {
+        throw draftBodyValidationError(
+            'expected_revision',
+            'expected_revision',
+            'Input should be greater than or equal to 1',
+            'greater_than_equal',
+        );
+    }
+
+    let preferredVariant: ProposalVariant | null = null;
+    if (input.preferred_variant !== undefined && input.preferred_variant !== null) {
+        if (
+            input.preferred_variant !== 'publish' &&
+            input.preferred_variant !== 'draft' &&
+            input.preferred_variant !== 'execute'
+        ) {
+            throw draftBodyValidationError(
+                'preferred_variant',
+                'preferred_variant',
+                `Input should be 'publish', 'draft' or 'execute'`,
+                'invalid_variant',
+                'invalid_variant',
+            );
+        }
+        preferredVariant = input.preferred_variant;
+    }
+
+    const resetRaw = input.reset_to_ai_baseline;
+    if (resetRaw !== undefined && typeof resetRaw !== 'boolean') {
+        throw draftBodyValidationError(
+            'reset_to_ai_baseline',
+            'reset_to_ai_baseline',
+            'Input should be a valid boolean',
+            'bool_parsing',
+        );
+    }
+    const reset = resetRaw === true;
+    const hasActions = input.actions !== undefined && input.actions !== null;
+
+    if (reset) {
+        if (hasActions) {
+            throw draftBodyValidationError(
+                null,
+                'body',
+                "'actions' must be omitted when 'reset_to_ai_baseline' is true",
+                'value_error',
+            );
+        }
+        if (preferredVariant !== null) {
+            throw draftBodyValidationError(
+                null,
+                'body',
+                "'preferred_variant' must be omitted when 'reset_to_ai_baseline' is true",
+                'value_error',
+            );
+        }
+        return {
+            expectedRevision: input.expected_revision,
+            actions: null,
+            preferredVariant: null,
+            reset: true,
+        };
+    }
+
+    if (!hasActions) {
+        throw draftBodyValidationError(
+            null,
+            'body',
+            "Either 'actions' or 'reset_to_ai_baseline: true' must be supplied",
+            'value_error',
+        );
+    }
+    if (!Array.isArray(input.actions)) {
+        throw draftBodyValidationError(
+            'actions',
+            'actions',
+            'Input should be a valid list',
+            'list_type',
+        );
+    }
+    if (input.actions.length < 1 || input.actions.length > 10) {
+        throw draftBodyValidationError(
+            null,
+            'body',
+            "'actions' must contain between 1 and 10 items",
+            'value_error',
+        );
+    }
+    return {
+        expectedRevision: input.expected_revision,
+        actions: clone(input.actions) as Record<string, unknown>[],
+        preferredVariant,
+        reset: false,
+    };
+}
+
+function draftValidationError(errors: ProposalValidationErrorItem[]): Error {
+    const message = errors[0]?.message ?? 'Draft validation failed';
+    return personalAssistantError(422, 'validation_failed', message, { errors });
 }
 
 function recordOf(value: unknown): Record<string, unknown> | null {
@@ -691,6 +869,7 @@ export class MockChatRepository implements ChatRepository {
                         ...parsed,
                         pendingChoices: parsed.pendingChoices ?? {},
                         proposals: parsed.proposals ?? fallback.proposals,
+                        proposalBaselines: parsed.proposalBaselines ?? {},
                         scheduledActions: parsed.scheduledActions ?? fallback.scheduledActions,
                         personalAssistant: parsed.personalAssistant ?? fallback.personalAssistant,
                     };
@@ -2877,6 +3056,304 @@ export class MockChatRepository implements ChatRepository {
                 canManageActingPresidents: org.canManageActingPresidents,
             })),
         };
+    }
+
+    async getActionSchema(): Promise<ActionSchemaCatalogResponse> {
+        if (mockPersonaOrganizations(this.getViewerRole()).length === 0) {
+            throw personalAssistantError(
+                403,
+                'permission_denied',
+                'Organizer access is no longer active',
+            );
+        }
+        return clone(MOCK_ACTION_SCHEMA_CATALOG);
+    }
+
+    private effectiveProposalEditMeta(
+        proposal: ProposalDetailResponse,
+    ): ProposalEditMetaResponse {
+        const meta = proposal.edit_meta;
+        if (meta && typeof meta === 'object') {
+            const baselineRaw = meta.ai_baseline_revision;
+            const baseline =
+                typeof baselineRaw === 'number' &&
+                Number.isSafeInteger(baselineRaw) &&
+                baselineRaw >= 1
+                    ? baselineRaw
+                    : proposal.revision;
+            return {
+                edit_source: meta.edit_source === 'user_patch' ? 'user_patch' : 'ai',
+                ai_baseline_revision: baseline,
+                user_edited_paths: Array.isArray(meta.user_edited_paths)
+                    ? meta.user_edited_paths.filter(
+                          (item): item is string => typeof item === 'string',
+                      )
+                    : [],
+            };
+        }
+        return {
+            edit_source: 'ai',
+            ai_baseline_revision: proposal.revision,
+            user_edited_paths: [],
+        };
+    }
+
+    private ensureProposalBaseline(
+        proposal: ProposalDetailResponse,
+    ): MockProposalBaseline {
+        const meta = this.effectiveProposalEditMeta(proposal);
+        const stored = this.state.proposalBaselines[proposal.proposal_id];
+        const hasUserPatchMeta =
+            Boolean(proposal.edit_meta) && meta.edit_source === 'user_patch';
+        if (hasUserPatchMeta) {
+            if (stored && stored.revision === meta.ai_baseline_revision) {
+                return clone(stored);
+            }
+            const fallback: MockProposalBaseline = {
+                revision: meta.ai_baseline_revision,
+                actions: clone(proposal.actions),
+                preferred_variant: proposal.preferred_variant,
+            };
+            this.state.proposalBaselines[proposal.proposal_id] = fallback;
+            return clone(fallback);
+        }
+        const baseline: MockProposalBaseline = {
+            revision: proposal.revision,
+            actions: clone(proposal.actions),
+            preferred_variant: proposal.preferred_variant,
+        };
+        this.state.proposalBaselines[proposal.proposal_id] = baseline;
+        return clone(baseline);
+    }
+
+    private resolveDraftVariantsAndBlockers(
+        candidateActions: readonly Record<string, unknown>[],
+    ): { allowedVariants: ProposalVariant[]; publishBlockers: string[] } {
+        const powers = this.currentOperationalPowers();
+        const first = candidateActions[0];
+        if (isPlainRecord(first) && first.type === 'create_activity_bundle') {
+            const blockers: string[] = [];
+            const sessions = Array.isArray(first.sessions) ? first.sessions : [];
+            if (sessions.length === 0) {
+                blockers.push('Add at least one session to publish.');
+            }
+            if (!powers.has('activity.publish')) {
+                blockers.push('Missing activity.publish permission.');
+            }
+            return {
+                allowedVariants: blockers.length === 0 ? ['publish', 'draft'] : ['draft'],
+                publishBlockers: blockers,
+            };
+        }
+        return {
+            allowedVariants: ['execute'],
+            publishBlockers: [],
+        };
+    }
+
+    private commitProposalDraftPatch(
+        proposal: ProposalDetailResponse,
+        patch: {
+            actions: V2Action[];
+            preferred_variant: ProposalVariant;
+            allowed_variants: ProposalVariant[];
+            publish_blockers: string[];
+            edit_meta: ProposalEditMetaResponse;
+        },
+    ): ReturnType<typeof normalizeProposalDetail> {
+        const updated: ProposalDetailResponse = clone(proposal);
+        updated.revision = proposal.revision + 1;
+        updated.actions = clone(patch.actions);
+        updated.preferred_variant = patch.preferred_variant;
+        updated.allowed_variants = [...patch.allowed_variants];
+        updated.publish_blockers = [...patch.publish_blockers];
+        updated.edit_meta = clone(patch.edit_meta);
+        const firstAction = patch.actions[0];
+        if (
+            firstAction &&
+            firstAction.type === 'create_activity_bundle' &&
+            typeof firstAction.title === 'string' &&
+            firstAction.title.trim()
+        ) {
+            updated.title = `Create ${firstAction.title.trim()}`;
+        }
+        updated.origin = 'self';
+        updated.expires_at = proposal.expires_at;
+        updated.updated_at = this.now().toISOString();
+        this.state.proposals[updated.proposal_id] = updated;
+        this.save();
+        return normalizeProposalDetail(clone(updated));
+    }
+
+    async patchProposalDraft(
+        proposalId: string,
+        input: ProposalDraftPatchRequest,
+    ): Promise<ReturnType<typeof normalizeProposalDetail>> {
+        // Mirror CAMS: validate request envelope BEFORE proposal lookup / state checks.
+        const parsedEnvelope = validateDraftPatchEnvelope(input);
+
+        if (mockPersonaOrganizations(this.getViewerRole()).length === 0) {
+            throw personalAssistantError(
+                403,
+                'permission_denied',
+                'Organizer access is no longer active',
+            );
+        }
+        const id = typeof proposalId === 'string' ? proposalId.trim() : '';
+        if (!id) {
+            throw personalAssistantError(404, 'proposal_not_found', 'Proposal not found.');
+        }
+        if (id === 'mock-prop-forbidden') {
+            throw personalAssistantError(
+                403,
+                'permission_denied',
+                'Organizer access is no longer active',
+            );
+        }
+        const proposal = this.state.proposals[id];
+        if (!proposal) {
+            throw personalAssistantError(404, 'proposal_not_found', 'Proposal not found.');
+        }
+        if ((proposal.origin ?? 'self') === 'member_request') {
+            throw personalAssistantError(
+                403,
+                'member_request_read_only',
+                'Member approval requests are read-only and cannot be edited directly',
+            );
+        }
+        if (proposal.status === 'executing') {
+            throw personalAssistantError(
+                409,
+                'proposal_executing',
+                'This proposal is currently being applied',
+            );
+        }
+        if (proposal.status === 'expired') {
+            throw personalAssistantError(409, 'proposal_expired', 'This proposal has expired');
+        }
+        if (proposal.status !== 'pending_approval') {
+            throw personalAssistantError(
+                409,
+                'proposal_already_decided',
+                'This proposal can no longer be edited',
+            );
+        }
+        if (this.expirePersonalProposalIfNeeded(proposal)) {
+            throw personalAssistantError(409, 'proposal_expired', 'This proposal has expired');
+        }
+        if (parsedEnvelope.expectedRevision !== proposal.revision) {
+            throw personalAssistantError(
+                409,
+                'proposal_stale_revision',
+                'Proposal has been updated; refresh and try again',
+            );
+        }
+
+        if (parsedEnvelope.reset) {
+            const meta = this.effectiveProposalEditMeta(proposal);
+            if (meta.ai_baseline_revision === proposal.revision) {
+                return normalizeProposalDetail(clone(proposal));
+            }
+            const baseline = this.ensureProposalBaseline(proposal);
+            const candidateActions = clone(
+                baseline.actions,
+            ) as unknown as Record<string, unknown>[];
+            const powers = this.currentOperationalPowers();
+            const errors = validateDraftActions(candidateActions, powers);
+            if (errors.length > 0) {
+                throw draftValidationError(errors);
+            }
+            const { allowedVariants, publishBlockers } =
+                this.resolveDraftVariantsAndBlockers(candidateActions);
+            const resolvedPreferred = allowedVariants.includes(baseline.preferred_variant)
+                ? baseline.preferred_variant
+                : allowedVariants[0]!;
+            if (
+                canonicalizeForCompare(candidateActions) ===
+                    canonicalizeForCompare(proposal.actions) &&
+                resolvedPreferred === proposal.preferred_variant
+            ) {
+                return normalizeProposalDetail(clone(proposal));
+            }
+            return this.commitProposalDraftPatch(proposal, {
+                actions: clone(baseline.actions),
+                preferred_variant: resolvedPreferred,
+                allowed_variants: allowedVariants,
+                publish_blockers: publishBlockers,
+                edit_meta: {
+                    edit_source: 'user_patch',
+                    ai_baseline_revision: baseline.revision,
+                    user_edited_paths: [],
+                },
+            });
+        }
+
+        const candidateActions = parsedEnvelope.actions ?? [];
+        const lockError = checkDraftActionTypeLock(proposal.actions, candidateActions);
+        if (lockError) {
+            throw personalAssistantError(
+                422,
+                'action_type_change_unsupported',
+                'Direct edits cannot switch top-level action types; ask the assistant in chat to change the proposal type.',
+                { errors: [lockError] },
+            );
+        }
+        const powers = this.currentOperationalPowers();
+        const errors = validateDraftActions(candidateActions, powers);
+        if (errors.length > 0) {
+            throw draftValidationError(errors);
+        }
+        const { allowedVariants, publishBlockers } =
+            this.resolveDraftVariantsAndBlockers(candidateActions);
+        const explicitPreferred = parsedEnvelope.preferredVariant;
+        let resolvedPreferred: ProposalVariant;
+        if (explicitPreferred !== null) {
+            if (!allowedVariants.includes(explicitPreferred)) {
+                const message = `Variant '${String(explicitPreferred)}' is not allowed for this proposal`;
+                throw personalAssistantError(422, 'invalid_variant', message, {
+                    allowed_variants: allowedVariants,
+                    errors: [
+                        makeDraftValidationError(
+                            0,
+                            'preferred_variant',
+                            'preferred_variant',
+                            'invalid_variant',
+                            message,
+                        ),
+                    ],
+                });
+            }
+            resolvedPreferred = explicitPreferred;
+        } else {
+            resolvedPreferred = allowedVariants.includes(proposal.preferred_variant)
+                ? proposal.preferred_variant
+                : allowedVariants[0]!;
+        }
+        if (
+            canonicalizeForCompare(candidateActions) ===
+                canonicalizeForCompare(proposal.actions) &&
+            resolvedPreferred === proposal.preferred_variant
+        ) {
+            return normalizeProposalDetail(clone(proposal));
+        }
+        const baseline = this.ensureProposalBaseline(proposal);
+        const userEditedPaths = collectEditedPaths(
+            baseline.actions,
+            candidateActions,
+            'actions',
+            [],
+        );
+        return this.commitProposalDraftPatch(proposal, {
+            actions: candidateActions as unknown as V2Action[],
+            preferred_variant: resolvedPreferred,
+            allowed_variants: allowedVariants,
+            publish_blockers: publishBlockers,
+            edit_meta: {
+                edit_source: 'user_patch',
+                ai_baseline_revision: baseline.revision,
+                user_edited_paths: userEditedPaths,
+            },
+        });
     }
 
     private expirePersonalProposalIfNeeded(proposal: ProposalDetailResponse): boolean {

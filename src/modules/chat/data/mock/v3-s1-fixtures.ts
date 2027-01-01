@@ -131,7 +131,7 @@ function proposalFixture(now: Date, input: ProposalFixtureInput): ProposalDetail
         expires_at: input.expires_at ?? isoOffset(now, 24 * 3_600_000),
         created_at: created,
         updated_at: input.updated_at ?? created,
-        actions: input.actions,
+        actions: input.actions as unknown as ProposalDetailResponse['actions'],
         hydrated_entities: input.hydrated_entities ?? {
             activities: [],
             sessions: [],

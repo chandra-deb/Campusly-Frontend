@@ -268,7 +268,7 @@ function fixture(now: Date, input: FixtureInput): ProposalDetailResponse {
             input.expires_at ?? new Date(now.getTime() + 24 * 3_600_000).toISOString(),
         created_at: created,
         updated_at: input.updated_at ?? created,
-        actions: input.actions,
+        actions: input.actions as unknown as ProposalDetailResponse['actions'],
         hydrated_entities: input.hydrated_entities ?? {
             activities: [],
             sessions: [],
