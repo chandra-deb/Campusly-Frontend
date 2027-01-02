@@ -654,7 +654,7 @@ test('422 decision error with terminal current_proposal updates cache and remove
         assert.deepEqual(s.proposalDecidingKeys.value, {});
 
         const html = await harness().render(
-            'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+            'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
             {
                 message: s.messages.value[0],
                 proposal: s.proposalCache.value['prop-1'],
@@ -665,10 +665,10 @@ test('422 decision error with terminal current_proposal updates cache and remove
                 forbidden: false,
             },
         );
-        assert.match(html, /pa-state-note--danger/);
+        assert.match(html, /assistant-state-note--danger/);
         assert.match(html, /Could not apply this proposal\./);
-        assert.doesNotMatch(html, /pa-button-row/);
-        assert.doesNotMatch(html, /Approve &amp; Publish|Save as Draft/);
+        assert.doesNotMatch(html, /assistant-actions/);
+        assert.doesNotMatch(html, /Approve &amp; Publish|Save Draft &amp; Edit|Save as Draft/);
     } finally {
         scope.stop();
     }

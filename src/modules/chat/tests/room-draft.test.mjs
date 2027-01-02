@@ -570,6 +570,134 @@ test('group sections keep non-adjacent question targets so compact assistant car
     }
 });
 
+test('long-pressing Maya lists assistant sources beneath Reply and Copy and routes each source action', async () => {
+    const room = makeRoom('grp-src', [
+        makeMessage({
+            id: 'm-source',
+            conversationId: 'grp-src',
+            senderId: 'u2',
+            senderName: 'Arjun',
+            seq: 1,
+            text: 'The deadline is Friday 23:59.',
+        }),
+        makeMessage({
+            id: 'a-src',
+            conversationId: 'grp-src',
+            senderId: 'agent-assistant',
+            senderName: 'Maya',
+            senderKind: 'agent',
+            seq: 2,
+            text: 'The organizers are confirming this.',
+            assistant: {
+                outcome: 'confirming',
+                headline: 'Organizers confirming',
+                body: 'The organizers are confirming this.',
+                sources: [
+                    { label: 'From the activity page', activityId: 101 },
+                    { label: 'Arjun · 12 Dec', messageId: 'm-source' },
+                    { label: 'Organizer note' },
+                ],
+                suggestions: [],
+                topic: 'deadline',
+            },
+        }),
+    ]);
+    room.conversation.kind = 'group';
+    room.conversation.title = 'Code Sprint 2026';
+    room.conversation.assistantMode = 'auto';
+    room.conversation.isLeader = false;
+    room.conversation.peerId = null;
+    room.activities = [
+        {
+            id: 101,
+            orgId: 'org-1',
+            title: 'Code Sprint 2026',
+            status: 'PUBLISHED',
+            description: 'Code sprint',
+            dateLabel: '18–20 Dec 2026',
+            venue: 'Innovation Hall B201',
+            publicFacts: [],
+            requirements: [],
+            editableBy: [],
+        },
+    ];
+    room.group = {
+        id: 'grp-src',
+        orgId: 'org-1',
+        name: 'Code Sprint 2026',
+        description: 'Questions and updates for Code Sprint 2026.',
+        memberCount: 3,
+        members: [
+            { id: 'u1', name: 'Parvati', role: 'leader', joinedAt: '2026-12-23T00:00:00Z' },
+            { id: 'u2', name: 'Arjun', role: 'member', joinedAt: '2026-12-23T00:00:00Z' },
+            {
+                id: 'agent-assistant',
+                name: 'Maya',
+                isAgent: true,
+                role: 'member',
+                joinedAt: '2026-12-23T00:00:00Z',
+            },
+        ],
+        leaderIds: ['u1'],
+        adminIds: ['u1'],
+        activityIds: [101],
+        assistant: { mode: 'auto', pausedUntil: null },
+        assistantEnabled: true,
+        inviteToken: 'invite-test',
+        createdAt: '2026-12-23T00:00:00Z',
+    };
+    const { repo } = createFakeRepo({ rooms: { 'grp-src': room } });
+    const { h, s, scope } = setupRoom(repo);
+    try {
+        await openRoom(h, 'grp-src');
+        toasts.length = 0;
+        const agentMessage = room.messages.find((message) => message.id === 'a-src');
+        s.handleLongPress(agentMessage);
+        assert.equal(s.showActions.value, true);
+        assert.equal(s.actionTitle.value, 'Maya');
+        assert.deepEqual(
+            s.messageActions.value.map((action) => action.key),
+            ['reply', 'copy', 'source:0', 'source:1', 'source:2'],
+        );
+        assert.deepEqual(
+            s.messageActions.value.slice(2).map(({ label, description, icon }) => ({
+                label,
+                description,
+                icon,
+            })),
+            [
+                {
+                    label: 'From the activity page',
+                    description: 'Open linked activity',
+                    icon: 'bookmark',
+                },
+                {
+                    label: 'Arjun · 12 Dec',
+                    description: 'Jump to source message',
+                    icon: 'arrow-up',
+                },
+                {
+                    label: 'Organizer note',
+                    description: 'Source',
+                    icon: 'arrow-up',
+                },
+            ],
+        );
+
+        s.selectAction('source:0');
+        assert.equal(s.activitySheetId.value, 101);
+
+        s.selectAction('source:1');
+        await flush(3);
+        assert.equal(s.scrollTarget.value, 'msg-m-source');
+
+        s.selectAction('source:2');
+        assert.equal(toasts.at(-1).title, 'Organizer note');
+    } finally {
+        scope.stop();
+    }
+});
+
 test('group rooms never show the Personal Assistant typing indicator', async () => {
     const room = makeRoom('grp-1', [
         makeMessage({

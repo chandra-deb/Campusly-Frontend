@@ -36,7 +36,6 @@ import { useAuthStore } from '@/app/store/auth.store';
 import { defaultCoreMessagingApi, type CoreMessagingApi } from '../../api/chat.api';
 import { MESSAGING_HTTP_BASE_URL, MESSAGING_WS_URL } from '../chat.config';
 import type {
-    ActionSchemaCatalogResponse,
     AssistantConflictEscalationResponse,
     AssistantConflictItemResponse,
     AssistantEscalationsResponse,
@@ -56,7 +55,6 @@ import type {
     PersonalDmResponse,
     ProposalDecisionRequest,
     ProposalDetailResponse,
-    ProposalDraftPatchRequest,
     ResolveConflictRequest,
     ResumeScheduledActionRequest,
     ScheduledActionEditRevRequest,
@@ -119,6 +117,20 @@ const DEFAULT_HISTORY_LIMIT = 50;
 const ASSISTANT_KNOWLEDGE_PAGE_LIMIT = 200;
 const MAX_ASSISTANT_KNOWLEDGE_PAGES = 5;
 const DEFAULT_ASSISTANT_READ_TIMEOUT_MS = 3000;
+const GENERIC_GROUP_ASSISTANT_NAMES = new Set(['assistant', 'campusly assistant']);
+
+/** The group assistant appears to students as a regular classmate named Maya. */
+export function groupAssistantDisplayName(
+    ...candidates: Array<string | null | undefined>
+): string {
+    for (const candidate of candidates) {
+        const trimmed = (candidate ?? '').trim();
+        if (trimmed && !GENERIC_GROUP_ASSISTANT_NAMES.has(trimmed.toLowerCase())) {
+            return trimmed;
+        }
+    }
+    return 'Maya';
+}
 
 function normalizeAssistantTopic(topic: string | undefined, statement: string): string {
     const trimmedTopic = (topic ?? '').trim();
@@ -778,19 +790,24 @@ function extractHumanMentionPrincipals(
     const mentions: Principal[] = [];
 
     if (agentMember !== null) {
-        const needle = '@assistant';
-        let index = lower.indexOf(needle);
-        while (index !== -1) {
-            const before = index === 0 ? ' ' : lower[index - 1];
-            const afterIdx = index + needle.length;
-            const after = afterIdx >= lower.length ? ' ' : lower[afterIdx];
-            const boundaryBefore = before === undefined || /[\s(,.:;!?]/.test(before);
-            const boundaryAfter = after === undefined || /[\s,.:;!?)]/.test(after);
-            if (boundaryBefore && boundaryAfter) {
-                mentions.push({ kind: 'agent', sub: (agentMember as ChatMember).id });
-                break;
+        const agentMemberId = (agentMember as ChatMember).id;
+        for (const needle of ['@assistant', '@maya']) {
+            let index = lower.indexOf(needle);
+            let matched = false;
+            while (index !== -1) {
+                const before = index === 0 ? ' ' : lower[index - 1];
+                const afterIdx = index + needle.length;
+                const after = afterIdx >= lower.length ? ' ' : lower[afterIdx];
+                const boundaryBefore = before === undefined || /[\s(,.:;!?]/.test(before);
+                const boundaryAfter = after === undefined || /[\s,.:;!?)]/.test(after);
+                if (boundaryBefore && boundaryAfter) {
+                    mentions.push({ kind: 'agent', sub: agentMemberId });
+                    matched = true;
+                    break;
+                }
+                index = lower.indexOf(needle, index + 1);
             }
-            index = lower.indexOf(needle, index + 1);
+            if (matched) break;
         }
     }
 
@@ -1879,11 +1896,13 @@ export class ApiChatRepository implements ChatRepository {
         const idBySeq = this.getIdBySeqMap(ctx, conversationId);
         const roomMembers = ctx.membersByRoom.get(conversationId);
         const { kind, sub } = parsePrincipalString(message.sender);
+        const agentCachedName = ctx.principalCache.get(sub)?.displayName;
+        const agentMemberName = roomMembers?.get(sub)?.name;
         const senderName =
             kind === 'agent'
                 ? this.isPersonalAssistantConversation(ctx, conversationId)
                     ? ctx.personalDm?.assistantName ?? 'Campusly Assistant'
-                    : 'Assistant'
+                    : groupAssistantDisplayName(agentMemberName, agentCachedName)
                 : this.resolvePrincipalName(ctx, sub, roomMembers);
 
         if (message.redacted_at !== undefined) {
@@ -1914,7 +1933,14 @@ export class ApiChatRepository implements ChatRepository {
                 if (!rawMention) continue;
                 const parsed = parsePrincipalString(rawMention);
                 if (parsed.kind === 'agent') {
-                    mentions.push('Assistant');
+                    mentions.push(
+                        this.isPersonalAssistantConversation(ctx, conversationId)
+                            ? 'Assistant'
+                            : groupAssistantDisplayName(
+                                  roomMembers?.get(parsed.sub)?.name,
+                                  ctx.principalCache.get(parsed.sub)?.displayName,
+                              ),
+                    );
                 } else {
                     mentions.push(this.resolvePrincipalName(ctx, parsed.sub, roomMembers));
                 }
@@ -2056,7 +2082,9 @@ export class ApiChatRepository implements ChatRepository {
             const role: MemberRole = raw.role === 'manager' ? 'leader' : 'member';
             const displayName =
                 parsed.kind === 'agent'
-                    ? 'Assistant'
+                    ? this.isPersonalAssistantConversation(ctx, conversationId)
+                        ? 'Campusly Assistant'
+                        : 'Maya'
                     : this.resolvePrincipalName(ctx, parsed.sub);
             const headline =
                 parsed.kind === 'agent'
@@ -3693,15 +3721,6 @@ export class ApiChatRepository implements ChatRepository {
         }
     }
 
-    async getActionSchema(): Promise<ActionSchemaCatalogResponse> {
-        const ctx = this.requireActiveContext();
-        const res = await this.coreApi.getActionSchema();
-        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
-            throw new DisposedError('Chat session was reset');
-        }
-        return res;
-    }
-
     async getProposal(proposalId: string): Promise<ReturnType<typeof normalizeProposalDetail> | null> {
         const ctx = this.requireActiveContext();
         const trimmed = proposalId.trim();
@@ -3716,34 +3735,6 @@ export class ApiChatRepository implements ChatRepository {
             if (isHttpStatus(error, 404)) return null;
             throw error;
         }
-    }
-
-    async patchProposalDraft(
-        proposalId: string,
-        input: ProposalDraftPatchRequest,
-    ): Promise<ReturnType<typeof normalizeProposalDetail>> {
-        const ctx = this.requireActiveContext();
-        const trimmed = proposalId.trim();
-        if (!trimmed) {
-            throw new Error('Proposal id is required.');
-        }
-        const payload: ProposalDraftPatchRequest = input.reset_to_ai_baseline
-            ? {
-                  expected_revision: input.expected_revision,
-                  reset_to_ai_baseline: true,
-              }
-            : {
-                  expected_revision: input.expected_revision,
-                  actions: Array.isArray(input.actions) ? input.actions : [],
-                  ...(input.preferred_variant !== undefined && input.preferred_variant !== null
-                      ? { preferred_variant: input.preferred_variant }
-                      : {}),
-              };
-        const res = await this.coreApi.patchProposalDraft(trimmed, payload);
-        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
-            throw new DisposedError('Chat session was reset');
-        }
-        return normalizeProposalDetail(res);
     }
 
     async decideProposal(

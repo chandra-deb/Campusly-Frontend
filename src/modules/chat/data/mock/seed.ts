@@ -10,17 +10,13 @@ import type {
     PersonalStatusKind,
     ViewerActivityStatus,
 } from '../../models/chat.types';
-import type {
-    ProposalDetailResponse,
-    ProposalVariant,
-    ScheduledActionResponse,
-    V2Action,
-} from '../../models/chat.models';
+import type { ProposalDetailResponse } from '../../models/chat.models';
+import type { ScheduledActionResponse } from '../../models/chat.models';
 import { v3M2SeedProposals } from './v3-m2-fixtures';
 import { v3S1SeedProposals, v3S1SeedScheduledActions } from './v3-s1-fixtures';
 import { v3LaunchSeedProposals } from './v3-launch-fixtures';
 
-export const DEMO_STATE_VERSION = 10;
+export const DEMO_STATE_VERSION = 11;
 
 export const PERSONAL_ASSISTANT_CONVERSATION_ID = 'dm-personal-assistant';
 export const PERSONAL_ASSISTANT_DRAFTER_CONVERSATION_ID = 'dm-personal-assistant-drafter';
@@ -150,12 +146,6 @@ export interface PersonalAssistantMockState {
     nextProposalSuffix: number;
 }
 
-export interface MockProposalBaseline {
-    revision: number;
-    actions: V2Action[];
-    preferred_variant: ProposalVariant;
-}
-
 export interface MockChatState {
     version: number;
     seededAt: string;
@@ -172,8 +162,6 @@ export interface MockChatState {
     readMarkers: Record<string, Record<string, string>>;
     /** Personal Assistant V2 proposal snapshots keyed by proposal_id. */
     proposals: Record<string, ProposalDetailResponse>;
-    /** AI baseline snapshots for direct draft PATCH reset keyed by proposal_id. */
-    proposalBaselines: Record<string, MockProposalBaseline>;
     /** Slice 1 Core scheduled actions keyed by scheduled_action_id. */
     scheduledActions: Record<string, ScheduledActionResponse>;
     personalAssistant: PersonalAssistantMockState;
@@ -201,7 +189,7 @@ export const DEMO_USERS: Record<string, ChatUser> = {
     'u-siddhartha': { id: 'u-siddhartha', name: 'Siddhartha Goutam', headline: 'CESS member' },
     'agent-assistant': {
         id: 'agent-assistant',
-        name: 'Assistant',
+        name: 'Maya',
         headline: 'Group assistant',
         isAgent: true,
     },
@@ -513,9 +501,9 @@ function seedMessages(now: Date): ChatMessage[] {
             id: 'm-cs-0',
             conversationId: 'g-code-sprint',
             senderId: 'agent-assistant',
-            senderName: 'Assistant',
+            senderName: 'Maya',
             senderKind: 'agent',
-            text: 'I answer questions about Code Sprint here. Mention @assistant or just ask.',
+            text: 'I answer questions about Code Sprint here. Mention @Maya or just ask.',
             createdAt: dayAt(now, 2, 9, 13),
         }),
         message({
@@ -606,7 +594,7 @@ function seedMessages(now: Date): ChatMessage[] {
             id: 'm-cs-7',
             conversationId: 'g-code-sprint',
             senderId: 'agent-assistant',
-            senderName: 'Assistant',
+            senderName: 'Maya',
             senderKind: 'agent',
             text: 'Not decided yet — the organizers will post it here.',
             createdAt: dayAt(now, 1, 14, 5),
@@ -652,7 +640,7 @@ function seedMessages(now: Date): ChatMessage[] {
             id: 'm-cs-11',
             conversationId: 'g-code-sprint',
             senderId: 'agent-assistant',
-            senderName: 'Assistant',
+            senderName: 'Maya',
             senderKind: 'agent',
             text: 'The organizers are confirming this.',
             createdAt: dayAt(now, 1, 18, 36),
@@ -678,25 +666,6 @@ function seedMessages(now: Date): ChatMessage[] {
             senderKind: 'human',
             text: 'Will there be food at the sprint?',
             createdAt: dayAt(now, 1, 20, 10),
-        }),
-        message({
-            id: 'm-cs-13',
-            conversationId: 'g-code-sprint',
-            senderId: 'agent-assistant',
-            senderName: 'Assistant',
-            senderKind: 'agent',
-            text: 'I’ve passed this to the organizers.',
-            createdAt: dayAt(now, 1, 20, 11),
-            replyToId: 'm-cs-12',
-            assistant: {
-                outcome: 'passed-on',
-                headline: 'Passed to the organizers',
-                body: 'I’ve passed this to the organizers.',
-                sources: [],
-                suggestions: [],
-                topic: 'food',
-                activityId: 101,
-            },
         }),
         message({
             id: 'm-cs-14',
@@ -747,7 +716,7 @@ function seedMessages(now: Date): ChatMessage[] {
             id: 'm-cs-19',
             conversationId: 'g-code-sprint',
             senderId: 'agent-assistant',
-            senderName: 'Assistant',
+            senderName: 'Maya',
             senderKind: 'agent',
             text: 'Yes — bring a laptop with Python 3.12 installed.',
             createdAt: isoAgo(now, 29),
@@ -762,26 +731,6 @@ function seedMessages(now: Date): ChatMessage[] {
                 activityId: 101,
             },
         }),
-        message({
-            id: 'm-cs-20',
-            conversationId: 'g-code-sprint',
-            senderId: 'agent-assistant',
-            senderName: 'Assistant',
-            senderKind: 'agent',
-            text: 'I’ve passed this to the organizers.',
-            createdAt: isoAgo(now, 28),
-            replyToId: 'm-cs-18',
-            assistant: {
-                outcome: 'passed-on',
-                headline: 'Passed to the organizers',
-                body: 'I’ve passed this to the organizers.',
-                sources: [],
-                suggestions: [],
-                topic: 'lunch',
-                activityId: 101,
-            },
-        }),
-
         message({
             id: 'm-fin-1',
             conversationId: 'g-finals',
@@ -822,7 +771,7 @@ function seedMessages(now: Date): ChatMessage[] {
             id: 'm-fin-5',
             conversationId: 'g-finals',
             senderId: 'agent-assistant',
-            senderName: 'Assistant',
+            senderName: 'Maya',
             senderKind: 'agent',
             text: 'The organizers are confirming this.',
             createdAt: dayAt(now, 1, 9, 47),
@@ -1054,6 +1003,17 @@ function seedOpenQuestions(now: Date): OpenQuestion[] {
             kind: 'question',
             status: 'open',
             createdAt: dayAt(now, 1, 20, 11),
+            note: 'Passed on by the assistant',
+        },
+        {
+            id: 'q-lunch',
+            conversationId: 'g-code-sprint',
+            questionMessageId: 'm-cs-18',
+            questionText: 'Is lunch provided during the bootcamp?',
+            askerName: 'Arjun',
+            kind: 'question',
+            status: 'open',
+            createdAt: isoAgo(now, 30),
             note: 'Passed on by the assistant',
         },
         {
@@ -1510,7 +1470,6 @@ function seedProposals(now: Date): Record<string, ProposalDetailResponse> {
                 {
                     type: 'publish_activity',
                     activity_id: 104,
-                    expected_version: 'act-photography-104',
                 },
             ],
         }),
@@ -1541,7 +1500,6 @@ export function createSeedState(now = new Date()): MockChatState {
         pendingChoices: {},
         readMarkers: seedReadMarkers(now),
         proposals: seedProposals(now),
-        proposalBaselines: {},
         scheduledActions: v3S1SeedScheduledActions(now),
         personalAssistant: {
             activeProposalId: null,

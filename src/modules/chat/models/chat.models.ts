@@ -1,11 +1,3 @@
-import type {
-    ProposalEditMetaResponse,
-    ProposalEditSource,
-    V2Action,
-} from './v2-actions.models';
-
-export * from './v2-actions.models';
-
 export interface MessagingPrincipalProfile {
     id: string;
     display_name: string;
@@ -594,6 +586,27 @@ export interface PostPublishNoticeAction {
     include_created_group?: boolean;
 }
 
+/**
+ * Additive V3-M3 fields accepted on `create_activity_bundle` actions (and
+ * `post_publish_notice` on `publish_activity` actions). Wire payloads remain
+ * untyped `Record<string, unknown>` in proposal actions for backwards
+ * compatibility with earlier fixtures.
+ */
+export interface CreateActivityBundleAction {
+    type: 'create_activity_bundle';
+    registration_mode?: ActivityRegistrationMode;
+    team_size_min?: number | null;
+    team_size_max?: number | null;
+    max_teams?: number | null;
+    max_waitlisted_teams?: number | null;
+    team_grace_seconds?: number | null;
+    role_label?: string | null;
+    publish_children?: boolean;
+    related_roles?: CreateActivityBundleRelatedRole[];
+    post_publish_notice?: PostPublishNoticeAction | null;
+    [key: string]: unknown;
+}
+
 export interface ProposalDecisionOverrides {
     send_notice?: boolean;
     selected_notice_conversation_ids?: string[];
@@ -766,7 +779,7 @@ export interface ProposalDetailResponse {
     expires_at: string;
     created_at: string;
     updated_at: string;
-    actions: V2Action[];
+    actions: Record<string, unknown>[];
     hydrated_entities?: ProposalHydratedEntitiesResponse | null;
     decision?: {
         decision: 'approve' | 'cancel';
@@ -781,48 +794,9 @@ export interface ProposalDetailResponse {
     requested_by_user_id?: string | null;
     requested_by_name?: string | null;
     request_reason?: string | null;
-    edit_meta?: ProposalEditMetaResponse | null;
 }
 
 export type ProposalDetailWithPermissions = ProposalDetailResponse & { missingPowers: string[] };
-
-function normalizeProposalEditMeta(raw: ProposalDetailResponse): ProposalEditMetaResponse {
-    const revision =
-        typeof raw.revision === 'number' && Number.isSafeInteger(raw.revision) && raw.revision >= 1
-            ? raw.revision
-            : 1;
-    const rawMeta: unknown = raw.edit_meta;
-    if (!rawMeta || typeof rawMeta !== 'object' || Array.isArray(rawMeta)) {
-        return {
-            edit_source: 'ai',
-            ai_baseline_revision: revision,
-            user_edited_paths: [],
-        };
-    }
-    const record = rawMeta as Record<string, unknown>;
-    const editSource: ProposalEditSource =
-        record.edit_source === 'user_patch' ? 'user_patch' : 'ai';
-    const baselineRaw = record.ai_baseline_revision;
-    const baselineRevision =
-        typeof baselineRaw === 'number' &&
-        Number.isSafeInteger(baselineRaw) &&
-        baselineRaw >= 1
-            ? baselineRaw
-            : revision;
-    const editedPaths: string[] = [];
-    if (Array.isArray(record.user_edited_paths)) {
-        for (const item of record.user_edited_paths) {
-            if (typeof item !== 'string') continue;
-            const trimmed = item.trim();
-            if (trimmed && !editedPaths.includes(trimmed)) editedPaths.push(trimmed);
-        }
-    }
-    return {
-        edit_source: editSource,
-        ai_baseline_revision: baselineRevision,
-        user_edited_paths: editedPaths,
-    };
-}
 
 export function normalizeProposalDetail(raw: ProposalDetailResponse): ProposalDetailWithPermissions {
     const record = raw as ProposalDetailResponse & { missingPowers?: unknown };
@@ -837,12 +811,7 @@ export function normalizeProposalDetail(raw: ProposalDetailResponse): ProposalDe
         const trimmed = item.trim();
         if (trimmed && !missingPowers.includes(trimmed)) missingPowers.push(trimmed);
     }
-    return {
-        ...raw,
-        missing_powers: missingPowers,
-        missingPowers,
-        edit_meta: normalizeProposalEditMeta(raw),
-    };
+    return { ...raw, missing_powers: missingPowers, missingPowers };
 }
 
 export type ChatSocketState = 'connecting' | 'live' | 'offline' | 'denied';

@@ -24,6 +24,13 @@ function styleOf(source) {
     return source.slice(start, end);
 }
 
+function ruleBody(source, selector) {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(source);
+    assert.ok(match, `missing style rule: ${selector}`);
+    return match[1];
+}
+
 test('chat tokens expose the locked Warm Blush palette, type, geometry, controls and semantic pairs', () => {
     const tokensPath = resolve(CHAT_ROOT, 'styles/chat-tokens.scss');
     assert.equal(existsSync(tokensPath), true);
@@ -64,12 +71,64 @@ test('chat cards use Campusly card grammar: no left accent bars, no tails, no to
     }
 
     const assistant = readFileSync(resolve(CHAT_ROOT, 'components/assistant-reply.vue'), 'utf8');
-    assert.match(assistant, /\$chat-answer-bg/);
-    assert.match(assistant, /\$chat-answer-fg/);
-    assert.match(assistant, /\$chat-gradient-signature/);
-    assert.match(assistant, /\$chat-ai-card-border/);
+    const assistantStyle = styleOf(assistant);
+    assert.match(assistant, /<ChatAvatar[^>]*:name="displayName"[^>]*:seed="message\.senderId"[^>]*:size="30"/);
+    assert.match(assistant, /class="card-head"/);
+    assert.match(assistant, /class="sender-name">\{\{ displayName \}\}/);
+    assert.match(assistant, /formatTime\(message\.createdAt\)/);
+    assert.match(assistant, /message-card--other/);
+    assert.match(assistant, /class="quoted"/);
+    assert.match(assistant, /<MarkdownBody :content="reply\?\.body \|\| message\.text" \/>/);
+    assert.match(assistant, /@longpress\.stop="emit\('longpress', message\)"/);
+    assert.doesNotMatch(
+        assistant,
+        /assistant-row|assistant-eyebrow|assistant-mark|assistant-label|assistant-status-dot|assistant-links|assistant-link|assistant-compact-quote|assistant-card|pa-card/,
+    );
+    assert.doesNotMatch(assistant, /✦/);
+    assert.match(
+        assistantStyle,
+        /\.message-card--other\s*\{[\s\S]*?background:\s*\$chat-surface[\s\S]*?border:\s*1px\s+solid\s+\$chat-card-border/,
+    );
+    assert.match(assistantStyle, /\.quoted\s*\{[\s\S]*?background:\s*\$chat-quote-bg/);
+    assert.doesNotMatch(assistantStyle, /\.assistant-card\s*\{/);
+    assert.doesNotMatch(assistantStyle, /\$chat-ai-card-border/);
+    const assistantRow = ruleBody(assistantStyle, '.message-row');
+    assert.doesNotMatch(assistantRow, /\b(?:border(?:-(?:top|right|bottom|left))?|background|box-shadow)\s*:/);
     assert.doesNotMatch(assistant, /@include chat-pill-success/);
     assert.doesNotMatch(assistant, /\.assistant-card::before/);
+
+    const assistantTurn = readFileSync(
+        resolve(CHAT_ROOT, 'components/personal-assistant/personal-assistant-turn.vue'),
+        'utf8',
+    );
+    const assistantTurnStyle = styleOf(assistantTurn);
+    assert.match(assistantTurn, /\$chat-gradient-cta/);
+    assert.match(assistantTurn, /<MarkdownBody :content="introText" \/>/);
+    assert.match(assistantTurn, /<MarkdownBody :content="noticePreview" \/>/);
+    assert.match(assistantTurnStyle, /\.assistant-links\s*\{[\s\S]*?border-top:\s*1px\s+solid\s+\$chat-divider/);
+    assert.doesNotMatch(assistantTurnStyle, /\.pa-card\s*\{/);
+    assert.doesNotMatch(assistantTurnStyle, /\$chat-ai-card-border/);
+    assert.doesNotMatch(assistantTurnStyle, /box-shadow\s*:/);
+    const turnRoot = ruleBody(assistantTurnStyle, '.assistant-turn');
+    assert.doesNotMatch(turnRoot, /\b(?:border(?:-(?:top|right|bottom|left))?|background|box-shadow)\s*:/);
+    assert.match(turnRoot, /gap:\s*4px/);
+    assert.match(turnRoot, /margin-bottom:\s*10px/);
+    const turnLinks = ruleBody(assistantTurnStyle, '.assistant-links');
+    assert.match(turnLinks, /margin-top:\s*4px/);
+    assert.match(turnLinks, /padding-top:\s*4px/);
+    assert.match(turnLinks, /gap:\s*2px\s+6px/);
+    const turnLink = ruleBody(assistantTurnStyle, '.assistant-link');
+    assert.match(turnLink, /min-height:\s*24px/);
+    assert.match(turnLink, /padding:\s*2px\s+0/);
+    assert.match(turnLink, /line-height:\s*18px/);
+    assert.doesNotMatch(turnLink, /min-height:\s*\$chat-tap-min/);
+    const turnMetrics = ruleBody(assistantTurnStyle, '.assistant-metrics');
+    assert.match(turnMetrics, /font-size:\s*12px/);
+    assert.match(turnMetrics, /color:\s*\$chat-muted/);
+    assert.match(turnMetrics, /margin-top:\s*2px/);
+    const turnBullets = ruleBody(assistantTurnStyle, '.assistant-bullets');
+    assert.match(turnBullets, /gap:\s*3px/);
+    assert.match(turnBullets, /margin-top:\s*2px/);
 
     const composer = readFileSync(resolve(CHAT_ROOT, 'components/composer.vue'), 'utf8');
     assert.match(composer, /\$chat-composer-bg/);
@@ -111,7 +170,11 @@ test('Plus Jakarta Sans is self-hosted as a local variable WOFF2 with font-displ
 
 test('all chat/assistant UI files use chat-tokens, fixed px text >=12px, and locked colors/gradients', () => {
     const files = listVueFiles(CHAT_ROOT);
-    assert.ok(files.length >= 25, 'expected all chat/assistant UI files');
+    assert.ok(files.length >= 24, 'expected all chat/assistant UI files');
+    assert.ok(
+        files.some((file) => file.endsWith('personal-assistant/personal-assistant-turn.vue')),
+        'expected the unified PersonalAssistantTurn component',
+    );
     const allowedSizes = new Set(['12', '13', '15', '16', '18', '24']);
     const legacyViolet = /#5b4bd6|#7c6cf0|#ede9fe|#f5f3ff|#4c1d95|#ff6b5e|#71717a|#18181b|#2563eb|#1d4ed8|#4338ca/i;
     for (const file of files) {
@@ -169,12 +232,18 @@ test('P0 UI fixes stay wired: mock voice gate, scheduled reload icon, assistant 
     assert.match(groupInfo, /invite-preview-icon[\s\S]{0,260}<ChatAvatar/);
 
     const proposal = readFileSync(
-        resolve(CHAT_ROOT, 'components/personal-assistant/personal-proposal-card.vue'),
+        resolve(CHAT_ROOT, 'components/personal-assistant/personal-assistant-turn.vue'),
         'utf8',
     );
-    assert.match(proposal, /<MarkdownBody :content="card\.previewText" \/>/);
-    assert.match(proposal, /<MarkdownBody :content="card\.inner\.previewText" \/>/);
+    assert.match(proposal, /<MarkdownBody :content="introText" \/>/);
+    assert.match(proposal, /<MarkdownBody :content="noticePreview" \/>/);
     assert.doesNotMatch(proposal, /Activity #\$\{|Session #\$\{|Student #\$\{|Window #\$\{|Choose item #|rev \$\{/);
+    const proposalProse = readFileSync(
+        resolve(CHAT_ROOT, 'utils/personal-proposal-prose.ts'),
+        'utf8',
+    );
+    assert.doesNotMatch(proposalProse, /Activity #\$\{|Session #\$\{|Student #\$\{|Window #\$\{|Choose item #|rev \$\{/);
+    assert.match(proposalProse, /export function filterDisambiguationSuggestions/);
 
     const conflicts = readFileSync(resolve(CHAT_ROOT, 'components/leader-panel/conflicts.vue'), 'utf8');
     assert.match(conflicts, /confirmPending/);

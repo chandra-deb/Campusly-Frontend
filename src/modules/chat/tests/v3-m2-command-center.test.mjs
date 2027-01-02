@@ -60,7 +60,7 @@ function cardProps(proposal, pointer, overrides = {}) {
 
 function renderCard(proposal, pointer, overrides = {}) {
     return render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+        'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
         cardProps(proposal, pointer, overrides),
     );
 }
@@ -561,7 +561,7 @@ test('message-bubble renders the subtle Official Notice badge once without dupli
     assert.doesNotMatch(recalledHtml, /Official Notice/);
 });
 
-test('post_group_notice card renders group chips, reach total, notice preview with expand toggle and knowledge badge', async () => {
+test('post_group_notice turn renders groups, reach total, zero-card notice preview and knowledge label', async () => {
     const proposal = fixtures.buildGroupNoticeProposal(new Date(NOW));
     const html = await renderCard(proposal);
     const text = stripTags(html);
@@ -573,7 +573,7 @@ test('post_group_notice card renders group chips, reach total, notice preview wi
     assert.match(text, /Venue Update for Code Sprint/);
     assert.match(text, /Innovation Hall B201/);
     assert.match(text, /Save to assistant knowledge: On \(Topic: Venue\)/);
-    assert.match(text, /Show more/);
+    assert.doesNotMatch(text, /Show more/);
     assert.match(text, /Approve & Post Notice/);
     assert.match(text, /Decline|Cancel/);
     assert.doesNotMatch(text, /Group notice.*Group notice/i);
@@ -650,7 +650,7 @@ test('org delegation cards render student rows, presets, power diffs, expiry, ti
     assert.match(addHtml, /Create draft activities/);
     assert.match(addHtml, /Edit activities & sessions/);
     assert.match(addHtml, /Expires Feb 28, 2027, 23:59 \(Asia\/Shanghai\)/);
-    assert.match(addHtml, /approve/i);
+    assert.match(addHtml, /Approve/);
 
     const powersProposal = fixtures.buildUpdateOrgMemberPowersProposal(now);
     const powersHtml = await renderCard(powersProposal);
@@ -664,7 +664,9 @@ test('org delegation cards render student rows, presets, power diffs, expiry, ti
     assert.match(powersText, /Expires Jan 31, 2027, 23:59 \(Asia\/Shanghai\)/);
     assert.match(powersText, /Update Powers/);
     assert.doesNotMatch(powersText, /Grant Permission/);
-    assert.match(powersHtml, /data-power="attendance\.manage"/);
+    assert.doesNotMatch(powersText, /attendance\.manage|activity\.create|activity\.edit/);
+    assert.match(powersHtml, /class="assistant-links"/);
+    assert.match(powersHtml, /data-kind="org_team"/);
     // Added effective powers contain event_ops gains; removed contain drafter powers.
     const addedPart = powersText.split('+ Added')[1]?.split('− Removed')[0] ?? '';
     const removedPart = powersText.split('− Removed')[1] ?? '';
@@ -687,7 +689,8 @@ test('org delegation cards render student rows, presets, power diffs, expiry, ti
     assert.match(additiveText, /\+ Added/);
     assert.match(additiveText, /Grant Permission/);
     assert.doesNotMatch(additiveText, /− Removed/);
-    assert.match(additiveHtml, /data-power="group_notice\.send"/);
+    assert.match(additiveText, /Publish group notices/);
+    assert.doesNotMatch(additiveText, /group_notice\.send/);
     assert.doesNotMatch(additiveText, /Create draft activities/);
 
     const revoke = JSON.parse(JSON.stringify(powersProposal));
@@ -739,7 +742,7 @@ test('org delegation cards render student rows, presets, power diffs, expiry, ti
     assert.match(assignText, /Assign acting president/);
     assert.match(assignText, /Saraswati · STU-2023-0025 · AI/);
     assert.match(assignText, /Grants all current and future operational organization powers/);
-    assert.match((await renderCard(fixtures.buildAssignActingPresidentProposal(now))), /pa-v3-warning/);
+    assert.match((await renderCard(fixtures.buildAssignActingPresidentProposal(now))), /assistant-bullet--warning/);
 
     const revokeActingText = stripTags(
         await renderCard(fixtures.buildRevokeActingPresidentProposal(now)),
@@ -838,7 +841,7 @@ test('member_request cards render Request from banner, reason, Decline labels an
     assert.match(text, /Approve & Publish/);
     assert.match(text, /Decline/);
     assert.doesNotMatch(text, />Cancel</);
-    assert.match(text, /Needs approval/);
+    assert.match(text, /Waiting for confirmation/);
 
     const declined = fixtures.buildInboundMemberRequestDeclinedProposal(now);
     const declinedHtml = await renderCard(declined);
@@ -848,7 +851,7 @@ test('member_request cards render Request from banner, reason, Decline labels an
     assert.match(declinedText, /Please grant me group_notice\.send/);
     assert.match(declinedText, /Declined/);
     assert.doesNotMatch(declinedText, /Cancelled/);
-    assert.doesNotMatch(declinedHtml, /pa-button-row/);
+    assert.doesNotMatch(declinedHtml, /assistant-actions/);
     assert.doesNotMatch(declinedHtml, /Approve &amp;|Decline<\/text>/);
 
     const leader = fixtures.buildInboundMemberRequestLeaderProposal(now);
@@ -859,7 +862,7 @@ test('member_request cards render Request from banner, reason, Decline labels an
     // Placeholder hydration shows the requester name even before details load.
     const placeholder = stripTags(
         await render(
-            'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+            'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
             cardProps(null, {
                 ...pointerFor(pending),
                 origin: 'member_request',
@@ -875,11 +878,11 @@ test('member_request action buttons keep approve/cancel wire decisions with acti
     const now = new Date(NOW);
     const pending = fixtures.buildInboundMemberRequestPublishProposal(now);
     const card = setup(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+        'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
         cardProps(pending, pointerFor(pending)),
     );
     assert.deepEqual(
-        card.actionButtons.value.map((button) => ({
+        card.proposalView.value.actions.map((button) => ({
             label: button.label,
             decision: button.decision,
             variant: button.variant,
@@ -892,11 +895,11 @@ test('member_request action buttons keep approve/cancel wire decisions with acti
 
     const submit = fixtures.buildMemberSubmitPresidentRequestProposal(now);
     const submitCard = setup(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+        'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
         cardProps(submit, pointerFor(submit)),
     );
     assert.deepEqual(
-        submitCard.actionButtons.value.map((button) => ({
+        submitCard.proposalView.value.actions.map((button) => ({
             label: button.label,
             decision: button.decision,
             variant: button.variant,
@@ -1021,7 +1024,7 @@ test('executed receipts render delivered groups, three knowledge states, partial
     assert.match(fullText, /Python Workshop Group · Knowledge saved/);
     assert.match(fullText, /Robotics Group · Knowledge not saved/);
     // The null-state third row (Design Collective) carries no knowledge tag.
-    assert.match(fullText, /Design Collective\s*$/);
+    assert.match(fullText, /✓ Design Collective(?! · Knowledge)/);
 
     const partialText = stripTags(
         await renderCard(fixtures.buildGroupNoticeReceiptProposal(now, 'partial')),
@@ -1062,12 +1065,13 @@ test('member_request cards and self drafts coexist per proposalId without markin
         status: 'pending_approval',
         changes_from_previous: ['Changed reason'],
     };
-    const supersededSelf = stripTags(
-        await renderCard(revisedSelf, { ...selfPointer, revision: 1 }),
-    );
-    assert.match(supersededSelf, /Superseded by revision 2/);
-    const unrelatedMember = stripTags(await renderCard(memberPending));
-    assert.doesNotMatch(unrelatedMember, /Superseded by revision/);
+    const supersededHtml = await renderCard(revisedSelf, { ...selfPointer, revision: 1 });
+    const supersededSelf = stripTags(supersededHtml);
+    assert.match(supersededSelf, /Superseded/);
+    assert.doesNotMatch(supersededHtml, /assistant-actions/);
+    const unrelatedMemberHtml = await renderCard(memberPending);
+    assert.doesNotMatch(stripTags(unrelatedMemberHtml), /Superseded/);
+    assert.match(unrelatedMemberHtml, /class="assistant-actions"/);
 });
 
 test('all 15 V3-M2 fixtures are seeded with execute-only variants and pure fixture builders stay deterministic', () => {

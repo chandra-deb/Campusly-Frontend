@@ -4,7 +4,7 @@ import { harness } from '../../student/tests/social-harness.mjs';
 
 const { load } = harness();
 const { CHAT_DATA_SOURCE } = load('modules/chat/data/chat.config.ts');
-const { ApiChatRepository, extractInviteCode, parseAssistantMetadata } = load(
+const { ApiChatRepository, extractInviteCode, groupAssistantDisplayName, parseAssistantMetadata } = load(
     'modules/chat/data/api/chat.repository.api.ts',
 );
 const {
@@ -1866,7 +1866,7 @@ test('failed enterRoom rolls back ref count so retry plus single exitRoom stops 
     await repo2.dispose();
 });
 
-test('parses AI engine message.metadata into AssistantReply and emits @assistant agent mentions when agent is a member', async () => {
+test('parses AI engine message.metadata into AssistantReply and resolves @assistant/@Maya agent mentions for Maya', async () => {
     const parsed = parseAssistantMetadata(
         {
             v: 1,
@@ -1902,6 +1902,12 @@ test('parses AI engine message.metadata into AssistantReply and emits @assistant
     });
     assert.equal(parseAssistantMetadata({ outcome: 'unknown' }, 'fallback'), undefined);
     assert.equal(parseAssistantMetadata(null, 'fallback'), undefined);
+    assert.equal(groupAssistantDisplayName(''), 'Maya');
+    assert.equal(groupAssistantDisplayName(null), 'Maya');
+    assert.equal(groupAssistantDisplayName('Assistant'), 'Maya');
+    assert.equal(groupAssistantDisplayName('Campusly Assistant'), 'Maya');
+    assert.equal(groupAssistantDisplayName('Maya'), 'Maya');
+    assert.equal(groupAssistantDisplayName('Nova'), 'Nova');
 
     const clock = new FakeClock();
     const storage = createFakeUniStorage();
@@ -1961,7 +1967,11 @@ test('parses AI engine message.metadata into AssistantReply and emits @assistant
     const room = await repo.getRoom(CONV_GROUP);
     assert.equal(room.messages.length, 2);
     assert.equal(room.messages[1].senderKind, 'agent');
+    assert.equal(room.messages[1].senderName, 'Maya');
     assert.equal(room.messages[1].replyToId, 'msg-q1');
+    assert.deepEqual(room.messages[0].mentions, ['Maya']);
+    const members = room.group?.members ?? [];
+    assert.equal(members.find((member) => member.isAgent)?.name, 'Maya');
     assert.deepEqual(room.messages[1].assistant, {
         outcome: 'answer',
         headline: 'Answer',
@@ -1972,17 +1982,29 @@ test('parses AI engine message.metadata into AssistantReply and emits @assistant
         activityId: 101,
     });
 
-    // Sending @assistant in a room with an agent member sends { kind: 'agent', sub }
+    // Sending @assistant or @Maya in a room with an agent member sends { kind: 'agent', sub }
     const sent = await repo.sendMessage({
         conversationId: CONV_GROUP,
         text: 'Hey @assistant when does registration close?',
     });
-    assert.deepEqual(sent.mentions, ['Assistant']);
+    assert.deepEqual(sent.mentions, ['Maya']);
     const lastSend = engine.calls
         .filter((r) => r.method === 'POST' && r.url.endsWith(`/v1/conversations/${CONV_GROUP}/messages`))
         .pop();
     const lastSendBody = JSON.parse(lastSend.body);
     assert.deepEqual(lastSendBody.mentions, [{ kind: 'agent', sub: 'org-cess-assistant' }]);
+
+    const sentMaya = await repo.sendMessage({
+        conversationId: CONV_GROUP,
+        text: 'Thanks @Maya!',
+    });
+    assert.deepEqual(sentMaya.mentions, ['Maya']);
+    const mayaSend = engine.calls
+        .filter((r) => r.method === 'POST' && r.url.endsWith(`/v1/conversations/${CONV_GROUP}/messages`))
+        .pop();
+    assert.deepEqual(JSON.parse(mayaSend.body).mentions, [
+        { kind: 'agent', sub: 'org-cess-assistant' },
+    ]);
 
     await repo.dispose();
 });

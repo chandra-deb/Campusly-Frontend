@@ -48,6 +48,28 @@ test('the seeded inbox has groups, DMs, modes, unread counts and leader attentio
   assert.ok(conversations.some((item) => item.kind === 'direct'));
 });
 
+test('seeded group assistant appears as Maya and unmentioned passed-on replies are not in the timeline', async () => {
+  const repo = makeRepo();
+  const room = await repo.getRoom('g-code-sprint');
+  const agentMessages = room.messages.filter((item) => item.senderKind === 'agent');
+  assert.ok(agentMessages.length > 0);
+  assert.ok(agentMessages.every((item) => item.senderName === 'Maya'));
+  assert.equal(
+    agentMessages.some((item) => item.assistant?.outcome === 'passed-on'),
+    false,
+  );
+  const intro = room.messages.find((item) => item.id === 'm-cs-0');
+  assert.match(intro.text, /@Maya/);
+  assert.equal(
+    room.messages.some((item) => item.id === 'm-cs-13' || item.id === 'm-cs-20'),
+    false,
+  );
+  await repo.setViewerRole('leader');
+  const detail = await repo.getGroupDetail('g-code-sprint');
+  assert.ok(detail.openQuestions.some((item) => item.questionMessageId === 'm-cs-12'));
+  assert.ok(detail.openQuestions.some((item) => item.questionMessageId === 'm-cs-18'));
+});
+
 test('opening a room marks it read', async () => {
   const repo = makeRepo();
   await repo.getRoom('g-code-sprint');
@@ -120,15 +142,21 @@ test('a natural activity chip resolves the multi-activity question', async () =>
   assert.match(chosen.reply.assistant.sources[0].label, /Code Sprint 2026/);
 });
 
-test('an unanswered question is passed on, asked again, then answered without a bot echo', async () => {
+test('an unanswered unmentioned question is passed on silently, asked again, then answered without a bot echo', async () => {
   const repo = makeRepo();
   const first = await ask(repo, 'g-code-sprint', 'Is there a dress code?');
-  assert.equal(first.reply.assistant.outcome, 'passed-on');
+  assert.equal(first.reply, undefined, 'unmentioned passed-on stays silent in chat');
+  const roomAfterFirst = await repo.getRoom('g-code-sprint');
+  assert.equal(
+    roomAfterFirst.messages.some((item) => item.replyToId === first.message.id),
+    false,
+    'no passed-on bot message appears in chat',
+  );
 
   await repo.setViewerRole('leader');
   let detail = await repo.getGroupDetail('g-code-sprint');
   const open = detail.openQuestions.find((item) => item.questionMessageId === first.message.id);
-  assert.ok(open, 'the question is escalated');
+  assert.ok(open, 'the question is escalated to the organizer queue');
   assert.equal(detail.conflicts.some((item) => item.questionMessageId === first.message.id), false);
 
   const notifications = await repo.listLeaderNotifications();
@@ -140,7 +168,7 @@ test('an unanswered question is passed on, asked again, then answered without a 
 
   await repo.setViewerRole('student');
   const second = await ask(repo, 'g-code-sprint', 'Is there a dress code?');
-  assert.equal(second.reply.assistant.outcome, 'already-escalated');
+  assert.equal(second.reply, undefined, 'unmentioned already-escalated also stays silent');
 
   await repo.setViewerRole('leader');
   detail = await repo.getGroupDetail('g-code-sprint');
@@ -150,6 +178,13 @@ test('an unanswered question is passed on, asked again, then answered without a 
     'asking twice must not create a second escalation',
   );
 
+  await repo.setViewerRole('student');
+  const mentioned = await ask(repo, 'g-code-sprint', '@Maya Is there a dress code?');
+  assert.ok(mentioned.reply);
+  assert.equal(mentioned.reply.assistant.outcome, 'already-escalated');
+  assert.equal(mentioned.reply.senderName, 'Maya');
+
+  await repo.setViewerRole('leader');
   const before = (await repo.getRoom('g-code-sprint')).messages.length;
   const answer = await repo.sendMessage({
     conversationId: 'g-code-sprint',
@@ -181,6 +216,27 @@ test('an unanswered question is passed on, asked again, then answered without a 
   const later = await ask(repo, 'g-code-sprint', 'What should I wear?');
   assert.equal(later.reply.assistant.outcome, 'answer');
   assert.match(later.reply.text, /smart casual/i);
+});
+
+test('an @Maya question shows passed-on in chat while @assistant reuses the queued escalation', async () => {
+  const repo = makeRepo();
+  const first = await ask(repo, 'g-code-sprint', '@Maya Is there a dress code?');
+  assert.ok(first.reply, 'mentioned passed-on is visible in chat');
+  assert.equal(first.reply.assistant.outcome, 'passed-on');
+  assert.equal(first.reply.senderName, 'Maya');
+
+  const second = await ask(repo, 'g-code-sprint', '@assistant Is there a dress code?');
+  assert.ok(second.reply, 'mentioned already-escalated is visible in chat');
+  assert.equal(second.reply.assistant.outcome, 'already-escalated');
+  assert.equal(second.reply.senderName, 'Maya');
+
+  await repo.setViewerRole('leader');
+  const detail = await repo.getGroupDetail('g-code-sprint');
+  assert.equal(
+    detail.openQuestions.filter((item) => item.questionText.includes('dress code')).length,
+    1,
+    'both mentions share one escalation',
+  );
 });
 
 test('a leader reply closes the question with no extra assistant message', async () => {
