@@ -8,11 +8,7 @@ import type {
     OpenQuestion,
     PersonalAssistantMessage,
 } from '../../models/chat.types';
-import type {
-    ProposalDetailResponse,
-    ProposalVariant,
-    V2Action,
-} from '../../models/chat.models';
+import type { ProposalDetailResponse, ProposalVariant } from '../../models/chat.models';
 import { formatShortDate } from '../../utils/chat-time';
 import { buildDebateBrainstormReply } from './v3-launch-fixtures';
 import {
@@ -1017,7 +1013,7 @@ export function buildPersonalWorkshopProposal(
                         location: 'Engineering Hall B201',
                     },
                 ],
-            } as unknown as V2Action,
+            },
         ],
     });
 }
@@ -1193,7 +1189,7 @@ export function buildPersonalWorkshopRevision(
         expires_at: new Date(now.getTime() + 24 * 3_600_000).toISOString(),
         created_at: base.created_at,
         updated_at: now.toISOString(),
-        actions: [action as unknown as V2Action],
+        actions: [action],
         decision: null,
         execution_result: null,
         error: null,
@@ -1426,7 +1422,7 @@ export function buildPersonalCloneProposal(
                         location: 'Innovation Hall B201',
                     },
                 ],
-            } as unknown as V2Action,
+            },
         ],
     });
 }

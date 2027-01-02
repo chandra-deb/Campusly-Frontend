@@ -7,11 +7,9 @@
  */
 
 import type {
-    ActionSchemaCatalogResponse,
     PatchScheduledActionRequest,
     ProposalDecisionRequest,
     ProposalDetailResponse,
-    ProposalDraftPatchRequest,
     ResumeScheduledActionRequest,
     ScheduledActionEditRevRequest,
     ScheduledActionResponse,
@@ -567,12 +565,7 @@ export interface ChatRepository {
     dismissLeaderNotification(notificationId: string): Promise<void>;
     draftReply(conversationId: string, messageId: string): Promise<DraftReply>;
     openPersonalAssistantDm(): Promise<PersonalAssistantDmInfo>;
-    getActionSchema(): Promise<ActionSchemaCatalogResponse>;
     getProposal(proposalId: string): Promise<ProposalDetail | null>;
-    patchProposalDraft(
-        proposalId: string,
-        input: ProposalDraftPatchRequest,
-    ): Promise<ProposalDetail>;
     decideProposal(
         proposalId: string,
         input: ProposalDecisionRequest,

@@ -552,14 +552,14 @@ export function buildLaunchCardView(
         actions.find(
             (action) =>
                 action &&
-                action.type === 'publish_activity' &&
+                asString(action.type) === 'publish_activity' &&
                 Boolean(asRecord(action.post_publish_notice)),
         ) ?? null;
     if (!createAction && !publishAction) return null;
 
     const hydratedGroups = parseHydratedGroups(proposal.hydrated_entities?.groups);
     const hydratedActivities = parseHydratedActivities(proposal.hydrated_entities?.activities);
-    const source = asRecord(createAction ?? publishAction!) ?? {};
+    const source = createAction ?? publishAction!;
     const isCreateBundle = Boolean(createAction);
     const isPublishActivity = !createAction && Boolean(publishAction);
     const sourceActivityId = asPositiveInt(source.activity_id);

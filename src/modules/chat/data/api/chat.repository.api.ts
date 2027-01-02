@@ -36,7 +36,6 @@ import { useAuthStore } from '@/app/store/auth.store';
 import { defaultCoreMessagingApi, type CoreMessagingApi } from '../../api/chat.api';
 import { MESSAGING_HTTP_BASE_URL, MESSAGING_WS_URL } from '../chat.config';
 import type {
-    ActionSchemaCatalogResponse,
     AssistantConflictEscalationResponse,
     AssistantConflictItemResponse,
     AssistantEscalationsResponse,
@@ -56,7 +55,6 @@ import type {
     PersonalDmResponse,
     ProposalDecisionRequest,
     ProposalDetailResponse,
-    ProposalDraftPatchRequest,
     ResolveConflictRequest,
     ResumeScheduledActionRequest,
     ScheduledActionEditRevRequest,
@@ -3693,15 +3691,6 @@ export class ApiChatRepository implements ChatRepository {
         }
     }
 
-    async getActionSchema(): Promise<ActionSchemaCatalogResponse> {
-        const ctx = this.requireActiveContext();
-        const res = await this.coreApi.getActionSchema();
-        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
-            throw new DisposedError('Chat session was reset');
-        }
-        return res;
-    }
-
     async getProposal(proposalId: string): Promise<ReturnType<typeof normalizeProposalDetail> | null> {
         const ctx = this.requireActiveContext();
         const trimmed = proposalId.trim();
@@ -3716,34 +3705,6 @@ export class ApiChatRepository implements ChatRepository {
             if (isHttpStatus(error, 404)) return null;
             throw error;
         }
-    }
-
-    async patchProposalDraft(
-        proposalId: string,
-        input: ProposalDraftPatchRequest,
-    ): Promise<ReturnType<typeof normalizeProposalDetail>> {
-        const ctx = this.requireActiveContext();
-        const trimmed = proposalId.trim();
-        if (!trimmed) {
-            throw new Error('Proposal id is required.');
-        }
-        const payload: ProposalDraftPatchRequest = input.reset_to_ai_baseline
-            ? {
-                  expected_revision: input.expected_revision,
-                  reset_to_ai_baseline: true,
-              }
-            : {
-                  expected_revision: input.expected_revision,
-                  actions: Array.isArray(input.actions) ? input.actions : [],
-                  ...(input.preferred_variant !== undefined && input.preferred_variant !== null
-                      ? { preferred_variant: input.preferred_variant }
-                      : {}),
-              };
-        const res = await this.coreApi.patchProposalDraft(trimmed, payload);
-        if (ctx.disposed || this.getCurrentAuthEpoch() !== ctx.authEpoch) {
-            throw new DisposedError('Chat session was reset');
-        }
-        return normalizeProposalDetail(res);
     }
 
     async decideProposal(

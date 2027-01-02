@@ -108,8 +108,6 @@ export const MESSAGING_ENDPOINTS = {
     PROPOSAL_DETAIL: (id: string) => `/messaging/assistant/proposals/${id}`,
     PROPOSAL_DECISIONS: (id: string) =>
         `/messaging/assistant/proposals/${id}/decisions`,
-    PROPOSAL_DRAFT: (id: string) => `/messaging/assistant/proposals/${id}/draft`,
-    ASSISTANT_ACTION_SCHEMA: '/messaging/assistant/action-schema',
     // Slice 1 — Core Scheduled Actions (`GET`/`PATCH` share SCHEDULED_ACTION_DETAIL)
     SCHEDULED_ACTIONS: '/messaging/assistant/scheduled-actions',
     SCHEDULED_ACTION_DETAIL: (id: string) =>
