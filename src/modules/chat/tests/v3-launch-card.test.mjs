@@ -11,7 +11,9 @@ const { load, render } = harness();
 const launchFixtures = load('modules/chat/data/mock/v3-launch-fixtures.ts');
 const launchView = load('modules/chat/utils/launch-proposal-view.ts');
 const preview = load('modules/chat/utils/personal-proposal-preview.ts');
+const prose = load('modules/chat/utils/personal-proposal-prose.ts');
 const { MockChatRepository } = load('modules/chat/data/mock/chat.mock.ts');
+const TURN_PATH = 'modules/chat/components/personal-assistant/personal-assistant-turn.vue';
 
 function makeRepo() {
     return new MockChatRepository({
@@ -81,28 +83,9 @@ function cardProps(proposal, overrides = {}) {
 
 function setupCardWithEvents(proposal, overrides = {}) {
     const cardHarness = harness();
-    const component = cardHarness.load(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
-        true,
-    );
+    const component = cardHarness.load(TURN_PATH, true);
     const events = [];
-    const state = component.default.setup(Vue.reactive(cardProps(proposal, overrides)), {
-        expose() {},
-        emit(event, payload) {
-            events.push({ event, payload });
-        },
-    });
-    return { state, events };
-}
-
-function setupCardWithReactiveProps(proposal, overrides = {}) {
-    const cardHarness = harness();
-    const component = cardHarness.load(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
-        true,
-    );
     const props = Vue.reactive(cardProps(proposal, overrides));
-    const events = [];
     const state = component.default.setup(props, {
         expose() {},
         emit(event, payload) {
@@ -112,27 +95,22 @@ function setupCardWithReactiveProps(proposal, overrides = {}) {
     return { state, props, events };
 }
 
-function setupLaunchSections(view, state, overrides = {}) {
-    const sectionHarness = harness();
-    const component = sectionHarness.load(
-        'modules/chat/components/personal-assistant/launch-card-sections.vue',
-        true,
-    );
-    const events = [];
-    const props = Vue.reactive({
-        view,
-        state,
-        interactive: true,
-        lockNote: '',
-        ...overrides,
+function turnProps(proposal, overrides = {}) {
+    return cardProps(proposal, overrides);
+}
+
+function proseView(proposal, overrides = {}) {
+    const props = turnProps(proposal, overrides);
+    return prose.buildProposalProse({
+        message: props.message,
+        proposal: props.proposal,
+        loading: props.loading,
+        error: props.error,
+        submitting: props.submitting,
+        decisionError: props.decisionError,
+        forbidden: props.forbidden,
+        hideExecutedFollowUps: props.hideExecutedFollowUps,
     });
-    const setupState = component.default.setup(props, {
-        expose() {},
-        emit(event, payload) {
-            events.push({ event, payload });
-        },
-    });
-    return { state: setupState, props, events };
 }
 
 test('launch view model parses team and multi-role fields, notice groups and skipped groups', () => {
@@ -263,158 +241,123 @@ test('hydrated group parser preserves enriched launch group metadata and infers 
     assert.equal(org.created_at, null);
 });
 
-test('launch card renders collapsed summary, toggles group subset, updates CTA and emits overrides', async () => {
+test('launch turn renders zero-card summary and emits publish, save-draft and cancel actions', async () => {
     const proposal = launchFixtures.buildDebateLaunchProposal(new Date(NOW));
-    const html = await render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
-        cardProps(proposal),
-    );
+    const html = await render(TURN_PATH, cardProps(proposal));
     const text = stripTags(html);
     assert.match(text, /Launch & Announce/);
     assert.match(text, /Debaters · 8×4 Teams/);
     assert.match(text, /Audience · 60 \+ 20 WL/);
-    assert.match(text, /📢 5 groups/);
-    assert.match(text, /Event & Schedule/);
-    assert.match(text, /Roles & Capacity \(2\)/);
-    assert.match(text, /Launch Announcement/);
-    assert.match(text, /Publish & Notify \(5\)/);
-    assert.match(html, /data-role="card-badge"/);
-    assert.match(html, /data-role="summary-header"/);
-    assert.match(html, /data-section="event"/);
-    assert.match(html, /aria-expanded="false"/);
-    assert.match(html, /style="display:none;"/);
+    assert.match(text, /Notice to 5 groups: CESS Members, Tech Team, Code Sprint 2026, Code Sprint Finals, Debate Cup/);
+    assert.match(text, /5 groups · ~341 members/);
+    assert.match(text, /New activity group \(created on publish\)/);
+    assert.match(text, /Save to assistant knowledge: On \(Topic: Debate Competition\)/);
+    assert.match(text, /Publish child roles together/);
+    assert.match(text, /Publish Now/);
+    assert.match(text, /Save Draft & Edit ↗/);
+    assert.match(html, /class="assistant-turn"/);
+    assert.match(html, /class="assistant-bullets"/);
+    assert.doesNotMatch(html, /assistant-card|pa-card/);
+    assert.doesNotMatch(html, /data-toggle=|data-section=|aria-expanded=/);
+
+    const view = proseView(proposal);
+    assert.deepEqual(
+        view.actions.map((button) => button.label),
+        ['Publish Now', 'Save Draft & Edit ↗', 'Cancel'],
+    );
+    assert.deepEqual(
+        view.actions.map((button) => ({ decision: button.decision, variant: button.variant, action: button.action })),
+        [
+            { decision: 'approve', variant: 'publish', action: undefined },
+            { decision: undefined, variant: undefined, action: 'save-draft-edit' },
+            { decision: 'cancel', variant: undefined, action: undefined },
+        ],
+    );
 
     const { state, events } = setupCardWithEvents(proposal);
-    assert.equal(state.actionButtons.value.map((button) => button.label)[0], 'Publish & Notify (5)');
-    assert.equal(state.isLaunchSectionExpanded('notice'), false);
-
-    state.toggleLaunchSection('notice');
-    assert.equal(state.isLaunchSectionExpanded('notice'), true);
-
-    state.toggleNoticeGroup('g-tech');
-    assert.equal(state.launchState.value.selectedNoticeIds.includes('g-tech'), false);
-    assert.equal(state.announcementPillText.value, '📢 4 groups');
-    assert.equal(state.actionButtons.value[0].label, 'Publish & Notify (4)');
-
-    const publishButton = state.actionButtons.value[0];
-    state.choose(publishButton);
-    assert.equal(events.length, 1);
-    assert.equal(events[0].event, 'decision');
-    assert.deepEqual(events[0].payload, {
-        revision: 1,
-        decision: 'approve',
-        variant: 'publish',
-        overrides: {
-            selected_notice_conversation_ids: [
-                'g-cess',
-                'g-code-sprint',
-                'g-finals',
-                'g-debate-cup',
-            ],
-        },
+    const actions = state.proposalView.value.actions;
+    state.onActionClick(actions[0]);
+    assert.deepEqual(events[0], {
+        event: 'decision',
+        payload: { revision: 1, decision: 'approve', variant: 'publish' },
     });
-
-    state.toggleSaveKnowledge();
-    state.toggleSendNotice();
-    assert.equal(state.actionButtons.value[0].label, 'Create & Publish');
-    assert.equal(state.announcementPillText.value, '📢 Off');
-    // Group chips are disabled while the announcement master switch is off.
-    state.toggleNoticeGroup('g-cess');
-    assert.equal(state.launchState.value.selectedNoticeIds.includes('g-cess'), true);
-
-    state.toggleCreateGroup();
-    state.togglePublishChildren();
-    state.choose(state.actionButtons.value[0]);
-    assert.deepEqual(events[1].payload, {
-        revision: 1,
-        decision: 'approve',
-        variant: 'publish',
-        overrides: {
-            send_notice: false,
-            save_as_knowledge: false,
-            create_group: false,
-            publish_children: false,
-        },
+    assert.equal('overrides' in events[0].payload, false);
+    state.onActionClick(actions[1]);
+    assert.equal(events[1].event, 'save-draft-edit');
+    state.onActionClick(actions[2]);
+    assert.deepEqual(events[2], {
+        event: 'decision',
+        payload: { revision: 1, decision: 'cancel' },
     });
-
-    state.toggleSendNotice();
-    assert.equal(state.actionButtons.value[0].label, 'Publish & Notify (4)');
-    state.choose(state.actionButtons.value[0]);
-    assert.deepEqual(events[2].payload.overrides, {
-        selected_notice_conversation_ids: [
-            'g-cess',
-            'g-code-sprint',
-            'g-finals',
-            'g-debate-cup',
-        ],
-        save_as_knowledge: false,
-        create_group: false,
-        publish_children: false,
-    });
-
-    // Cancel emits revision with no overrides.
-    const cancelButton = state.actionButtons.value.find((button) => button.decision === 'cancel');
-    state.choose(cancelButton);
-    assert.deepEqual(events[3].payload, { revision: 1, decision: 'cancel' });
 });
 
-test('deselecting every notice group keeps new-group notice target and skips when create group is off', () => {
+test('pure launch overrides keep new-group notice target and skip when create group is off', () => {
     const proposal = launchFixtures.buildDebateLaunchProposal(new Date(NOW));
-    const { state, events } = setupCardWithEvents(proposal);
-    for (const id of ['g-cess', 'g-tech', 'g-code-sprint', 'g-finals', 'g-debate-cup']) {
-        state.toggleNoticeGroup(id);
-    }
-    assert.equal(state.announcementPillText.value, '📢 Off');
-    assert.equal(state.actionButtons.value[0].label, 'Create & Publish');
-    state.choose(state.actionButtons.value[0]);
-    assert.deepEqual(events[0].payload.overrides, {
+    const view = launchView.buildLaunchCardView(proposal);
+    const initial = launchView.createLaunchState(view);
+    const none = { ...initial, selectedNoticeIds: [] };
+    assert.equal(launchView.announcementPillLabel(view, none), '📢 Off');
+    assert.equal(launchView.launchPublishButtonLabel(view, none), 'Create & Publish');
+    assert.deepEqual(launchView.buildLaunchDecisionOverrides(view, none), {
         selected_notice_conversation_ids: [],
     });
-
-    state.toggleCreateGroup();
-    assert.equal(state.launchState.value.createGroup, false);
-    state.choose(state.actionButtons.value[0]);
-    assert.deepEqual(events[1].payload.overrides, {
+    const noGroup = { ...none, createGroup: false };
+    assert.deepEqual(launchView.buildLaunchDecisionOverrides(view, noGroup), {
         send_notice: false,
         create_group: false,
     });
 });
 
-test('draft choice does not emit narrowing overrides', () => {
+test('Save Draft & Edit emits its dedicated action with no narrowing overrides', async () => {
     const proposal = launchFixtures.buildDebateLaunchProposal(new Date(NOW));
+    const html = await render(TURN_PATH, cardProps(proposal));
+    assert.match(html, /Save Draft &amp; Edit ↗/);
     const { state, events } = setupCardWithEvents(proposal);
-    state.toggleNoticeGroup('g-tech');
-    const draft = state.actionButtons.value.find((button) => button.variant === 'draft');
-    state.choose(draft);
-    assert.deepEqual(events[0].payload, {
-        revision: 1,
-        decision: 'approve',
-        variant: 'draft',
-    });
+    const draft = state.proposalView.value.actions.find(
+        (button) => button.action === 'save-draft-edit',
+    );
+    assert.ok(draft);
+    assert.equal(draft.label, 'Save Draft & Edit ↗');
+    state.onActionClick(draft);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].event, 'save-draft-edit');
+    assert.equal(events[0].payload, undefined);
 });
 
-test('member drafter launch card shows read-only notice preview and 1-tap President handoff', async () => {
+test('member drafter launch turn shows translated blockers, draft edit and President handoff', async () => {
     const proposal = launchFixtures.buildDebateDrafterLaunchProposal(new Date(NOW));
-    const html = await render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
-        cardProps(proposal),
-    );
+    const html = await render(TURN_PATH, cardProps(proposal));
     const text = stripTags(html);
-    assert.match(text, /Save as Draft/);
+    assert.match(text, /Save Draft & Edit ↗/);
     assert.match(text, /Request President to Publish & Announce/);
-    assert.match(text, /Direct publish and announcement need President approval|Notice preview is read-only|Requires President approval/i);
-    assert.match(text, /Launch Announcement/);
+    assert.match(text, /Before publishing/);
+    assert.match(text, /Missing permission: Publish activities\./);
+    assert.match(text, /Missing permission: Publish group notices\./);
+    assert.doesNotMatch(text, /activity\.publish|group_notice\.send/);
+    assert.match(text, /Launch & Announce/);
+    assert.match(text, /Notice to 5 groups/);
+    assert.doesNotMatch(text, /Publish Now/);
+    assert.doesNotMatch(html, /data-toggle=|data-section=|assistant-card|pa-card/);
 
-    const { state } = setupCardWithEvents(proposal);
+    const { state, events } = setupCardWithEvents(proposal);
     assert.deepEqual(
-        state.actionButtons.value.map((button) => button.label),
-        ['Request President to Publish & Announce', 'Save as Draft', 'Cancel'],
+        state.proposalView.value.actions.map((button) => button.label),
+        [
+            'Save Draft & Edit ↗',
+            'Request President to Publish & Announce',
+            'Cancel',
+        ],
     );
-    assert.equal(state.canToggleLaunch.value, false);
-    state.toggleSendNotice();
-    state.toggleNoticeGroup('g-tech');
-    assert.equal(state.launchState.value.sendNotice, true);
-    assert.equal(state.launchState.value.selectedNoticeIds.length, 5);
+    const handoff = state.proposalView.value.actions.find(
+        (button) => button.variant === 'execute',
+    );
+    assert.ok(handoff);
+    state.onActionClick(handoff);
+    assert.deepEqual(events[0], {
+        event: 'decision',
+        payload: { revision: 1, decision: 'approve', variant: 'execute' },
+    });
+    assert.equal('overrides' in events[0].payload, false);
 
     const repo = makeRepo();
     await repo.setViewerRole('member_drafter');
@@ -507,12 +450,12 @@ test('debate launch prompt, r1→r2 tweak, overrides and post-publish follow-up 
     assert.equal(r2.revision, 2);
     assert.equal(r2.actions[0].related_roles[0].max_participants, 80);
     assert.ok(r2.changes_from_previous.includes('Audience capacity: 60 → 80 seats'));
-    const r2Html = await render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
-        cardProps(r2),
-    );
+    const r2Html = await render(TURN_PATH, cardProps(r2));
     assert.match(stripTags(r2Html), /60 → 80 seats/);
-    assert.match(r2Html, /pa-bullet-row--emphasis/);
+    assert.match(stripTags(r2Html), /Updated from version 1/);
+    assert.match(stripTags(r2Html), /Audience · 80 \+ 20 WL/);
+    assert.match(r2Html, /class="assistant-bullets"/);
+    assert.doesNotMatch(r2Html, /assistant-card|pa-card/);
 
     const noticeTweakMessage = await send(repo, 'remove Tech Team from notice');
     assert.equal(noticeTweakMessage.personalAssistant.revision, 3);
@@ -561,23 +504,23 @@ test('debate launch prompt, r1→r2 tweak, overrides and post-publish follow-up 
     assert.match(decided.execution_result.summary, /child roles saved as drafts/i);
     assert.match(decided.execution_result.summary, /Delivered to 3\/3 groups/);
 
-    const decidedHtml = await render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
-        cardProps(decided),
-    );
+    const decidedHtml = await render(TURN_PATH, cardProps(decided));
     const decidedText = stripTags(decidedHtml);
+    assert.match(decidedText, /Published/);
     assert.match(decidedText, /Created roles/);
+    assert.match(decidedText, /2 roles created/);
     assert.match(decidedText, /Audience/);
     assert.match(decidedText, /Draft/);
     assert.match(decidedText, /Delivered 3\/3 groups/);
     assert.match(decidedText, /Child roles saved as drafts/);
     assert.match(decidedText, /⏰ Remind groups 24h before close/);
     assert.match(decidedText, /📋 Open check-in 15m before start/);
+    assert.match(decidedHtml, /data-role="receipt"/);
     assert.match(decidedHtml, /data-role="follow-up-chips"/);
-    assert.match(decidedHtml, /data-role="applied-overrides"/);
+    assert.doesNotMatch(decidedHtml, /assistant-card|pa-card/);
 });
 
-test('full launch publish returns 2 published roles, group badge and V3-S1 follow-up chips', async () => {
+test('full launch publish returns 2 published roles, group receipt and V3-S1 follow-up chips', async () => {
     const repo = makeRepo();
     await repo.setViewerRole('president');
     await send(
@@ -597,16 +540,15 @@ test('full launch publish returns 2 published roles, group badge and V3-S1 follo
         decided.execution_result.created_role_activity_ids.map((role) => role.status),
         ['PUBLISHED', 'PUBLISHED'],
     );
-    const html = await render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
-        cardProps(decided),
-    );
+    const html = await render(TURN_PATH, cardProps(decided));
     const text = stripTags(html);
     assert.match(text, /✓ Group created/);
     assert.match(text, /2 roles created/);
     assert.match(text, /Delivered 5\/5 groups/);
-    assert.match(html, /data-role="group-created-badge"/);
-    assert.match(html, /data-role="receipt-roles"/);
+    assert.match(html, /data-role="receipt"/);
+    assert.match(html, /class="assistant-links"/);
+    assert.match(html, /data-kind="activity"/);
+    assert.match(html, /data-kind="group"/);
     assert.match(text, /⏰ Remind groups 24h before close/);
 });
 
@@ -627,10 +569,7 @@ test('partial notice delivery scenario publishes both roles, delivers 4/5 and sh
     assert.equal(decided.execution_result.created_role_activity_ids.length, 2);
     assert.ok(decided.execution_result.follow_up_suggestions.includes('🔁 Retry failed notice delivery'));
     assert.ok(decided.execution_result.follow_up_suggestions.includes('⏰ Remind groups 24h before close'));
-    const html = await render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
-        cardProps(decided),
-    );
+    const html = await render(TURN_PATH, cardProps(decided));
     const text = stripTags(html);
     assert.match(text, /Delivered to 4\/5 groups · 1 failed/);
     assert.match(text, /Delivered 4\/5 groups/);
@@ -660,54 +599,36 @@ test('launch override validation rejects non-subset notice groups and leaves pro
     assert.equal(stillPending.status, 'pending_approval');
 });
 
-test('launch sections hide created-group note when create group is off and show Off summary at 0 selected', async () => {
+test('zero-card launch turn shows created-group note only when create group is on and no inline toggles', async () => {
     const proposal = launchFixtures.buildDebateLaunchProposal(new Date(NOW));
     const view = launchView.buildLaunchCardView(proposal);
     const initial = launchView.createLaunchState(view);
 
-    const htmlOn = await render(
-        'modules/chat/components/personal-assistant/launch-card-sections.vue',
-        { view, state: initial, interactive: true },
-    );
+    const htmlOn = await render(TURN_PATH, cardProps(proposal));
     assert.match(stripTags(htmlOn), /New activity group \(created on publish\)/);
+    assert.match(stripTags(htmlOn), /Notice to 5 groups/);
+    assert.doesNotMatch(htmlOn, /data-toggle=|data-section=|aria-expanded=/);
 
-    const htmlOff = await render(
-        'modules/chat/components/personal-assistant/launch-card-sections.vue',
-        { view, state: { ...initial, createGroup: false }, interactive: true },
-    );
+    const offProposal = JSON.parse(JSON.stringify(proposal));
+    offProposal.actions[0].create_group = false;
+    const htmlOff = await render(TURN_PATH, cardProps(offProposal));
     assert.doesNotMatch(stripTags(htmlOff), /New activity group \(created on publish\)/);
+    assert.match(stripTags(htmlOff), /No activity group/);
 
-    const zeroNoGroup = setupLaunchSections(view, {
-        ...initial,
-        selectedNoticeIds: [],
-        createGroup: false,
+    const zeroNoGroup = { ...initial, selectedNoticeIds: [], createGroup: false };
+    assert.equal(launchView.launchNoticeEffectiveSend(view, zeroNoGroup), false);
+    assert.equal(launchView.announcementPillLabel(view, zeroNoGroup), '📢 Off');
+    const zeroWithCreated = { ...initial, selectedNoticeIds: [], createGroup: true };
+    assert.equal(launchView.launchNoticeEffectiveSend(view, zeroWithCreated), true);
+    assert.deepEqual(launchView.buildLaunchDecisionOverrides(view, { ...initial, sendNotice: false }), {
+        send_notice: false,
     });
-    assert.equal(zeroNoGroup.state.effectiveSend.value, false);
-    assert.match(zeroNoGroup.state.noticeSectionSummary.value, /📢 Off/);
-    assert.match(zeroNoGroup.state.noticeSectionSummary.value, /skipped/i);
-    assert.doesNotMatch(zeroNoGroup.state.noticeSectionSummary.value, /0\/5/);
-
-    const zeroWithCreated = setupLaunchSections(view, {
-        ...initial,
-        selectedNoticeIds: [],
-        createGroup: true,
+    assert.deepEqual(launchView.buildLaunchDecisionOverrides(view, { ...initial, saveAsKnowledge: false }), {
+        save_as_knowledge: false,
     });
-    assert.equal(zeroWithCreated.state.effectiveSend.value, true);
-    assert.match(zeroWithCreated.state.noticeSectionSummary.value, /New activity group/);
-    assert.doesNotMatch(zeroWithCreated.state.noticeSectionSummary.value, /0\/5/);
-
-    const disabledSections = setupLaunchSections(view, { ...initial, sendNotice: false });
-    assert.equal(disabledSections.state.effectiveSend.value, false);
-    disabledSections.state.onToggleSaveKnowledge();
-    assert.equal(disabledSections.events.length, 0);
-
-    const enabledSections = setupLaunchSections(view, initial);
-    enabledSections.state.onToggleSaveKnowledge();
-    assert.equal(enabledSections.events.length, 1);
-    assert.equal(enabledSections.events[0].event, 'toggle-save-knowledge');
 });
 
-test('save to group knowledge can be opted in from false without proposed knowledge details', async () => {
+test('save to group knowledge can be opted in from false via pure launch overrides and renders Off copy', async () => {
     const proposal = JSON.parse(JSON.stringify(launchFixtures.buildDebateLaunchProposal(new Date(NOW))));
     const notice = proposal.actions[0].post_publish_notice;
     notice.save_as_knowledge = false;
@@ -718,33 +639,25 @@ test('save to group knowledge can be opted in from false without proposed knowle
     assert.equal(view.notice.knowledgeTopic, '');
     assert.equal(view.notice.saveAsKnowledge, false);
 
-    const html = await render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
-        cardProps(proposal),
-    );
+    const html = await render(TURN_PATH, cardProps(proposal));
     const text = stripTags(html);
-    assert.match(text, /Save to group knowledge/);
+    assert.match(text, /Save to assistant knowledge: Off/);
     assert.match(text, /Uses notice title & text/);
-    assert.match(html, /data-toggle="save-knowledge"/);
+    assert.doesNotMatch(html, /data-toggle=/);
+    assert.doesNotMatch(html, /assistant-card|pa-card/);
 
-    const { state, events } = setupCardWithEvents(proposal);
-    state.toggleSaveKnowledge();
-    assert.equal(state.launchState.value.saveAsKnowledge, true);
-    state.choose(state.actionButtons.value[0]);
-    assert.deepEqual(events[0].payload.overrides, { save_as_knowledge: true });
-
-    const second = setupCardWithEvents(proposal);
-    second.state.toggleSaveKnowledge();
-    assert.equal(second.state.launchState.value.saveAsKnowledge, true);
-    second.state.toggleSendNotice();
-    second.state.toggleSaveKnowledge();
-    assert.equal(second.state.launchState.value.saveAsKnowledge, true);
-    second.state.choose(second.state.actionButtons.value[0]);
-    assert.deepEqual(second.events[0].payload.overrides, { send_notice: false });
-    assert.equal('save_as_knowledge' in second.events[0].payload.overrides, false);
+    const state = launchView.createLaunchState(view);
+    assert.equal(
+        launchView.buildLaunchDecisionOverrides(view, { ...state, saveAsKnowledge: true }).save_as_knowledge,
+        true,
+    );
+    const second = { ...state, saveAsKnowledge: true, sendNotice: false };
+    const secondOverrides = launchView.buildLaunchDecisionOverrides(view, second);
+    assert.deepEqual(secondOverrides, { send_notice: false });
+    assert.equal('save_as_knowledge' in secondOverrides, false);
 });
 
-test('publish_activity launch card exposes create_group and publish_children controls with clean hydrated copy', async () => {
+test('publish_activity launch turn renders clean hydrated copy without capacity noise', async () => {
     const base = launchFixtures.buildDebateLaunchProposal(new Date(NOW));
     const createView = launchView.buildLaunchCardView(base);
     assert.equal(createView.publishChildren, true);
@@ -775,10 +688,7 @@ test('publish_activity launch card exposes create_group and publish_children con
     assert.doesNotMatch(view.eventSummary, /No schedule details yet/);
     assert.doesNotMatch(view.metaLine, /Open capacity/);
 
-    const html = await render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
-        cardProps(publishProposal),
-    );
+    const html = await render(TURN_PATH, cardProps(publishProposal));
     const text = stripTags(html);
     assert.match(text, /Debate Competition · Draft/);
     assert.match(text, /Create activity group/);
@@ -786,6 +696,8 @@ test('publish_activity launch card exposes create_group and publish_children con
     assert.doesNotMatch(text, /No schedule details yet/);
     assert.doesNotMatch(text, /Roles & Capacity/);
     assert.doesNotMatch(text, /Publish child roles together/);
+    assert.match(text, /Approve & Publish/);
+    assert.match(text, /Cancel/);
 
     const omittedRoleLabel = JSON.parse(JSON.stringify(base));
     delete omittedRoleLabel.actions[0].role_label;
@@ -804,28 +716,20 @@ test('publish_activity launch card exposes create_group and publish_children con
     assert.equal(overriddenState.createGroup, false);
     assert.equal(overriddenState.publishChildren, true);
 
-    const overriddenHtml = await render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
-        cardProps(overridden),
-    );
+    const overriddenHtml = await render(TURN_PATH, cardProps(overridden));
     const overriddenText = stripTags(overriddenHtml);
-    assert.match(overriddenText, /Roles & Publishing/);
     assert.match(overriddenText, /Publish child roles together/);
-    assert.match(overriddenText, /Create activity group/);
+    assert.match(overriddenText, /No activity group/);
+    assert.doesNotMatch(overriddenHtml, /assistant-card|pa-card/);
 
-    const { state, events } = setupCardWithEvents(overridden);
-    state.toggleCreateGroup();
-    state.togglePublishChildren();
-    assert.equal(state.launchState.value.createGroup, true);
-    assert.equal(state.launchState.value.publishChildren, false);
-    state.choose(state.actionButtons.value[0]);
-    assert.deepEqual(events[0].payload.overrides, {
+    const toggled = { ...overriddenState, createGroup: true, publishChildren: false };
+    assert.deepEqual(launchView.buildLaunchDecisionOverrides(overriddenView, toggled), {
         create_group: true,
         publish_children: false,
     });
 });
 
-test('proposal card suppresses execution follow-up chips when hideExecutedFollowUps is set', async () => {
+test('proposal turn suppresses execution follow-up chips when hideExecutedFollowUps is set', async () => {
     const proposal = JSON.parse(JSON.stringify(launchFixtures.buildDebateLaunchProposal(new Date(NOW))));
     proposal.status = 'executed';
     proposal.decision = {
@@ -843,37 +747,67 @@ test('proposal card suppresses execution follow-up chips when hideExecutedFollow
         },
     );
 
-    const visibleHtml = await render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
-        cardProps(proposal),
-    );
+    const visibleHtml = await render(TURN_PATH, cardProps(proposal));
     assert.match(visibleHtml, /data-role="follow-up-chips"/);
     assert.match(stripTags(visibleHtml), /⏰ Remind groups 24h before close/);
-    const visibleState = setupCardWithEvents(proposal).state;
-    assert.equal(visibleState.followUpSuggestions.value.length, 2);
+    assert.equal(proseView(proposal).followUpSuggestions.length, 2);
+    assert.equal(
+        setupCardWithEvents(proposal).state.proposalView.value.followUpSuggestions.length,
+        2,
+    );
 
     const hiddenHtml = await render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+        TURN_PATH,
         cardProps(proposal, { hideExecutedFollowUps: true }),
     );
     assert.doesNotMatch(hiddenHtml, /data-role="follow-up-chips"/);
     assert.doesNotMatch(stripTags(hiddenHtml), /⏰ Remind groups 24h before close/);
-    const hiddenState = setupCardWithEvents(proposal, { hideExecutedFollowUps: true }).state;
-    assert.deepEqual(hiddenState.followUpSuggestions.value, []);
+    assert.deepEqual(proseView(proposal, { hideExecutedFollowUps: true }).followUpSuggestions, []);
+    assert.deepEqual(
+        setupCardWithEvents(proposal, { hideExecutedFollowUps: true }).state.proposalView.value
+            .followUpSuggestions,
+        [],
+    );
 });
 
-test('expanded preview keys reset when proposal revision changes', async () => {
+test('proposal prose collapses superseded revisions and rebuilds summary for the current revision', () => {
     const proposal = launchFixtures.buildDebateLaunchProposal(new Date(NOW));
-    const { state, props } = setupCardWithReactiveProps(proposal);
-    state.togglePreviewExpanded('v3-preview-key');
-    assert.equal(state.isPreviewExpanded('v3-preview-key'), true);
-    props.proposal = { ...proposal, revision: proposal.revision + 1 };
-    await Vue.nextTick();
-    assert.equal(state.isPreviewExpanded('v3-preview-key'), false);
-    assert.deepEqual(state.expandedPreviewKeys.value, {});
+    const messageFor = (target, pointerRevision) => ({
+        ...cardProps(target).message,
+        personalAssistant: { ...pointerFor(target), revision: pointerRevision },
+    });
+    const current = prose.buildProposalProse({
+        message: messageFor(proposal, 1),
+        proposal,
+    });
+    assert.equal(current.isSuperseded, false);
+    assert.ok(current.summaryLines.length > 0);
+    assert.equal(current.actions.length, 3);
+
+    const revised = launchFixtures.buildDebateLaunchRevision(
+        new Date(NOW),
+        proposal,
+        'change audience to 80 seats',
+    );
+    const oldPointer = prose.buildProposalProse({
+        message: messageFor(revised, 1),
+        proposal: revised,
+    });
+    assert.equal(oldPointer.isSuperseded, true);
+    assert.equal(oldPointer.statusLabel, 'Superseded');
+    assert.equal(oldPointer.actions.length, 0);
+    assert.equal(oldPointer.summaryLines.length, 0);
+
+    const nextPointer = prose.buildProposalProse({
+        message: messageFor(revised, 2),
+        proposal: revised,
+    });
+    assert.equal(nextPointer.isSuperseded, false);
+    assert.ok(nextPointer.summaryLines.some((line) => line.includes('60 → 80 seats')));
+    assert.equal(nextPointer.actions.length, 3);
 });
 
-test('4-step debate scheduler bundle renders collapsible multi-work card with expand/collapse all', async () => {
+test('4-step debate scheduler bundle renders every step inline as zero-card text', async () => {
     const repo = makeRepo();
     await repo.setViewerRole('president');
     const message = await send(repo, 'schedule debate launch and reminders');
@@ -890,36 +824,33 @@ test('4-step debate scheduler bundle renders collapsible multi-work card with ex
     assert.equal(proposal.actions[3].trigger.anchor, 'session_start');
     assert.equal(proposal.actions[3].trigger.offset_minutes, -15);
 
-    const html = await render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
-        cardProps(proposal),
-    );
+    const html = await render(TURN_PATH, cardProps(proposal));
     const text = stripTags(html);
-    assert.match(text, /Multi-Step Bundle/);
-    assert.match(text, /4 scheduled steps/);
-    assert.match(text, /Expand all/);
     assert.match(text, /Step 1 of 4/);
     assert.match(text, /Step 4 of 4/);
     assert.match(text, /Remind groups 24h before close/);
     assert.match(text, /Open check-in 15m before start/);
     assert.match(text, /Static QR/);
-    assert.match(html, /data-role="multistep-toolbar"/);
+    assert.match(text, /Schedule 4 Actions/);
+    assert.match(text, /Cancel/);
+    assert.match(html, /class="assistant-bullets"/);
+    assert.doesNotMatch(html, /Expand all|Collapse all|data-role="multistep-toolbar"|data-action="toggle-steps"/);
+    assert.doesNotMatch(html, /assistant-card|pa-card/);
 
-    const { state } = setupCardWithEvents(proposal);
-    const cards = state.v3ActionCards.value;
-    assert.equal(cards.length, 4);
-    assert.equal(state.isStepExpanded(cards[0].key, 0), true);
-    assert.equal(state.isStepExpanded(cards[1].key, 1), true);
-    assert.equal(state.isStepExpanded(cards[2].key, 2), false);
-    assert.equal(state.isStepExpanded(cards[3].key, 3), false);
-    assert.equal(state.allStepsExpanded.value, false);
-
-    state.toggleAllSteps();
-    assert.equal(state.allStepsExpanded.value, true);
-    assert.equal(state.isStepExpanded(cards[3].key, 3), true);
-    state.toggleAllSteps();
-    assert.equal(state.allStepsExpanded.value, false);
-    assert.equal(state.isStepExpanded(cards[0].key, 0), false);
+    const view = proseView(proposal);
+    const stepLines = view.summaryLines.filter((line) => /^Step \d of 4$/.test(line));
+    assert.deepEqual(stepLines, ['Step 1 of 4', 'Step 2 of 4', 'Step 3 of 4', 'Step 4 of 4']);
+    assert.deepEqual(
+        view.actions.map((button) => button.label),
+        ['Schedule 4 Actions', 'Cancel'],
+    );
+    assert.deepEqual(
+        view.actions.map((button) => ({ decision: button.decision, variant: button.variant })),
+        [
+            { decision: 'approve', variant: 'execute' },
+            { decision: 'cancel', variant: undefined },
+        ],
+    );
 });
 
 test('decideProposal API wrapper and repository forward overrides only on approve', async () => {

@@ -56,7 +56,7 @@ function baseMessage(pointer) {
 }
 
 function renderCard(proposal) {
-    return render('modules/chat/components/personal-assistant/personal-proposal-card.vue', {
+    return render('modules/chat/components/personal-assistant/personal-assistant-turn.vue', {
         message: baseMessage(pointerFor(proposal)),
         proposal,
         loading: false,

@@ -26,12 +26,11 @@ import { CHAT_DATA_SOURCE, CHAT_HINTS_DISMISSED_KEY } from '../data/chat.config'
 import { dayKey, formatDayLabel, formatPauseUntil } from '../utils/chat-time';
 import { normalizeDraftSources } from '../utils/draft-sources';
 import { missingPowerLabel } from '../utils/personal-proposal-preview';
+import type { AssistantEntranceLink } from '../utils/assistant-entrance-links';
 import ChatAvatar from '../components/chat-avatar.vue';
 import MessageBubble from '../components/message-bubble.vue';
 import AssistantReply from '../components/assistant-reply.vue';
-import PersonalProposalCard from '../components/personal-assistant/personal-proposal-card.vue';
-import PersonalReportCard from '../components/personal-assistant/personal-report-card.vue';
-import PersonalReply from '../components/personal-assistant/personal-reply.vue';
+import PersonalAssistantTurn from '../components/personal-assistant/personal-assistant-turn.vue';
 import PersonalTyping from '../components/personal-assistant/personal-typing.vue';
 import Composer from '../components/composer.vue';
 import ChatActionSheet from '../components/chat-action-sheet.vue';
@@ -134,6 +133,25 @@ const proposalDecidingKeys = ref<Record<string, boolean>>({});
 const proposalDecisionErrors = ref<Record<string, string>>({});
 const proposalForbidden = ref<Record<string, boolean>>({});
 const personalDm = ref<PersonalAssistantDmInfo | null>(null);
+
+const canManageMembers = computed<boolean>(() => {
+  const dm = personalDm.value;
+  if (!dm) return false;
+  const organizations = Array.isArray(dm.organizations) ? dm.organizations : [];
+  return organizations.some(
+    (org) =>
+      org.canManageMembers === true ||
+      org.can_manage_members === true ||
+      org.role === 'PRESIDENT',
+  );
+});
+
+const isPresident = computed<boolean>(() => {
+  const dm = personalDm.value;
+  if (!dm) return false;
+  const organizations = Array.isArray(dm.organizations) ? dm.organizations : [];
+  return organizations.some((org) => org.role === 'PRESIDENT');
+});
 
 const PERSONAL_STARTER_CHIPS = [
   'Create a workshop',
@@ -514,6 +532,14 @@ const lastIncomingId = computed(() => {
   for (let index = messages.value.length - 1; index >= 0; index -= 1) {
     const message = messages.value[index];
     if (message && message.senderId !== viewer.value.id) return message.id;
+  }
+  return '';
+});
+
+const latestAssistantMessageId = computed(() => {
+  for (let index = messages.value.length - 1; index >= 0; index -= 1) {
+    const message = messages.value[index];
+    if (message && message.senderKind === 'agent') return message.id;
   }
   return '';
 });
@@ -1265,8 +1291,15 @@ function openScheduled(scheduledActionId = '') {
 
 function proposalForMessage(message: ChatMessage): ProposalDetailResponse | null {
   const pointer = message.personalAssistant;
-  if (!pointer || pointer.kind !== 'proposal') return null;
-  return proposalCache.value[pointer.proposalId] ?? null;
+  if (!pointer) return null;
+  const proposalId =
+    pointer.kind === 'proposal'
+      ? pointer.proposalId
+      : pointer.kind === 'reply'
+        ? pointer.proposalId ?? ''
+        : '';
+  if (!proposalId) return null;
+  return proposalCache.value[proposalId] ?? null;
 }
 
 function proposalLoadingForMessage(message: ChatMessage): boolean {
@@ -1518,11 +1551,13 @@ async function onProposalDecision(
     variant?: ProposalVariant;
     overrides?: ProposalDecisionOverrides | null;
   },
-): Promise<void> {
+): Promise<ProposalDetailResponse | null> {
   const pointer = message.personalAssistant;
-  if (!pointer || pointer.kind !== 'proposal') return;
+  if (!pointer || pointer.kind !== 'proposal') return null;
   const key = `${pointer.proposalId}:${pointer.revision}`;
-  if (proposalDecidingKeys.value[key] || proposalForbidden.value[pointer.proposalId]) return;
+  if (proposalDecidingKeys.value[key] || proposalForbidden.value[pointer.proposalId]) {
+    return null;
+  }
   proposalDecidingKeys.value = { ...proposalDecidingKeys.value, [key]: true };
   if (proposalDecisionErrors.value[key]) {
     const next = { ...proposalDecisionErrors.value };
@@ -1572,6 +1607,7 @@ async function onProposalDecision(
   try {
     const updated = await repo.decideProposal(pointer.proposalId, payload);
     proposalCache.value = { ...proposalCache.value, [pointer.proposalId]: updated };
+    return updated;
   } catch (error) {
     const info = readProposalError(error);
     if (info.status === 403 || info.code === 'permission_denied') {
@@ -1675,6 +1711,7 @@ async function onProposalDecision(
         icon: 'none',
       });
     }
+    return null;
   } finally {
     if (proposalDecidingKeys.value[key]) {
       const next = { ...proposalDecidingKeys.value };
@@ -1688,6 +1725,22 @@ function onProposalRetry(message: ChatMessage): void {
   const pointer = message.personalAssistant;
   if (!pointer || pointer.kind !== 'proposal') return;
   void refreshProposal(pointer.proposalId, true);
+}
+
+async function onProposalSaveDraftAndEdit(message: ChatMessage): Promise<void> {
+  const updated = await onProposalDecision(message, {
+    decision: 'approve',
+    variant: 'draft',
+  });
+  const activityId = updated?.execution_result?.activity_id;
+  if (
+    updated?.status === 'executed' &&
+    typeof activityId === 'number' &&
+    Number.isSafeInteger(activityId) &&
+    activityId > 0
+  ) {
+    openPresidentActivity(activityId);
+  }
 }
 
 function openPresidentActivity(activityId: number): void {
@@ -1705,6 +1758,64 @@ function openGroupConversation(groupConversationId: string): void {
       groupConversationId,
     )}`,
   });
+}
+
+function onOpenEntranceLink(link: AssistantEntranceLink): void {
+  if (!link) return;
+  switch (link.kind) {
+    case 'activity':
+      if (typeof link.activityId === 'number') openPresidentActivity(link.activityId);
+      return;
+    case 'registrations':
+      if (typeof link.activityId === 'number') {
+        uni.navigateTo({
+          url: `${toPageUrl(APP_ROUTES.PRESIDENT_REGISTRATIONS)}?activityId=${link.activityId}`,
+        });
+      }
+      return;
+    case 'roster':
+      if (typeof link.activityId === 'number') {
+        uni.navigateTo({
+          url: `${toPageUrl(APP_ROUTES.PRESIDENT_ROSTER)}?activityId=${link.activityId}`,
+        });
+      }
+      return;
+    case 'session':
+      if (typeof link.sessionId === 'number') {
+        const query = [
+          typeof link.activityId === 'number' ? `activityId=${link.activityId}` : '',
+          `sessionId=${link.sessionId}`,
+        ]
+          .filter(Boolean)
+          .join('&');
+        uni.navigateTo({
+          url: `${toPageUrl(APP_ROUTES.PRESIDENT_SESSION_DETAIL)}?${query}`,
+        });
+      }
+      return;
+    case 'group':
+      if (link.conversationId) openGroupConversation(link.conversationId);
+      return;
+    case 'group_info':
+      if (link.conversationId) {
+        uni.navigateTo({
+          url: `${toPageUrl(APP_ROUTES.CHAT_GROUP_INFO)}?conversationId=${encodeURIComponent(
+            link.conversationId,
+          )}&panel=leader`,
+        });
+      }
+      return;
+    case 'scheduled':
+      openScheduled(link.scheduledActionId || '');
+      return;
+    case 'org_team':
+      uni.navigateTo({
+        url: toPageUrl(APP_ROUTES.PRESIDENT_ORG_TEAM),
+      });
+      return;
+    default:
+      return;
+  }
 }
 
 function handleLongPress(message: ChatMessage) {
@@ -2697,7 +2808,7 @@ onUnmounted(() => {
           <template v-if="isPersonalAssistant">
             <text class="empty-room-title">Your Personal Assistant</text>
             <text class="empty-room-text">
-              Create, edit &amp; manage activities. Pick a starter or ask in your own words, then approve the card.
+              Create, edit &amp; manage activities. Pick a starter or ask in your own words, then review and confirm.
             </text>
             <view class="pa-starter-grid">
               <view
@@ -2748,44 +2859,35 @@ onUnmounted(() => {
             @mouseleave="endMousePress"
           >
             <template v-if="item.message.senderKind === 'agent'">
-              <template v-if="item.message.personalAssistant">
-                <PersonalProposalCard
-                  v-if="item.message.personalAssistant.kind === 'proposal'"
-                  :message="item.message"
-                  :proposal="proposalForMessage(item.message)"
-                  :loading="proposalLoadingForMessage(item.message)"
-                  :error="proposalErrorForMessage(item.message)"
-                  :submitting="proposalSubmittingForMessage(item.message)"
-                  :decision-error="proposalDecisionErrorForMessage(item.message)"
-                  :forbidden="proposalForbiddenForMessage(item.message)"
-                  :hide-executed-follow-ups="shouldHideExecutedFollowUps(item.message)"
-                  @decision="onProposalDecision(item.message, $event)"
-                  @retry="onProposalRetry(item.message)"
-                  @open-activity="openPresidentActivity"
-                  @open-group="openGroupConversation"
-                  @open-scheduled="openScheduled"
-                  @suggestion="onSuggestion"
-                />
-                <PersonalReportCard
-                  v-else-if="item.message.personalAssistant.kind === 'report'"
-                  :message="item.message"
-                  @suggestion="onSuggestion"
-                  @open-activity="openPresidentActivity"
-                />
-                <PersonalReply
-                  v-else
-                  :message="item.message"
-                  @suggestion="onSuggestion"
-                  @open-activity="openPresidentActivity"
-                  @open-scheduled="openScheduled"
-                />
-              </template>
+              <PersonalAssistantTurn
+                v-if="item.message.personalAssistant"
+                :message="item.message"
+                :proposal="proposalForMessage(item.message)"
+                :loading="proposalLoadingForMessage(item.message)"
+                :error="proposalErrorForMessage(item.message)"
+                :submitting="proposalSubmittingForMessage(item.message)"
+                :decision-error="proposalDecisionErrorForMessage(item.message)"
+                :forbidden="proposalForbiddenForMessage(item.message)"
+                :hide-executed-follow-ups="shouldHideExecutedFollowUps(item.message)"
+                :is-latest-assistant-turn="item.message.id === latestAssistantMessageId"
+                :current-conversation-id="conversationId"
+                :led-groups="ledGroups"
+                :activities="coveredActivities"
+                :can-manage-members="canManageMembers"
+                :is-president="isPresident"
+                @decision="onProposalDecision(item.message, $event)"
+                @save-draft-edit="onProposalSaveDraftAndEdit(item.message)"
+                @retry="onProposalRetry(item.message)"
+                @entrance-link="onOpenEntranceLink"
+                @suggestion="onSuggestion"
+              />
               <AssistantReply
                 v-else
                 :message="item.message"
                 :reply-to="item.replyTo"
                 :previous-id="item.previousId"
                 :highlight="highlightId === item.message.id"
+                :is-latest-assistant-turn="item.message.id === latestAssistantMessageId"
                 @jump="jumpToMessage"
                 @activity="openActivitySheet"
                 @suggestion="onSuggestion"

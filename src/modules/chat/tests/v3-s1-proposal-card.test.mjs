@@ -274,12 +274,12 @@ function cardProps(proposal, overrides = {}) {
     };
 }
 
-test('PersonalProposalCard renders the 3-step chained launch schedule wrapper and labels', async () => {
+test('PersonalAssistantTurn renders the 3-step chained launch schedule lines', async () => {
     const cardHarness = harness();
     const fixtures = cardHarness.load('modules/chat/data/mock/v3-s1-fixtures.ts');
     const proposal = fixtures.buildChainedLaunchScheduleProposal(new Date(FIXED_NOW));
     const html = await cardHarness.render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+        'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
         cardProps(proposal),
     );
     const text = stripTags(html);
@@ -296,17 +296,18 @@ test('PersonalProposalCard renders the 3-step chained launch schedule wrapper an
     assert.match(text, /Step 3 of 3/);
     assert.match(text, /24h before Session 1 starts · Sun 27 Dec, 14:00/);
     assert.match(text, /Save to assistant knowledge: Off/);
-    assert.match(html, /pa-schedule-banner/);
-    assert.match(html, /pa-group-chip--new/);
+    assert.match(html, /class="assistant-bullets"/);
+    assert.match(html, /class="assistant-turn"/);
+    assert.doesNotMatch(html, /pa-card|assistant-card/);
     assert.match(text, /Schedule 3 Actions/);
     assert.match(text, /Cancel/);
 
     const card = cardHarness.setup(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+        'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
         cardProps(proposal),
     );
     assert.deepEqual(
-        card.actionButtons.value.map((button) => ({
+        card.proposalView.value.actions.map((button) => ({
             label: button.label,
             decision: button.decision,
             variant: button.variant,
@@ -321,7 +322,7 @@ test('PersonalProposalCard renders the 3-step chained launch schedule wrapper an
     single.actions = [single.actions[0]];
     single.summary = '1 scheduled action';
     const singleHtml = await cardHarness.render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+        'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
         cardProps(single),
     );
     const singleText = stripTags(singleHtml);
@@ -330,21 +331,21 @@ test('PersonalProposalCard renders the 3-step chained launch schedule wrapper an
     assert.doesNotMatch(singleText, /Step 1 of/);
 });
 
-test('PersonalProposalCard renders reschedule, cancel and resume management previews', async () => {
+test('PersonalAssistantTurn renders reschedule, cancel and resume management previews', async () => {
     const cardHarness = harness();
     const fixtures = cardHarness.load('modules/chat/data/mock/v3-s1-fixtures.ts');
     const renderCard = (proposal) =>
         cardHarness.render(
-            'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+            'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
             cardProps(proposal),
         );
     const labelsFor = (proposal) =>
         cardHarness
             .setup(
-                'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+                'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
                 cardProps(proposal),
             )
-            .actionButtons.value.map((button) => button.label);
+            .proposalView.value.actions.map((button) => button.label);
 
     const reschedule = fixtures.buildRescheduleScheduledActionProposal(new Date(FIXED_NOW));
     const rescheduleText = stripTags(await renderCard(reschedule));
@@ -372,12 +373,12 @@ test('PersonalProposalCard renders reschedule, cancel and resume management prev
     assert.deepEqual(labelsFor(resume), ['Resume Action', 'Cancel']);
 });
 
-test('PersonalProposalCard renders the 5th member-request schedule inner variant for publish and notice', async () => {
+test('PersonalAssistantTurn renders the 5th member-request schedule inner variant for publish and notice', async () => {
     const cardHarness = harness();
     const fixtures = cardHarness.load('modules/chat/data/mock/v3-s1-fixtures.ts');
     const renderCard = (proposal) =>
         cardHarness.render(
-            'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+            'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
             cardProps(proposal),
         );
 
@@ -404,15 +405,15 @@ test('PersonalProposalCard renders the 5th member-request schedule inner variant
     assert.match(noticeText, /Send Request/);
 
     const card = cardHarness.setup(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+        'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
         cardProps(noticeProp),
     );
-    assert.equal(card.actionButtons.value[0].label, 'Send Request');
-    assert.equal(card.actionButtons.value[0].decision, 'approve');
-    assert.equal(card.actionButtons.value[0].variant, 'execute');
+    assert.equal(card.proposalView.value.actions[0].label, 'Send Request');
+    assert.equal(card.proposalView.value.actions[0].decision, 'approve');
+    assert.equal(card.proposalView.value.actions[0].variant, 'execute');
 });
 
-test('PersonalProposalCard executed schedule proposal shows the View Scheduled deep-link', async () => {
+test('PersonalAssistantTurn executed schedule proposal shows the quiet Scheduled entrance link', async () => {
     const cardHarness = harness();
     const fixtures = cardHarness.load('modules/chat/data/mock/v3-s1-fixtures.ts');
     const proposal = fixtures.buildChainedLaunchScheduleProposal(new Date(FIXED_NOW));
@@ -433,20 +434,22 @@ test('PersonalProposalCard executed schedule proposal shows the View Scheduled d
         scheduled_action_ids: ['sa-1', 'sa-2', 'sa-3'],
     };
     const html = await cardHarness.render(
-        'modules/chat/components/personal-assistant/personal-proposal-card.vue',
+        'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
         cardProps(proposal),
     );
     const text = stripTags(html);
     assert.match(text, /Scheduled 3 actions\. Review them in Scheduled\./);
-    assert.match(text, /View Scheduled/);
-    assert.match(html, /data-action="view-scheduled"/);
-    assert.match(html, /pa-deeplink--schedule/);
+    assert.match(text, /Scheduled/);
+    assert.match(html, /class="assistant-links"/);
+    assert.match(html, /class="assistant-link"/);
+    assert.match(html, /data-kind="scheduled"/);
+    assert.doesNotMatch(html, /pa-deeplink--schedule|assistant-card/);
 });
 
-test('PersonalReply and MessageBubble surface View Scheduled deep-link chips for scheduledActionId', async () => {
+test('PersonalAssistantTurn reply and MessageBubble surface quiet Scheduled entrance links for scheduledActionId', async () => {
     const uiHarness = harness();
     const replyHtml = await uiHarness.render(
-        'modules/chat/components/personal-assistant/personal-reply.vue',
+        'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
         {
             message: {
                 id: 'pa-alert-1',
@@ -469,9 +472,11 @@ test('PersonalReply and MessageBubble surface View Scheduled deep-link chips for
     );
     const replyText = stripTags(replyHtml);
     assert.match(replyText, /Scheduled reminder paused/);
-    assert.match(replyText, /View Scheduled/);
-    assert.match(replyHtml, /data-action="open-scheduled"/);
+    assert.match(replyText, /Scheduled/);
+    assert.match(replyHtml, /class="assistant-links"/);
+    assert.match(replyHtml, /data-kind="scheduled"/);
     assert.equal(replyHtml.includes('pa-row--compact'), false);
+    assert.equal(replyHtml.includes('assistant-card'), false);
 
     const noticeHtml = await uiHarness.render('modules/chat/components/message-bubble.vue', {
         message: {

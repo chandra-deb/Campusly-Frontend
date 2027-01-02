@@ -414,7 +414,7 @@ test('mock scenario builders are pure and exported for fixtures', () => {
 });
 
 function renderCard(props) {
-    return render('modules/chat/components/personal-assistant/personal-proposal-card.vue', props);
+    return render('modules/chat/components/personal-assistant/personal-assistant-turn.vue', props);
 }
 
 function baseMessage(pointer) {
@@ -431,7 +431,7 @@ function baseMessage(pointer) {
     };
 }
 
-test('proposal card renders actionable r2 details, diff, questionnaire and two buttons', async () => {
+test('proposal turn renders actionable r2 details, diff, questionnaire and zero-card buttons', async () => {
     const repo = makeRepo();
     await repo.setViewerRole('president');
     await send(repo, 'Create a workshop');
@@ -455,15 +455,17 @@ test('proposal card renders actionable r2 details, diff, questionnaire and two b
     assert.match(html, /Questionnaire preview/);
     assert.match(html, /Why do you want to join this workshop\?/);
     assert.match(html, /Web/);
-    assert.match(html, /Create &amp; Publish/);
-    assert.match(html, /Save as Draft/);
+    assert.match(html, /Publish Now/);
+    assert.match(html, /Save Draft &amp; Edit ↗/);
     assert.match(html, /Cancel/);
     assert.match(html, /Questionnaire|Python Workshop/);
+    assert.match(html, /class="assistant-turn"/);
+    assert.doesNotMatch(html, /assistant-card|pa-card/);
     assert.doesNotMatch(html, /2026-12-23T02:05:00Z/);
     assert.doesNotMatch(html, /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
 });
 
-test('proposal card surfaces refresh errors with retry and hides actions over cached detail', async () => {
+test('proposal turn surfaces refresh errors with retry and hides actions over cached detail', async () => {
     const repo = makeRepo();
     await repo.setViewerRole('president');
     await send(repo, 'Create a workshop');
@@ -482,12 +484,13 @@ test('proposal card surfaces refresh errors with retry and hides actions over ca
 
     assert.match(html, /Could not load live proposal details\./);
     assert.match(html, /Retry/);
-    assert.doesNotMatch(html, />Create &amp; Publish</);
-    assert.doesNotMatch(html, />Save as Draft</);
+    assert.doesNotMatch(html, /assistant-actions/);
+    assert.doesNotMatch(html, />Publish Now</);
+    assert.doesNotMatch(html, />Save Draft/);
     assert.doesNotMatch(html, />Cancel</);
 });
 
-test('proposal card renders superseded old revision without buttons and executed deep-links', async () => {
+test('proposal turn collapses superseded revisions without buttons and renders executed entrance links', async () => {
     const repo = makeRepo();
     await repo.setViewerRole('president');
     await send(repo, 'Create a workshop');
@@ -505,8 +508,10 @@ test('proposal card renders superseded old revision without buttons and executed
         decisionError: '',
         forbidden: false,
     });
-    assert.match(supersededHtml, /Superseded by revision 2/);
-    assert.doesNotMatch(supersededHtml, />Create &amp; Publish</);
+    assert.match(supersededHtml, /Superseded/);
+    assert.doesNotMatch(supersededHtml, /assistant-actions/);
+    assert.doesNotMatch(supersededHtml, /assistant-bullets/);
+    assert.doesNotMatch(supersededHtml, />Publish Now</);
     assert.doesNotMatch(supersededHtml, />Approve</);
     assert.doesNotMatch(supersededHtml, />Cancel</);
 
@@ -525,13 +530,15 @@ test('proposal card renders superseded old revision without buttons and executed
         decisionError: '',
         forbidden: false,
     });
-    assert.match(executedHtml, /Approved · Published/);
-    assert.match(executedHtml, /Open Activity/);
-    assert.match(executedHtml, /Open Group/);
+    assert.match(executedHtml, /Published/);
+    assert.match(executedHtml, /class="assistant-links"/);
+    assert.match(executedHtml, /data-kind="activity"/);
+    assert.match(executedHtml, /data-kind="group"/);
+    assert.match(executedHtml, /Event Group/);
     assert.match(executedHtml, /Created and published Python Workshop/);
 });
 
-test('proposal card renders loading placeholder, edge statuses, blockers and volunteer rows', async () => {
+test('proposal turn renders loading placeholder, edge statuses, blockers and volunteer rows', async () => {
     const repo = makeRepo();
     await repo.setViewerRole('president');
     const pointer = {
@@ -555,8 +562,9 @@ test('proposal card renders loading placeholder, edge statuses, blockers and vol
     });
     assert.match(loadingHtml, /Review proposal/);
     assert.match(loadingHtml, /1 session · 60 seats/);
+    assert.match(loadingHtml, /Loading…/);
     assert.match(loadingHtml, /Loading live approval details/);
-    assert.doesNotMatch(loadingHtml, /Create &amp; Publish/);
+    assert.doesNotMatch(loadingHtml, /Publish Now/);
 
     const draftOnly = await repo.getProposal('mock-prop-draft-only');
     const draftHtml = await renderCard({
@@ -569,8 +577,10 @@ test('proposal card renders loading placeholder, edge statuses, blockers and vol
         forbidden: false,
     });
     assert.match(draftHtml, /Before publishing/);
-    assert.match(draftHtml, /Save as Draft/);
-    assert.doesNotMatch(draftHtml, /Create &amp; Publish/);
+    assert.match(draftHtml, /Add at least one session to publish this activity/);
+    assert.doesNotMatch(draftHtml, /activity\.publish/);
+    assert.match(draftHtml, /Save Draft &amp; Edit ↗/);
+    assert.doesNotMatch(draftHtml, /Publish Now/);
 
     const submittingHtml = await renderCard({
         message: baseMessage({ ...pointer, proposalId: draftOnly.proposal_id }),
@@ -620,7 +630,7 @@ test('proposal card renders loading placeholder, edge statuses, blockers and vol
         decisionError: '',
         forbidden: false,
     });
-    assert.match(failedHtml, /Couldn&#39;t apply/);
+    assert.match(failedHtml, /Could not apply/);
     assert.match(failedHtml, /Activity changed since this proposal was drafted/);
 
     const cancelled = await repo.getProposal('mock-prop-cancelled');
@@ -659,7 +669,7 @@ test('proposal card renders loading placeholder, edge statuses, blockers and vol
     assert.match(bundleHtml, /Approve/);
 });
 
-test('proposal card hydrates volunteer identities from detail hydrated_entities', async () => {
+test('proposal turn hydrates volunteer identities from detail hydrated_entities', async () => {
     const base = assistant.buildPersonalVolunteerBundleProposal(new Date(NOW), [
         assistant.MOCK_VOLUNTEER_STUDENTS.krishnaRoy,
     ]);
@@ -775,7 +785,7 @@ test('canonical volunteer bundle and remove-session-volunteer render hydrated la
     assert.doesNotMatch(removalHtml, /Session #501/);
 });
 
-test('proposal card falls back cleanly when hydrated_entities is missing or empty', async () => {
+test('proposal turn falls back cleanly when hydrated_entities is missing or empty', async () => {
     const bundle = assistant.buildPersonalVolunteerBundleProposal(new Date(NOW), [
         assistant.MOCK_VOLUNTEER_STUDENTS.krishnaRoy,
     ]);
@@ -826,7 +836,7 @@ test('proposal card falls back cleanly when hydrated_entities is missing or empt
     }
 });
 
-test('proposal card uses hydrated activity and session labels on other actions', async () => {
+test('proposal turn uses hydrated activity and session labels on other actions', async () => {
     const proposal = {
         ...assistant.buildPersonalVolunteerBundleProposal(new Date(NOW), [
             assistant.MOCK_VOLUNTEER_STUDENTS.krishnaRoy,
@@ -902,7 +912,7 @@ test('proposal card uses hydrated activity and session labels on other actions',
     assert.doesNotMatch(html, /Window #701/);
 });
 
-test('clone proposal card shows Based on pill and highlighted overrides; report/reply cards render chips', async () => {
+test('clone proposal turn shows Based on line; reports drop tweak chips and replies keep disambiguation choices', async () => {
     const clone = assistant.buildPersonalCloneProposal(new Date(NOW));
     const clonePointer = {
         kind: 'proposal',
@@ -924,13 +934,14 @@ test('clone proposal card shows Based on pill and highlighted overrides; report/
         forbidden: false,
     });
     assert.match(html, /Based on Code Sprint 2025/);
-    assert.match(html, /pa-field-row--override/);
+    assert.match(html, /class="assistant-bullets"/);
+    assert.doesNotMatch(html, /assistant-card|pa-card/);
     assert.match(html, /HackerRank/);
     assert.match(html, /120 seats/);
 
     const reportPointer = assistant.buildPersonalAttendanceReport();
     const reportHtml = await render(
-        'modules/chat/components/personal-assistant/personal-report-card.vue',
+        'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
         {
             message: {
                 ...baseMessage(reportPointer),
@@ -942,12 +953,15 @@ test('clone proposal card shows Based on pill and highlighted overrides; report/
     assert.match(reportHtml, /Registered/);
     assert.match(reportHtml, /44 \(73%\)/);
     assert.match(reportHtml, /Active window/);
-    assert.match(reportHtml, /Extend window 15m/);
-    assert.match(reportHtml, /Open Activity/);
+    assert.doesNotMatch(reportHtml, /Extend window 15m/);
+    assert.doesNotMatch(reportHtml, /Who hasn't checked in\?/);
+    assert.match(reportHtml, /class="assistant-links"/);
+    assert.match(reportHtml, /data-kind="activity"/);
+    assert.match(reportHtml, /data-kind="roster"/);
 
     const replyPointer = assistant.buildPersonalKrishnaDisambiguation();
     const replyHtml = await render(
-        'modules/chat/components/personal-assistant/personal-reply.vue',
+        'modules/chat/components/personal-assistant/personal-assistant-turn.vue',
         {
             message: {
                 ...baseMessage(replyPointer),
@@ -958,9 +972,10 @@ test('clone proposal card shows Based on pill and highlighted overrides; report/
     assert.match(replyHtml, /Which student\?/);
     assert.match(replyHtml, /Krishna Roy · STU-2023-0012 · CST/);
     assert.match(replyHtml, /Krishna Murthi · STU-2022-0104 · AI/);
+    assert.match(replyHtml, /class="assistant-choices"/);
 });
 
-test('proposal card shows partial power revocation banner with disabled approval but Cancel enabled', async () => {
+test('proposal turn shows partial power revocation note with locked approval but enabled Cancel', async () => {
     const partial = {
         ...assistant.buildPersonalWorkshopProposal(new Date(NOW)),
         missing_powers: ['activity.publish'],
@@ -987,12 +1002,12 @@ test('proposal card shows partial power revocation banner with disabled approval
     assert.match(html, /Permission removed/);
     assert.match(html, /You no longer have permission to approve this action \(Publish activities\)\. Ask your organization President to update your access\./);
     assert.doesNotMatch(html, /Organizer access is no longer active/);
-    assert.equal((html.match(/pa-btn--locked/g) ?? []).length, 2, 'Create & Publish and Save as Draft are locked; Cancel stays enabled');
+    assert.equal((html.match(/pa-btn--locked/g) ?? []).length, 2, 'Publish Now and Save Draft & Edit are locked; Cancel stays enabled');
     assert.match(html, /Cancel/);
-    assert.match(html, /pa-btn--ghost/);
+    assert.match(html, /assistant-action--tertiary/);
 });
 
-test('proposal card full DM revocation keeps all buttons disabled', async () => {
+test('proposal turn full DM revocation keeps all buttons disabled', async () => {
     const full = assistant.buildPersonalWorkshopProposal(new Date(NOW));
     const message = baseMessage({
         kind: 'proposal',
