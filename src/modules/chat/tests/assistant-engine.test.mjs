@@ -165,13 +165,22 @@ test('more than three activities always asks which activity', () => {
   assert.equal(reply.outcome, 'choose-activity');
 });
 
-test('an @assistant question is handled even in a mention-only social group', () => {
+test('an @assistant or @Maya question is handled even in a mention-only social group', () => {
   const reply = engine.decideAssistantReply(
     '@assistant what can you do?',
     contextFor('g-tech'),
   );
   assert.equal(reply.outcome, 'answer');
   assert.match(reply.body, /doesn’t cover an activity/);
+
+  const mayaReply = engine.decideAssistantReply(
+    '@Maya what can you do?',
+    contextFor('g-tech'),
+  );
+  assert.equal(mayaReply.outcome, 'answer');
+  assert.equal(engine.isAssistantMentioned('@MAYA hello'), true);
+  assert.equal(engine.isAssistantMentioned('@assistant hello'), true);
+  assert.equal(engine.isAssistantMentioned('@Vishnu hello'), false);
 });
 
 test('mention-only groups stay silent on unmentioned messages', () => {

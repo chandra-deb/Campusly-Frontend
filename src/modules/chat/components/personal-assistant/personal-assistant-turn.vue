@@ -118,11 +118,45 @@ const receiptLines = computed(() => proposalView.value?.receiptLines ?? []);
 const blockerLines = computed(() => proposalView.value?.blockerLines ?? []);
 const actions = computed<ProposalActionButton[]>(() => proposalView.value?.actions ?? []);
 const followUpSuggestions = computed(() => proposalView.value?.followUpSuggestions ?? []);
+function normalizeMetricText(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function metricCoreValue(value: string): string {
+  return (
+    value
+      .split(/[·(]/)[0]
+      ?.replace(/[\s,.;:]+$/g, '')
+      .trim() ?? ''
+  );
+}
+
 const reportMetrics = computed(() => {
   const current = pointer.value;
   if (!current || current.kind !== 'report') return [];
-  return Array.isArray(current.metrics) ? current.metrics : [];
+  const raw = Array.isArray(current.metrics) ? current.metrics : [];
+  const body = normalizeMetricText(introText.value);
+  if (!body) return raw;
+  return raw.filter((metric) => {
+    const value = normalizeMetricText(metric.value);
+    const label = normalizeMetricText(metric.label);
+    if (!value) return false;
+    const candidates = [
+      value,
+      `${label} ${value}`,
+      `${label}: ${value}`,
+      metricCoreValue(metric.value),
+    ];
+    return !candidates.some((candidate) => {
+      const normalized = normalizeMetricText(candidate);
+      return normalized.length >= 2 && body.includes(normalized);
+    });
+  });
 });
+
+const metricsLine = computed(() =>
+  reportMetrics.value.map((metric) => `${metric.label} ${metric.value}`).join(' · '),
+);
 const disambiguationChoices = computed<AssistantSuggestion[]>(() =>
   filterDisambiguationSuggestions(pointer.value),
 );
@@ -195,16 +229,7 @@ function retry(): void {
       </view>
       <text v-if="memberRequestNote" class="assistant-note">{{ memberRequestNote }}</text>
 
-      <view v-if="reportMetrics.length" class="assistant-metrics">
-        <view
-          v-for="metric in reportMetrics"
-          :key="metric.label"
-          class="assistant-metric"
-        >
-          <text class="assistant-metric-label">{{ metric.label }}</text>
-          <text class="assistant-metric-value">{{ metric.value }}</text>
-        </view>
-      </view>
+      <text v-if="metricsLine" class="assistant-metrics">{{ metricsLine }}</text>
 
       <view v-if="summaryLines.length" class="assistant-bullets">
         <view
@@ -375,9 +400,9 @@ function retry(): void {
 .assistant-turn {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   padding: 0 16px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
   box-sizing: border-box;
 }
 
@@ -413,37 +438,19 @@ function retry(): void {
 }
 
 .assistant-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-top: 4px;
-}
-
-.assistant-metric {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-}
-
-.assistant-metric-label {
-  font-size: $chat-text-meta;
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
   line-height: $chat-text-meta-line;
-  font-weight: 500;
   color: $chat-muted;
-}
-
-.assistant-metric-value {
-  font-size: $chat-text-label;
-  line-height: $chat-text-label-line;
-  font-weight: 700;
-  color: $chat-ink;
+  word-break: break-word;
 }
 
 .assistant-bullets {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  margin-top: 4px;
+  gap: 3px;
+  margin-top: 2px;
 }
 
 .assistant-bullet {
@@ -725,9 +732,9 @@ function retry(): void {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 6px;
+  gap: 2px 6px;
   width: 100%;
-  margin-top: 8px;
+  margin-top: 4px;
   padding-top: 4px;
   border-top: 1px solid $chat-divider;
   box-sizing: border-box;
@@ -737,8 +744,9 @@ function retry(): void {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: $chat-tap-min;
-  padding: 0 2px;
+  min-height: 24px;
+  padding: 2px 0;
+  line-height: 18px;
   color: $chat-brand-ink;
   @include chat-focus-ring;
 }

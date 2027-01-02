@@ -72,17 +72,27 @@ test('chat cards use Campusly card grammar: no left accent bars, no tails, no to
 
     const assistant = readFileSync(resolve(CHAT_ROOT, 'components/assistant-reply.vue'), 'utf8');
     const assistantStyle = styleOf(assistant);
-    assert.match(assistant, /\$chat-answer-fg/);
-    assert.match(assistant, /\$chat-gradient-signature/);
-    assert.match(assistant, /class="assistant-eyebrow"/);
-    assert.match(assistant, /<text class="assistant-mark">✦<\/text>/);
-    assert.match(assistant, /class="assistant-links"/);
-    assert.match(assistantStyle, /\.assistant-links\s*\{[\s\S]*?border-top:\s*1px\s+solid\s+\$chat-divider/);
+    assert.match(assistant, /<ChatAvatar[^>]*:name="displayName"[^>]*:seed="message\.senderId"[^>]*:size="30"/);
+    assert.match(assistant, /class="card-head"/);
+    assert.match(assistant, /class="sender-name">\{\{ displayName \}\}/);
+    assert.match(assistant, /formatTime\(message\.createdAt\)/);
+    assert.match(assistant, /message-card--other/);
+    assert.match(assistant, /class="quoted"/);
+    assert.match(assistant, /<MarkdownBody :content="reply\?\.body \|\| message\.text" \/>/);
+    assert.match(assistant, /@longpress\.stop="emit\('longpress', message\)"/);
+    assert.doesNotMatch(
+        assistant,
+        /assistant-row|assistant-eyebrow|assistant-mark|assistant-label|assistant-status-dot|assistant-links|assistant-link|assistant-compact-quote|assistant-card|pa-card/,
+    );
+    assert.doesNotMatch(assistant, /✦/);
+    assert.match(
+        assistantStyle,
+        /\.message-card--other\s*\{[\s\S]*?background:\s*\$chat-surface[\s\S]*?border:\s*1px\s+solid\s+\$chat-card-border/,
+    );
+    assert.match(assistantStyle, /\.quoted\s*\{[\s\S]*?background:\s*\$chat-quote-bg/);
     assert.doesNotMatch(assistantStyle, /\.assistant-card\s*\{/);
     assert.doesNotMatch(assistantStyle, /\$chat-ai-card-border/);
-    assert.doesNotMatch(assistantStyle, /border\s*:\s*1px\s+solid/);
-    assert.doesNotMatch(assistantStyle, /box-shadow\s*:/);
-    const assistantRow = ruleBody(assistantStyle, '.assistant-row');
+    const assistantRow = ruleBody(assistantStyle, '.message-row');
     assert.doesNotMatch(assistantRow, /\b(?:border(?:-(?:top|right|bottom|left))?|background|box-shadow)\s*:/);
     assert.doesNotMatch(assistant, /@include chat-pill-success/);
     assert.doesNotMatch(assistant, /\.assistant-card::before/);
@@ -101,6 +111,24 @@ test('chat cards use Campusly card grammar: no left accent bars, no tails, no to
     assert.doesNotMatch(assistantTurnStyle, /box-shadow\s*:/);
     const turnRoot = ruleBody(assistantTurnStyle, '.assistant-turn');
     assert.doesNotMatch(turnRoot, /\b(?:border(?:-(?:top|right|bottom|left))?|background|box-shadow)\s*:/);
+    assert.match(turnRoot, /gap:\s*4px/);
+    assert.match(turnRoot, /margin-bottom:\s*10px/);
+    const turnLinks = ruleBody(assistantTurnStyle, '.assistant-links');
+    assert.match(turnLinks, /margin-top:\s*4px/);
+    assert.match(turnLinks, /padding-top:\s*4px/);
+    assert.match(turnLinks, /gap:\s*2px\s+6px/);
+    const turnLink = ruleBody(assistantTurnStyle, '.assistant-link');
+    assert.match(turnLink, /min-height:\s*24px/);
+    assert.match(turnLink, /padding:\s*2px\s+0/);
+    assert.match(turnLink, /line-height:\s*18px/);
+    assert.doesNotMatch(turnLink, /min-height:\s*\$chat-tap-min/);
+    const turnMetrics = ruleBody(assistantTurnStyle, '.assistant-metrics');
+    assert.match(turnMetrics, /font-size:\s*12px/);
+    assert.match(turnMetrics, /color:\s*\$chat-muted/);
+    assert.match(turnMetrics, /margin-top:\s*2px/);
+    const turnBullets = ruleBody(assistantTurnStyle, '.assistant-bullets');
+    assert.match(turnBullets, /gap:\s*3px/);
+    assert.match(turnBullets, /margin-top:\s*2px/);
 
     const composer = readFileSync(resolve(CHAT_ROOT, 'components/composer.vue'), 'utf8');
     assert.match(composer, /\$chat-composer-bg/);

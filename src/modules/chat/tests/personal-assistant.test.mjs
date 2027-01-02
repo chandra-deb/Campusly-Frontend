@@ -950,9 +950,11 @@ test('clone proposal turn shows Based on line; reports drop tweak chips and repl
         },
     );
     assert.match(reportHtml, /Attendance report/);
-    assert.match(reportHtml, /Registered/);
-    assert.match(reportHtml, /44 \(73%\)/);
-    assert.match(reportHtml, /Active window/);
+    assert.match(reportHtml, /class="assistant-metrics"/);
+    assert.match(reportHtml, /44 of 60 checked in \(73%\)/);
+    assert.match(reportHtml, /Window 1 is active until 2:30 PM/);
+    assert.match(reportHtml, /Volunteers on shift 2 \/ 3/);
+    assert.doesNotMatch(reportHtml, /Registered 60|Checked in 44 \(73%\)|Active window Window 1/);
     assert.doesNotMatch(reportHtml, /Extend window 15m/);
     assert.doesNotMatch(reportHtml, /Who hasn't checked in\?/);
     assert.match(reportHtml, /class="assistant-links"/);

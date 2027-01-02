@@ -57,7 +57,7 @@ test('assistant replies render markdown bodies', async () => {
     assert.match(personalHtml, /md-marker/);
 });
 
-test('compact assistant replies quote a non-adjacent question and skip adjacent repeats', async () => {
+test('assistant replies quote a non-adjacent question with the normal bubble quoted block', async () => {
     const question = baseMessage({
         id: 'm-q',
         senderId: 'u-1',
@@ -67,6 +67,7 @@ test('compact assistant replies quote a non-adjacent question and skip adjacent 
     });
     const passedOn = baseMessage({
         id: 'm-pass',
+        senderName: 'Maya',
         text: 'I’ve passed this to the organizers.',
         assistant: {
             outcome: 'passed-on',
@@ -83,26 +84,27 @@ test('compact assistant replies quote a non-adjacent question and skip adjacent 
         replyTo: question,
         previousId: 'm-answer',
     });
-    assert.match(quoted, /assistant-compact-quote/);
-    assert.match(quoted, /↳/);
+    assert.match(quoted, /class="quoted"/);
+    assert.match(quoted, /class="quoted-name"[^>]*>Arjun<\/text>/);
     assert.match(
         quoted,
-        /Arjun: “Do we need to bring our own laptops with Python installed\?”/,
+        /class="quoted-text"[^>]*>Do we need to bring our own laptops with Python installed\?<\/text>/,
     );
+    assert.doesNotMatch(quoted, /assistant-compact-quote|↳/);
 
     const adjacent = await render('modules/chat/components/assistant-reply.vue', {
         message: passedOn,
         replyTo: question,
         previousId: question.id,
     });
-    assert.doesNotMatch(adjacent, /assistant-compact-quote/);
+    assert.doesNotMatch(adjacent, /class="quoted"/);
 
     const recalled = await render('modules/chat/components/assistant-reply.vue', {
         message: passedOn,
         replyTo: { ...question, text: '' },
         previousId: 'm-answer',
     });
-    assert.doesNotMatch(recalled, /assistant-compact-quote/);
+    assert.doesNotMatch(recalled, /class="quoted"/);
 });
 
 test('human message bubbles render markdown and preserve mention highlighting', async () => {
@@ -123,9 +125,10 @@ test('human message bubbles render markdown and preserve mention highlighting', 
     assert.match(html, /md-mention--agent/);
 });
 
-test('compact assistant replies and personal assistant turns render markdown with message text fallback', async () => {
+test('assistant replies and personal assistant turns render markdown with message text fallback', async () => {
     const compactHtml = await render('modules/chat/components/assistant-reply.vue', {
         message: baseMessage({
+            senderName: 'Maya',
             text: '**Passed** to organizers',
             assistant: {
                 outcome: 'passed-on',
@@ -136,9 +139,10 @@ test('compact assistant replies and personal assistant turns render markdown wit
             },
         }),
     });
-    assert.match(compactHtml, /assistant-row--compact/);
+    assert.match(compactHtml, /class="message-card message-card--other"/);
     assert.match(compactHtml, /md-strong/);
     assert.match(compactHtml, /Passed/);
+    assert.doesNotMatch(compactHtml, /assistant-label|assistant-row--compact/);
 
     const replyHtml = await render(
         'modules/chat/components/personal-assistant/personal-assistant-turn.vue',

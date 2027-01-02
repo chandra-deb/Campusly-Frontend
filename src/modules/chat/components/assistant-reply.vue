@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { AssistantOutcome, AssistantSource, ChatMessage } from '../models/chat.types';
+import type { AssistantOutcome, ChatMessage } from '../models/chat.types';
+import { formatTime } from '../utils/chat-time';
+import ChatAvatar from './chat-avatar.vue';
 import MarkdownBody from './markdown-body.vue';
 
 const props = withDefaults(
@@ -23,7 +25,6 @@ const props = withDefaults(
 const emit = defineEmits<{
   (event: 'longpress', message: ChatMessage): void;
   (event: 'jump', messageId: string): void;
-  (event: 'activity', activityId: number): void;
   (event: 'suggestion', message: string): void;
 }>();
 
@@ -39,66 +40,23 @@ const reply = computed(
     },
 );
 
+/** Maya is the group assistant's participant name; treat legacy labels as her. */
+const displayName = computed(() => {
+  const raw = (props.message.senderName ?? '').trim();
+  const lower = raw.toLowerCase();
+  if (!raw || lower === 'assistant' || lower === 'campusly assistant') return 'Maya';
+  return raw;
+});
+
 const outcome = computed<AssistantOutcome>(() => reply.value?.outcome ?? 'answer');
-
-const COMPACT_OUTCOMES: AssistantOutcome[] = [
-  'passed-on',
-  'already-escalated',
-  'decline',
-  'personal-status',
-];
-
-const compact = computed(() => COMPACT_OUTCOMES.includes(outcome.value));
 
 /** A quotation repeating the message right above adds no information. */
 const showQuoted = computed(
-  () => Boolean(props.replyTo) && props.replyTo?.id !== props.previousId,
+  () =>
+    Boolean(props.replyTo) &&
+    props.replyTo?.id !== props.previousId &&
+    Boolean(props.replyTo?.text?.trim()),
 );
-
-const compactQuoteLabel = computed(() => {
-  if (!showQuoted.value || !props.replyTo) return '';
-  const text = props.replyTo.text.replace(/\s+/g, ' ').trim();
-  if (!text) return '';
-  const sender = props.replyTo.senderName || 'Member';
-  return `${sender}: “${text}”`;
-});
-
-const outcomeLabel = computed(() => {
-  if (reply.value?.topic === 'intro') return 'Group assistant';
-  switch (outcome.value) {
-    case 'undecided':
-      return 'Not decided';
-    case 'passed-on':
-      return 'Passed on';
-    case 'already-escalated':
-      return 'With organizers';
-    case 'confirming':
-      return 'Confirming';
-    case 'public-only':
-      return 'Public details';
-    case 'choose-activity':
-      return 'Which activity?';
-    case 'personal-status':
-      return 'Your status';
-    case 'decline':
-      return 'Private';
-    default:
-      return 'Answer';
-  }
-});
-
-const compactIcon = computed(() => {
-  switch (outcome.value) {
-    case 'passed-on':
-      return '↗';
-    case 'already-escalated':
-      return '⏳';
-    case 'personal-status':
-      return '◎';
-    default:
-      return '·';
-  }
-});
 
 const showDisambiguationChoices = computed(
   () =>
@@ -108,22 +66,6 @@ const showDisambiguationChoices = computed(
     reply.value.suggestions.length > 0,
 );
 
-function openSource(source: AssistantSource) {
-  if (source.activityId) {
-    emit('activity', source.activityId);
-    return;
-  }
-  if (source.messageId) {
-    emit('jump', source.messageId);
-    return;
-  }
-  uni.showToast({ title: source.label, icon: 'none' });
-}
-
-function openSourceKey(source: AssistantSource, index: number): string {
-  return `${props.message.id}-source-${index}-${source.activityId ?? source.messageId ?? 'text'}`;
-}
-
 function sendSuggestion(message: string) {
   const trimmed = typeof message === 'string' ? message.trim() : '';
   if (!trimmed) return;
@@ -132,89 +74,56 @@ function sendSuggestion(message: string) {
 </script>
 
 <template>
-  <view
-    :class="[
-      'assistant-row',
-      { 'assistant-row--compact': compact, 'assistant-row--highlight': highlight },
-    ]"
-    @longpress.stop="emit('longpress', message)"
-  >
-    <view class="assistant-eyebrow">
-      <text class="assistant-mark">✦</text>
-      <text class="assistant-name">Assistant</text>
-      <text class="assistant-sep">·</text>
-      <text v-if="compact" class="assistant-compact-icon">{{ compactIcon }}</text>
-      <view v-else class="assistant-status-dot" />
-      <text class="assistant-label">{{ outcomeLabel }}</text>
-    </view>
-
-    <view
-      v-if="compact && compactQuoteLabel && replyTo"
-      class="assistant-compact-quote"
-      role="button"
-      tabindex="0"
-      aria-label="Jump to quoted message"
-      @click.stop="emit('jump', replyTo.id)"
-      @keydown.enter.stop.prevent="emit('jump', replyTo.id)"
-      @keydown.space.stop.prevent="emit('jump', replyTo.id)"
-    >
-      <text class="assistant-compact-quote-arrow">↳</text>
-      <text class="assistant-compact-quote-text">{{ compactQuoteLabel }}</text>
-    </view>
-
-    <view
-      v-else-if="showQuoted && replyTo"
-      class="assistant-quoted"
-      role="button"
-      tabindex="0"
-      aria-label="Jump to quoted message"
-      @click.stop="emit('jump', replyTo.id)"
-      @keydown.enter.stop.prevent="emit('jump', replyTo.id)"
-      @keydown.space.stop.prevent="emit('jump', replyTo.id)"
-    >
-      <text class="assistant-quoted-name">{{ replyTo.senderName }}</text>
-      <text class="assistant-quoted-text">{{ replyTo.text }}</text>
-    </view>
-
-    <view class="assistant-body">
-      <MarkdownBody :content="reply?.body || message.text" />
-    </view>
-
-    <view v-if="showDisambiguationChoices" class="assistant-choices">
+  <view class="message-row">
+    <ChatAvatar :name="displayName" :seed="message.senderId" :size="30" />
+    <view class="message-main">
       <view
-        v-for="suggestion in reply.suggestions"
-        :key="suggestion.label"
-        class="assistant-choice"
-        role="button"
-        tabindex="0"
-        :aria-label="suggestion.label"
-        @click.stop="sendSuggestion(suggestion.message)"
-        @keydown.enter.stop.prevent="sendSuggestion(suggestion.message)"
-        @keydown.space.stop.prevent="sendSuggestion(suggestion.message)"
+        :class="[
+          'message-card',
+          'message-card--other',
+          { 'message-card--highlight': highlight },
+        ]"
+        @longpress.stop="emit('longpress', message)"
       >
-        <text>{{ suggestion.label }}</text>
-        <text class="assistant-choice-arrow">›</text>
-      </view>
-    </view>
-
-    <view v-if="reply?.sources?.length" class="assistant-links">
-      <template v-for="(source, index) in reply.sources" :key="openSourceKey(source, index)">
-        <text v-if="index > 0" class="assistant-link-sep">·</text>
+        <view class="card-head">
+          <view class="sender-wrap">
+            <text class="sender-name">{{ displayName }}</text>
+          </view>
+          <text class="card-time">{{ formatTime(message.createdAt) }}</text>
+        </view>
         <view
-          class="assistant-link"
+          v-if="showQuoted && replyTo"
+          class="quoted"
           role="button"
           tabindex="0"
-          :aria-label="source.label"
-          :data-kind="source.activityId ? 'activity' : source.messageId ? 'message' : 'text'"
-          @click.stop="openSource(source)"
-          @keydown.enter.stop.prevent="openSource(source)"
-          @keydown.space.stop.prevent="openSource(source)"
+          aria-label="Jump to quoted message"
+          @click.stop="emit('jump', replyTo.id)"
+          @keydown.enter.stop.prevent="emit('jump', replyTo.id)"
+          @keydown.space.stop.prevent="emit('jump', replyTo.id)"
         >
-          <text class="assistant-link-icon">{{ source.activityId ? '◆' : source.messageId ? '↗' : '·' }}</text>
-          <text class="assistant-link-label">{{ source.label }}</text>
-          <text v-if="source.activityId" class="assistant-link-arrow">›</text>
+          <text class="quoted-name">{{ replyTo.senderName }}</text>
+          <text class="quoted-text">{{ replyTo.text }}</text>
         </view>
-      </template>
+        <view class="bubble-text">
+          <MarkdownBody :content="reply?.body || message.text" />
+        </view>
+        <view v-if="showDisambiguationChoices" class="assistant-choices">
+          <view
+            v-for="suggestion in reply.suggestions"
+            :key="suggestion.label"
+            class="assistant-choice"
+            role="button"
+            tabindex="0"
+            :aria-label="suggestion.label"
+            @click.stop="sendSuggestion(suggestion.message)"
+            @keydown.enter.stop.prevent="sendSuggestion(suggestion.message)"
+            @keydown.space.stop.prevent="sendSuggestion(suggestion.message)"
+          >
+            <text>{{ suggestion.label }}</text>
+            <text class="assistant-choice-arrow">›</text>
+          </view>
+        </view>
+      </view>
     </view>
   </view>
 </template>
@@ -222,128 +131,97 @@ function sendSuggestion(message: string) {
 <style scoped lang="scss">
 @import '@/modules/chat/styles/chat-tokens.scss';
 
-.assistant-row {
+.message-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 16px;
+  margin-bottom: 10px;
+  box-sizing: border-box;
+}
+
+.message-main {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 0 16px;
-  margin-bottom: 14px;
-  box-sizing: border-box;
-}
-
-.assistant-row--compact {
-  margin-bottom: 10px;
-}
-
-.assistant-row--highlight {
-  animation: assistant-flash 2.8s ease;
-}
-
-.assistant-eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.assistant-mark {
-  font-size: $chat-text-label;
-  line-height: 1;
-  color: $chat-brand-red;
-}
-
-.assistant-name {
-  font-size: $chat-text-meta;
-  line-height: $chat-text-meta-line;
-  font-weight: 700;
-  color: $chat-ink-secondary;
-  white-space: nowrap;
-}
-
-.assistant-sep {
-  font-size: $chat-text-meta;
-  line-height: 1;
-  color: $chat-muted;
-}
-
-.assistant-status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: $chat-gradient-signature;
-  flex-shrink: 0;
-}
-
-.assistant-compact-icon {
-  font-size: $chat-text-meta;
-  line-height: $chat-text-meta-line;
-  color: $chat-muted;
-}
-
-.assistant-label {
-  font-size: $chat-text-meta;
-  line-height: $chat-text-meta-line;
-  font-weight: 600;
-  color: $chat-answer-fg;
-}
-
-.assistant-compact-quote {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  max-width: 78%;
   min-width: 0;
-  min-height: $chat-tap-min;
-  padding: 0 8px;
-  border-radius: $chat-radius-sm;
-  background: $chat-quote-bg;
+}
+
+.message-card {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: $chat-radius-card;
   box-sizing: border-box;
+  transition: box-shadow 0.2s ease;
   @include chat-focus-ring;
 }
 
-.assistant-compact-quote:active {
-  opacity: 0.75;
+.message-card--other {
+  background: $chat-surface;
+  border: 1px solid $chat-card-border;
+  color: $chat-ink;
+  box-shadow: $chat-elev-card;
 }
 
-.assistant-compact-quote-arrow {
-  flex: 0 0 auto;
-  font-size: $chat-text-label;
-  line-height: $chat-text-label-line;
-  font-weight: 600;
-  color: $chat-brand-ink;
+.message-card--highlight {
+  animation: bubble-flash 2.8s ease;
 }
 
-.assistant-compact-quote-text {
-  flex: 1;
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.sender-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   min-width: 0;
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: $chat-text-label;
-  line-height: $chat-text-label-line;
-  color: $chat-ink-secondary;
 }
 
-.assistant-quoted {
+.sender-name {
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 700;
+  color: $chat-ink;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-time {
+  flex-shrink: 0;
+  font-size: $chat-text-meta;
+  line-height: $chat-text-meta-line;
+  font-weight: 500;
+  color: $chat-muted;
+  white-space: nowrap;
+}
+
+.quoted {
   display: flex;
   flex-direction: column;
-  justify-content: center;
   gap: 2px;
-  min-height: $chat-tap-min;
-  padding: 7px 10px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid $chat-quote-border;
   border-radius: $chat-radius-control;
   background: $chat-quote-bg;
   box-sizing: border-box;
   @include chat-focus-ring;
 }
 
-.assistant-quoted-name {
+.quoted-name {
   font-size: $chat-text-meta;
   line-height: $chat-text-meta-line;
   font-weight: 700;
   color: $chat-ink-secondary;
 }
 
-.assistant-quoted-text {
+.quoted-text {
   font-size: $chat-text-label;
   line-height: $chat-text-label-line;
   font-weight: 500;
@@ -354,7 +232,9 @@ function sendSuggestion(message: string) {
   -webkit-box-orient: vertical;
 }
 
-.assistant-body {
+.bubble-text {
+  --md-mention-color: #{$chat-brand-ink};
+  --md-mention-agent-color: #{$chat-brand-ink};
   font-size: $chat-text-body;
   line-height: $chat-text-body-line;
   color: $chat-ink;
@@ -388,56 +268,9 @@ function sendSuggestion(message: string) {
   color: $chat-muted;
 }
 
-.assistant-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 6px;
-  width: 100%;
-  margin-top: 8px;
-  padding-top: 4px;
-  border-top: 1px solid $chat-divider;
-  box-sizing: border-box;
-}
-
-.assistant-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: $chat-tap-min;
-  padding: 0 2px;
-  color: $chat-brand-ink;
-  @include chat-focus-ring;
-}
-
-.assistant-link-icon {
-  font-size: $chat-text-meta;
-  line-height: $chat-text-meta-line;
-  color: $chat-brand-ink;
-}
-
-.assistant-link-label {
-  font-size: $chat-text-label;
-  line-height: $chat-text-label-line;
-  font-weight: 600;
-  color: $chat-ink-secondary;
-}
-
-.assistant-link-arrow {
-  font-size: $chat-text-label;
-  line-height: 1;
-  font-weight: 700;
-  color: $chat-ink-secondary;
-}
-
-.assistant-link-sep {
-  font-size: $chat-text-label;
-  line-height: 1;
-  color: $chat-muted;
-}
-
-@keyframes assistant-flash {
-  0%, 100% { background: transparent; }
-  20% { background: $chat-blush-subtle; }
+@keyframes bubble-flash {
+  0%, 100% { box-shadow: $chat-elev-card; }
+  12% { box-shadow: 0 0 0 3px rgba(230, 57, 70, 0.22); }
+  50% { box-shadow: 0 0 0 2px rgba(230, 57, 70, 0.12); }
 }
 </style>

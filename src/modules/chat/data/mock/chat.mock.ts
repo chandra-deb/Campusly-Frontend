@@ -75,6 +75,7 @@ import {
     collectVolunteerStudents,
     decideAssistantReply,
     inferTopic,
+    isAssistantMentioned,
     isPersonalAssistantApproveText,
     isPersonalAssistantAttendanceReportPrompt,
     isPersonalAssistantClonePrompt,
@@ -1305,6 +1306,15 @@ export class MockChatRepository implements ChatRepository {
             this.emitNotification(group, question, decision.escalate.kind);
         }
 
+        // Escalations are always queued for organizers, but an unmentioned
+        // question stays silent in chat unless Maya was explicitly mentioned.
+        if (
+            (decision.outcome === 'passed-on' || decision.outcome === 'already-escalated') &&
+            !isAssistantMentioned(question.text)
+        ) {
+            return;
+        }
+
         const delay = this.assistantDelayMs;
         this.schedule(() => {
             const assistantMessage = this.assistantMessage(
@@ -1357,7 +1367,7 @@ export class MockChatRepository implements ChatRepository {
             id: this.nextMessageId('a'),
             conversationId,
             senderId: 'agent-assistant',
-            senderName: 'Assistant',
+            senderName: 'Maya',
             senderKind: 'agent',
             text: decision.body,
             createdAt: this.now().toISOString(),
@@ -1722,9 +1732,9 @@ export class MockChatRepository implements ChatRepository {
             id: this.nextMessageId(),
             conversationId: id,
             senderId: 'agent-assistant',
-            senderName: 'Assistant',
+            senderName: 'Maya',
             senderKind: 'agent',
-            text: 'I’m the assistant for this group. I’ll answer questions about its activities, and pass anything else to the leaders.',
+            text: 'I’m Maya, the assistant for this group. I’ll answer questions about its activities, and pass anything else to the leaders.',
             createdAt: nowIso,
             mentions: [],
             assistant: {

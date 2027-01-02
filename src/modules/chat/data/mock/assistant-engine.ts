@@ -97,6 +97,11 @@ export function normalizeText(text: string): string {
     return text.trim().toLowerCase();
 }
 
+/** Group assistant can be addressed as Maya or the legacy @assistant handle. */
+export function isAssistantMentioned(text: string): boolean {
+    return /@(?:assistant|maya)\b/i.test(text);
+}
+
 export function isSocialChatter(text: string): boolean {
     const normalized = normalizeText(text);
     if (!normalized) return true;
@@ -111,7 +116,7 @@ export function isQuestionLike(text: string): boolean {
     const normalized = normalizeText(text);
     if (!normalized) return false;
     if (isSocialChatter(normalized)) return false;
-    if (normalized.includes('@assistant')) return true;
+    if (isAssistantMentioned(normalized)) return true;
     if (normalized.includes('?')) return true;
     if (QUESTION_START.test(normalized)) return true;
     return /(any update|any news|tell me|do we|are we|is there|will there|can we|need to|supposed to)/i.test(
@@ -324,7 +329,7 @@ function declinesAnotherStudent(context: AssistantContext, text: string): boolea
 
 /** A message aimed at a human peer is not for the assistant. */
 function mentionsPeerOnly(context: AssistantContext, text: string): boolean {
-    if (/@assistant\b/i.test(text)) return false;
+    if (isAssistantMentioned(text)) return false;
     const tokens = [...text.matchAll(/@([A-Za-z][\w'-]*)/g)].map((match) =>
         match[1].toLowerCase(),
     );
@@ -605,7 +610,7 @@ export function decideAssistantReply(
         if (Number.isFinite(pausedUntil) && pausedUntil > Date.now()) return null;
     }
 
-    const mentioned = /@assistant\b/i.test(text);
+    const mentioned = isAssistantMentioned(text);
     if (mode === 'mention_only' && !mentioned) return null;
     if (!mentioned && mentionsPeerOnly(context, text)) return null;
 

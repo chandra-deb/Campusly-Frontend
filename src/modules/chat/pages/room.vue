@@ -475,6 +475,21 @@ const messageActions = computed(() => {
       icon: 'file-text',
     },
   ];
+  const sources = message.assistant?.sources ?? [];
+  for (let index = 0; index < sources.length; index += 1) {
+    const source = sources[index];
+    if (!source) continue;
+    actions.push({
+      key: `source:${index}`,
+      label: source.label,
+      description: source.activityId
+        ? 'Open linked activity'
+        : source.messageId
+          ? 'Jump to source message'
+          : 'Source',
+      icon: source.activityId ? 'bookmark' : 'arrow-up',
+    });
+  }
   if (
     canDraftReply.value &&
     !draftLoading.value &&
@@ -500,11 +515,14 @@ const messageActions = computed(() => {
   return actions;
 });
 
-const actionTitle = computed(() =>
-  actionMessage.value?.senderKind === 'agent'
-    ? 'Assistant message'
-    : actionMessage.value?.senderName ?? '',
-);
+const actionTitle = computed(() => {
+  const message = actionMessage.value;
+  if (!message) return '';
+  if (message.senderKind === 'agent') {
+    return message.senderName?.trim() || 'Maya';
+  }
+  return message.senderName ?? '';
+});
 
 const actionSubtitle = computed(() => actionMessage.value?.text ?? '');
 
@@ -2091,6 +2109,19 @@ function selectAction(key: string) {
   showActions.value = false;
   if (!message) return;
   if (message.recalled) return;
+  if (key.startsWith('source:')) {
+    const index = Number(key.slice('source:'.length));
+    const source = Number.isInteger(index) ? message.assistant?.sources?.[index] : undefined;
+    if (!source) return;
+    if (source.activityId) {
+      openActivitySheet(source.activityId);
+    } else if (source.messageId) {
+      jumpToMessage(source.messageId);
+    } else {
+      uni.showToast({ title: source.label, icon: 'none' });
+    }
+    return;
+  }
   if (key === 'reply') {
     cancelPendingDraftRequest();
     clearDiscardedDraft();
@@ -2889,7 +2920,6 @@ onUnmounted(() => {
                 :highlight="highlightId === item.message.id"
                 :is-latest-assistant-turn="item.message.id === latestAssistantMessageId"
                 @jump="jumpToMessage"
-                @activity="openActivitySheet"
                 @suggestion="onSuggestion"
               />
             </template>

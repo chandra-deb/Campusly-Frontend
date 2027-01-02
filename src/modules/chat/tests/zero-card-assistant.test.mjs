@@ -615,7 +615,7 @@ test('PersonalAssistantTurn renders zero-card states, notice preview, links, ret
     assert.doesNotMatch(failedHtml, /assistant-actions/);
 });
 
-test('PersonalAssistantTurn renders inline report metrics, latest-only choices and reply links', async () => {
+test('PersonalAssistantTurn renders deduplicated compact report metrics, latest-only choices and reply links', async () => {
     const reportPointer = assistant.buildPersonalAttendanceReport();
     const reportHtml = await render(TURN, {
         message: baseMessage(reportPointer, { text: 'Assistant message' }),
@@ -623,14 +623,40 @@ test('PersonalAssistantTurn renders inline report metrics, latest-only choices a
     const reportText = stripTags(reportHtml);
     assert.match(reportHtml, /class="assistant-metrics"/);
     assert.match(reportText, /Attendance report/);
-    assert.match(reportText, /Registered/);
-    assert.match(reportText, /44 \(73%\)/);
-    assert.match(reportText, /Active window/);
+    assert.match(reportText, /44 of 60 checked in \(73%\)/);
+    assert.match(reportText, /Window 1 is active until 2:30 PM/);
+    assert.match(reportText, /Volunteers on shift 2 \/ 3/);
+    // Registered, Checked in and Active window are already stated in introText.
+    assert.doesNotMatch(reportText, /Registered 60/);
+    assert.doesNotMatch(reportText, /Checked in 44 \(73%\)/);
+    assert.doesNotMatch(reportText, /Active window Window 1/);
+    assert.doesNotMatch(reportHtml, /assistant-metric-label|assistant-metric-value/);
     assert.doesNotMatch(reportHtml, /Extend window 15m/);
     assert.doesNotMatch(reportHtml, /assistant-card|assistant-metric.*background/);
     assert.match(reportHtml, /class="assistant-links"/);
     assert.match(reportHtml, /data-kind="activity"/);
     assert.match(reportHtml, /data-kind="roster"/);
+
+    const customReport = {
+        kind: 'report',
+        headline: 'Custom report',
+        body: 'Session 2 summary.',
+        reportType: 'attendance',
+        metrics: [
+            { label: 'Present', value: '12' },
+            { label: 'Absent', value: '3' },
+            { label: 'Session 2', value: 'summary' },
+        ],
+        suggestions: [],
+    };
+    const customHtml = await render(TURN, {
+        message: baseMessage(customReport, { text: 'Assistant message' }),
+    });
+    const customText = stripTags(customHtml);
+    assert.match(customHtml, /class="assistant-metrics"/);
+    assert.match(customText, /Present 12 · Absent 3/);
+    assert.equal((customText.match(/Session 2 summary/g) ?? []).length, 1);
+    assert.doesNotMatch(customText, /Session 2 summary ·/);
 
     const replyPointer = assistant.buildPersonalKrishnaDisambiguation();
     const latestHtml = await render(TURN, {
@@ -680,44 +706,92 @@ test('PersonalAssistantTurn renders inline report metrics, latest-only choices a
     assert.doesNotMatch(tweakHtml, /assistant-choices/);
 });
 
-test('Group Room AssistantReply is zero-card text-first with quiet sources and latest-only choices', async () => {
+test('Group Room AssistantReply renders as a normal Maya participant bubble without labels, inline sources or links', async () => {
     const message = {
         id: 'm-answer-1',
         conversationId: 'g-1',
         senderId: 'assistant',
         senderName: 'Assistant',
         senderKind: 'agent',
-        text: '**Heads up** — answer',
+        text: '**Heads up** — reply',
         createdAt: '2026-12-26T02:05:00.000Z',
         mentions: [],
         assistant: {
             outcome: 'answer',
             headline: 'Answer',
-            body: '**Heads up** — answer',
+            body: '**Heads up** — reply',
             sources: [
-                { label: 'Activity', activityId: 7 },
-                { label: 'Name · Date', messageId: 'm-2' },
+                { label: 'From the activity page', activityId: 7 },
+                { label: 'Chandra · 12 Dec', messageId: 'm-2' },
             ],
             suggestions: [{ label: 'Change seats to 80', message: 'Change seats to 80' }],
             topic: 'activity',
         },
     };
     const html = await render(REPLY, { message });
-    assert.match(html, /class="assistant-row"/);
-    assert.match(html, /class="assistant-eyebrow"/);
-    assert.match(html, /class="assistant-mark"[^>]*>✦<\/text>/);
-    assert.match(html, /class="assistant-name"[^>]*>Assistant<\/text>/);
-    assert.match(html, /class="assistant-label"/);
+    assert.match(html, /class="message-row"/);
+    assert.match(html, /class="chat-avatar chat-avatar--stream"/);
+    assert.match(html, /aria-label="Maya"/);
+    assert.match(html, /class="message-card message-card--other"/);
+    assert.match(html, /class="card-head"/);
+    assert.match(html, /class="sender-name"[^>]*>Maya<\/text>/);
+    assert.match(html, /class="card-time"[^>]*>10:05 AM<\/text>/);
     assert.match(html, /md-strong/);
-    assert.doesNotMatch(html, /assistant-card|assistant-sources|assistant-source|pa-card/);
-    assert.match(html, /class="assistant-links"/);
-    assert.match(html, /data-kind="activity"/);
-    assert.match(html, /data-kind="message"/);
-    assert.match(html, /◆/);
-    assert.match(html, /↗/);
-    assert.match(html, /›/);
-    assert.match(html, /class="assistant-link-sep"[^>]*>·</);
+    assert.doesNotMatch(
+        html,
+        /assistant-row|assistant-eyebrow|assistant-mark|assistant-label|assistant-status-dot|assistant-links|assistant-link|assistant-card|assistant-sources|assistant-source|pa-card/,
+    );
+    assert.doesNotMatch(html, /✦/);
+    assert.doesNotMatch(html, /data-kind="(?:activity|message|text)"/);
+    assert.doesNotMatch(html, /From the activity page|Chandra · 12 Dec|◆|↗/);
     assert.doesNotMatch(html, /Change seats to 80/);
+
+    const outcomeLabels = [
+        'Answer',
+        'Passed on',
+        'With organizers',
+        'Public details',
+        'Confirming',
+        'Not decided',
+        'Your status',
+        'Private',
+    ];
+    for (const outcome of [
+        'answer',
+        'passed-on',
+        'already-escalated',
+        'confirming',
+        'public-only',
+        'undecided',
+        'personal-status',
+        'decline',
+    ]) {
+        const outcomeHtml = await render(REPLY, {
+            message: {
+                ...message,
+                id: `m-${outcome}`,
+                text: 'Reply text.',
+                assistant: {
+                    outcome,
+                    headline: 'Reply headline',
+                    body: 'Reply text.',
+                    sources: [{ label: 'From the activity page', activityId: 7 }],
+                    suggestions: [],
+                    topic: 'activity',
+                },
+            },
+        });
+        const outcomeText = stripTags(outcomeHtml);
+        for (const label of outcomeLabels) {
+            assert.doesNotMatch(
+                outcomeText,
+                new RegExp(`(?:^|\\s)${label}(?:\\s|$)`),
+                `${outcome} must not print the outcome label ${label}`,
+            );
+        }
+        assert.doesNotMatch(outcomeHtml, /assistant-label|assistant-links/);
+        assert.match(outcomeText, /Reply text\./);
+    }
 
     const chooseMessage = {
         ...message,
@@ -761,6 +835,7 @@ test('Group Room AssistantReply is zero-card text-first with quiet sources and l
     const passedOn = {
         ...message,
         id: 'm-pass',
+        senderName: 'Maya',
         text: 'I passed this to the organizers.',
         assistant: {
             outcome: 'passed-on',
@@ -776,31 +851,27 @@ test('Group Room AssistantReply is zero-card text-first with quiet sources and l
         replyTo: question,
         previousId: 'm-answer',
     });
-    assert.match(quoted, /assistant-row--compact/);
-    assert.match(quoted, /assistant-compact-quote/);
-    assert.match(quoted, /↳/);
-    assert.match(quoted, /Arjun: “Do we need laptops\?”/);
-    assert.doesNotMatch(quoted, /assistant-card|pa-card/);
+    assert.match(quoted, /class="quoted"/);
+    assert.match(quoted, /class="quoted-name"[^>]*>Arjun<\/text>/);
+    assert.match(quoted, /class="quoted-text"[^>]*>Do we need laptops\?<\/text>/);
+    assert.match(quoted, /role="button"/);
+    assert.match(quoted, /tabindex="0"/);
+    assert.doesNotMatch(quoted, /assistant-compact-quote|↳|assistant-card|pa-card|✦/);
 
     const component = harness().load(REPLY, true);
     const events = [];
-    const state = component.default.setup(
-        Vue.reactive({ message }),
-        {
-            expose() {},
-            emit(event, payload) {
-                events.push({ event, payload });
-            },
+    const state = component.default.setup(Vue.reactive({ message: chooseMessage }), {
+        expose() {},
+        emit(event, payload) {
+            events.push({ event, payload });
         },
-    );
-    state.openSource({ label: 'Activity', activityId: 7 });
-    state.openSource({ label: 'Quoted', messageId: 'm-2' });
-    state.openSource({ label: 'No destination' });
-    assert.deepEqual(events, [
-        { event: 'activity', payload: 7 },
-        { event: 'jump', payload: 'm-2' },
-    ]);
-    assert.equal(toasts.at(-1).title, 'No destination');
+    });
+    state.sendSuggestion('  Code Sprint 2026  ');
+    state.sendSuggestion('   ');
+    assert.deepEqual(events, [{ event: 'suggestion', payload: 'Code Sprint 2026' }]);
+
+    const source = readFileSync(resolve(import.meta.dirname, '../components/assistant-reply.vue'), 'utf8');
+    assert.match(source, /@longpress\.stop="emit\('longpress', message\)"/);
 });
 
 function makeProposalMessage(revision = 1, proposalId = 'prop-1') {

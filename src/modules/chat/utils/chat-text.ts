@@ -47,7 +47,7 @@ export function avatarColor(seed: string): string {
  * guessing from the text.
  */
 export function mentionSegments(text: string, mentions: string[]): TextSegment[] {
-    const names = [...new Set(['assistant', ...mentions].map((name) => name.trim()).filter(Boolean))]
+    const names = [...new Set(['assistant', 'maya', ...mentions].map((name) => name.trim()).filter(Boolean))]
         .sort((a, b) => b.length - a.length);
     if (!names.length) return [{ text, mention: false, assistant: false }];
 
@@ -82,7 +82,9 @@ export function mentionSegments(text: string, mentions: string[]): TextSegment[]
         segments.push({
             text: text.slice(candidate.index, candidate.index + candidate.length),
             mention: true,
-            assistant: candidate.name.toLowerCase() === 'assistant',
+            assistant:
+                candidate.name.toLowerCase() === 'assistant' ||
+                candidate.name.toLowerCase() === 'maya',
         });
         cursor = candidate.index + candidate.length;
     }
@@ -113,5 +115,6 @@ export function extractMentions(text: string, names: string[]): string[] {
         if (lower.includes(`@${name.toLowerCase()}`)) found.add(name);
     }
     if (lower.includes('@assistant')) found.add('Assistant');
+    if (lower.includes('@maya')) found.add('Maya');
     return [...found];
 }
